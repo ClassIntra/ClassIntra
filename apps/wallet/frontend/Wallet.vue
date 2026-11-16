@@ -15,7 +15,7 @@
           <div class="bal-glow"></div>
           <div class="bal-head">
             <span class="bal-label">学元总余额</span>
-            <span class="bal-ico"><i class="fa-solid fa-coins"></i></span>
+            <span class="bal-seal">学</span>
           </div>
           <div class="bal-amount">{{ money(account.balance) }}</div>
           <div class="bal-cny">{{ yuanOf(account.balance) }}</div>
@@ -99,7 +99,19 @@
               :class="{ active: direction === f.key }"
               @click="setDirection(f.key)"
             >{{ f.label }}</button>
-            <span class="filter-sum">本月 {{ month.count }} 笔</span>
+            <span class="filter-sum">
+              本月 <b class="sum-in">+{{ money(month.in) }}</b> / <b class="sum-out">-{{ money(month.out) }}</b> · {{ month.count }} 笔
+            </span>
+          </div>
+          <!-- 类型筛选：找「我的红包流水」不用一条条翻 —— 点一下只见红包 -->
+          <div class="kind-bar">
+            <button
+              v-for="k in kindFilters"
+              :key="k.key"
+              class="kind-chip"
+              :class="{ active: ledgerKind === k.key }"
+              @click="setLedgerKind(k.key)"
+            >{{ k.label }}</button>
           </div>
 
           <div v-if="ledgerLoading && !rows.length" class="hint">加载中…</div>
@@ -169,13 +181,14 @@
             <p>还没发过红包</p>
           </div>
           <div v-else class="pkt-list">
-            <div v-for="p in packets.mine" :key="'m' + p.id" class="pkt-card mine">
-              <span class="pkt-face gold"><i class="fa-solid fa-coins"></i></span>
+            <div v-for="p in packets.mine" :key="'m' + p.id" class="pkt-card mine" @click="openPktDetail(p)">
+              <span class="pkt-face gold pkt-face-seal">学</span>
               <span class="pkt-main">
                 <span class="pkt-title">{{ p.note || '红包' }} · {{ money(p.total) }} 学元</span>
                 <span class="pkt-sub">{{ p.claimed_count }}/{{ p.count }} 已领 · {{ packetStateText(p) }}</span>
               </span>
               <span class="pkt-state" :class="p.status">{{ packetStateShort(p) }}</span>
+              <i class="fa-solid fa-chevron-right pkt-more"></i>
             </div>
           </div>
 
@@ -314,6 +327,83 @@
           </div>
         </div>
 
+        <!-- ============ 个性化装扮（红包皮肤 / 主页皮肤） ============ -->
+        <div v-else-if="tab === 'dress'" class="panel">
+          <div v-if="dressLoading" class="hint">加载中…</div>
+          <template v-else>
+            <div class="dress-sec">
+              <div class="dress-sec-head">
+                <span class="dress-sec-title">红包皮肤</span>
+                <span class="dress-sec-sub">装备后，你发出的红包就是这枚封</span>
+              </div>
+              <div class="dress-grid">
+                <div
+                  v-for="it in dressItems.packet_skin"
+                  :key="it.code"
+                  class="dress-card"
+                  :class="{ equipped: it.equipped }"
+                >
+                  <span class="dress-preview" :style="dressPacketPreview(it.code)">
+                    <em class="dress-preview-seal">学</em>
+                  </span>
+                  <span class="dress-name">{{ it.name }}</span>
+                  <span class="dress-desc">{{ it.desc }}</span>
+                  <button
+                    v-if="it.equipped"
+                    class="dress-btn dress-btn--on"
+                    @click="dressEquip('packet_skin', '')"
+                  >使用中 · 卸下</button>
+                  <button
+                    v-else-if="it.owned"
+                    class="dress-btn"
+                    @click="dressEquip('packet_skin', it.code)"
+                  >装备</button>
+                  <button
+                    v-else
+                    class="dress-btn dress-btn--buy"
+                    @click="dressBuyAsk('packet_skin', it)"
+                  >{{ it.price_cent > 0 ? (money(it.price_cent) + ' 学元') : '免费领取' }}</button>
+                </div>
+              </div>
+            </div>
+
+            <div class="dress-sec">
+              <div class="dress-sec-head">
+                <span class="dress-sec-title">主页皮肤</span>
+                <span class="dress-sec-sub">看你的人，主页就是这颜色</span>
+              </div>
+              <div class="dress-grid">
+                <div
+                  v-for="it in dressItems.profile_skin"
+                  :key="it.code"
+                  class="dress-card"
+                  :class="{ equipped: it.equipped }"
+                >
+                  <span class="dress-preview" :style="dressProfilePreview(it.code)"></span>
+                  <span class="dress-name">{{ it.name }}</span>
+                  <span class="dress-desc">{{ it.desc }}</span>
+                  <button
+                    v-if="it.equipped"
+                    class="dress-btn dress-btn--on"
+                    @click="dressEquip('profile_skin', '')"
+                  >使用中 · 卸下</button>
+                  <button
+                    v-else-if="it.owned"
+                    class="dress-btn"
+                    @click="dressEquip('profile_skin', it.code)"
+                  >装备</button>
+                  <button
+                    v-else
+                    class="dress-btn dress-btn--buy"
+                    @click="dressBuyAsk('profile_skin', it)"
+                  >{{ it.price_cent > 0 ? (money(it.price_cent) + ' 学元') : '免费领取' }}</button>
+                </div>
+              </div>
+            </div>
+            <div class="dress-note">购买走学元账本（充值学元），需要支付密码；皮肤一穿上，收红包的同学立刻能看到。</div>
+          </template>
+        </div>
+
         <!-- ============ 投资进出（赠金 ⇄ 练习金） ============ -->
         <div v-else-if="tab === 'invest'" class="panel">
           <div class="inv-head">
@@ -440,7 +530,8 @@
       <PayPinPad
         v-else
         :title="'转给 ' + (transfer.peerName || transfer.to || '同学')"
-        :subtitle="(transfer.amount || '0') + ' 学元' + (transfer.cross ? ' · 跨班' : '')"
+        :amount="(transfer.amount || '0') + ' 学元'"
+        :subtitle="'转账' + (transfer.cross ? ' · 跨班' : '')"
         :error="transfer.pinError"
         :disabled="transfer.busy"
         :pool.sync="transfer.pool"
@@ -526,7 +617,8 @@
       </div>
       <PayPinPad
         v-else
-        :title="(packet.total || '0') + ' 学元'"
+        :title="'塞钱进红包'"
+        :amount="(packet.total || '0') + ' 学元'"
         :subtitle="packet.kind === 'designated'
           ? ('发给 ' + packet.targets.length + ' 位同学')
           : ('共 ' + (packet.count || 1) + ' 个红包')"
@@ -592,7 +684,8 @@
       </div>
       <PayPinPad
         v-else
-        :title="money(collectPay.item ? collectPay.item.per : 0) + ' 学元'"
+        :title="'AA 付款'"
+        :amount="money(collectPay.item ? collectPay.item.per : 0) + ' 学元'"
         :subtitle="collectPay.item ? collectPay.item.title : ''"
         :error="collectPay.error"
         :disabled="collectPay.busy"
@@ -645,6 +738,50 @@
       </div>
     </PayPage>
 
+    <!-- ============ 购买装扮确认（支付密码） ============ -->
+    <PayPage :visible="dress.pin.open" title="购买装扮" :subtitle="dress.pin.item ? dress.pin.item.name : ''" @close="dress.pin.open = false">
+      <div class="dress-buy">
+        <PayPinPad
+          :title="dress.pin.item ? ('「' + dress.pin.item.name + '」') : ''"
+          :amount="dressPinAmount"
+          subtitle="数字商品，购买后不可退"
+          :error="dress.pin.error"
+          :disabled="dress.pin.busy"
+          can-cancel
+          @submit="submitDressPin"
+          @cancel="dress.pin.open = false"
+        />
+      </div>
+    </PayPage>
+
+    <!-- ============ 红包领取记录（点开我发出的红包） ============ -->
+    <PayPage :visible="pktDetail.open" title="红包领取记录" @close="closePktDetail">
+      <div class="pk-detail">
+        <div v-if="pktDetail.info" class="pk-detail-head">
+          <div class="pk-detail-note">{{ pktDetail.info.note || '恭喜发财' }}</div>
+          <div class="pk-detail-sub">
+            {{ pktDetail.info.sender_name }} 发出 · {{ pktDetail.info.claimed_count }}/{{ pktDetail.info.count }} 个已领
+          </div>
+          <div class="pk-detail-total">共 {{ money(pktDetail.info.total) }} 学元</div>
+        </div>
+        <div v-if="pktDetail.loading" class="pk-detail-empty">加载中…</div>
+        <div v-else-if="!pktDetail.info || !pktDetail.info.claims.length" class="pk-detail-empty">还没有人领取，等同学来拆</div>
+        <div v-else class="pk-detail-list">
+          <div v-for="c in pktDetail.info.claims" :key="c.user_id" class="pk-detail-row" :class="{ 'pk-best-row': isBestClaim(c) }">
+            <span class="pk-detail-avatar">{{ (c.name || '?').slice(0, 1) }}</span>
+            <span class="pk-detail-name">{{ c.name }}<em v-if="c.remote">外班</em><em v-if="isBestClaim(c)" class="pk-best"><i class="fa-solid fa-crown"></i>手气最佳</em></span>
+            <span class="pk-detail-right">
+              <span class="pk-detail-amount">+{{ money(c.amount) }}</span>
+              <span class="pk-detail-time">{{ fmtTime(c.created_at) }}</span>
+            </span>
+          </div>
+        </div>
+        <div v-if="pktDetail.info && pktDetail.info.remaining > 0" class="pk-detail-foot">
+          还剩 {{ money(pktDetail.info.remaining) }} 学元，24 小时没人领完自动退回
+        </div>
+      </div>
+    </PayPage>
+
     <!-- ============ 设置支付密码 ============ -->
     <PayPage :visible="pinSet.open" :title="pinSet.title" @close="pinSet.open = false">
       <div class="pay-form">
@@ -684,6 +821,7 @@
           <span class="rc-num">{{ result.code }}</span>
           <button class="rc-copy" @click="copyResultCode">{{ result.copied ? '已复制' : '复制' }}</button>
         </div>
+        <button v-if="result.again === 'transfer'" class="pay-secondary" @click="againTransfer">再转一笔</button>
         <button class="pay-primary" @click="result.open = false">完成</button>
       </div>
     </PayPage>
@@ -717,9 +855,11 @@
 
 <script>
 import api from '@/utils/api';
+import wsManager from '@/utils/websocket';
 import AppNavBar from '@/components/AppNavBar.vue';
 import PayPage from '@/components/pay/PayPage.vue';
 import PayPinPad from '@/components/pay/PayPinPad.vue';
+import { packetSkinStyle } from '@/utils/packet-skins';
 
 var KIND_ICON = {
   welcome: 'fa-solid fa-gift',
@@ -769,14 +909,23 @@ export default {
         { key: 'withdraw', label: '提现' },
         { key: 'rank', label: '学元榜' },
         { key: 'invest', label: '投资' },
-        { key: 'shop', label: '集市' }
+        { key: 'shop', label: '集市' },
+        { key: 'dress', label: '装扮' }
       ],
       filters: [
         { key: '', label: '全部' },
         { key: 'in', label: '收入' },
         { key: 'out', label: '支出' }
       ],
+      // 类型筛选 chips：与方向筛选正交，点一下只见这类流水
+      kindFilters: [
+        { key: 'redpacket', label: '红包' },
+        { key: 'transfer', label: '转账' },
+        { key: 'daily', label: '津贴' }
+      ],
       direction: '',
+      // 明细类型筛选：'' = 全部；redpacket / transfer / daily（后端按 kind+memo 口径筛）
+      ledgerKind: '',
 
       // 小铺：商品 / 我的订单 / 试算结果
       // 我的小铺（C2C）：我上架的商品 + 我卖出的订单
@@ -843,6 +992,15 @@ export default {
       peopleLoaded: false,
       peopleError: false,    // 名单加载失败要显示错误态，不能渲染空名单
       claimCode: { open: false, mode: 'code', input: '', info: null, busy: false, error: '' },
+      // 我发出的红包 → 领取记录弹层（对齐微信：谁领了、手气最佳是谁）
+      pktDetail: { open: false, id: 0, loading: false, info: null },
+      // 个性化装扮：目录/持有/装备 + 购买密码弹窗
+      dress: {
+        loading: false,
+        items: [],
+        equipped: {},
+        pin: { open: false, item: null, error: '', busy: false }
+      },
 
       rank: [],
       rankMe: null,
@@ -861,6 +1019,19 @@ export default {
   },
 
   computed: {
+    // 装扮目录按类目分组（模板两个分区直接取）
+    dressItems: function () {
+      var items = this.dress.items || [];
+      return {
+        packet_skin: items.filter(function (it) { return it.kind === 'packet_skin'; }),
+        profile_skin: items.filter(function (it) { return it.kind === 'profile_skin'; })
+      };
+    },
+    // 购买确认弹窗的大金额行
+    dressPinAmount: function () {
+      var it = this.dress.pin.item;
+      return it ? (this.money(it.price_cent) + ' 学元') : '';
+    },
     // 本班是否为组网从班（充值由主班班管统一收取）。
     // 返回主班班号字符串，未组网时为空串。
     meshMaster: function () {
@@ -925,6 +1096,42 @@ export default {
   created: function () {
     this.reloadAll();
     this.loadMeshInfo();
+    // 通知跳转的落点：/wallet?tab=packets&packet=ID —— toast「看记录」点进来
+    // 直接落到红包 tab 并打开那份红包的领取记录，不用再自己翻。
+    try {
+      var q = this.$route.query || {};
+      var tab = String(q.tab || '');
+      if (tab && this.tabs.some(function (t) { return t.key === tab; })) {
+        this.tab = tab;
+      }
+      if (q.packet) {
+        var pid = parseInt(q.packet, 10);
+        if (pid > 0) {
+          var self = this;
+          setTimeout(function () { self.openPktDetail({ id: pid }); }, 600);
+        }
+      }
+      // 直链进装扮 tab 时也拉目录（switchTab 才拉的话 URL 直达会空白）
+      if (this.tab === 'dress') this.loadDress();
+    } catch (e) { /* 路由参数异常按无参处理 */ }
+    // 钱包开着时收到学元事件（转账到账 / 红包退回 / 红包被领）就刷新余额与流水，
+    // 让「通知」落到数字上。toast 由全局（App.vue）负责，这里只管数据。
+    // WS 管理器与主壳同窗共用；事件不在时静默（比如预览环境没连 WS）。
+    var self = this;
+    try {
+      this._xyUnsubs = [
+        wsManager.subscribe('xy.received', function () { self.loadOverview(); self.loadLedger(true); }),
+        wsManager.subscribe('xy.packet.refund', function () { self.loadOverview(); }),
+        wsManager.subscribe('xy.packet.claimed', function () { self.loadPackets(); })
+      ];
+    } catch (e) { /* 无 WS 环境（如单测）不打扰 */ }
+  },
+
+  beforeDestroy: function () {
+    if (this._xyUnsubs) {
+      for (var i = 0; i < this._xyUnsubs.length; i++) this._xyUnsubs[i]();
+      this._xyUnsubs = null;
+    }
   },
 
   methods: {
@@ -966,6 +1173,127 @@ export default {
 
     kindIcon: function (kind) {
       return KIND_ICON[kind] || 'fa-solid fa-circle-dot';
+    },
+
+    // 我发出的红包点开看领取记录。跨班红包的 id 在本班（发送方记账在本班），也能查。
+    openPktDetail: function (p) {
+      var self = this;
+      if (!p || !p.id) return;
+      self.pktDetail = { open: true, id: p.id, loading: true, info: null };
+      api.get('/wallet/packet/' + p.id + '/claims').then(function (res) {
+        var d = (res.data && res.data.data) || null;
+        self.pktDetail = { open: true, id: p.id, loading: false, info: d };
+      }).catch(function (err) {
+        self.pktDetail = { open: true, id: p.id, loading: false, info: null };
+        self.toast(self.errMsg(err, '领取记录加载失败'), 'error');
+      });
+    },
+
+    closePktDetail: function () {
+      this.pktDetail = { open: false, id: 0, loading: false, info: null };
+    },
+
+    // 再转一笔：同学间常连着转（小组拼钱、还账）。保留收款人、清空金额，
+    // 直接回到表单 —— 比每次重选人快一步。
+    againTransfer: function () {
+      var t = this.transfer;
+      this.result = { open: false, title: '', amount: 0, text: '', code: '', copied: false };
+      this.transfer = {
+        open: true, step: 'form',
+        to: t.to, peerName: t.peerName, cross: !!t.cross,
+        amount: '', memo: '', busy: false, pinError: '', pool: 'cash'
+      };
+    },
+
+    // ---- 个性化装扮 ----
+    dressPacketPreview: function (code) {
+      return packetSkinStyle(code);
+    },
+    // 主页皮肤预览色（accent 近似色，code 对齐 profile-skin.js PRESETS）
+    dressProfilePreview: function (code) {
+      var m = { default: '#8E8E93', aurora: '#7C4DFF', sakura: '#E05587', mint: '#43A78A', sunset: '#E8823C' };
+      return { background: 'linear-gradient(160deg, ' + (m[code] || m.default) + ', rgba(0,0,0,0.25))' };
+    },
+    loadDress: function () {
+      var self = this;
+      self.dress.loading = true;
+      return api.get('/wallet/cosmetics').then(function (res) {
+        var d = (res.data && res.data.data) || {};
+        self.dress.items = d.items || [];
+        self.dress.equipped = d.equipped || {};
+      }).catch(function (err) {
+        self.toast(self.errMsg(err, '装扮加载失败'), 'error');
+      }).then(function () {
+        self.dress.loading = false;
+      });
+    },
+    dressEquip: function (kind, code) {
+      var self = this;
+      return api.post('/wallet/cosmetics/equip', { kind: kind, code: code }).then(function (res) {
+        if ((res.data || {}).code === 200) {
+          self.toast(res.data.message || '装扮已上身', 'success');
+          self.loadDress();
+        } else {
+          self.toast((res.data && res.data.message) || '操作失败', 'error');
+        }
+      }).catch(function (err) {
+        self.toast(self.errMsg(err, '操作失败'), 'error');
+      });
+    },
+    // 购买入口：免费项直接入手，付费项弹支付密码
+    dressBuyAsk: function (kind, it) {
+      var self = this;
+      if (!(it.price_cent > 0)) {
+        api.post('/wallet/cosmetics/buy', { kind: kind, code: it.code, pin: '' }).then(function (res) {
+          if ((res.data || {}).code === 200) {
+            self.toast('已入手「' + it.name + '」', 'success');
+            self.loadDress();
+          } else {
+            self.toast((res.data && res.data.message) || '领取失败', 'error');
+          }
+        }).catch(function (err) {
+          self.toast(self.errMsg(err, '领取失败'), 'error');
+        });
+        return;
+      }
+      self.dress.pin = { open: true, item: { kind: kind, code: it.code, name: it.name, price_cent: it.price_cent }, error: '', busy: false };
+    },
+    submitDressPin: function (pin) {
+      var self = this;
+      var p = self.dress.pin;
+      if (!p.item || p.busy) return;
+      self.dress.pin.busy = true;
+      api.post('/wallet/cosmetics/buy', { kind: p.item.kind, code: p.item.code, pin: pin }).then(function (res) {
+        var body = (res.data || {});
+        if (body.code === 200) {
+          self.dress.pin = { open: false, item: null, error: '', busy: false };
+          self.toast('已入手「' + p.item.name + '」，马上上身', 'success');
+          // 买完自动装备：买了不穿等于没买
+          self.dressEquip(p.item.kind, p.item.code);
+        } else {
+          var e = new Error(body.message || '购买失败');
+          if (body.data && body.data.pay_pin) e.payPin = body.data.pay_pin;
+          throw e;
+        }
+      }).catch(function (err) {
+        self.dress.pin.busy = false;
+        self.dress.pin.error = err.message || '购买失败';
+        self.toast(self.dress.pin.error, 'error');
+      });
+    },
+
+    // 手气最佳：拼手气/口令红包领完后金额最大的人戴皇冠（并列都算）。
+    // 指定红包人人等额没有「最佳」；没领完也不揭晓，跟微信一样等领完。
+    isBestClaim: function (c) {
+      var d = this.pktDetail.info;
+      if (!d || !d.claims || d.claims.length < 2) return false;
+      if ((d.kind || 'normal') === 'designated') return false;
+      if (Number(d.remaining_count || 0) > 0) return false;
+      var top = 0;
+      for (var i = 0; i < d.claims.length; i++) {
+        top = Math.max(top, Number(d.claims[i].amount || 0));
+      }
+      return Number(c.amount) >= top && top > 0;
     },
 
     srcIcon: function (key) {
@@ -1024,6 +1352,7 @@ export default {
       if (self.ledgerLoading) return;
       self.ledgerLoading = true;
       var params = { limit: 20, direction: self.direction };
+      if (self.ledgerKind) params.kind = self.ledgerKind;
       if (!reset && self.nextBeforeId) params.beforeId = self.nextBeforeId;
       api.get('/wallet/ledger', { params: params }).then(function (res) {
         var d = (res.data && res.data.data) || {};
@@ -1035,6 +1364,16 @@ export default {
       }).then(function () {
         self.ledgerLoading = false;
       });
+    },
+
+    // 类型筛选：再点同一个 = 取消，回到全部
+    setLedgerKind: function (key) {
+      if (this.ledgerKind === key) key = '';
+      if (this.ledgerKind === key) return;
+      this.ledgerKind = key;
+      this.rows = [];
+      this.nextBeforeId = 0;
+      this.loadLedger(true);
     },
 
     loadMore: function () {
@@ -1057,6 +1396,7 @@ export default {
       if (key === 'rank' && !this.rank.length) this.loadRank();
       // 集市已搬去社区，这个 tab 只剩指路牌，不再拉商品数据
       if (key === 'invest') { this.investErr = ''; this.loadOverview(); }
+      if (key === 'dress' && !this.dress.items.length) this.loadDress();
     },
 
     // ======== 投资进出 ========
@@ -1605,7 +1945,8 @@ export default {
             (d.cross ? ' · 跨班，对方班级已入账' : '') +
             (pendingCross ? '（对方班级暂时没响应，稍后自动重试）' : ''),
           code: '',
-          copied: false
+          copied: false,
+          again: 'transfer'
         };
         self.loadLedger(true);
         self.loadOverview();
@@ -1951,24 +2292,32 @@ export default {
   box-sizing: border-box;
 }
 
-/* ---------- 余额卡 ---------- */
+/* ---------- 余额卡 ----------
+   一张墨褐色的卡。大面积渐变金是廉价感的根源，改掉：
+   卡是深色的、几乎单色的，白字大数字靠对比站立；
+   金只出现在两个地方——右上那枚小印、和领津贴的按钮。
+   固定色卡不随主题变（就像银行卡不管 app 什么主题都是那张卡）。 */
 .bal-card {
   position: relative;
   overflow: hidden;
   padding: 18px 20px 16px;
-  border-radius: 20px;
+  border-radius: 18px;
   color: #fff;
-  background: linear-gradient(135deg, #F2A93B 0%, #E08B1E 52%, #C8731A 100%);
-  box-shadow: 0 12px 30px rgba(200, 121, 26, 0.26);
+  background:
+    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='0.4'/%3E%3C/svg%3E"),
+    linear-gradient(168deg, #2E2519 0%, #1D160D 100%);
+  border: 1px solid rgba(255, 236, 190, 0.09);
+  box-shadow: 0 14px 34px rgba(24, 18, 10, 0.35);
 }
+/* 只留一层极淡的顶光，让卡有一点弧面 */
 .bal-glow {
   position: absolute;
-  top: -60px;
-  right: -40px;
-  width: 200px;
+  top: -80px;
+  left: 20%;
+  width: 240px;
   height: 200px;
   border-radius: 50%;
-  background: radial-gradient(circle, rgba(255, 255, 255, 0.34), rgba(255, 255, 255, 0) 70%);
+  background: radial-gradient(circle, rgba(255, 240, 200, 0.06), rgba(255, 240, 200, 0) 70%);
 }
 .bal-head {
   display: flex;
@@ -1976,33 +2325,38 @@ export default {
   justify-content: space-between;
   position: relative;
 }
-.bal-label { font-size: var(--font-size-footnote); opacity: 0.9; letter-spacing: 0.4px; }
-.bal-ico {
-  width: 30px;
-  height: 30px;
+.bal-label { font-size: var(--font-size-footnote); color: rgba(255, 244, 214, 0.62); letter-spacing: 0.4px; }
+/* 金印：整张卡唯一的金饰，26px，小而精 */
+.bal-seal {
+  width: 26px;
+  height: 26px;
   display: flex;
   align-items: center;
   justify-content: center;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.2);
   font-size: 13px;
+  font-weight: 700;
+  color: #6B3508;
+  background: radial-gradient(circle at 34% 28%, #FFF2C8 0%, #FFD876 40%, #F0B23E 72%, #D0961F 100%);
+  box-shadow: inset 0 0 0 1.5px rgba(166, 106, 14, 0.4);
 }
 .bal-amount {
   position: relative;
-  margin: 6px 0 2px;
-  font-size: 36px;
+  margin: 8px 0 2px;
+  font-size: 42px;
   font-weight: 700;
   letter-spacing: -0.5px;
-  line-height: 1.15;
+  line-height: 1.1;
+  color: #FFFDF6;
   font-variant-numeric: tabular-nums;
 }
 /* ≈¥ 参考角标：纯展示，不参与任何账目换算 */
 .bal-cny {
   position: relative;
-  margin-bottom: 10px;
+  margin-bottom: 12px;
   font-size: 12px;
   letter-spacing: 0.2px;
-  opacity: 0.62;
+  color: rgba(255, 244, 214, 0.5);
   font-variant-numeric: tabular-nums;
 }
 .bp-cny {
@@ -2110,30 +2464,33 @@ export default {
   justify-content: space-between;
   margin-top: 14px;
 }
+/* 领津贴：整张卡允许出现的第二处金 —— 一枚金钮，墨褐字 */
 .daily-btn {
   display: flex;
   align-items: center;
   height: 34px;
   padding: 0 14px;
   border-radius: 17px;
-  background: rgba(255, 255, 255, 0.95);
-  color: #B4690E;
+  background: linear-gradient(165deg, #F5BE4E 0%, #E8A82B 60%, #D0961F 100%);
+  color: #5C2E06;
   font-size: var(--font-size-footnote);
   font-weight: 600;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 3px 10px rgba(208, 150, 31, 0.3);
 }
 .daily-btn i { margin-right: 6px; }
 .daily-btn:active { transform: scale(0.97); }
 .daily-btn.done {
-  background: rgba(255, 255, 255, 0.22);
-  color: rgba(255, 255, 255, 0.92);
+  background: rgba(255, 236, 190, 0.1);
+  color: rgba(255, 236, 190, 0.7);
   font-weight: 500;
+  box-shadow: none;
 }
-.bal-week { font-size: var(--font-size-caption); opacity: 0.95; }
-.bal-week b { font-weight: 600; }
-.bal-week .in { color: #FFF6D8; }
-.bal-week .out { color: rgba(255, 255, 255, 0.85); }
+.bal-week { font-size: var(--font-size-caption); color: rgba(255, 244, 214, 0.6); }
+.bal-week b { font-weight: 600; color: rgba(255, 244, 214, 0.92); }
+.bal-week .in { color: #FFE9B0; }
+.bal-week .out { color: rgba(255, 244, 214, 0.75); }
 
-/* 双钱包：充值/赠送分栏 */
+/* 双钱包：充值/赠送分栏。深卡上的玻璃条要更淡（0.14 太亮），加 hairline */
 .bp-row {
   position: relative;
   display: flex;
@@ -2144,7 +2501,8 @@ export default {
   min-width: 0;
   padding: 9px 11px;
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.14);
+  background: rgba(255, 255, 255, 0.05);
+  border: 1px solid rgba(255, 236, 190, 0.07);
   display: flex;
   flex-direction: column;
 }
@@ -2153,7 +2511,7 @@ export default {
   display: flex;
   align-items: center;
   font-size: 10px;
-  opacity: 0.92;
+  color: rgba(255, 244, 214, 0.6);
 }
 .bp-name i { margin-right: 5px; }
 .bp-num {
@@ -2162,14 +2520,15 @@ export default {
   font-weight: 700;
   font-variant-numeric: tabular-nums;
 }
-.bp-sub { font-size: 10px; opacity: 0.86; }
+.bp-sub { font-size: 10px; color: rgba(255, 244, 214, 0.55); }
 .bp-sub em { font-style: normal; }
 .bp-tag {
   align-self: flex-start;
   margin-top: 4px;
   padding: 1px 6px;
   border-radius: 7px;
-  background: rgba(255, 255, 255, 0.22);
+  background: rgba(255, 236, 190, 0.1);
+  color: rgba(255, 236, 190, 0.75);
   font-size: 9px;
 }
 .bal-withdraw {
@@ -2180,27 +2539,32 @@ export default {
   margin-top: 10px;
   padding: 8px 11px;
   border-radius: 10px;
-  background: rgba(255, 255, 255, 0.12);
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 236, 190, 0.06);
   font-size: 11px;
+  color: rgba(255, 244, 214, 0.85);
   cursor: pointer;
 }
 .bal-withdraw b { font-weight: 700; }
-.bw-link { display: flex; align-items: center; font-size: 10px; opacity: 0.9; }
+.bw-link { display: flex; align-items: center; font-size: 10px; color: rgba(255, 236, 190, 0.75); }
 .bw-link i { margin-left: 3px; font-size: 9px; }
 .bal-withdraw:active { opacity: 0.75; }
 
-/* 流水资金池标签 */
+/* 流水资金池标签：pill 化，描边代替色块 —— 信息件要安静 */
 .lr-pool {
   display: inline-block;
   margin-right: 4px;
-  padding: 0 5px;
-  border-radius: 4px;
+  padding: 0 6px;
+  border-radius: 999px;
+  border: 1px solid currentColor;
+  opacity: 0.82;
   font-style: normal;
   font-size: 9px;
-  line-height: 14px;
+  line-height: 13px;
+  box-sizing: border-box;
 }
-.lr-pool.cash { color: #2F7CF6; background: rgba(47, 124, 246, 0.1); }
-.lr-pool.grant { color: #D08A17; background: rgba(208, 138, 23, 0.12); }
+.lr-pool.cash { color: #2F7CF6; background: rgba(47, 124, 246, 0.07); }
+.lr-pool.grant { color: #D08A17; background: rgba(208, 138, 23, 0.08); }
 
 /* ---------- 快捷 ---------- */
 .quick-row {
@@ -2235,11 +2599,13 @@ export default {
   font-size: 12px;
 }
 .q-txt { font-size: 11px; color: var(--text-secondary); }
-.q-ico.blue { color: #2F7CF6; background: rgba(47, 124, 246, 0.12); }
+/* 快捷四格收进品牌色相：金（转账）/红（发红包）/金褐（提现）/深金（充值）
+   —— 以前蓝紫青各来一份，页面像调色盘；现在只有「金 = 钱」和「红 = 红包」两个语义 */
+.q-ico.blue { color: #C9922E; background: rgba(201, 146, 46, 0.14); }
 .q-ico.red { color: #E4574F; background: rgba(228, 87, 79, 0.12); }
 .q-ico.gold { color: #D08A17; background: rgba(208, 138, 23, 0.14); }
-.q-ico.purple { color: #7B5CD6; background: rgba(123, 92, 214, 0.12); }
-.q-ico.teal { color: #0E9AA7; background: rgba(14, 154, 167, 0.12); }
+.q-ico.purple { color: #A66A0E; background: rgba(166, 106, 14, 0.12); }
+.q-ico.teal { color: #B4791B; background: rgba(180, 121, 27, 0.13); }
 .q-badge {
   position: absolute;
   top: 4px;
@@ -2305,6 +2671,124 @@ export default {
   margin-left: auto;
   font-size: var(--font-size-caption);
   color: var(--text-tertiary);
+  font-variant-numeric: tabular-nums;
+}
+.filter-sum b { font-weight: 600; }
+.sum-in { color: #E4574F; }
+.sum-out { color: #2E9E5B; }
+
+/* ---------- 个性化装扮 ---------- */
+.dress-sec { margin-bottom: 18px; }
+.dress-sec-head {
+  display: flex;
+  align-items: baseline;
+  padding: 2px 2px 10px;
+}
+.dress-sec-title { font-size: 15px; font-weight: 700; color: var(--text-primary); }
+.dress-sec-sub { margin-left: 10px; font-size: 11px; color: var(--text-tertiary); }
+.dress-grid {
+  display: flex;
+  flex-wrap: wrap;
+  /* Chrome 80：不用 gap */
+}
+.dress-card {
+  width: calc(50% - 5px);
+  margin: 0 10px 10px 0;
+  padding: 10px;
+  border-radius: 14px;
+  background: var(--card-bg);
+  border: 1px solid var(--border-color);
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+}
+.dress-card:nth-child(2n) { margin-right: 0; }
+.dress-card.equipped { border-color: rgba(240, 178, 62, 0.6); }
+/* 红包封预览：小封套 + 金印（与真实红包卡同构） */
+.dress-preview {
+  position: relative;
+  height: 64px;
+  border-radius: 10px;
+  margin-bottom: 8px;
+  overflow: hidden;
+  background:
+    linear-gradient(180deg, var(--pk-c1, #E15043) 0%, var(--pk-c2, #C43A2E) 100%);
+}
+.dress-preview-seal {
+  position: absolute;
+  right: 8px;
+  bottom: -6px;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 13px;
+  font-style: normal;
+  font-weight: 700;
+  color: #6B3508;
+  background: radial-gradient(circle at 34% 28%, #FFF2C8 0%, #FFD876 42%, #F0B23E 100%);
+  box-shadow: inset 0 0 0 1px rgba(166, 106, 14, 0.4);
+}
+.dress-name { font-size: 13px; font-weight: 700; color: var(--text-primary); }
+.dress-desc {
+  margin: 2px 0 8px;
+  font-size: 10px;
+  color: var(--text-tertiary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.dress-btn {
+  height: 30px;
+  border-radius: 15px;
+  background: var(--bg-color);
+  border: 1px solid var(--border-color);
+  color: var(--text-secondary);
+  font-size: 12px;
+}
+.dress-btn:active { transform: scale(0.97); }
+.dress-btn--on {
+  background: rgba(240, 178, 62, 0.12);
+  border-color: rgba(240, 178, 62, 0.55);
+  color: #C9922E;
+  font-weight: 600;
+}
+.dress-btn--buy {
+  background: linear-gradient(165deg, #F5BE4E 0%, #E8A82B 60%, #D0961F 100%);
+  border: none;
+  color: #5C2E06;
+  font-weight: 600;
+}
+.dress-note {
+  margin-top: 4px;
+  font-size: 11px;
+  line-height: 1.7;
+  color: var(--text-tertiary);
+}
+.dress-buy { padding: 8px 0; }
+
+/* 类型筛选 chips：一排小 pill，选中只变色不换形状 —— 信息件要安静 */
+.kind-bar {
+  display: flex;
+  align-items: center;
+  margin: 8px 0 2px;
+}
+.kind-chip {
+  margin-right: 6px;
+  padding: 3px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--separator-color);
+  background: transparent;
+  color: var(--text-secondary);
+  font-size: 11px;
+}
+.kind-chip.active {
+  border-color: rgba(240, 178, 62, 0.65);
+  background: rgba(240, 178, 62, 0.1);
+  color: #C9922E;
+  font-weight: 600;
 }
 .ledger {
   border-radius: 14px;
@@ -2411,7 +2895,7 @@ export default {
   margin-left: 10px;
   padding: 0 14px;
   border-radius: 18px;
-  background: rgba(255, 255, 255, 0.06);
+  background: transparent;
   border: 1px solid var(--border-color);
   color: var(--text-primary);
   font-size: var(--font-size-footnote);
@@ -2441,7 +2925,7 @@ export default {
   align-items: center;
   padding: 6px 0;
 }
-.pkt-code-row + .pkt-code-row { border-top: 1px solid rgba(255, 255, 255, 0.05); }
+.pkt-code-row + .pkt-code-row { border-top: 1px solid var(--separator-color); }
 .pcr-code {
   flex: 0 0 auto;
   margin-right: 10px;
@@ -2513,6 +2997,18 @@ export default {
   color: #E4574F;
 }
 .pkt-face.gold { background: rgba(208, 138, 23, 0.12); color: #D08A17; }
+/* 我发出的红包：头像位就是那枚「学」字金印 —— 和聊天红包卡、拆红包页同源 */
+.pkt-face-seal {
+  border-radius: 50%;
+  font-size: 15px;
+  font-weight: 700;
+  color: #6B3508;
+  background: radial-gradient(circle at 34% 28%, #FFF2C8 0%, #FFD876 40%, #F0B23E 72%, #D0961F 100%);
+  box-shadow:
+    inset 0 0 0 1.5px rgba(166, 106, 14, 0.4),
+    inset 0 -2px 3px rgba(166, 106, 14, 0.22),
+    0 2px 5px rgba(208, 150, 31, 0.28);
+}
 .pkt-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .pkt-title { font-size: var(--font-size-subheadline); color: var(--text-primary); }
 .pkt-sub { margin-top: 2px; font-size: 11px; color: var(--text-tertiary); }
@@ -2530,6 +3026,93 @@ export default {
 .pkt-state.expired { color: var(--text-tertiary); }
 .pkt-amount { font-size: var(--font-size-subheadline); font-weight: 600; }
 .pkt-amount.in { color: #D9534F; }
+/* 我发出的红包可点开看领取记录 */
+.pkt-card.mine { cursor: pointer; }
+.pkt-card.mine:active { background: var(--bg-color); }
+.pkt-more { flex: 0 0 auto; margin-left: 6px; font-size: 11px; color: var(--text-tertiary); }
+
+/* ---------- 红包领取记录（点开我发出的） ---------- */
+.pk-detail {
+  padding: 18px 20px 28px;
+  min-height: 100%;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+}
+.pk-detail-head {
+  text-align: center;
+  padding: 10px 0 18px;
+  border-bottom: 1px solid var(--separator-color);
+}
+.pk-detail-note { font-size: 18px; font-weight: 600; color: var(--text-primary); }
+.pk-detail-sub { margin-top: 6px; font-size: var(--font-size-footnote); color: var(--text-secondary); }
+.pk-detail-total { margin-top: 4px; font-size: var(--font-size-footnote); color: #E4574F; }
+.pk-detail-list { flex: 1; padding-top: 6px; }
+.pk-detail-row {
+  display: flex;
+  align-items: center;
+  padding: 12px 2px;
+  border-bottom: 1px solid var(--separator-color);
+}
+.pk-detail-avatar {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  background: #FBE4B8;
+  color: #9A6A12;
+  font-size: 15px;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.pk-detail-name {
+  flex: 1;
+  min-width: 0;
+  margin-left: 10px;
+  font-size: var(--font-size-subheadline);
+  color: var(--text-primary);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pk-detail-name em {
+  margin-left: 6px;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 11px;
+  font-style: normal;
+}
+.pk-detail-name em:not(.pk-best) {
+  background: rgba(47, 124, 246, 0.12);
+  color: #2F7CF6;
+}
+/* 手气最佳：领完揭晓。金渐变 pill + 皇冠，最佳者头像圈换金描边 */
+.pk-best {
+  background: linear-gradient(165deg, #FFD876 0%, #F0B23E 60%, #D0961F 100%);
+  color: #6B3508;
+  font-weight: 600;
+  padding: 1px 7px;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 1px 3px rgba(208, 150, 31, 0.3);
+}
+.pk-best i { margin-right: 3px; font-size: 10px; }
+.pk-detail-row.pk-best-row .pk-detail-avatar {
+  background: radial-gradient(circle at 34% 28%, #FFF2C8 0%, #FFD876 40%, #F0B23E 75%, #D0961F 100%);
+  color: #6B3508;
+  box-shadow: inset 0 0 0 1.5px rgba(166, 106, 14, 0.4);
+}
+.pk-detail-right {
+  flex: 0 0 auto;
+  margin-left: 8px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+.pk-detail-amount { font-size: var(--font-size-subheadline); font-weight: 600; color: #E4574F; }
+.pk-detail-time { margin-top: 2px; font-size: 10px; color: var(--text-tertiary); }
+.pk-detail-empty { padding: 46px 0; text-align: center; color: var(--text-tertiary); font-size: 14px; }
+.pk-detail-foot { padding-top: 14px; text-align: center; color: var(--text-tertiary); font-size: 12px; }
 
 /* ---------- 排行 ---------- */
 .rank-head {
@@ -3005,6 +3588,15 @@ export default {
   background: rgba(7, 193, 96, 0.12);
   color: #07C160;
   font-size: 26px;
+  /* 完成的确认感：图标从 0 弹到位，比一直摆在那更有「成了」的味道 */
+  animation: result-pop 0.38s cubic-bezier(0.2, 0.9, 0.3, 1.35) both;
+}
+@keyframes result-pop {
+  from { opacity: 0; transform: scale(0.5); }
+  to { opacity: 1; transform: scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pay-result-icon { animation: none; }
 }
 .pay-result-amount {
   font-size: 34px;
@@ -3108,7 +3700,8 @@ export default {
   margin-left: auto;
   padding: 2px;
   border-radius: 9px;
-  background: rgba(255, 255, 255, 0.06);
+  /* 中性灰底：以前是 rgba(255,255,255,.06)，浅色主题下整个分段控件隐形 */
+  background: rgba(127, 127, 127, 0.14);
 }
 .scope-seg button {
   padding: 5px 14px;
@@ -3131,7 +3724,7 @@ export default {
   margin: 0 4px;
   padding: 5px 14px;
   border-radius: 14px;
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(127, 127, 127, 0.14);
   border: 1px solid transparent;
   color: var(--text-secondary);
   font-size: 12px;
@@ -3163,7 +3756,7 @@ export default {
   margin: 0 6px 6px 0;
   padding: 4px 12px;
   border-radius: 12px;
-  background: rgba(255, 255, 255, 0.06);
+  background: rgba(127, 127, 127, 0.14);
   color: var(--text-secondary);
   font-size: 12px;
 }
@@ -3286,7 +3879,7 @@ export default {
   height: 44px;
   margin: 0 5px;
   border-radius: 11px;
-  background: rgba(255, 255, 255, 0.06);
+  background: transparent;
   border: 1px solid var(--border-color);
   color: var(--text-primary);
   font-size: 14px;
@@ -3301,7 +3894,7 @@ export default {
   display: flex;
   align-items: center;
   padding: 8px 0;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.05);
+  border-bottom: 1px solid var(--separator-color);
 }
 .cr-main {
   flex: 1;
@@ -3328,11 +3921,11 @@ export default {
   align-items: center;
   width: 100%;
   padding: 10px 12px;
-  border-bottom: 1px solid rgba(255,255,255,.05);
+  border-bottom: 1px solid var(--separator-color);
   text-align: left;
 }
 .people-item:last-child { border-bottom: none; }
-.people-item:active { background: rgba(255,255,255,.05); }
+.people-item:active { background: rgba(127, 127, 127, 0.1); }
 .pi-name {
   font-size: var(--font-size-subheadline);
   color: var(--text-primary);
@@ -3364,7 +3957,7 @@ export default {
   margin-left: auto;
   padding: 4px 10px;
   border-radius: 10px;
-  background: rgba(255,255,255,.06);
+  background: rgba(127, 127, 127, 0.14);
   color: var(--text-secondary);
   font-size: 11px;
 }
@@ -3624,7 +4217,7 @@ export default {
   padding: 3px 10px;
   margin: 0 8px 8px 0;
   border-radius: 999px;
-  border: 1px solid rgba(255, 255, 255, 0.16);
+  border: 1px solid var(--border-color);
   font-size: 11px;
 }
 .my-goods-chip em { margin-left: 6px; font-style: normal; opacity: 0.55; }

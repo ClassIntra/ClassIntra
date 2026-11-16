@@ -364,6 +364,12 @@
 
     <PayPage :visible="pay.view === 'packet'" title="发红包" subtitle="塞钱进红包" @close="closePay">
       <div class="pay-form">
+        <!-- 当前红包封：买了皮肤要让人知道「我的红包长这样」，换封一键到装扮页 -->
+        <div class="pk-skin-tip" @click="goDressTab">
+          <span class="pk-skin-swatch" :style="myPacketSkinStyle"></span>
+          <span class="pk-skin-name">{{ myPacketSkinName }}</span>
+          <span class="pk-skin-change">换封<i class="fa-solid fa-chevron-right"></i></span>
+        </div>
         <div class="pay-amount pay-amount--packet">
           <span class="pay-currency">¥</span>
           <input v-model="pay.amount" type="number" inputmode="decimal" class="pay-amount-input" placeholder="0.00" />
@@ -435,8 +441,9 @@
       @close="closePay"
     >
       <PayPinPad
-        :title="pay.kind === 'packet' ? ('¥ ' + (pay.amount || '0')) : ('转给 ' + (pay.toName || pay.to || '同学'))"
-        :subtitle="pay.kind === 'packet' ? ('共 ' + (pay.count || 1) + ' 个') : ('¥ ' + (pay.amount || '0'))"
+        :title="pay.kind === 'packet' ? '塞钱进红包' : ('转给 ' + (pay.toName || pay.to || '同学'))"
+        :amount="'¥ ' + (pay.amount || '0') + ' 学元'"
+        :subtitle="pay.kind === 'packet' ? ('共 ' + (pay.count || 1) + ' 个') : '转账'"
         :error="pay.pinError"
         :disabled="pay.busy"
         :pool.sync="pay.pool"
@@ -468,29 +475,51 @@
     </PayPage>
 
     <PayPage :visible="pay.view === 'result'" :title="(pay.result && pay.result.title) || '结果'" @close="closePay">
-      <div class="pay-result">
-        <div class="pay-result-icon" :class="{ fail: pay.result && !pay.result.ok }">
-          <i :class="pay.result && pay.result.ok ? 'fa-solid fa-check' : 'fa-solid fa-xmark'"></i>
-        </div>
-        <div v-if="pay.result && pay.result.amount" class="pay-result-amount">{{ pay.result.amount }}</div>
-        <div class="pay-result-text">{{ pay.result && pay.result.text }}</div>
+      <!-- party：抢到了红包。顶部是翻开的红包封（金印盖朝天），金币从封里撒出来，
+           金额从 0 滚到面额——「拆」的余韵留在这里收尾。 -->
+      <div class="pay-result" :class="{ 'pay-result--party': pay.result && pay.result.party }">
+        <template v-if="pay.result && pay.result.party">
+          <div class="party-pack" aria-hidden="true" :style="partySkinVars">
+            <div class="party-pack-lid"></div>
+            <div class="party-pack-pocket"><span class="party-pack-seal">学</span></div>
+          </div>
+          <div class="gold-rain" aria-hidden="true">
+            <span v-for="n in 8" :key="'gc' + n" class="gold-coin" :class="'gold-coin--' + n"></span>
+          </div>
+          <div class="pay-result-amount party-amount">{{ partyAmount }}</div>
+          <div class="pay-result-text">{{ pay.result && pay.result.text }}</div>
+        </template>
+        <template v-else>
+          <div class="pay-result-icon" :class="{ fail: pay.result && !pay.result.ok }">
+            <i :class="pay.result && pay.result.ok ? 'fa-solid fa-check' : 'fa-solid fa-xmark'"></i>
+          </div>
+          <div v-if="pay.result && pay.result.amount" class="pay-result-amount">{{ pay.result.amount }}</div>
+          <div class="pay-result-text">{{ pay.result && pay.result.text }}</div>
+        </template>
         <button v-if="pay.result && pay.result.packetId" class="pay-secondary" @click="openPacketDetail(pay.result.packetId)">查看谁领了</button>
-        <button class="pay-primary" @click="closePay">完成</button>
+        <button v-if="pay.result && pay.result.again === 'transfer'" class="pay-secondary" @click="againTransferChat">再转一笔</button>
+        <button class="pay-primary party-done" :class="{ 'pay-primary--packet': !(pay.result && pay.result.party) }" @click="closePay">完成</button>
       </div>
     </PayPage>
 
     <PayPage :visible="pay.view === 'open'" title="" light @close="closePay">
-      <div class="open-pk">
-        <div class="open-pk-avatar"><i :class="pay.open && pay.open.kind === 'phrase' ? 'fa-solid fa-key' : 'fa-solid fa-envelope-open-text'"></i></div>
-        <div class="open-pk-note">{{ pay.open ? (pay.open.note || '恭喜发财') : '' }}</div>
-        <div class="open-pk-from">{{ pay.open ? ((pay.open.sender_name || '同学') + ' 的' + (pay.open.kind === 'designated' ? '专属红包' : (pay.open.kind === 'phrase' ? '口令红包' : '红包'))) : '' }}</div>
+      <!-- 学元红包：绒面纸红 + 品牌金印。封上一枚「学」字圆章，
+           按钮是同一枚印的放大——按下去，金币从印里爆出来。 -->
+      <div class="open-pk" :style="openSkinVars">
+        <div class="open-pk-aura"></div>
+        <div class="open-pk-pack" :class="{ 'open-pk-pack--phrase': pay.open && pay.open.kind === 'phrase' }">
+          <div class="pack-flap"></div>
+          <div class="pack-seal"><span>{{ packSealChar }}</span></div>
+          <div class="pack-greet">{{ pay.open ? (pay.open.note || '恭喜发财') : '' }}</div>
+          <div class="pack-from">{{ pay.open ? ((pay.open.sender_name || '同学') + ' 的' + (pay.open.kind === 'designated' ? '专属红包' : (pay.open.kind === 'phrase' ? '口令红包' : '红包'))) : '' }}</div>
+        </div>
+        <button class="open-pk-btn" :disabled="pay.busy" @click="claimOpenPacket">
+          <span class="open-pk-btn-face">{{ pay.busy ? '…' : '拆' }}</span>
+        </button>
         <div v-if="pay.open && pay.open.kind === 'phrase'" class="open-pk-phrase">
           <input v-model.trim="pay.openPhrase" maxlength="12" placeholder="输入口令" @keyup.enter="claimOpenPacket" />
         </div>
-        <div v-if="pay.open && pay.open.kind === 'phrase'" class="open-pk-phrase-tip">口令就是上面那句，原样输入</div>
-        <button class="open-pk-btn" :disabled="pay.busy" @click="claimOpenPacket">
-          {{ pay.busy ? '拆开中…' : '拆 开 红 包' }}
-        </button>
+        <div v-if="pay.open && pay.open.kind === 'phrase'" class="open-pk-phrase-tip">口令就是封上那句，原样输入</div>
       </div>
     </PayPage>
 
@@ -506,9 +535,9 @@
         <div v-if="pay.detailLoading" class="pk-detail-empty">加载中…</div>
         <div v-else-if="!pay.detail || !pay.detail.claims.length" class="pk-detail-empty">还没有人领取</div>
         <div v-else class="pk-detail-list">
-          <div v-for="c in pay.detail.claims" :key="c.user_id" class="pk-detail-row">
+          <div v-for="c in pay.detail.claims" :key="c.user_id" class="pk-detail-row" :class="{ 'pk-best-row': isBestClaim(c) }">
             <span class="pk-detail-avatar">{{ (c.name || '?').slice(0, 1) }}</span>
-            <span class="pk-detail-name">{{ c.name }}<em v-if="c.remote">外班</em></span>
+            <span class="pk-detail-name">{{ c.name }}<em v-if="c.remote">外班</em><em v-if="isBestClaim(c)" class="pk-best"><i class="fa-solid fa-crown"></i>手气最佳</em></span>
             <span class="pk-detail-amount">+{{ Number(c.amount).toFixed(2) }}</span>
           </div>
         </div>
@@ -926,6 +955,7 @@
 import ChatBubble from '@/components/ChatBubble.vue';
 import PayPage from '@/components/pay/PayPage.vue';
 import PayPinPad from '@/components/pay/PayPinPad.vue';
+import { packetSkinStyle, packetSkin } from '@/utils/packet-skins';
 // 时间戳归一化比较：created_at 有 SQLite/ISO 两种格式并存，裸 localeCompare 同日内必错序
 import { cmpTimeDesc } from '@/utils/time-compare';
 import EmojiPicker from '@/components/EmojiPicker.vue';
@@ -976,6 +1006,11 @@ export default {
       payLimit: '500',
       // null = 还没查到；false 才确定「没设过支付密码」，据此直接进设置页
       payPinSet: null,
+      // 拆红包结果页的滚动金额：从 0 滚到面额（rAF 驱动，reduced-motion 时直接落定值）
+      partyAmount: '+0.00',
+      // 我装备的红包封（'' = 经典红）。发红包表单的提示条用，
+      // 惰性拉取缓存一份——发红包是高频动作，别每次都打接口。
+      myPacketSkin: null,
       showCloudPicker: false,
       showCreateGroup: false,
       newGroupName: '',
@@ -1069,6 +1104,27 @@ export default {
     };
   },
   computed: {
+    // 我装备的红包封（发红包表单的提示条用）
+    myPacketSkinName: function () {
+      return packetSkin(this.myPacketSkin).name;
+    },
+    myPacketSkinStyle: function () {
+      return packetSkinStyle(this.myPacketSkin);
+    },
+    // 红包皮肤令牌（--pk-*）：拆红包页按「被拆的这个红包」的皮肤渲染
+    openSkinVars: function () {
+      return packetSkinStyle(this.pay.open && this.pay.open.skin);
+    },
+    // 结果页红包封：用领取接口回传的皮肤
+    partySkinVars: function () {
+      return packetSkinStyle(this.pay.result && this.pay.result.skin);
+    },
+    // 封上金印的字：普通「学」、口令「令」、专属「专」——拆之前就知道这是什么局。
+    // 必须是 computed：模板插值 {{ packSealChar }} 遇到 methods 会把函数本身渲染出来。
+    packSealChar: function () {
+      var k = this.pay.open && this.pay.open.kind;
+      return k === 'phrase' ? '令' : (k === 'designated' ? '专' : '学');
+    },
     // 消息区该显示什么：错误态优先于空态，杜绝「拉不到被渲染成没有」
     viewState: function() {
       return ChatX.emptyState({
@@ -2482,6 +2538,42 @@ export default {
       this.showPlusMenu = !this.showPlusMenu;
       if (this.showPlusMenu) this.showEmoji = false;
     },
+    // 面额滚动：700ms ease-out 从 0 滚到 target，数字落定的瞬间钱才「到手里」。
+    // reduced-motion 环境直接显示终值，不演。
+    partyCountUp: function(target) {
+      var self = this;
+      var reduced = false;
+      try { reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) {}
+      if (reduced || !(target > 0)) {
+        self.partyAmount = '+' + Number(target || 0).toFixed(2);
+        return;
+      }
+      if (self._partyRaf) { try { cancelAnimationFrame(self._partyRaf); } catch (e) {} self._partyRaf = null; }
+      var t0 = null;
+      var dur = 700;
+      var step = function(ts) {
+        if (t0 === null) t0 = ts;
+        var p = Math.min(1, (ts - t0) / dur);
+        var eased = 1 - Math.pow(1 - p, 3);
+        self.partyAmount = '+' + (target * eased).toFixed(2);
+        if (p < 1) self._partyRaf = requestAnimationFrame(step);
+        else self._partyRaf = null;
+      };
+      self._partyRaf = requestAnimationFrame(step);
+    },
+
+    // 再转一笔（聊天内）：保留收款人重开转账表单 —— 小组拼钱、还账都是连着转的
+    againTransferChat: function() {
+      var prev = this.pay;
+      var next = this.payReset();
+      next.view = 'transfer';
+      next.to = prev.to;
+      next.toName = prev.toName;
+      next.cross = !!prev.cross;
+      next.people = prev.people || [];
+      this.pay = next;
+    },
+
     payReset: function() {
       return {
         view: '', kind: 'transfer', to: '', toName: '', amount: '', count: '5', note: '', scope: 'local',
@@ -2510,9 +2602,25 @@ export default {
       if (i >= 0) arr.splice(i, 1); else arr.push(p.user_id);
       this.pay = Object.assign({}, this.pay, { targets: arr });
     },
+    // 拉我装备的红包封（缓存：拿到过一次就不再打接口）
+    loadMyPacketSkin: function() {
+      var self = this;
+      if (self.myPacketSkin !== null) return;
+      api.get('/wallet/cosmetics').then(function(res) {
+        var d = (res.data && res.data.data) || {};
+        self.myPacketSkin = String((d.equipped && d.equipped.packet_skin) || '');
+      }).catch(function() { self.myPacketSkin = ''; });
+    },
+
+    // 「换封」：到钱包装扮页去挑（皮肤是钱包侧资产，装备/购买都在那里）
+    goDressTab: function() {
+      this.$router.push('/wallet?tab=dress').catch(function() {});
+    },
+
     openMoneyForm: function(mode) {
       var self = this;
       self.loadChatPeople();
+      if (mode === 'packet') self.loadMyPacketSkin();
       var m = /(\d{6})/.exec(String(this.currentChat || ''));
       var next = self.payReset();
       next.view = mode;
@@ -2610,7 +2718,7 @@ export default {
             total: amount, count: count, note: f.note, pin: pin, scope: f.scope || 'local',
             kind: sub, targets: sub === 'designated' ? f.targets : [], pool: f.pool || 'cash'
           }
-        : { to: f.to, amount: amount, memo: f.note, pin: pin, pool: f.pool || 'cash', request_id: 'chat' + Date.now() };
+        : { to: f.to, amount: amount, memo: f.note, pin: pin, pool: f.pool || 'cash', request_id: 'chat' + Date.now(), via: 'chat' };
 
       api.post(url, payload).then(function(res) {
         var body = (res && res.data) || {};
@@ -2627,6 +2735,7 @@ export default {
             kind: d.kind || sub,
             scope: d.scope || 'local',
             code: d.code || '',
+            skin: d.skin || '',
             base: (window.location && window.location.origin) || ''
           });
         } else {
@@ -2725,6 +2834,7 @@ export default {
           scope: p.scope || 'local',
           kind: p.kind || 'normal',
           note: p.note || '',
+          skin: p.skin || '',
           sender_name: card.senderName || '同学'
         }
       });
@@ -2759,6 +2869,9 @@ export default {
         // 本班红包才有本地领取记录；跨班红包的 id 在对方班级，本地查不到。
         // 注意不能用 base 判断：发送时给本班红包也写了 base（页面 origin）。
         var localPid = ((p.scope || 'local') === 'local' && p.id) ? p.id : 0;
+        // 真的抢到了（非等待、非重复领）才给金币雨；duplicate 也别庆祝
+        var party = !pending && !d.duplicate && Number(d.amount || 0) > 0;
+        self.partyAmount = '+0.00';
         self.pay = Object.assign({}, self.pay, {
           busy: false,
           view: 'result',
@@ -2771,9 +2884,16 @@ export default {
             text: pending
               ? '红包已在分配，班级之间网络恢复后自动到账（不用重复点）'
               : (d.duplicate ? '这个红包你已经领过了' : '已存入学元余额'),
-            packetId: localPid
+            packetId: localPid,
+            party: party,
+            skin: d.skin || ''
           }
         });
+        if (party) self.partyCountUp(Number(d.amount || 0));
+        // 转账成功：给「再转一笔」的快捷（保留收款人）
+        if (!isPacket && !d.duplicate) {
+          self.pay = Object.assign({}, self.pay, { result: Object.assign({}, self.pay.result, { again: 'transfer' }) });
+        }
       }).catch(function(err) {
         self.pay = Object.assign({}, self.pay, { busy: false });
         self.$store.commit('toast/SHOW_TOAST', {
@@ -2781,6 +2901,20 @@ export default {
           type: 'error'
         });
       });
+    },
+    // 手气最佳：拼手气/口令红包领完之后，金额最大的人戴皇冠（并列都算）。
+    // 指定红包人人等额，没有「最佳」；没领完也不揭晓，跟微信一样等领完。
+    isBestClaim: function(c) {
+      var d = this.pay.detail;
+      if (!d || !d.claims || d.claims.length < 2) return false;
+      var kind = d.kind || 'normal';
+      if (kind === 'designated') return false;
+      if (Number(d.remaining_count || 0) > 0) return false;
+      var top = 0;
+      for (var i = 0; i < d.claims.length; i++) {
+        top = Math.max(top, Number(d.claims[i].amount || 0));
+      }
+      return Number(c.amount) >= top && top > 0;
     },
     openPacketDetail: function(id) {
       var self = this;
@@ -6323,6 +6457,35 @@ export default {
   margin: 0 auto;
   padding: 18px 22px 26px;
 }
+/* 当前红包封提示条：一行小字 + 一枚封色小样，「换封」去装扮页 */
+.pk-skin-tip {
+  display: flex;
+  align-items: center;
+  margin-bottom: 14px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--card-bg);
+  border: 1px solid var(--border-color);
+  cursor: pointer;
+}
+.pk-skin-tip:active { transform: scale(0.99); }
+.pk-skin-swatch {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  margin-right: 9px;
+  background: linear-gradient(180deg, var(--pk-c1, #E15043), var(--pk-c2, #C43A2E));
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+}
+.pk-skin-name { font-size: 12px; color: var(--text-secondary); }
+.pk-skin-change {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  font-size: 12px;
+  color: #C9922E;
+}
+.pk-skin-change i { margin-left: 3px; font-size: 9px; }
 .pay-amount {
   display: flex;
   align-items: flex-end;
@@ -6391,8 +6554,9 @@ export default {
   height: 44px;
   margin-bottom: 10px;
   border-radius: 12px;
-  background: #F4F5F7;
-  color: #333;
+  background: var(--card-bg);
+  border: 1px solid var(--border-color);
+  color: var(--text-primary);
   font-size: 15px;
 }
 
@@ -6407,17 +6571,17 @@ export default {
 .pk-detail-head {
   text-align: center;
   padding: 10px 0 18px;
-  border-bottom: 1px solid #F0F0F0;
+  border-bottom: 1px solid var(--separator-color);
 }
-.pk-detail-note { font-size: 18px; font-weight: 600; color: #333; }
-.pk-detail-sub { margin-top: 6px; font-size: var(--font-size-footnote); color: #888; }
+.pk-detail-note { font-size: 18px; font-weight: 600; color: var(--text-primary); }
+.pk-detail-sub { margin-top: 6px; font-size: var(--font-size-footnote); color: var(--text-secondary); }
 .pk-detail-total { margin-top: 4px; font-size: var(--font-size-footnote); color: #E4574F; }
 .pk-detail-list { flex: 1; padding-top: 6px; }
 .pk-detail-row {
   display: flex;
   align-items: center;
   padding: 12px 2px;
-  border-bottom: 1px solid #F5F5F5;
+  border-bottom: 1px solid var(--separator-color);
 }
 .pk-detail-avatar {
   width: 34px;
@@ -6437,7 +6601,7 @@ export default {
   min-width: 0;
   margin-left: 10px;
   font-size: 15px;
-  color: #333;
+  color: var(--text-primary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -6446,14 +6610,29 @@ export default {
   margin-left: 6px;
   padding: 1px 5px;
   border-radius: 4px;
-  background: #EEF3FF;
+  background: rgba(47, 124, 246, 0.12);
   color: #2F7CF6;
   font-size: 11px;
   font-style: normal;
 }
+/* 手气最佳：领完揭晓。金渐变 pill + 皇冠，最佳者的头像圈也换上金描边——
+   拆红包页那枚金印的延伸：谁是「学」字印认定的赢家，一眼可见。 */
+.pk-best {
+  background: linear-gradient(165deg, #FFD876 0%, #F0B23E 60%, #D0961F 100%) !important;
+  color: #6B3508 !important;
+  font-weight: 600;
+  padding: 1px 7px !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 1px 3px rgba(208, 150, 31, 0.3);
+}
+.pk-best i { margin-right: 3px; font-size: 10px; }
+.pk-detail-row.pk-best-row .pk-detail-avatar {
+  background: radial-gradient(circle at 34% 28%, #FFF2C8 0%, #FFD876 40%, #F0B23E 75%, #D0961F 100%);
+  color: #6B3508;
+  box-shadow: inset 0 0 0 1.5px rgba(166, 106, 14, 0.4);
+}
 .pk-detail-amount { font-size: 15px; font-weight: 600; color: #E4574F; }
-.pk-detail-empty { padding: 46px 0; text-align: center; color: #999; font-size: 14px; }
-.pk-detail-foot { padding-top: 14px; text-align: center; color: #999; font-size: 12px; }
+.pk-detail-empty { padding: 46px 0; text-align: center; color: var(--text-tertiary); font-size: 14px; }
+.pk-detail-foot { padding-top: 14px; text-align: center; color: var(--text-tertiary); font-size: 12px; }
 
 .pay-result {
   padding: 52px 26px 26px;
@@ -6488,55 +6667,369 @@ export default {
   color: var(--text-secondary);
 }
 
-/* 开红包：整屏红底，中间金色按钮 */
+/* ===== 学元红包 · 拆红包页 =====
+   一套独立的红金视觉：绒面纸红（三层渐变 + 纸噪点 + 暗角），
+   红包封是一张实体封，中央一枚「学」字金印——金印就是品牌，
+   按下方的「拆」钮是同一枚印的放大。红里只允许金和墨褐，
+   绿色（成功语义）在这里不出现。 */
 .open-pk {
+  --rg-hi: #E8564C;
+  --rg-mid: #C93A2F;
+  --rg-deep: #A2271F;
+  --gold-hi: #FFF2C8;
+  --gold: #FFD876;
+  --gold-mid: #F0B23E;
+  --gold-deep: #D0961F;
+  --gold-line: #A66A0E;
+  --ink: #7A3A0C;
+  position: relative;
   min-height: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 40px 24px;
+  padding: 44px 24px;
   box-sizing: border-box;
-  background: radial-gradient(circle at 50% 18%, #E8564C 0%, #B72F26 72%);
+  background:
+    radial-gradient(120% 90% at 50% 0%, var(--pk-c1, #E8564C) 0%, var(--pk-c2, #C93A2F) 46%, var(--pk-deep, #A2271F) 100%);
   color: #fff;
+  overflow: hidden;
 }
-.open-pk-avatar {
-  width: 84px;
-  height: 84px;
+/* 纸噪点：一层极淡的 feTurbulence，让红底有「绒面纸」的纤维感 */
+.open-pk::before {
+  content: '';
+  position: absolute;
+  top: 0; right: 0; bottom: 0; left: 0;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E");
+  opacity: 0.05;
+  pointer-events: none;
+}
+/* 暗角：四周往里收一点，光留在中央 */
+.open-pk::after {
+  content: '';
+  position: absolute;
+  top: 0; right: 0; bottom: 0; left: 0;
+  background: radial-gradient(90% 70% at 50% 42%, rgba(0, 0, 0, 0) 55%, rgba(70, 10, 6, 0.32) 100%);
+  pointer-events: none;
+}
+
+/* 红包封：实体封套。金线封口 + 中央金印 + 祝福语竖排。 */
+.open-pk-pack {
+  position: relative;
+  z-index: 1;
+  width: 216px;
+  padding: 26px 20px 34px;
+  border-radius: 14px 14px 10px 10px;
+  background: linear-gradient(168deg, var(--pk-c1, #DE4638) 0%, var(--pk-c2, #C93A2F) 58%, var(--pk-deep, #B83228) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    inset 0 -10px 24px rgba(90, 12, 8, 0.28),
+    0 18px 40px rgba(70, 8, 5, 0.38);
+  text-align: center;
+}
+/* 封口盖：上 40% 是压深一号的红，底缘一道金线 —— 传统封的翻盖缝 */
+.pack-flap {
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 42%;
+  border-radius: 14px 14px 46% 46% / 14px 14px 22% 22%;
+  background: linear-gradient(180deg, var(--pk-c1, #E4544A) 0%, var(--pk-c2, #CE3E33) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 2px 0 rgba(166, 106, 14, 0.55),
+    0 5px 10px rgba(90, 12, 8, 0.2);
+}
+/* 金印：封的灵魂。「学」字圆章，压线双环 + 顶光。 */
+.pack-seal {
+  position: relative;
+  z-index: 2;
+  width: 54px;
+  height: 54px;
+  margin: 10px auto 0;
+  border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.16);
-  border: 1px solid rgba(255, 255, 255, 0.24);
-  font-size: 34px;
-  color: #FFE7B0;
+  background: radial-gradient(circle at 34% 28%, var(--gold-hi) 0%, var(--gold) 38%, var(--gold-mid) 70%, var(--gold-deep) 100%);
+  box-shadow:
+    inset 0 0 0 2px rgba(166, 106, 14, 0.4),
+    inset 0 -3px 6px rgba(166, 106, 14, 0.3),
+    0 3px 8px rgba(90, 20, 4, 0.3);
 }
-.open-pk-note {
-  margin-top: 22px;
-  font-size: 20px;
-  font-weight: 600;
-  text-align: center;
-}
-.open-pk-from {
-  margin-top: 8px;
-  font-size: var(--font-size-footnote);
-  opacity: 0.78;
-}
-.open-pk-btn {
-  margin-top: 46px;
-  width: 132px;
-  height: 132px;
-  border-radius: 50%;
-  background: linear-gradient(160deg, #F7D07A, #D9A03A);
-  color: #7A3A0C;
-  font-size: 16px;
+.pack-seal span {
+  font-size: 24px;
   font-weight: 700;
-  letter-spacing: 1px;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.26);
+  line-height: 1;
+  color: var(--ink);
+  text-shadow: 0 1px 0 rgba(255, 240, 190, 0.6);
 }
-.open-pk-btn:active { transform: scale(0.97); }
-.open-pk-btn:disabled { opacity: 0.75; }
+.pack-greet {
+  position: relative;
+  z-index: 2;
+  margin-top: 16px;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: 2px;
+  color: var(--pk-ink, #FFEDCB);
+  text-shadow: 0 1px 2px rgba(90, 12, 8, 0.4);
+}
+.pack-from {
+  position: relative;
+  z-index: 2;
+  margin-top: 7px;
+  font-size: 12px;
+  color: var(--pk-ink, rgba(255, 237, 203, 0.72));
+  opacity: 0.75;
+  letter-spacing: 0.5px;
+}
+
+/* 「拆」钮：与金印同构的放大版，探出封底一截。
+   呼吸光环用独立伪元素画（不挤按钮自己的 box-shadow）。 */
+.open-pk-btn {
+  position: relative;
+  z-index: 3;
+  width: 104px;
+  height: 104px;
+  margin-top: -22px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 34% 28%, var(--gold-hi) 0%, var(--gold) 36%, var(--gold-mid) 68%, var(--gold-deep) 100%);
+  box-shadow:
+    inset 0 0 0 3px rgba(166, 106, 14, 0.35),
+    inset 0 3px 8px rgba(255, 255, 255, 0.5),
+    inset 0 -6px 12px rgba(166, 106, 14, 0.32),
+    0 12px 30px rgba(70, 8, 5, 0.42);
+  animation: open-pk-glow 2.6s ease-in-out infinite;
+}
+.open-pk-btn-face {
+  display: block;
+  font-size: 34px;
+  font-weight: 800;
+  color: var(--ink);
+  text-shadow: 0 1px 0 rgba(255, 240, 190, 0.7);
+  line-height: 104px;
+}
+/* 呼吸光环：一层柔光向外推，缓慢、克制 */
+@keyframes open-pk-glow {
+  0%, 100% { box-shadow:
+    inset 0 0 0 3px rgba(166, 106, 14, 0.35),
+    inset 0 3px 8px rgba(255, 255, 255, 0.5),
+    inset 0 -6px 12px rgba(166, 106, 14, 0.32),
+    0 12px 30px rgba(70, 8, 5, 0.42),
+    0 0 0 0 rgba(255, 216, 118, 0.4); }
+  55% { box-shadow:
+    inset 0 0 0 3px rgba(166, 106, 14, 0.35),
+    inset 0 3px 8px rgba(255, 255, 255, 0.5),
+    inset 0 -6px 12px rgba(166, 106, 14, 0.32),
+    0 12px 30px rgba(70, 8, 5, 0.42),
+    0 0 0 22px rgba(255, 216, 118, 0); }
+}
+.open-pk-btn:active { animation-play-state: paused; transform: scale(0.96); }
+.open-pk-btn:disabled { opacity: 0.8; animation: none; }
+
+/* ===== 学元红包 · 拆开之后（结果页 party 态） =====
+   顶部一枚翻开的红包封：盖朝天翻，露出内里的金衬里，
+   金币与金屑从封口爆出。金额用印金渐变字 + 滚动到面额。
+   只动 transform/opacity —— 平板 Chrome 80 上不掉帧。 */
+.pay-result--party {
+  position: relative;
+  overflow: hidden;
+  padding-top: 40px;
+}
+.party-pack {
+  position: relative;
+  z-index: 1;
+  width: 158px;
+  height: 118px;
+  margin: 0 auto 6px;
+  perspective: 400px;
+}
+/* 封袋：内里是金衬里——钱就是从这个口袋里出来的 */
+.party-pack-pocket {
+  position: absolute;
+  left: 6px; right: 6px; bottom: 0;
+  height: 86px;
+  border-radius: 10px 10px 14px 14px;
+  background: linear-gradient(180deg, var(--pk-c2, #DE4638) 0%, var(--pk-deep, #B83228) 100%);
+  box-shadow:
+    inset 0 6px 12px rgba(60, 8, 4, 0.42),
+    inset 0 -2px 0 rgba(255, 255, 255, 0.08),
+    0 10px 26px rgba(0, 0, 0, 0.2);
+}
+.party-pack-pocket::after {
+  content: '';
+  position: absolute;
+  left: 12px; right: 12px; top: 9px;
+  height: 26px;
+  border-radius: 7px;
+  background: linear-gradient(180deg, #FFEFC0 0%, #F0B23E 100%);
+  box-shadow: inset 0 -2px 4px rgba(166, 106, 14, 0.35);
+}
+/* 盖：向后上方翘起（不是完全翻过去）——像刚被拆开的瞬间，
+   封口金线朝天，金衬里从盖下露出来。金印留在封袋正面。 */
+.party-pack-lid {
+  position: absolute;
+  left: 0; right: 0; top: 0;
+  height: 70px;
+  transform-origin: 50% 100%;
+  border-radius: 12px 12px 6px 6px;
+  background: linear-gradient(180deg, var(--pk-c1, #E4544A) 0%, var(--pk-c2, #CE3E33) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 6px 14px rgba(90, 12, 8, 0.34);
+  animation: pack-lid-open 0.7s cubic-bezier(0.2, 0.9, 0.3, 1.1) 0.1s both;
+}
+.party-pack-lid::before {
+  content: '';
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  height: 3px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, rgba(166, 106, 14, 0.2), rgba(255, 216, 118, 0.85), rgba(166, 106, 14, 0.2));
+}
+@keyframes pack-lid-open {
+  from { transform: rotateX(14deg); opacity: 0.9; }
+  to { transform: rotateX(-52deg); }
+}
+/* 金印：印在封袋正面下半 —— 「学」字印认了这笔账 */
+.party-pack-seal {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  width: 42px;
+  height: 42px;
+  margin-left: -21px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 34% 28%, #FFF2C8 0%, #FFD876 38%, #F0B23E 70%, #D0961F 100%);
+  box-shadow:
+    inset 0 0 0 2px rgba(166, 106, 14, 0.4),
+    inset 0 -3px 6px rgba(166, 106, 14, 0.28),
+    0 3px 8px rgba(60, 8, 4, 0.36);
+  font-size: 19px;
+  font-weight: 700;
+  color: #7A3A0C;
+  text-shadow: 0 1px 0 rgba(255, 240, 190, 0.6);
+  z-index: 2;
+}
+
+/* 金币雨：铸币质感（高光弧 + 外圈压线 + 内环 + 「学」字铸文），
+   从封口袋口爆出、抛物线散落，落点用逐枚变量错开。 */
+.gold-rain {
+  position: absolute;
+  top: 74px;
+  left: 50%;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+.gold-coin {
+  position: absolute;
+  left: -9px;
+  top: -9px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 32% 28%, #FFF6D8 0%, #FFD876 40%, #F0B23E 72%, #D0961F 100%);
+  box-shadow:
+    inset 0 0 0 2px rgba(166, 106, 14, 0.42),
+    inset 0 -3px 5px rgba(166, 106, 14, 0.28),
+    0 2px 5px rgba(0, 0, 0, 0.16);
+  opacity: 0;
+  animation: gold-burst 1.5s cubic-bezier(0.22, 0.68, 0.55, 1) forwards;
+}
+.gold-coin::before {
+  content: '';
+  position: absolute;
+  top: 3px; left: 3px; right: 3px; bottom: 3px;
+  border-radius: 50%;
+  border: 1px solid rgba(166, 106, 14, 0.4);
+  box-sizing: border-box;
+}
+/* 铸文：币面上的小「学」字 —— 学元的钱，一眼认得出 */
+.gold-coin::after {
+  content: '学';
+  position: absolute;
+  top: 0; left: 0; right: 0; bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 8px;
+  font-weight: 700;
+  color: rgba(146, 92, 8, 0.62);
+}
+@keyframes gold-burst {
+  0% { opacity: 0; transform: translate3d(0, 10px, 0) rotateY(0deg) scale(0.4); }
+  12% { opacity: 1; transform: translate3d(calc(var(--gx, 0px) * 0.35), -46px, 0) rotateY(160deg) scale(1); }
+  30% { opacity: 1; }
+  100% { opacity: 0; transform: translate3d(var(--gx, 0px), var(--gy, 150px), 0) rotateY(540deg) scale(1); }
+}
+/* 逐枚编排：8 枚小币、稀疏落点、稍慢的节奏 —— 少而轻，撒一把就够，
+   堆满屏是给廉价感开门。6 枚飘落淡出 + 2 枚落定。 */
+.gold-coin--1  { --gx: -92px;  --gy: 140px; width: 15px; height: 15px; animation-delay: 0.08s; animation-duration: 1.45s; }
+.gold-coin--2  { --gx: -44px;  --gy: 190px; width: 17px; height: 17px; animation-delay: 0.2s;  animation-duration: 1.5s; }
+.gold-coin--3  { --gx: 4px;    --gy: 150px; width: 14px; height: 14px; animation-delay: 0.02s; animation-duration: 1.4s; }
+.gold-coin--4  { --gx: 52px;   --gy: 200px; width: 18px; height: 18px; animation-delay: 0.3s;  animation-duration: 1.55s; }
+.gold-coin--5  { --gx: 104px;  --gy: 148px; width: 14px; height: 14px; animation-delay: 0.14s; animation-duration: 1.42s; }
+.gold-coin--6  { --gx: 148px;  --gy: 208px; width: 16px; height: 16px; animation-delay: 0.42s; animation-duration: 1.5s; }
+/* 落定组：两枚不淡出，散在封袋左右——钱是真的落在这里了（reduced-motion 也留这两枚） */
+.gold-coin--7  { --gx: -76px;  --gy: 92px;  width: 18px; height: 18px; animation: gold-land 0.8s cubic-bezier(0.2, 0.9, 0.35, 1.15) 0.55s both; }
+.gold-coin--8  { --gx: 88px;   --gy: 104px; width: 15px; height: 15px; animation: gold-land 0.8s cubic-bezier(0.2, 0.9, 0.35, 1.15) 0.7s both; }
+@keyframes gold-land {
+  0% { opacity: 0; transform: translate3d(0, -18px, 0) rotateY(80deg) scale(0.6); }
+  60% { opacity: 1; transform: translate3d(var(--gx, 0px), calc(var(--gy, 90px) + 6px), 0) rotateY(-18deg) scale(1.06); }
+  100% { opacity: 1; transform: translate3d(var(--gx, 0px), var(--gy, 90px), 0) rotateY(-30deg) rotateZ(-8deg) scale(1) scaleY(0.94); }
+}
+
+/* 金额：印金渐变字，随滚动从 0 涨到面额（JS 驱动 partyAmount） */
+.pay-result--party .party-amount {
+  font-size: 48px;
+  font-weight: 700;
+  letter-spacing: -0.5px;
+  font-variant-numeric: tabular-nums;
+  background: linear-gradient(180deg, #FFDF94 0%, #F0B23E 58%, #C9922E 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 3px 6px rgba(166, 106, 14, 0.28));
+  animation: party-amount-pop 0.55s cubic-bezier(0.2, 0.9, 0.3, 1.35) both;
+  animation-delay: 0.12s;
+}
+.pay-result--party .pay-result-text {
+  color: var(--text-secondary);
+  animation: party-fade 0.5s ease-out both;
+  animation-delay: 0.32s;
+}
+/* 完成钮：红包语境里用印金收尾，绿色（成功语义）不进这条线 */
+.pay-primary.party-done {
+  background: linear-gradient(165deg, #FFD876 0%, #F0B23E 55%, #D0961F 100%);
+  color: #6B3508;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 6px 16px rgba(208, 150, 31, 0.32);
+}
+.pay-primary.party-done:active { transform: scale(0.985); }
+@keyframes party-amount-pop {
+  from { opacity: 0; transform: translateY(16px) scale(0.85); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes party-fade {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+/* 系统开了「减弱动态效果」就全部静止：仪式感不该打扰任何人。
+   但落定的三枚金币保留静态散落 —— 不动效，也得让人看见「拆出了钱」。 */
+@media (prefers-reduced-motion: reduce) {
+  .open-pk-btn { animation: none; }
+  .party-pack-lid { animation: none; transform: rotateX(-52deg); }
+  .gold-coin { animation-duration: 0.01s; animation-delay: 0s; opacity: 0; }
+  .gold-coin--7, .gold-coin--8 {
+    animation: none; opacity: 1;
+    transform: translate3d(var(--gx, 0px), var(--gy, 90px), 0) rotateY(-30deg) rotateZ(-8deg) scale(1) scaleY(0.94);
+  }
+  .pay-result--party .party-amount,
+  .pay-result--party .pay-result-text { animation: none; }
+}
 
 /* 跨班 / 本班 切换（红包表单） */
 .scope-seg {
@@ -6544,7 +7037,8 @@ export default {
   margin-left: auto;
   padding: 2px;
   border-radius: 9px;
-  background: rgba(255, 255, 255, 0.06);
+  /* 中性灰底：以前是 rgba(255,255,255,.06)，浅色主题下整个分段控件隐形 */
+  background: rgba(127, 127, 127, 0.14);
 }
 .scope-seg button {
   padding: 5px 14px;
@@ -6571,7 +7065,7 @@ export default {
   align-items: center;
   width: 100%;
   padding: 10px 12px;
-  border-bottom: 1px solid rgba(255,255,255,.05);
+  border-bottom: 1px solid var(--separator-color);
   text-align: left;
 }
 .people-item:last-child { border-bottom: none; }
@@ -6592,7 +7086,7 @@ export default {
   margin-left: auto;
   padding: 4px 10px;
   border-radius: 10px;
-  background: rgba(255,255,255,.06);
+  background: rgba(127, 127, 127, 0.14);
   color: var(--text-secondary);
   font-size: 11px;
 }
@@ -6618,20 +7112,24 @@ export default {
 .pin-mode-link { width: 100%; margin-top: 12px; font-size: var(--font-size-caption); color: var(--primary-color); }
 
 /* 口令红包：拆开页加输入框 */
-.open-pk-phrase { margin-top: 26px; width: 232px; }
+/* 口令红包：输入框也是红金语言里的东西——金线描边，不用白玻璃 */
+.open-pk-phrase { margin-top: 24px; width: 236px; }
 .open-pk-phrase input {
   width: 100%;
-  height: 42px;
-  border-radius: 10px;
-  border: 1px solid rgba(255,255,255,.35);
-  background: rgba(255,255,255,.12);
-  color: #fff;
+  height: 44px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 216, 118, 0.5);
+  background: rgba(90, 12, 8, 0.22);
+  color: #FFEDCB;
   text-align: center;
   font-size: 16px;
+  letter-spacing: 1px;
   outline: none;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.18);
 }
-.open-pk-phrase input::placeholder { color: rgba(255,255,255,.7); }
-.open-pk-phrase-tip { margin-top: 8px; font-size: 11px; color: rgba(255,255,255,.8); }
+.open-pk-phrase input:focus { border-color: #FFD876; background: rgba(90, 12, 8, 0.3); }
+.open-pk-phrase input::placeholder { color: rgba(255, 237, 203, 0.55); }
+.open-pk-phrase-tip { margin-top: 8px; font-size: 11px; color: rgba(255, 237, 203, 0.65); }
 
 /* ===== 聊天体验 v2：可见的等待 / 错误出口 / 平板换行 ===== */
 /* 不使用 flex gap：基线 Chrome 80 不支持，间距一律用 margin。 */

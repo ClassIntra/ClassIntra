@@ -44,6 +44,8 @@ var ledger = require('../ledger/ledger');
 var loan = require('../ledger/loan');
 var constants = require('../utils/constants');
 var payGuard = require('../services/pay-guard');
+var walletNotify = require('../services/wallet-notify');
+var cosmetic = require('../services/cosmetic');
 
 var DAILY_CENT = xy.LIMITS.DAILY_CENT;
 var DAILY_BONUS_CENT = xy.LIMITS.DAILY_BONUS_CENT;
@@ -164,6 +166,15 @@ router.post('/cross/packet/probe', function (req, res) {
 router.post('/cross/packet/claim', function (req, res) {
   try {
     var r = packetCross.receiveClaim(req.body || {});
+    // 外班同学领了本班红包：发送方在本班，这里就是唯一能通知到 TA 的地方。
+    // 领取人是外班镜像账户，名字尽力解析，解析不到就显示「外班同学」。
+    if (r.code === 200 && r.data && !r.data.duplicate) {
+      var claimer = String((req.body || {}).claimer || '');
+      walletNotify.packetClaimed(r.data.sender, {
+        id: r.data.packet_id, note: r.data.note
+      }, r.data.amount_cent, claimer,
+        walletNotify.userNameOf(claimer) !== claimer ? walletNotify.userNameOf(claimer) : '外班同学');
+    }
     res.status(r.code === 200 ? 200 : r.code).json({ code: r.code, message: r.message, data: r.data });
   } catch (e) {
     res.status(500).json({ code: 500, message: '跨班领取失败：' + e.message });
@@ -532,6 +543,7 @@ router.get('/ledger', function (req, res) {
     var limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 100);
     var beforeId = parseInt(req.query.beforeId, 10) || 0;
     var dir = String(req.query.direction || '');
+    var kind = String(req.query.kind || '');
 
     // 流水统一走 service 层：它已经把新账本的 (account, asset, direction)
     // 翻译回旧的 delta/pool 形状，这里不再自己拼 SQL —— 双份口径迟早会分叉。
@@ -542,6 +554,18 @@ router.get('/ledger', function (req, res) {
       list = list.filter(function (r) { return r.delta_cent > 0; });
     } else if (dir === 'out') {
       list = list.filter(function (r) { return r.delta_cent < 0; });
+    }
+
+    // 类型筛选（学生找「我的红包流水」是高频动作）：红包的领取/发出在账本里
+    // 都记为 transfer + memo 以「红包 · 」开头，按这个口径单独归组。
+    if (kind === 'redpacket') {
+      list = list.filter(function (r) { return (r.memo || '').indexOf('红包') === 0; });
+    } else if (kind === 'transfer') {
+      list = list.filter(function (r) {
+        return r.kind === 'transfer' && (r.memo || '').indexOf('红包') !== 0;
+      });
+    } else if (kind === 'daily') {
+      list = list.filter(function (r) { return r.kind === 'daily' || r.kind === 'welcome'; });
     }
 
     res.json({
@@ -758,6 +782,11 @@ router.post('/transfer', function (req, res) {
       else if (sg > 0) splitNote = '（赠送学元）';
     }
 
+    // 到账通知：聊天里发的转账已经有一张卡片消息，via=chat 时前端不重复弹提示
+    if (!r || !r.duplicate) {
+      walletNotify.transferReceived(to, uid, amountCent, memo, body.via);
+    }
+
     res.json({
       code: 200,
       message: (r && r.duplicate ? '这笔转账已经处理过了' : '转账成功') + splitNote,
@@ -835,6 +864,43 @@ router.post('/packet', function (req, res) {
   }
 });
 
+// ---------------- 个性化装扮（红包皮肤 / 主页皮肤） ----------------
+// GET  /cosmetics          目录 + 我的持有 + 我的装备（装扮页一次拉全）
+// POST /cosmetics/buy     购买（支付密码 → 账本 user→seller('cosmetic')）
+// POST /cosmetics/equip    装备 / 卸下（code 空 = 恢复默认）
+router.get('/cosmetics', function (req, res) {
+  try {
+    res.json({ code: 200, message: 'ok', data: cosmetic.catalog(req.user.user_id) });
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+router.post('/cosmetics/buy', function (req, res) {
+  try {
+    var b = req.body || {};
+    var r = cosmetic.buy(req.user.user_id, String(b.kind || ''), String(b.code || ''), b.pin);
+    res.json({
+      code: 200,
+      message: '已入手「' + (r.price_cent > 0 ? '付费' : '免费') + '」装扮',
+      data: r,
+      account: xy.viewAccount(String(req.user.user_id))
+    });
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+router.post('/cosmetics/equip', function (req, res) {
+  try {
+    var b = req.body || {};
+    var r = cosmetic.equip(req.user.user_id, String(b.kind || ''), String(b.code || ''));
+    res.json({ code: 200, message: r.equipped ? '装扮已上身' : '已恢复默认', data: r });
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
 // 凭 红包码 / 口令 / pid 领取（本班 / 外班都走这里）
 router.post('/packet/claim-code', function (req, res) {
   var uid = String(req.user.user_id);
@@ -900,6 +966,12 @@ router.post('/packet/:id/claim', function (req, res) {
     var id = parseInt(req.params.id, 10);
     if (!(id > 0)) throw new Error('红包不存在');
     var r = yuanbao.claim(id, uid, 'wallet', { phrase: (req.body || {}).phrase });
+    // 发红包的人有权利知道钱被谁领走了（跨班领取在 /cross/packet/claim 里通知）
+    if (!r.duplicate) {
+      walletNotify.packetClaimed(r.sender, {
+        id: id, note: r.note, remaining_count: r.remaining_count
+      }, r.amount_cent, uid);
+    }
     res.json({
       code: 200,
       message: r.duplicate ? '你已经领过这个红包' : ('抢到 ' + r.amount.toFixed(2) + ' 学元'),

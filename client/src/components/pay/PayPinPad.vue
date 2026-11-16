@@ -3,6 +3,11 @@
     <div class="pin-head">
       <div class="pin-title">{{ title }}</div>
       <div v-if="subtitle" class="pin-sub">{{ subtitle }}</div>
+      <!-- 大金额确认行：付钱前最后看一眼的数字，值得一个大的。
+           数字与单位分离排版，纯色不加渐变 —— 字排印本身就是设计。 -->
+      <div v-if="amountParts" class="pin-amount">
+        {{ amountParts.num }}<span class="pin-amount-unit">{{ amountParts.unit }}</span>
+      </div>
       <div class="pin-dots">
         <span v-for="i in 6" :key="i" class="pin-dot" :class="{ filled: pin.length >= i }"></span>
       </div>
@@ -60,7 +65,9 @@ export default {
     canCancel: { type: Boolean, default: true },
     // 资产池（可选）：showPool 为 true 时显示二选区（默认充值学元），选中经 update:pool 回传
     pool: { type: String, default: 'cash' },
-    showPool: { type: Boolean, default: false }
+    showPool: { type: Boolean, default: false },
+    // 大金额确认行（可选）：「转给 XX」下面那行大的——付钱前最后看一眼的数字
+    amount: { type: String, default: '' }
   },
   data: function () {
     return {
@@ -76,6 +83,12 @@ export default {
     };
   },
   computed: {
+    // 「1.5 学元」拆成数字与单位：数字 40px，单位小一号灰阶 —— 分离比糊在一起高级
+    amountParts: function () {
+      if (!this.amount) return null;
+      var m = /^(.+?)\s*学元$/.exec(this.amount);
+      return m ? { num: m[1], unit: '学元' } : { num: this.amount, unit: '' };
+    },
     poolNote: function () {
       if (this.poolValue === 'grant') return '只动赠送学元——领到/收到的人拿到的也是赠送学元（不可提现）';
       return '只动充值学元——对方拿到的是可提现的真金';
@@ -138,6 +151,24 @@ export default {
   font-size: var(--font-size-footnote);
   color: var(--text-secondary);
 }
+/* 大金额：纯色大字 + 单位缩小灰阶。渐变字是廉价感的重灾区，
+   这里靠字重和字号站立 —— 付钱那一刻的视觉锚点不需要镀金 */
+.pin-amount {
+  margin-top: 10px;
+  font-size: 40px;
+  font-weight: 700;
+  line-height: 1.15;
+  letter-spacing: -0.5px;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+.pin-amount-unit {
+  margin-left: 7px;
+  font-size: 14px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--text-tertiary);
+}
 .pin-dots {
   display: flex;
   justify-content: center;
@@ -151,6 +182,12 @@ export default {
   background: var(--card-bg);
   border: 1px solid var(--border-color);
   position: relative;
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+/* 正在填的格子亮起金描边——键盘在跟着输入走 */
+.pin-dot.filled {
+  border-color: rgba(240, 178, 62, 0.55);
+  box-shadow: 0 1px 4px rgba(208, 150, 31, 0.18);
 }
 .pin-dot.filled::after {
   content: '';
@@ -161,7 +198,19 @@ export default {
   height: 10px;
   margin: -5px 0 0 -5px;
   border-radius: 50%;
-  background: var(--text-primary);
+  /* 金印同源的金点：这枚密码是学元的，不是随便哪个系统的 */
+  background: radial-gradient(circle at 34% 28%, #FFF2C8 0%, #FFD876 40%, #F0B23E 100%);
+  box-shadow: inset 0 0 0 1px rgba(166, 106, 14, 0.45);
+  /* 每敲一位弹一下：确认感来自反馈，不只是格子被填上 */
+  animation: pin-pop 0.16s ease-out;
+}
+@keyframes pin-pop {
+  0% { transform: scale(0); }
+  65% { transform: scale(1.3); }
+  100% { transform: scale(1); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .pin-dot.filled::after { animation: none; }
 }
 .pin-msg {
   min-height: 18px;
@@ -195,8 +244,9 @@ export default {
 }
 .pool-opt b { display: block; font-size: var(--font-size-caption); font-weight: 500; color: var(--text-primary); }
 .pool-opt em { display: block; margin-top: 2px; font-style: normal; font-size: 10px; color: var(--text-tertiary); }
-.pool-opt.active { border-color: var(--primary-color, #E0A020); background: rgba(224, 160, 32, 0.12); }
-.pool-opt.active b { color: var(--primary-color, #E0A020); }
+/* 选中态用印金：这是「选哪种钱」的瞬间，跟主题色（蓝）划清界限 */
+.pool-opt.active { border-color: rgba(240, 178, 62, 0.6); background: rgba(240, 178, 62, 0.1); }
+.pool-opt.active b { color: #C9922E; }
 .pool-note {
   margin-top: 8px;
   font-size: 10px;
@@ -221,8 +271,10 @@ export default {
   color: var(--text-primary);
   font-size: 22px;
   font-weight: 500;
+  box-shadow: 0 1px 0 rgba(0, 0, 0, 0.05), inset 0 -1px 0 rgba(0, 0, 0, 0.03);
+  transition: transform 0.08s ease;
 }
-.pin-key:active { background: rgba(127, 127, 127, 0.16); }
+.pin-key:active { background: rgba(240, 178, 62, 0.14); transform: scale(0.96); }
 .pin-key--fn { font-size: 18px; }
 .pin-key--blank { background: transparent; }
 .pin-key:disabled { opacity: 0.35; }

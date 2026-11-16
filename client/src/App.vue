@@ -10,10 +10,11 @@
       </ErrorBoundary>
     </transition>
     <transition name="toast-fade">
-      <div v-if="toast.show" class="global-toast" :class="toast.type" role="status" aria-live="polite">
+      <div v-if="toast.show" class="global-toast" :class="[toast.type, { 'global-toast--link': !!toast.link }]" role="status" aria-live="polite" @click="goToastLink">
         <i :class="toastIconClass" class="toast-icon" aria-hidden="true"></i>
         <span class="toast-text">{{ toast.message }}</span>
-        <button type="button" class="toast-close" aria-label="关闭提示" @click.stop="$store.commit('toast/HIDE_TOAST')">
+        <span v-if="toast.link" class="toast-link">{{ toast.link.label || '查看' }}<i class="fa-solid fa-chevron-right" aria-hidden="true"></i></span>
+        <button v-else type="button" class="toast-close" aria-label="关闭提示" @click.stop="$store.commit('toast/HIDE_TOAST')">
           <i class="fa-solid fa-xmark" aria-hidden="true"></i>
         </button>
       </div>
@@ -139,6 +140,13 @@ export default {
     }
   },
   methods: {
+    // 带 link 的 toast：整条可点，跳到 link.route —— 通知的最后一公里
+    goToastLink: function() {
+      var link = this.toast && this.toast.link;
+      if (!link || !link.route) return;
+      this.$store.commit('toast/HIDE_TOAST');
+      this.$router.push(link.route).catch(function() {});
+    },
     // 悬浮层门禁：未登录 / 登录页 / 注册页 / 封禁页 / 账号被封 → 隐藏
     // 同时算出当前路由归属的全屏应用，让常驻悬浮层（桌宠）让位
     syncOverlayGate: function(route) {
@@ -540,6 +548,48 @@ export default {
     };
     wsManager.on('_message', self._banWsHandler);
 
+    // 学元到账通知（2026-11-15）：转账到账 / 红包被领 / 红包过期退回。
+    // 服务端 wallet-notify 经实时总线推 xy.* 事件，这里全局弹 toast ——
+    // 以前钱到了只躺在流水里，收钱的人要主动打开钱包才知道。
+    // 聊天里发的转账带 via=chat（聊天里已有一张转账卡片），这里不再重复打扰。
+    self._xyNotifyUnsubs = [
+      wsManager.subscribe('xy.received', function (p) {
+        if (!p || p.via === 'chat') return;
+        self.$store.commit('toast/SHOW_TOAST', {
+          message: (p.from_name || '同学') + ' 转给你 ' + Number(p.amount || 0).toFixed(2) + ' 学元' + (p.note ? ' · ' + p.note : ''),
+          type: 'success',
+          duration: 4500,
+          link: { route: '/wallet', label: '去钱包' }
+        });
+      }),
+      wsManager.subscribe('xy.packet.claimed', function (p) {
+        if (!p) return;
+        // 全班抢同一个红包时会连珠炮式到达：12 秒内只弹第一条，避免刷屏。
+        // 例外：领完的那一刻（remaining_count=0）必弹 —— 这是发送者最关心的终点。
+        var done = Number(p.remaining_count || 0) === 0;
+        var now = Date.now();
+        if (!done && self._xyClaimToastAt && now - self._xyClaimToastAt < 12000) return;
+        self._xyClaimToastAt = now;
+        self.$store.commit('toast/SHOW_TOAST', {
+          message: done
+            ? ((p.note ? '「' + p.note + '」' : '你的红包') + '已被领完，最后一份 ' + Number(p.amount || 0).toFixed(2) + ' 学元进了 ' + (p.claimer_name || '同学') + ' 口袋')
+            : ((p.claimer_name || '同学') + ' 领了你的红包 ' + Number(p.amount || 0).toFixed(2) + ' 学元'),
+          type: done ? 'success' : 'info',
+          duration: 4500,
+          link: { route: '/wallet?tab=packets&packet=' + (p.packet_id || ''), label: '看记录' }
+        });
+      }),
+      wsManager.subscribe('xy.packet.refund', function (p) {
+        if (!p) return;
+        self.$store.commit('toast/SHOW_TOAST', {
+          message: (p.note ? '红包「' + p.note + '」' : '你的红包') + '没人领完，剩余 ' + Number(p.amount || 0).toFixed(2) + ' 学元已退回',
+          type: 'info',
+          duration: 5000,
+          link: { route: '/wallet?tab=packets', label: '看记录' }
+        });
+      })
+    ];
+
     self._updateUnsubscribe = updateChecker.onUpdateAvailable(function(event, info) {
       if (event === 'force_update') {
         self.$modal.alert({
@@ -759,6 +809,10 @@ export default {
     if (this._banWsHandler) {
       wsManager.off('_message', this._banWsHandler);
     }
+    if (this._xyNotifyUnsubs) {
+      for (var i = 0; i < this._xyNotifyUnsubs.length; i++) this._xyNotifyUnsubs[i]();
+      this._xyNotifyUnsubs = null;
+    }
     if (this._onWsClose) {
       wsManager.off('_wsClose', this._onWsClose);
     }
@@ -917,6 +971,26 @@ export default {
 .global-toast.success {
   background: rgba(var(--success-rgb), 0.95);
   color: #fff;
+}
+/* 带 link 的 toast：整条可点，右侧「查看 ›」是可点性的视觉暗示 */
+.global-toast--link {
+  cursor: pointer;
+}
+.global-toast--link:active { transform: translateX(-50%) scale(0.98); }
+.toast-link {
+  display: flex;
+  align-items: center;
+  margin-left: 2px;
+  padding-left: 10px;
+  border-left: 1px solid rgba(255, 255, 255, 0.35);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.toast-link i {
+  margin-left: 5px;
+  font-size: 10px;
+  opacity: 0.85;
 }
 .global-toast.error {
   background: rgba(var(--danger-rgb), 0.95);
