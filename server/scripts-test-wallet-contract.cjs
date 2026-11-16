@@ -215,6 +215,72 @@ async function main() {
     db.prepare("SELECT COUNT(*) c FROM xy_ledger_cashbook WHERE type='cross_in'").get().c, 1);
   healthy('补账后 I1–I9 全绿');
 
+  console.log('\n=== 3.5 本班红包被外班领取（聊天卡片跨班） ===');
+  // 聊天消息在班级之间同步，混班群/跨班私聊里会出现「本班」红包卡片。
+  // 旧实现按 scope 硬拒，外班同学点开只会看到「这个红包不支持跨班领取」。
+  var cashS0 = cash(S);
+  var grantS0 = grant(S);
+  var localPkt = yuanbao.create(S, xy.toCent(1), 1, '本班卡片跨班领', 'wallet', {});
+  var pidPayload = {
+    ts: Date.now(), kind: 'claim', ref: 'ci:claim:local-1',
+    code: 'pid:' + localPkt.id, claimer: B, from_server: 'ci-b', from_base: PEER_BASE, phrase: ''
+  };
+  pidPayload.sig = packetCross.sign(pidPayload);
+  var pidResp = packetCross.receiveClaim(pidPayload);
+  eq('外班凭卡片 pid 领本班红包成功', pidResp.code, 200);
+  var pd = pidResp.data || {};
+  eq('本班红包也回传资产拆分', pd.cash_cent + pd.grant_cent, pd.amount_cent);
+  eq('发送方 CASH 减少', cash(S) - cashS0, -pd.cash_cent);
+  eq('发送方 GRANT 减少', grant(S) - grantS0, -pd.grant_cent);
+  var remoteClaim = db.prepare('SELECT remote FROM xy_packet_claim WHERE packet_id = ? AND user_id = ?')
+    .get(localPkt.id, B);
+  eq('领取记录标记为外班', remoteClaim && remoteClaim.remote, 1);
+  healthy('本班红包跨班领取后 I1–I9 全绿');
+
+  console.log('\n=== 3.6 卡片 base 不可达 / 本班别名 ===');
+  var contractStub = crossPay.postJson;
+  var previewOfCross = previewPacket;
+  // 3.6a 卡片 base 打不通 → 回退到 xy_peer 登记表
+  var refusedRequests = [];
+  crossPay.postJson = function (base, urlPath, body) {
+    refusedRequests.push({ base: base, path: urlPath });
+    if (/\/probe$/.test(String(urlPath))) {
+      if (base === 'http://127.0.0.1:1') return Promise.reject(new Error('connect ECONNREFUSED'));
+      return Promise.resolve({ status: 200, body: { code: 200, message: 'ok', data: { server_id: 'ci-b', packet: previewOfCross } } });
+    }
+    return Promise.resolve({ status: 200, body: claimResponse });
+  };
+  var owner = await packetCross.resolveOwner(String(xPkt.code).toUpperCase(), 'http://127.0.0.1:1');
+  ok('base 不可达时回退登记表找到对端', owner && owner.base_url === PEER_BASE, owner);
+  eq('先问卡片地址，再问登记表', refusedRequests[0] && refusedRequests[0].base, 'http://127.0.0.1:1');
+  ok('回退请求确实打到登记地址',
+    refusedRequests.some(function (r) { return r.base === PEER_BASE; }), refusedRequests);
+  var badHits = refusedRequests.filter(function (r) { return r.base === 'http://127.0.0.1:1'; }).length;
+  var owner2 = await packetCross.resolveOwner(String(xPkt.code).toUpperCase(), 'http://127.0.0.1:1');
+  ok('第二次同源卡片直接用记住的对端地址',
+    owner2 && owner2.base_url === PEER_BASE &&
+    refusedRequests.filter(function (r) { return r.base === 'http://127.0.0.1:1'; }).length === badHits,
+    { owner2: owner2, badHits: refusedRequests.filter(function (r) { return r.base === 'http://127.0.0.1:1'; }).length });
+  // 3.6b 卡片 base 是本班别名 → 必须按本班领取，不能自我跨班写假 cross_in
+  var selfPkt = yuanbao.create(S, xy.toCent(1), 1, '本班别名', 'wallet', {});
+  var crossIn0 = db.prepare("SELECT COUNT(*) c FROM xy_ledger_cashbook WHERE type='cross_in'").get().c;
+  var claimCalls = [];
+  crossPay.postJson = function (base, urlPath, body) {
+    if (/\/claim$/.test(String(urlPath))) { claimCalls.push({ base: base, body: body }); }
+    return Promise.resolve({
+      status: 200,
+      body: { code: 200, message: 'ok', data: { server_id: 'ci-a', packet: yuanbao.preview(db.prepare('SELECT * FROM xy_packet WHERE id = ?').get(selfPkt.id), B) } }
+    });
+  };
+  var selfOut = await packetCross.claimRemote({ userId: B, packetId: selfPkt.id, baseHint: 'http://10.255.255.1:9001' });
+  eq('本班别名走本班领取', selfOut.local, true);
+  eq('本班别名领取金额正确', selfOut.amount_cent, xy.toCent(1));
+  eq('没有发出跨班 claim 请求', claimCalls.length, 0);
+  eq('没有写假的 cross_in 真金台账',
+    db.prepare("SELECT COUNT(*) c FROM xy_ledger_cashbook WHERE type='cross_in'").get().c, crossIn0);
+  healthy('本班别名领取后 I1–I9 全绿');
+  crossPay.postJson = contractStub;
+
   console.log('\n=== 4. 跨班转账：CASH 入账同步负债 ===');
   var payPayload = {
     ts: Date.now(), ref: 'ci:crosspay:1', from: S, from_name: '外班',
