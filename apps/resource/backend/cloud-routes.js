@@ -7,6 +7,7 @@ var multer = require('multer');
 var auth = require('../../../server/src/middleware/auth');
 var db = require('../../../server/src/utils/db');
 var transcoder = require('../../../server/src/services/stream-transcoder');
+var videoFaststart = require('../../../server/src/services/video-faststart');
 var botTransfer = require('./bot-transfer');
 var http = require('http');
 var config = require('../../../server/src/config');
@@ -1174,11 +1175,15 @@ function serveCloudFile(req, res, file, fileHash) {
   // 图片实时缩放（?w= 参数，sharp 可用时生效；下载模式跳过缩放直接发原图）
   var targetWidth = parseInt(req.query.w, 10);
   if (targetWidth > 0 && req.query.download !== '1' && sharp && file.mime_type && file.mime_type.indexOf('image/') === 0) {
-    var cacheKey = fileHash + '_w' + targetWidth;
+    // 统一转 webp：同样 800px 宽，PNG/JPEG 常见 300KB~1MB，webp 只要 60~120KB。
+    // 动图（GIF）跳过 —— sharp 默认只取第一帧，会把动图变成静图。
+    var toWebp = (file.mime_type || '').indexOf('image/gif') !== 0;
+    var outMime = toWebp ? 'image/webp' : file.mime_type;
+    var cacheKey = fileHash + '_w' + targetWidth + (toWebp ? '_webp' : '');
     var cached = getCachedResize(cacheKey);
     if (cached) {
       var cEtag = 'W/"' + cacheKey + '-' + cached.length + '"';
-      res.set('Content-Type', file.mime_type);
+      res.set('Content-Type', outMime);
       res.set('ETag', cEtag);
       res.removeHeader('Pragma');
       res.removeHeader('Expires');
@@ -1188,28 +1193,36 @@ function serveCloudFile(req, res, file, fileHash) {
       return res.send(cached);
     }
 
-    sharp(filePath).metadata().then(function(metadata) {
-      if (metadata.width <= targetWidth) {
-        // 原图比目标还小，直接发送原图
-        return sendMediaFile(req, res, filePath);
-      }
-      return sharp(filePath).resize({ width: targetWidth, withoutEnlargement: true }).toBuffer().then(function(resized) {
-        setCachedResize(cacheKey, resized);
-        var fEtag = 'W/"' + cacheKey + '-' + resized.length + '"';
-        res.set('Content-Type', file.mime_type);
-        res.set('ETag', fEtag);
-        res.removeHeader('Pragma');
-        res.removeHeader('Expires');
-        res.set('Cache-Control', 'public, max-age=86400');
-        res.set('X-Resized', '1');
-        if (etagFresh(req, fEtag)) { res.removeHeader('Content-Type'); return res.status(304).end(); }
-        res.send(resized);
-      });
+    var pipeline = sharp(filePath).rotate().resize({ width: targetWidth, withoutEnlargement: true });
+    if (toWebp) pipeline = pipeline.webp({ quality: 80 });
+    pipeline.toBuffer().then(function(resized) {
+      // 原图本来就比目标小、且已经是 webp/小图时，直接发原图更省事
+      if (!resized || resized.length === 0) return sendMediaFile(req, res, filePath);
+      setCachedResize(cacheKey, resized);
+      var fEtag = 'W/"' + cacheKey + '-' + resized.length + '"';
+      res.set('Content-Type', outMime);
+      res.set('ETag', fEtag);
+      res.removeHeader('Pragma');
+      res.removeHeader('Expires');
+      res.set('Cache-Control', 'public, max-age=86400');
+      res.set('X-Resized', '1');
+      if (etagFresh(req, fEtag)) { res.removeHeader('Content-Type'); return res.status(304).end(); }
+      res.send(resized);
     }).catch(function(e) {
-      console.error('[Cloud] 图片缩放失败, 回退原图:', e.message);
+      console.error('[Cloud] 图片缩放失败, 回退原图:', e && e.message);
       return sendMediaFile(req, res, filePath);
     });
     return; // 异步处理中，不继续执行
+  }
+
+  // 视频：moov 在尾部的文件无法快速 seek（拖进度条要整段重下）。
+  // 这里换成 faststart 缓存版（首次转封装 1~2 秒，之后一直是秒开）。
+  if (videoFaststart.isVideo(filePath)) {
+    return videoFaststart.resolvePlayable(filePath).then(function(playPath) {
+      sendMediaFile(req, res, playPath || filePath);
+    }).catch(function() {
+      sendMediaFile(req, res, filePath);
+    });
   }
 
   return sendMediaFile(req, res, filePath);

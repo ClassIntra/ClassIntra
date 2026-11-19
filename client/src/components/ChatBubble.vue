@@ -568,6 +568,7 @@ export default {
     this.$nextTick(function() {
       self.audioManager.initBars(self.$el);
       self.initVideoDurations(self.$el);
+      self.initImageRatios(self.$el);
     });
   },
   updated: function() {
@@ -576,6 +577,7 @@ export default {
     this.$nextTick(function() {
       self.audioManager.initBars(self.$el);
       self.initVideoDurations(self.$el);
+      self.initImageRatios(self.$el);
     });
   },
   beforeDestroy: function() {
@@ -596,6 +598,25 @@ export default {
       var vids = rootEl.querySelectorAll('video.msg-video:not([data-dur-init])');
       for (var i = 0; i < vids.length; i++) {
         this._watchVideoDuration(vids[i]);
+      }
+    },
+    // 长截图（聊天记录拼接、作业长图）在聊天里只会显示成一条几十像素的缝，
+    // 看图的人得点开才知道内容。给它固定成卡片尺寸、从顶部裁切，点开再看原图。
+    initImageRatios: function(rootEl) {
+      if (!rootEl || !rootEl.querySelectorAll) return;
+      var imgs = rootEl.querySelectorAll('img.msg-image:not([data-ratio-init])');
+      for (var i = 0; i < imgs.length; i++) {
+        (function(im) {
+          im.setAttribute('data-ratio-init', '1');
+          var apply = function() {
+            var w = im.naturalWidth;
+            var h = im.naturalHeight;
+            if (!w || !h) return;
+            if (h / w > 3) im.setAttribute('data-tall', '1');
+          };
+          if (im.complete) apply();
+          else im.addEventListener('load', apply);
+        })(imgs[i]);
       }
     },
     _watchVideoDuration: function(v) {
@@ -1515,7 +1536,8 @@ export default {
   max-width: 100%;
   border-radius: var(--radius-md);
   overflow: hidden;
-  background: #000;
+  /* 首帧还没解出来时不要是一块死黑，给一点层次 */
+  background: linear-gradient(135deg, #2b2b30, #16161a);
 }
 
 .chat-bubble >>> .msg-video {
@@ -1748,6 +1770,15 @@ export default {
   border-top-right-radius: var(--radius-lg);
 }
 
+
+/* 长截图：固定卡片尺寸，从顶部开始显示；完整内容点开预览看 */
+.chat-bubble >>> img.msg-image[data-tall="1"] {
+  width: 240px;
+  height: 320px;
+  object-fit: cover;
+  object-position: top center;
+  max-width: 100%;
+}
 
 .msg-image.img-loaded {
   opacity: 1;

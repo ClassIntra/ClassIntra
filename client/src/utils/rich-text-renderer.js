@@ -122,10 +122,15 @@ function getVideoMime(url) {
  */
 function generateMediaHtml(url, type) {
   if (type === 'image') {
-    // 云盘图片附加缩放参数，加快加载
+    // 内联缩略图附加缩放参数，加快加载：
+    //   /api/cloud/files/... → sharp 缩放（云端文件）
+    //   /resources/...       → image-thumb 缩放（历史消息，原图常有 4MB）
+    // 预览层用的是 data-media-url（不带参数），所以点开看到的仍是原图。
     var src = url;
-    if (url.indexOf('/api/cloud/files/') > -1 && url.indexOf('?w=') === -1) {
-      src = url + '?w=800';
+    if (url.indexOf('?w=') === -1 && url.indexOf('?download=1') === -1) {
+      if (url.indexOf('/api/cloud/files/') > -1 || url.indexOf('/resources/') === 0) {
+        src = url + '?w=800';
+      }
     }
     // 内联 SVG 占位图：文件已删除
     var deletedSvg = '<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%22200%22 height=%22200%22>' +

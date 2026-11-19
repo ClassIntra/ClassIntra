@@ -127,6 +127,46 @@ app.use('/resources/botmedia', express.static(path.join(config.resourcesDir, 'cl
   }
 }));
 
+// 旧消息里的视频/图片都挂在 /resources 下（不是 /api/cloud/files），
+// 需要在 static 之前做两件事：
+//   1) 视频 magic-faststart：moov 在尾部的 MP4 拖动进度条要整段重下；
+//   2) 图片 ?w= 缩略转 webp：4MB 原图当 240px 缩略图用，弱网要转好几秒。
+var videoFaststart = require('./services/video-faststart');
+var imageThumb = require('./services/image-thumb');
+app.use('/resources', function(req, res, next) {
+  var rel;
+  try { rel = decodeURIComponent(req.path).replace(/^\/+/, ''); } catch (e) { return next(); }
+  if (rel.indexOf('..') !== -1) return next();
+  var full = path.join(config.resourcesDir, rel);
+
+  var exists = true;
+  try { exists = fs.existsSync(full); } catch (e) { exists = false; }
+  if (!exists) return next();
+
+  // 视频：换成可 seek 的 faststart 缓存版本
+  if (videoFaststart.isVideo(req.path)) {
+    return videoFaststart.resolvePlayable(full).then(function(playPath) {
+      if (playPath && playPath !== full) {
+        // 缓存就在 resourcesDir 内，改写成相对路径让下面的 static 直接服务它
+        var relCache = path.relative(config.resourcesDir, playPath).split(path.sep).join('/');
+        var qs = req.url.indexOf('?');
+        req.url = '/' + relCache + (qs > -1 ? req.url.slice(qs) : '');
+      }
+      next();
+    }).catch(function() { next(); });
+  }
+
+  // 图片：带 ?w= 才缩（预览层用不带参数的原始 URL，仍是原图）
+  var wantW = parseInt(req.query.w, 10);
+  if (wantW > 0 && imageThumb.isBitmap(rel) && !/^public[\\/]/.test(rel)) {
+    return imageThumb.serve(req, res, full, wantW).then(function(handled) {
+      if (!handled) next();
+    }).catch(function() { next(); });
+  }
+
+  next();
+});
+
 app.use('/resources', express.static(config.resourcesDir, {
   maxAge: '0',
   immutable: false,
@@ -140,9 +180,14 @@ app.use('/resources', express.static(config.resourcesDir, {
       res.removeHeader('Pragma');
       res.removeHeader('Expires');
     } else {
-      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-      res.setHeader('Pragma', 'no-cache');
-      res.setHeader('Expires', '0');
+      // 2026-11-19：用户媒体（聊天图片/视频、bot 生图、旧照片）原来一律 no-store，
+      // 结果每次进聊天室、每次往上翻历史，同一张图/同一段视频都要重新下载 ——
+      // 4MB 的照片和 40MB 的视频在校园网里就是「加载很慢」的主因。
+      // 改为可缓存 1 天：重复访问直接命中本地副本，过期后靠 ETag 协商（命中只回 304）。
+      // 不用更长是因为 photos/ 下的文件名可能是可替换的（不像 cloud 是按 hash 命名）。
+      res.setHeader('Cache-Control', 'public, max-age=86400, must-revalidate');
+      res.removeHeader('Pragma');
+      res.removeHeader('Expires');
     }
     res.removeHeader('Cross-Origin-Embedder-Policy');
     res.removeHeader('Cross-Origin-Resource-Policy');
