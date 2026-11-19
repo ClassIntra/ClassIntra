@@ -1695,7 +1695,13 @@ export default {
       self.$store.dispatch('chat/loadMessages'),
       self.$store.dispatch('chat/loadContacts'),
       self.$store.dispatch('chat/loadGroups')
-    ]).catch(function() {
+    ]).then(function() {
+      // 首屏数据到了先落在最新一条：否则一进聊天室看到的是几十条之前的老消息，
+      // 还得自己往下滑（WS 已连上时不会再有 history 回调来帮我们滚）。
+      self.$nextTick(function() {
+        self.scrollToBottom();
+      });
+    }).catch(function() {
       self.chatLoadError = '聊天记录没加载出来，点下面的按钮重试';
       self.contactsLoadError = '联系人没加载出来';
     });
