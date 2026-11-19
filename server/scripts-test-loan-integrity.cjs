@@ -127,7 +127,31 @@ eq('降到 580 分', sDown.profile.score, 580);
 eq('回退 C 级', sDown.profile.tier, 'C');
 eq('额度立即降到 C 级 cap 1000', sDown.credit.limit, 1000);
 
-console.log('\n=== 5. 账本守恒与 I10 ===');
+console.log('\n=== 5. 冷却：被拦下的 0 分事件不能自己续期 ===');
+// 回归：先 +40，再同日被拦一次（写一条 0 分事件）。只把「真正加分」的事件
+// 推到 25 小时前，0 分事件留在当下 —— 此时已超冷却，应该恢复 +40。
+// 旧实现按 reason 匹配，0 分事件也进窗口，会把每天还款的人永远锁在冷却里。
+var Y = '995932';
+ledger.openUser(Y);
+xy.mint({ to: Y, amountCent: 200000, pool: xy.POOL.GRANT, kind: 'grant', ref: 'g:Y', operator: 'test' });
+seq++;
+var y1 = loan.apply(Y, 10000, { ref: 'i:' + seq + ':out' });
+loan.repay(Y, null, { ref: 'i:' + seq + ':repay', full: true });
+eq('首笔 +40（640）', loan.summary(Y).profile.score, 640);
+seq++;
+loan.apply(Y, 10000, { ref: 'i:' + seq + ':out' });
+loan.repay(Y, null, { ref: 'i:' + seq + ':repay', full: true });
+eq('同日第二笔被冷却（640）', loan.summary(Y).profile.score, 640);
+var agedOnTime = new Date(Date.now() - 25 * 3600000).toISOString();
+db.prepare('UPDATE xy_ledger_credit_events SET created_at = ? WHERE ref = ?')
+  .run(agedOnTime, 'score:loan:' + y1.loan.id + ':close');
+seq++;
+loan.apply(Y, 10000, { ref: 'i:' + seq + ':out' });
+loan.repay(Y, null, { ref: 'i:' + seq + ':repay', full: true });
+eq('距上次加分超 24h，恢复 +40（680）', loan.summary(Y).profile.score, 680);
+eq('最近一条是加分而不是 0 分（40）', lastEvent(Y).delta, 40);
+
+console.log('\n=== 6. 账本守恒与 I10 ===');
 function assetNet(asset) {
   return db.prepare('SELECT COALESCE(SUM(direction * amount_cent), 0) AS s FROM xy_ledger_entries WHERE asset = ?')
     .get(asset).s;

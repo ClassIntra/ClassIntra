@@ -981,9 +981,12 @@ function repay(userId, amountCent, opts) {
         );
       } else {
         var cooldownFrom = new Date(Date.parse(at) - SCORE_ON_TIME_COOLDOWN_HOURS * 3600000).toISOString();
+        // 只看「真正加过分」的事件。被冷却拦下的那笔也会写一条 0 分事件；
+        // 如果它也算进窗口，今天被拦一次、明天再还一次（离上次加分已超 24h）仍会被拦，
+        // 而且每拦一次又把窗口顶到当下 —— 每天还款的人会永远拿不到 +40。
         var recentOnTime = q([
           'SELECT 1 AS x FROM xy_ledger_credit_events',
-          "WHERE user_id = ? AND reason LIKE '贷款按时还清%' AND created_at > ? LIMIT 1"
+          "WHERE user_id = ? AND delta > 0 AND reason LIKE '贷款按时还清%' AND created_at > ? LIMIT 1"
         ].join(' ')).get(uid, cooldownFrom);
         scoreEvent(
           uid,
