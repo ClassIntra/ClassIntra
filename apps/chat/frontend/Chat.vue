@@ -242,6 +242,7 @@
               :showLevel="row.showLevel"
               :senderRole="row.senderRole"
               :senderTitle="row.senderTitle"
+              :nowTick="nowTick"
               @recall="recallMessage"
               @retry="retryMessage"
               @context-menu="openContextMenu"
@@ -587,7 +588,7 @@
     </transition>
 
     <!-- Image Preview -->
-    <ImagePreview :visible="showImagePreview" :image-url="mediaPreviewUrl" :media-type="mediaPreviewType" @close="closeImagePreview" />
+    <ImagePreview :visible="showImagePreview" :image-url="mediaPreviewUrl" :media-type="mediaPreviewType" :media-list="mediaPreviewList" @close="closeImagePreview" />
 
     <!-- Create Group Modal -->
     <transition name="modal-fade">
@@ -1000,6 +1001,11 @@ export default {
       // 竖屏/窄屏下会话列表以抽屉形式浮于主区之上，默认收起
       sidebarOpen: false,
       inputText: '',
+      // 每个会话各存一份草稿：打了一半切去别的群，回来还在，也不会串台
+      chatDrafts: {},
+      // 聊天页开着不动时，「刚刚」也要变成「1 分钟前」，撤回按钮也要自己消失。
+      // 用一分钟一次的节拍推动重算，不靠别的状态变化碰巧触发。
+      nowTick: Date.now(),
       showEmoji: false,
       showPlusMenu: false,
       // 聊天内全屏支付（转账/红包/开红包/密码/结果）
@@ -1085,6 +1091,8 @@ export default {
       showImagePreview: false,
       mediaPreviewUrl: null,
       mediaPreviewType: 'image',
+      // 当前会话里所有可预览媒体：预览层据此支持左右切换（不用关掉再点下一张）
+      mediaPreviewList: [],
       // Message reactions (mapping messageId -> reactions object)
       messageReactions: {},
       // Read receipts (mapping messageId -> boolean)
@@ -1418,7 +1426,8 @@ export default {
       var statuses = self.messageStatuses || {};
       var dividerAt = self.unreadDividerIndex;
       var showDivider = self.showUnreadDivider;
-      var now = new Date();
+      // 读一下节拍：让 canRecall 的 2 分钟窗口和日期标签跟着实时走
+      var now = new Date(self.nowTick || Date.now());
       var todayKey = now.getFullYear() * 10000 + (now.getMonth() + 1) * 100 + now.getDate();
       var yest = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
       var yestKey = yest.getFullYear() * 10000 + (yest.getMonth() + 1) * 100 + yest.getDate();
@@ -1457,7 +1466,7 @@ export default {
           isOwn: isOwn,
           botHtml: (!msg.recalled && ChatX.isBotChat(msg.sender_id) && ChatX.needsMarkdown(msg.content))
             ? ChatX.renderBotReply(msg.content) : '',
-          canRecall: msg.recalled !== 1 && isOwn && isFinite(ts) && (Date.now() - ts) < 120000,
+          canRecall: msg.recalled !== 1 && isOwn && isFinite(ts) && (now.getTime() - ts) < 120000,
           status: status,
           showDateSeparator: showDateSeparator,
           groupedWithPrev: grouped,
@@ -1707,6 +1716,10 @@ export default {
     });
     self.loadFriendRemarks();
     self.connectWS();
+    // 每分钟推一次钟：相对时间（刚刚/x 分钟前）和「2 分钟内可撤回」都靠它
+    self._nowTimer = setInterval(function() {
+      self.nowTick = Date.now();
+    }, 60000);
     // 超能岛通知点击跳转：打开对应会话（公共聊天室/群聊/私聊）
     var targetChat = self.$route.query.chat;
     var forwardData = self.$route.query.forward;
@@ -1772,6 +1785,11 @@ export default {
     }
     if (this._levelDebounce) {
       clearTimeout(this._levelDebounce);
+    }
+    // 「刚刚 / x 分钟前」和「2 分钟内可撤回」都靠这个节拍刷新
+    if (this._nowTimer) {
+      clearInterval(this._nowTimer);
+      this._nowTimer = null;
     }
     this._clearAllTypingTimers();
     if (this._botTypingTimer) clearTimeout(this._botTypingTimer);
@@ -2527,8 +2545,15 @@ export default {
       } else {
         self.lastReadMessageId = null;
       }
+      // 草稿跟着会话走：切走时存下、切回来还原。
+      // 旧实现切换会话不清空输入框，打了一半的字会直接串到另一个会话。
+      // 存的时候用 currentChat（prevChatId 在这个时机还是上一次的值，会存错会话）
+      if (self.currentChat && self.inputText) {
+        self.chatDrafts[self.currentChat] = self.inputText;
+      }
       self.prevChatId = self.currentChat;
       self.currentChat = chatId;
+      self.inputText = self.chatDrafts[chatId] || '';
       self.chatHasMore = true;
       self.chatLoadingMore = false;
       self.chatLoadError = '';
@@ -3100,6 +3125,8 @@ export default {
       // 入队即清空输入：连打第二句不再出现「按了发送没反应、字还留着」。
       // 失败气泡自带「重试」，不必靠输入框保留原文。
       if (!isForward && !fromOption) self.inputText = '';
+      // 发出去了草稿就不该再留着（切回来会看到已经发过的内容）
+      if (!isForward && !fromOption) delete self.chatDrafts[self.currentChat];
       if (self.replyingTo) self.replyingTo = null;
       self.$set(self.messageStatuses, msgId, decision === 'queue' ? 'queued' : 'sending');
       if (decision === 'queue') {
@@ -4328,15 +4355,64 @@ export default {
     },
     // Media preview (image/video/audio)
     previewMedia: function(media) {
+      var self = this;
       // 兼容旧的字符串格式和新的对象格式
+      var url, type;
       if (typeof media === 'string') {
-        this.mediaPreviewUrl = media;
-        this.mediaPreviewType = 'image';
+        url = media;
+        type = 'image';
       } else {
-        this.mediaPreviewUrl = media.url;
-        this.mediaPreviewType = media.type || 'image';
+        url = media && media.url;
+        type = (media && media.type) || 'image';
       }
-      this.showImagePreview = true;
+      if (!url) return;
+
+      // 把当前会话里的图片/视频/语音收集起来，预览时可以左右翻，
+      // 不用关掉再点下一张（连续发图是聊天里最常有的场景）。
+      var list = [];
+      var seen = {};
+      var msgs = self.currentMessages || [];
+      for (var i = 0; i < msgs.length; i++) {
+        var found = self.extractPreviewableMedia(msgs[i]);
+        for (var k = 0; k < found.length; k++) {
+          var u = found[k].url;
+          if (!u || seen[u]) continue;
+          seen[u] = true;
+          list.push(found[k]);
+        }
+      }
+      if (!seen[url]) list.push({ url: url, type: type });
+
+      self.mediaPreviewList = list;
+      self.mediaPreviewUrl = url;
+      self.mediaPreviewType = type;
+      self.showImagePreview = true;
+    },
+    // 从一条消息的正文里抠出所有可预览媒体（云盘标签 / 直链 / markdown 图片）
+    extractPreviewableMedia: function(msg) {
+      var out = [];
+      if (!msg || msg.recalled === 1) return out;
+      var content = String(msg.content || '');
+      if (!content) return out;
+      var seen = {};
+      var push = function(u, t) {
+        if (!u || seen[u]) return;
+        if (t !== 'image' && t !== 'video' && t !== 'audio') return;
+        seen[u] = true;
+        out.push({ url: u, type: t });
+      };
+      var m;
+      var tagRe = /\[cloud-(img|video|audio):([a-f0-9]{64}(?:\.\w+)?)\]/g;
+      while ((m = tagRe.exec(content)) !== null) {
+        push('/api/cloud/files/' + m[2], m[1] === 'img' ? 'image' : (m[1] === 'video' ? 'video' : 'audio'));
+      }
+      var linkRe = /!\[[^\]]*\]\(([^)\s]+)\)|(\/api\/cloud\/files\/[^\s<>"\)]+|\/resources\/[^\s<>"\)]+|https?:\/\/[^\s<>"\)]+)/g;
+      while ((m = linkRe.exec(content)) !== null) {
+        var u = m[1] || m[2];
+        if (!u) continue;
+        push(u, richTextRenderer.detectMediaType(u));
+      }
+      return out;
     },
     closeImagePreview: function() {
       this.showImagePreview = false;
@@ -4377,6 +4453,13 @@ export default {
         self.startReply(msg);
       } else if (action === 'copy') {
         var content = msg.content || '';
+        // 复制给人看的文本：云盘内部标记转成可读字样，
+        // 否则同学复制出去是一条 [cloud-img:7f3a…] 的天书
+        content = content
+          .replace(/\[cloud-img:[^\]]*\]/g, '[图片]')
+          .replace(/\[cloud-video:[^\]]*\]/g, '[视频]')
+          .replace(/\[cloud-audio:[^\]]*\]/g, '[语音]')
+          .replace(/\[cloud-file:[^\]]*\]/g, '[文件]');
         if (msg.type === 'community_forward') {
           try {
             var fwd = JSON.parse(msg.content);

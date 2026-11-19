@@ -175,13 +175,20 @@
           <span class="pay-card-act">{{ payCardAction }}</span>
         </div>
       </div>
-      <div v-else class="bubble-content" :class="{ 'bubble-media': isMediaOnly && message.recalled !== 1 }">
+      <div v-else class="bubble-content" :class="{ 'bubble-media': isMediaOnly && message.recalled !== 1, 'is-collapsed': isCollapsed }">
         <div v-if="message.reply_to" class="reply-quote" @click="onReplyQuoteClick">
           <div class="reply-quote-name">{{ message.reply_to.user_name }}</div>
           <div class="reply-quote-preview">{{ message.reply_to.content_preview }}</div>
         </div>
         <span v-html="renderedContent" @click="onContentClick"></span>
       </div>
+      <!-- 长文本折叠：一段作业讨论能占满整屏，先收起来，想看再展开 -->
+      <button
+        v-if="isCollapsible"
+        class="bubble-expand-btn"
+        type="button"
+        @click.stop="expanded = !expanded"
+      >{{ expanded ? '收起' : '展开全文' }}</button>
       <div v-if="message.reactions && hasReactions" class="bubble-reactions">
         <span
           v-for="reaction in reactionList"
@@ -250,6 +257,11 @@ export default {
       type: String,
       default: ''
     },
+    // 每分钟的节拍：computed 缓存不会自己过期，「刚刚」需要它推动重算
+    nowTick: {
+      type: Number,
+      default: 0
+    },
     canRecall: {
       type: Boolean,
       default: false
@@ -316,6 +328,7 @@ export default {
   data: function() {
     return {
       showContextMenu: false,
+      expanded: false,
       longPressTimer: null,
       longPressFired: false,
       // 长按触发时刻，用于抑制随后的合成 click
@@ -326,12 +339,29 @@ export default {
     };
   },
   computed: {
+    // 长文本折叠：只对「纯文本且确实很长」的消息生效。
+    // 带媒体、链接、卡片的消息各有各的呈现方式，折叠会破坏它们。
+    isCollapsible: function() {
+      var msg = this.message;
+      if (!msg || msg.recalled === 1) return false;
+      if (msg.type !== 'text') return false;
+      var c = String(msg.content || '');
+      if (c.length < 420) return false;
+      if (c.indexOf('[cloud-') !== -1 || c.indexOf('![') !== -1 || c.indexOf('http') !== -1) return false;
+      return true;
+    },
+    isCollapsed: function() {
+      return this.isCollapsible && !this.expanded;
+    },
     // 富文本解析（正则 + 链接 / 媒体识别）不便宜，旧实现写成 method，
     // 每次重渲染每条气泡都要重跑一遍。computed 会按内容缓存。
     renderedContent: function() {
       return this.renderContent(this.message.content);
     },
     timeLabel: function() {
+      // 显式读 nowTick：父组件每分钟推一次，缓存的「刚刚」才会变成「1 分钟前」
+      var tick = this.nowTick;
+      void tick;
       return this.formatTime(this.message.created_at);
     },
     // 消息定位用的稳定标识：搜索结果跳转 / 引用跳转按它查 DOM。
@@ -537,13 +567,15 @@ export default {
     var self = this;
     this.$nextTick(function() {
       self.audioManager.initBars(self.$el);
+      self.initVideoDurations(self.$el);
     });
   },
   updated: function() {
-    // v-html 重新渲染后，初始化新增的语音条
+    // v-html 重新渲染后，初始化新增的语音条 / 视频时长角标
     var self = this;
     this.$nextTick(function() {
       self.audioManager.initBars(self.$el);
+      self.initVideoDurations(self.$el);
     });
   },
   beforeDestroy: function() {
@@ -555,6 +587,40 @@ export default {
   },
   methods: {
     packetSkinStyle: packetSkinStyle,
+    // 视频消息右下角补一个时长角标：3 秒还是 3 分钟，一眼能看出来。
+    // 内容是 v-html 生成的，只能在这里手动等 loadedmetadata。
+    initVideoDurations: function(rootEl) {
+      if (!rootEl || !rootEl.querySelectorAll) return;
+      // 注意用 :not([data-dur-init]) 而不是 [data-dur-init="0"]：
+      // v-html 生成的 video 一开始根本没有这个属性，等值选择器会全都漏掉。
+      var vids = rootEl.querySelectorAll('video.msg-video:not([data-dur-init])');
+      for (var i = 0; i < vids.length; i++) {
+        this._watchVideoDuration(vids[i]);
+      }
+    },
+    _watchVideoDuration: function(v) {
+      if (!v || v.getAttribute('data-dur-init') === '1') return;
+      v.setAttribute('data-dur-init', '1');
+      var wrap = v.parentNode;
+      var self = this;
+      var paint = function() {
+        var d = v.duration;
+        if (!isFinite(d) || d <= 0) return;
+        var total = Math.round(d);
+        var m = Math.floor(total / 60);
+        var s = total % 60;
+        var label = m + ':' + (s < 10 ? '0' + s : s);
+        var el = wrap.querySelector('.msg-video-duration');
+        if (!el) {
+          el = document.createElement('span');
+          el.className = 'msg-video-duration';
+          wrap.appendChild(el);
+        }
+        el.textContent = label;
+      };
+      if (v.readyState >= 1) paint();
+      else v.addEventListener('loadedmetadata', paint);
+    },
     onPayCardClick: function() {
       if (!this.payCard) return;
       this.$emit('pay-card', {
@@ -911,13 +977,45 @@ export default {
   box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
 }
 
+/* 长文本折叠：一段作业讨论能占满整屏。收到 260px，底部渐隐 + 展开按钮。 */
+.bubble-content.is-collapsed {
+  max-height: 260px;
+  overflow: hidden;
+  position: relative;
+}
+.bubble-content.is-collapsed::after {
+  content: '';
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  height: 56px;
+  pointer-events: none;
+  background: linear-gradient(to bottom, rgba(255, 255, 255, 0), var(--card-bg));
+}
+[data-theme="dark"] .bubble-content.is-collapsed::after {
+  background: linear-gradient(to bottom, rgba(44, 44, 46, 0), #2C2C2E);
+}
+.own-bubble .bubble-content.is-collapsed::after {
+  background: linear-gradient(to bottom, rgba(0, 122, 255, 0), var(--primary-color));
+}
+.bubble-expand-btn {
+  margin-top: 2px;
+  padding: 2px;
+  border: none;
+  background: none;
+  color: var(--primary-color);
+  font-size: 12px;
+  cursor: pointer;
+  align-self: flex-start;
+  -webkit-tap-highlight-color: transparent;
+}
+.own-bubble .bubble-expand-btn { align-self: flex-end; }
+
 .bubble-forward {
   cursor: pointer;
   min-width: 200px;
   max-width: 300px;
   padding: 10px 14px;
 }
-
 .bubble-forward:hover {
   opacity: 0.9;
 }
@@ -1425,8 +1523,9 @@ export default {
   width: 100%;
   height: auto;
   max-height: 320px;
-  object-fit: cover;
-  background: transparent;
+  /* 竖屏视频用 cover 会把上下裁掉，聊天里根本看不出拍的是什么 */
+  object-fit: contain;
+  background: #000;
   border-radius: var(--radius-md);
   -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
@@ -1451,6 +1550,21 @@ export default {
   color: #fff;
   font-size: 14px;
   margin-left: 2px;
+}
+
+/* 视频时长角标：右下角，压在画面上 */
+.chat-bubble >>> .msg-video-duration {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  padding: 1px 6px;
+  border-radius: 4px;
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 11px;
+  line-height: 16px;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
 }
 
 /* 语音条 UI（微信式） */
