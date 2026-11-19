@@ -207,34 +207,41 @@
           <div v-if="chatLoadingMore || groupLoadingMore[currentChat] || privateLoadingMore[currentChat]" class="loading-more-indicator">
             <div class="spinner-small"></div>
           </div>
-          <div v-if="!hasMoreMessages && currentMessages.length > 0" class="no-more-indicator">没有更早的消息了</div>
+          <div v-if="!hasMoreMessages && hiddenOlderCount === 0 && currentMessages.length > 0" class="no-more-indicator">没有更早的消息了</div>
           <div v-if="searchText && filteredMessages.length === 0" class="chat-empty">
             <i class="fa-solid fa-magnifying-glass chat-empty-icon"></i>
             <div class="chat-empty-text">未找到匹配的消息</div>
           </div>
-          <transition-group name="msg-list" tag="div">
+          <div v-if="hiddenOlderCount > 0" class="load-older-hint" @click="growRenderWindow(0)">
+            <i class="fa-solid fa-angles-up"></i>
+            <span>{{ olderHintText }}</span>
+          </div>
+          <!-- 不再用 transition-group：消息列表没有定义 enter/move 过渡，
+               它反而会让每次追加都遍历全部子节点算位置，500 条时直接卡住主线程。
+               现在只渲染视口附近的一段（renderRows），DOM 规模恒定。 -->
+          <div class="msg-list">
             <ChatBubble
-              v-for="(msg, index) in filteredMessages"
-              :key="msg.id || msg.message_id"
-              :message="msg"
-              :isOwn="isOwnMessage(msg)"
-              :botHtml="botHtmlFor(msg)"
-              :canRecall="canRecallMessage(msg)"
-              :status="getMessageStatus(msg)"
-              :showDateSeparator="shouldShowDateSeparator(index)"
-              :groupedWithPrev="isGroupedWithPrev(index)"
-              :dateLabel="getDateLabel(index)"
+              v-for="row in renderRows"
+              :key="row.key"
+              :message="row.msg"
+              :isOwn="row.isOwn"
+              :botHtml="row.botHtml"
+              :canRecall="row.canRecall"
+              :status="row.status"
+              :showDateSeparator="row.showDateSeparator"
+              :groupedWithPrev="row.groupedWithPrev"
+              :dateLabel="row.dateLabel"
               :searchTerm="searchText"
               :isPrivate="isPrivateChat"
               :peerName="isPrivateChat ? getContactDisplayName(currentPrivateContact) : ''"
-              :isRead="!!readReceipts[msg.id || msg.message_id]"
-              :showTimestamp="shouldShowTimestamp(index)"
-              :showUnreadDivider="showUnreadDivider && index === unreadDividerIndex"
+              :isRead="row.isRead"
+              :showTimestamp="row.showTimestamp"
+              :showUnreadDivider="row.showUnreadDivider"
               :unreadCount="unreadCountOnEnter"
-              :senderLevel="chatUserLevels[msg.sender_id || msg.user_id] ? chatUserLevels[msg.sender_id || msg.user_id].level : -1"
-              :showLevel="chatUserLevels[msg.sender_id || msg.user_id] ? chatUserLevels[msg.sender_id || msg.user_id].show_level_chat : false"
-              :senderRole="getSenderRole(msg.sender_id || msg.user_id)"
-              :senderTitle="getSenderTitle(msg.sender_id || msg.user_id)"
+              :senderLevel="row.senderLevel"
+              :showLevel="row.showLevel"
+              :senderRole="row.senderRole"
+              :senderTitle="row.senderTitle"
               @recall="recallMessage"
               @retry="retryMessage"
               @context-menu="openContextMenu"
@@ -244,7 +251,7 @@
               @open-profile="openUserProfile"
               @pay-card="onPayCard"
             />
-          </transition-group>
+          </div>
           <!-- 机器人不发 user_typing：本地给一个会自己熄灭的等待气泡，发完不再盯着死寂 -->
           <div v-if="botTyping" class="bot-typing-row">
             <div class="bot-typing-bubble"><span></span><span></span><span></span></div>
@@ -364,6 +371,12 @@
 
     <PayPage :visible="pay.view === 'packet'" title="发红包" subtitle="塞钱进红包" @close="closePay">
       <div class="pay-form">
+        <!-- 当前红包封：买了皮肤要让人知道「我的红包长这样」，换封一键到装扮页 -->
+        <div class="pk-skin-tip" @click="goDressTab">
+          <span class="pk-skin-swatch" :style="myPacketSkinStyle"></span>
+          <span class="pk-skin-name">{{ myPacketSkinName }}</span>
+          <span class="pk-skin-change">换封<i class="fa-solid fa-chevron-right"></i></span>
+        </div>
         <div class="pay-amount pay-amount--packet">
           <span class="pay-currency">¥</span>
           <input v-model="pay.amount" type="number" inputmode="decimal" class="pay-amount-input" placeholder="0.00" />
@@ -435,8 +448,9 @@
       @close="closePay"
     >
       <PayPinPad
-        :title="pay.kind === 'packet' ? ('¥ ' + (pay.amount || '0')) : ('转给 ' + (pay.toName || pay.to || '同学'))"
-        :subtitle="pay.kind === 'packet' ? ('共 ' + (pay.count || 1) + ' 个') : ('¥ ' + (pay.amount || '0'))"
+        :title="pay.kind === 'packet' ? '塞钱进红包' : ('转给 ' + (pay.toName || pay.to || '同学'))"
+        :amount="'¥ ' + (pay.amount || '0') + ' 学元'"
+        :subtitle="pay.kind === 'packet' ? ('共 ' + (pay.count || 1) + ' 个') : '转账'"
         :error="pay.pinError"
         :disabled="pay.busy"
         :pool.sync="pay.pool"
@@ -468,29 +482,51 @@
     </PayPage>
 
     <PayPage :visible="pay.view === 'result'" :title="(pay.result && pay.result.title) || '结果'" @close="closePay">
-      <div class="pay-result">
-        <div class="pay-result-icon" :class="{ fail: pay.result && !pay.result.ok }">
-          <i :class="pay.result && pay.result.ok ? 'fa-solid fa-check' : 'fa-solid fa-xmark'"></i>
-        </div>
-        <div v-if="pay.result && pay.result.amount" class="pay-result-amount">{{ pay.result.amount }}</div>
-        <div class="pay-result-text">{{ pay.result && pay.result.text }}</div>
+      <!-- party：抢到了红包。顶部是翻开的红包封（金印盖朝天），金币从封里撒出来，
+           金额从 0 滚到面额——「拆」的余韵留在这里收尾。 -->
+      <div class="pay-result" :class="{ 'pay-result--party': pay.result && pay.result.party }">
+        <template v-if="pay.result && pay.result.party">
+          <div class="party-pack" aria-hidden="true" :style="partySkinVars">
+            <div class="party-pack-lid"></div>
+            <div class="party-pack-pocket"><span class="party-pack-seal">学</span></div>
+          </div>
+          <div class="gold-rain" aria-hidden="true">
+            <span v-for="n in 8" :key="'gc' + n" class="gold-coin" :class="'gold-coin--' + n"></span>
+          </div>
+          <div class="pay-result-amount party-amount">{{ partyAmount }}</div>
+          <div class="pay-result-text">{{ pay.result && pay.result.text }}</div>
+        </template>
+        <template v-else>
+          <div class="pay-result-icon" :class="{ fail: pay.result && !pay.result.ok }">
+            <i :class="pay.result && pay.result.ok ? 'fa-solid fa-check' : 'fa-solid fa-xmark'"></i>
+          </div>
+          <div v-if="pay.result && pay.result.amount" class="pay-result-amount">{{ pay.result.amount }}</div>
+          <div class="pay-result-text">{{ pay.result && pay.result.text }}</div>
+        </template>
         <button v-if="pay.result && pay.result.packetId" class="pay-secondary" @click="openPacketDetail(pay.result.packetId)">查看谁领了</button>
-        <button class="pay-primary" @click="closePay">完成</button>
+        <button v-if="pay.result && pay.result.again === 'transfer'" class="pay-secondary" @click="againTransferChat">再转一笔</button>
+        <button class="pay-primary party-done" :class="{ 'pay-primary--packet': !(pay.result && pay.result.party) }" @click="closePay">完成</button>
       </div>
     </PayPage>
 
     <PayPage :visible="pay.view === 'open'" title="" light @close="closePay">
-      <div class="open-pk">
-        <div class="open-pk-avatar"><i :class="pay.open && pay.open.kind === 'phrase' ? 'fa-solid fa-key' : 'fa-solid fa-envelope-open-text'"></i></div>
-        <div class="open-pk-note">{{ pay.open ? (pay.open.note || '恭喜发财') : '' }}</div>
-        <div class="open-pk-from">{{ pay.open ? ((pay.open.sender_name || '同学') + ' 的' + (pay.open.kind === 'designated' ? '专属红包' : (pay.open.kind === 'phrase' ? '口令红包' : '红包'))) : '' }}</div>
+      <!-- 学元红包：绒面纸红 + 品牌金印。封上一枚「学」字圆章，
+           按钮是同一枚印的放大——按下去，金币从印里爆出来。 -->
+      <div class="open-pk" :style="openSkinVars">
+        <div class="open-pk-aura"></div>
+        <div class="open-pk-pack" :class="{ 'open-pk-pack--phrase': pay.open && pay.open.kind === 'phrase' }">
+          <div class="pack-flap"></div>
+          <div class="pack-seal"><span>{{ packSealChar }}</span></div>
+          <div class="pack-greet">{{ pay.open ? (pay.open.note || '恭喜发财') : '' }}</div>
+          <div class="pack-from">{{ pay.open ? ((pay.open.sender_name || '同学') + ' 的' + (pay.open.kind === 'designated' ? '专属红包' : (pay.open.kind === 'phrase' ? '口令红包' : '红包'))) : '' }}</div>
+        </div>
+        <button class="open-pk-btn" :disabled="pay.busy" @click="claimOpenPacket">
+          <span class="open-pk-btn-face">{{ pay.busy ? '…' : '拆' }}</span>
+        </button>
         <div v-if="pay.open && pay.open.kind === 'phrase'" class="open-pk-phrase">
           <input v-model.trim="pay.openPhrase" maxlength="12" placeholder="输入口令" @keyup.enter="claimOpenPacket" />
         </div>
-        <div v-if="pay.open && pay.open.kind === 'phrase'" class="open-pk-phrase-tip">口令就是上面那句，原样输入</div>
-        <button class="open-pk-btn" :disabled="pay.busy" @click="claimOpenPacket">
-          {{ pay.busy ? '拆开中…' : '拆 开 红 包' }}
-        </button>
+        <div v-if="pay.open && pay.open.kind === 'phrase'" class="open-pk-phrase-tip">口令就是封上那句，原样输入</div>
       </div>
     </PayPage>
 
@@ -506,9 +542,9 @@
         <div v-if="pay.detailLoading" class="pk-detail-empty">加载中…</div>
         <div v-else-if="!pay.detail || !pay.detail.claims.length" class="pk-detail-empty">还没有人领取</div>
         <div v-else class="pk-detail-list">
-          <div v-for="c in pay.detail.claims" :key="c.user_id" class="pk-detail-row">
+          <div v-for="c in pay.detail.claims" :key="c.user_id" class="pk-detail-row" :class="{ 'pk-best-row': isBestClaim(c) }">
             <span class="pk-detail-avatar">{{ (c.name || '?').slice(0, 1) }}</span>
-            <span class="pk-detail-name">{{ c.name }}<em v-if="c.remote">外班</em></span>
+            <span class="pk-detail-name">{{ c.name }}<em v-if="c.remote">外班</em><em v-if="isBestClaim(c)" class="pk-best"><i class="fa-solid fa-crown"></i>手气最佳</em></span>
             <span class="pk-detail-amount">+{{ Number(c.amount).toFixed(2) }}</span>
           </div>
         </div>
@@ -926,6 +962,7 @@
 import ChatBubble from '@/components/ChatBubble.vue';
 import PayPage from '@/components/pay/PayPage.vue';
 import PayPinPad from '@/components/pay/PayPinPad.vue';
+import { packetSkinStyle, packetSkin } from '@/utils/packet-skins';
 // 时间戳归一化比较：created_at 有 SQLite/ISO 两种格式并存，裸 localeCompare 同日内必错序
 import { cmpTimeDesc } from '@/utils/time-compare';
 import EmojiPicker from '@/components/EmojiPicker.vue';
@@ -976,6 +1013,11 @@ export default {
       payLimit: '500',
       // null = 还没查到；false 才确定「没设过支付密码」，据此直接进设置页
       payPinSet: null,
+      // 拆红包结果页的滚动金额：从 0 滚到面额（rAF 驱动，reduced-motion 时直接落定值）
+      partyAmount: '+0.00',
+      // 我装备的红包封（'' = 经典红）。发红包表单的提示条用，
+      // 惰性拉取缓存一份——发红包是高频动作，别每次都打接口。
+      myPacketSkin: null,
       showCloudPicker: false,
       showCreateGroup: false,
       newGroupName: '',
@@ -1051,6 +1093,11 @@ export default {
       chatUserLevels: {},
       chatHasMore: true,
       chatLoadingMore: false,
+      // 会话首屏是否在拉取：切到没缓存的会话时，别先闪一句「暂无消息，开始聊天吧」
+      chatSessionLoading: false,
+      // 只渲染最近这么多个气泡。数据全在 store 里，往上滑会先把已加载但没渲染的
+      // 历史放出来（每次 +60），放完才发接口 —— DOM 规模恒定，几千条也不卡。
+      renderWindowSize: 80,
       privateHasMore: {},
       privateLoadingMore: {},
       groupHasMore: {},
@@ -1069,10 +1116,31 @@ export default {
     };
   },
   computed: {
+    // 我装备的红包封（发红包表单的提示条用）
+    myPacketSkinName: function () {
+      return packetSkin(this.myPacketSkin).name;
+    },
+    myPacketSkinStyle: function () {
+      return packetSkinStyle(this.myPacketSkin);
+    },
+    // 红包皮肤令牌（--pk-*）：拆红包页按「被拆的这个红包」的皮肤渲染
+    openSkinVars: function () {
+      return packetSkinStyle(this.pay.open && this.pay.open.skin);
+    },
+    // 结果页红包封：用领取接口回传的皮肤
+    partySkinVars: function () {
+      return packetSkinStyle(this.pay.result && this.pay.result.skin);
+    },
+    // 封上金印的字：普通「学」、口令「令」、专属「专」——拆之前就知道这是什么局。
+    // 必须是 computed：模板插值 {{ packSealChar }} 遇到 methods 会把函数本身渲染出来。
+    packSealChar: function () {
+      var k = this.pay.open && this.pay.open.kind;
+      return k === 'phrase' ? '令' : (k === 'designated' ? '专' : '学');
+    },
     // 消息区该显示什么：错误态优先于空态，杜绝「拉不到被渲染成没有」
     viewState: function() {
       return ChatX.emptyState({
-        loading: this.wsConnecting && this.currentMessages.length === 0,
+        loading: (this.wsConnecting || this.chatSessionLoading) && this.currentMessages.length === 0,
         // 已有旧消息时保留列表，别把「加载失败」渲染成整屏空白
         error: this.currentMessages.length === 0 ? this.chatLoadError : '',
         rows: this.currentMessages,
@@ -1293,14 +1361,121 @@ export default {
           return (msg.content || '').toLowerCase().indexOf(term) > -1;
         });
       }
-      var perfLevel = document.documentElement.getAttribute('data-perf');
-      if (perfLevel === 'low' && msgs.length > 100) {
-        return msgs.slice(msgs.length - 100);
-      }
-      if (perfLevel === 'medium' && msgs.length > 300) {
-        return msgs.slice(msgs.length - 300);
-      }
+      // 这里不再按设备档位砍历史（旧实现 low 只剩 100 条、medium 300 条，
+      // 学生往上翻就「没有更早的消息了」）。渲染窗口由 renderWindowSize 控制，
+      // 数据一条不丢，DOM 也不会无限长。
       return msgs;
+    },
+    // 渲染窗口起点：只留最近 N 条。搜索命中也走同一套窗口 ——
+    // 搜「的」命中好几百条时若全量渲染，等于一夜回到优化前。
+    windowStart: function() {
+      return ChatX.renderWindow(this.filteredMessages.length, this.renderWindowSize).start;
+    },
+    hiddenOlderCount: function() {
+      return this.windowStart;
+    },
+    olderHintText: function() {
+      if (this.searchText) return '还有 ' + this.hiddenOlderCount + ' 条匹配消息，上滑查看';
+      return '还有 ' + this.hiddenOlderCount + ' 条已加载消息，上滑查看';
+    },
+    // 联系人角色/头衔一次建成索引：旧实现每条消息都要 contacts.find() 两次，
+    // 500 条 × 2 次线性查找 = 上万次比较，全发生在每次重渲染里。
+    msgUserMetaMap: function() {
+      var map = {};
+      var contacts = this.contacts || [];
+      for (var i = 0; i < contacts.length; i++) {
+        var c = contacts[i];
+        if (!c || !c.user_id) continue;
+        map[String(c.user_id)] = {
+          role: (c.role === 'admin' || c.is_admin === 1) ? 'admin' : (c.role === 'officer' ? 'officer' : ''),
+          title: c.officer_title || ''
+        };
+      }
+      var me = this.currentUser;
+      if (me && me.user_id) {
+        map[String(me.user_id)] = {
+          role: me.is_admin === 1 ? 'admin' : (me.role === 'officer' ? 'officer' : ''),
+          title: me.officer_title || ''
+        };
+      }
+      return map;
+    },
+    // 每一行要用的派生字段一次性算好。
+    // 旧模板对每条消息调 12 个方法、每条解析 6 个 Date、重复查 3 次等级表；
+    // 600 条时每次重渲染要做 3000+ 次 Date 解析 —— 这是「消息一多就卡」的主因。
+    renderRows: function() {
+      var self = this;
+      var all = self.filteredMessages;
+      var start = self.windowStart;
+      var rows = [];
+      if (!all.length) return rows;
+
+      var user = self.currentUser;
+      var myId = user ? String(user.user_id) : '';
+      var meta = self.msgUserMetaMap;
+      var levels = self.chatUserLevels || {};
+      var receipts = self.readReceipts || {};
+      var statuses = self.messageStatuses || {};
+      var dividerAt = self.unreadDividerIndex;
+      var showDivider = self.showUnreadDivider;
+      var now = new Date();
+      var todayKey = now.getFullYear() * 10000 + (now.getMonth() + 1) * 100 + now.getDate();
+      var yest = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+      var yestKey = yest.getFullYear() * 10000 + (yest.getMonth() + 1) * 100 + yest.getDate();
+
+      var prevMsg = start > 0 ? all[start - 1] : null;
+      var prevTs = prevMsg ? new Date(prevMsg.created_at).getTime() : NaN;
+      var prevDay = prevMsg ? self._dayKeyOf(prevMsg.created_at) : NaN;
+
+      for (var i = start; i < all.length; i++) {
+        var msg = all[i];
+        var mid = msg.id || msg.message_id;
+        var sid = String(msg.sender_id || msg.user_id || '');
+        var ts = new Date(msg.created_at).getTime();
+        var day = self._dayKeyOf(msg.created_at);
+        var isOwn = !!myId && sid === myId;
+
+        var showDateSeparator = i === 0 || (isFinite(day) && isFinite(prevDay) && day !== prevDay);
+        var grouped = false;
+        if (i > 0 && prevMsg && !showDateSeparator && prevMsg.recalled !== 1 && msg.recalled !== 1) {
+          var prevSid = String(prevMsg.sender_id || prevMsg.user_id || '');
+          grouped = prevSid === sid && isFinite(ts) && isFinite(prevTs) && (ts - prevTs) <= 300000;
+        }
+        // 时间戳：首条 / 系统消息 / 换人 / 同人超过 1 分钟
+        var showTimestamp = i === 0 || !prevMsg || msg.type === 'system' || prevMsg.type === 'system' ||
+          String(prevMsg.sender_id || '') !== String(msg.sender_id || '') ||
+          !isFinite(ts) || !isFinite(prevTs) || (ts - prevTs) >= 60000;
+
+        var lv = levels[sid];
+        var mm = meta[sid];
+        var status = (msg.tempId && statuses[msg.tempId]) || statuses[mid] ||
+          ((msg.tempId && !msg._serverId) ? 'sending' : 'sent');
+
+        rows.push({
+          key: mid || ('idx_' + i),
+          msg: msg,
+          isOwn: isOwn,
+          botHtml: (!msg.recalled && ChatX.isBotChat(msg.sender_id) && ChatX.needsMarkdown(msg.content))
+            ? ChatX.renderBotReply(msg.content) : '',
+          canRecall: msg.recalled !== 1 && isOwn && isFinite(ts) && (Date.now() - ts) < 120000,
+          status: status,
+          showDateSeparator: showDateSeparator,
+          groupedWithPrev: grouped,
+          dateLabel: showDateSeparator ? self._dateLabelOf(ts, todayKey, yestKey) : '',
+          isRead: !!receipts[mid],
+          showTimestamp: showTimestamp,
+          showUnreadDivider: !!(showDivider && i === dividerAt),
+          senderLevel: lv ? lv.level : -1,
+          showLevel: !!(lv && lv.show_level_chat),
+          senderRole: mm ? mm.role : '',
+          senderTitle: mm ? mm.title : ''
+        });
+
+        prevMsg = msg;
+        prevTs = ts;
+        prevDay = day;
+      }
+      return rows;
     },
     isPrivateChat: function() {
       return this.currentChat !== 'public' && !this.isGroupChat(this.currentChat);
@@ -1481,6 +1656,8 @@ export default {
       self._clearAllTypingTimers();
       self._lastMarkReadChat = null;
       self._lastMarkReadMsgId = null;
+      // 换会话要重置渲染窗口，否则上一个会话翻出来的几十条会把新会话顶出视口
+      self.renderWindowSize = 80;
       // 切换会话即重置浮动提示，避免把上一个会话的待读计数带过来
       self.pendingNewCount = 0;
       self.showScrollToBottom = false;
@@ -2349,6 +2526,7 @@ export default {
       self.chatHasMore = true;
       self.chatLoadingMore = false;
       self.chatLoadError = '';
+      self.chatSessionLoading = false;
       self.botTyping = false;
       // 回到该会话时重新允许往上翻（期间可能又产生了新历史）
       self.$delete(self.privateHasMore, chatId);
@@ -2369,21 +2547,28 @@ export default {
           });
         });
       } else if (self.isGroupChat(chatId)) {
+        if (!(self.$store.state.chat.groupChats[chatId] || []).length) self.chatSessionLoading = true;
         self.$store.dispatch('chat/loadGroupMessages', chatId).then(function() {
+          self.chatSessionLoading = false;
           self.$nextTick(function() {
             self.scrollToBottom();
             self.checkAndShowAnnouncement(chatId);
           });
+        }).catch(function() {
+          self.chatSessionLoading = false;
         });
         return;
       } else {
+        if (!(self.$store.state.chat.privateChats[chatId] || []).length) self.chatSessionLoading = true;
         self.$store.dispatch('chat/loadPrivateMessages', chatId).then(function() {
+          self.chatSessionLoading = false;
           self.chatLoadError = '';
           self.$nextTick(function() {
             self.scrollToBottom();
           });
           self.sendMarkRead();
         }).catch(function() {
+          self.chatSessionLoading = false;
           // 拉不到 ≠ 没有：旧实现静默落进「暂无消息」，且已读回执也跟着丢了
           self.chatLoadError = '这个会话的消息没加载出来';
           self.$store.commit('toast/SHOW_TOAST', { message: '消息加载失败，点「重新加载」再试一次', type: 'error' });
@@ -2482,6 +2667,42 @@ export default {
       this.showPlusMenu = !this.showPlusMenu;
       if (this.showPlusMenu) this.showEmoji = false;
     },
+    // 面额滚动：700ms ease-out 从 0 滚到 target，数字落定的瞬间钱才「到手里」。
+    // reduced-motion 环境直接显示终值，不演。
+    partyCountUp: function(target) {
+      var self = this;
+      var reduced = false;
+      try { reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) {}
+      if (reduced || !(target > 0)) {
+        self.partyAmount = '+' + Number(target || 0).toFixed(2);
+        return;
+      }
+      if (self._partyRaf) { try { cancelAnimationFrame(self._partyRaf); } catch (e) {} self._partyRaf = null; }
+      var t0 = null;
+      var dur = 700;
+      var step = function(ts) {
+        if (t0 === null) t0 = ts;
+        var p = Math.min(1, (ts - t0) / dur);
+        var eased = 1 - Math.pow(1 - p, 3);
+        self.partyAmount = '+' + (target * eased).toFixed(2);
+        if (p < 1) self._partyRaf = requestAnimationFrame(step);
+        else self._partyRaf = null;
+      };
+      self._partyRaf = requestAnimationFrame(step);
+    },
+
+    // 再转一笔（聊天内）：保留收款人重开转账表单 —— 小组拼钱、还账都是连着转的
+    againTransferChat: function() {
+      var prev = this.pay;
+      var next = this.payReset();
+      next.view = 'transfer';
+      next.to = prev.to;
+      next.toName = prev.toName;
+      next.cross = !!prev.cross;
+      next.people = prev.people || [];
+      this.pay = next;
+    },
+
     payReset: function() {
       return {
         view: '', kind: 'transfer', to: '', toName: '', amount: '', count: '5', note: '', scope: 'local',
@@ -2510,9 +2731,25 @@ export default {
       if (i >= 0) arr.splice(i, 1); else arr.push(p.user_id);
       this.pay = Object.assign({}, this.pay, { targets: arr });
     },
+    // 拉我装备的红包封（缓存：拿到过一次就不再打接口）
+    loadMyPacketSkin: function() {
+      var self = this;
+      if (self.myPacketSkin !== null) return;
+      api.get('/wallet/cosmetics').then(function(res) {
+        var d = (res.data && res.data.data) || {};
+        self.myPacketSkin = String((d.equipped && d.equipped.packet_skin) || '');
+      }).catch(function() { self.myPacketSkin = ''; });
+    },
+
+    // 「换封」：到钱包装扮页去挑（皮肤是钱包侧资产，装备/购买都在那里）
+    goDressTab: function() {
+      this.$router.push('/wallet?tab=dress').catch(function() {});
+    },
+
     openMoneyForm: function(mode) {
       var self = this;
       self.loadChatPeople();
+      if (mode === 'packet') self.loadMyPacketSkin();
       var m = /(\d{6})/.exec(String(this.currentChat || ''));
       var next = self.payReset();
       next.view = mode;
@@ -2610,7 +2847,7 @@ export default {
             total: amount, count: count, note: f.note, pin: pin, scope: f.scope || 'local',
             kind: sub, targets: sub === 'designated' ? f.targets : [], pool: f.pool || 'cash'
           }
-        : { to: f.to, amount: amount, memo: f.note, pin: pin, pool: f.pool || 'cash', request_id: 'chat' + Date.now() };
+        : { to: f.to, amount: amount, memo: f.note, pin: pin, pool: f.pool || 'cash', request_id: 'chat' + Date.now(), via: 'chat' };
 
       api.post(url, payload).then(function(res) {
         var body = (res && res.data) || {};
@@ -2627,6 +2864,7 @@ export default {
             kind: d.kind || sub,
             scope: d.scope || 'local',
             code: d.code || '',
+            skin: d.skin || '',
             base: (window.location && window.location.origin) || ''
           });
         } else {
@@ -2725,6 +2963,7 @@ export default {
           scope: p.scope || 'local',
           kind: p.kind || 'normal',
           note: p.note || '',
+          skin: p.skin || '',
           sender_name: card.senderName || '同学'
         }
       });
@@ -2759,6 +2998,9 @@ export default {
         // 本班红包才有本地领取记录；跨班红包的 id 在对方班级，本地查不到。
         // 注意不能用 base 判断：发送时给本班红包也写了 base（页面 origin）。
         var localPid = ((p.scope || 'local') === 'local' && p.id) ? p.id : 0;
+        // 真的抢到了（非等待、非重复领）才给金币雨；duplicate 也别庆祝
+        var party = !pending && !d.duplicate && Number(d.amount || 0) > 0;
+        self.partyAmount = '+0.00';
         self.pay = Object.assign({}, self.pay, {
           busy: false,
           view: 'result',
@@ -2771,9 +3013,16 @@ export default {
             text: pending
               ? '红包已在分配，班级之间网络恢复后自动到账（不用重复点）'
               : (d.duplicate ? '这个红包你已经领过了' : '已存入学元余额'),
-            packetId: localPid
+            packetId: localPid,
+            party: party,
+            skin: d.skin || ''
           }
         });
+        if (party) self.partyCountUp(Number(d.amount || 0));
+        // 转账成功：给「再转一笔」的快捷（保留收款人）
+        if (!isPacket && !d.duplicate) {
+          self.pay = Object.assign({}, self.pay, { result: Object.assign({}, self.pay.result, { again: 'transfer' }) });
+        }
       }).catch(function(err) {
         self.pay = Object.assign({}, self.pay, { busy: false });
         self.$store.commit('toast/SHOW_TOAST', {
@@ -2781,6 +3030,20 @@ export default {
           type: 'error'
         });
       });
+    },
+    // 手气最佳：拼手气/口令红包领完之后，金额最大的人戴皇冠（并列都算）。
+    // 指定红包人人等额，没有「最佳」；没领完也不揭晓，跟微信一样等领完。
+    isBestClaim: function(c) {
+      var d = this.pay.detail;
+      if (!d || !d.claims || d.claims.length < 2) return false;
+      var kind = d.kind || 'normal';
+      if (kind === 'designated') return false;
+      if (Number(d.remaining_count || 0) > 0) return false;
+      var top = 0;
+      for (var i = 0; i < d.claims.length; i++) {
+        top = Math.max(top, Number(d.claims[i].amount || 0));
+      }
+      return Number(c.amount) >= top && top > 0;
     },
     openPacketDetail: function(id) {
       var self = this;
@@ -3029,8 +3292,14 @@ export default {
       var self = this;
       self.$nextTick(function() {
         var container = self.$refs.messageContainer;
-        if (container) {
-          container.scrollTop = container.scrollHeight;
+        if (!container) return;
+        container.scrollTop = container.scrollHeight;
+        // 一屏都没填满的会话（刚建的群、只聊过两句的私聊）：
+        // 顺手把更早的一页拉上来，别让学生对着一片空白以为消息丢了。
+        if (container.scrollHeight <= container.clientHeight + 20 &&
+            self.currentMessages.length > 0 && self.currentMessages.length < 30 &&
+            self.hasMoreMessages) {
+          self.loadOlderMessages();
         }
       });
     },
@@ -3077,26 +3346,31 @@ export default {
       var self = this;
       var container = self.$refs.messageContainer;
       if (!container) return;
-      // Find the DOM element for the message
-      var msgElements = container.querySelectorAll('.chat-bubble-wrapper');
       var msgs = self.filteredMessages;
-      for (var i = 0; i < msgs.length; i++) {
-        var msg = msgs[i];
-        var msgId = msg.id || msg.message_id;
-        if (msgId === messageId && msgElements[i]) {
-          msgElements[i].scrollIntoView({ behavior: 'smooth', block: 'center' });
-          // Brief highlight effect
-          var bubble = msgElements[i].querySelector('.chat-bubble');
-          if (bubble) {
-            bubble.style.transition = 'background 0.3s';
-            bubble.style.boxShadow = '0 0 0 2px var(--primary-color)';
-            setTimeout(function() {
-              bubble.style.boxShadow = '';
-            }, 1500);
-          }
-          break;
-        }
+      // 目标可能落在渲染窗口之外：先按 id 找到位置，必要时把窗口扩过去。
+      // （旧实现靠「数组下标 = 第几个 DOM 节点」硬对，窗口化后必然错位）
+      var idx = -1;
+      for (var i = msgs.length - 1; i >= 0; i--) {
+        var mid = msgs[i].id || msgs[i].message_id;
+        if (String(mid) === String(messageId)) { idx = i; break; }
       }
+      if (idx < 0) return;
+      if (idx < self.windowStart) {
+        self.renderWindowSize = Math.min(msgs.length, msgs.length - idx + 10);
+      }
+      self.$nextTick(function() {
+        var el = container.querySelector('[data-msg-id="' + messageId + '"]');
+        if (!el) return;
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        var bubble = el.querySelector('.chat-bubble');
+        if (bubble) {
+          bubble.style.transition = 'background 0.3s';
+          bubble.style.boxShadow = '0 0 0 2px var(--primary-color)';
+          setTimeout(function() {
+            bubble.style.boxShadow = '';
+          }, 1500);
+        }
+      });
     },
     getPrivatePreview: function(chatId) {
       var msgs = this.$store.state.chat.privateChats[chatId];
@@ -3589,6 +3863,42 @@ export default {
       var d = new Date(msg.created_at);
       return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
     },
+    // 日期比较键（纯数值，避免每条消息拼字符串再比较）
+    _dayKeyOf: function(createdAt) {
+      if (!createdAt) return NaN;
+      var d = new Date(createdAt);
+      if (isNaN(d.getTime())) return NaN;
+      return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
+    },
+    _dateLabelOf: function(ts, todayKey, yestKey) {
+      if (!isFinite(ts)) return '';
+      var d = new Date(ts);
+      var key = d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
+      if (key === todayKey) return '今天';
+      if (key === yestKey) return '昨天';
+      var month = (d.getMonth() + 1).toString().padStart(2, '0');
+      var day = d.getDate().toString().padStart(2, '0');
+      return month + '月' + day + '日';
+    },
+    // 往上翻：先把「已加载但没渲染」的历史放出来，视觉位置保持不动。
+    // 只有窗口已经覆盖全部已加载消息时，才值得去打扰服务器。
+    growRenderWindow: function(step) {
+      var total = this.filteredMessages.length;
+      if (this.renderWindowSize >= total) return false;
+      var add = step && step > 0 ? step : 60;
+      // 首次点击提示条时直接补满到还有 1 屏缓冲，避免一次只挤 60 条
+      var container = this.$refs.messageContainer;
+      var prevHeight = container ? container.scrollHeight : 0;
+      var prevTop = container ? container.scrollTop : 0;
+      this.renderWindowSize = Math.min(total, this.renderWindowSize + add);
+      var self = this;
+      this.$nextTick(function() {
+        if (!container) return;
+        // 新增内容全部在顶部：把多出来的高度补给 scrollTop，视线不跳
+        container.scrollTop = ChatX.scrollAnchor(prevHeight, container.scrollHeight, prevTop);
+      });
+      return true;
+    },
     // 连发消息分组：同一发送者 5 分钟内、无撤回、无日期分隔 → 归入同组
     isGroupedWithPrev: function(index) {
       var list = this.filteredMessages;
@@ -3627,10 +3937,13 @@ export default {
         var container = self.$refs.messageContainer;
         if (!container) return;
         var kind = ChatX.chatKind(self.currentChat);
-        if (container.scrollTop <= 50 &&
-            !ChatX.loadingFor(kind, self.currentChat, self.pagingFlags) &&
-            ChatX.hasMoreFor(kind, self.currentChat, self.pagingFlags)) {
-          self.loadOlderMessages();
+        if (container.scrollTop <= 50) {
+          // 先放已加载但没渲染的历史（零网络开销），放完了才去拉更早的
+          if (!self.growRenderWindow(60) &&
+              !ChatX.loadingFor(kind, self.currentChat, self.pagingFlags) &&
+              ChatX.hasMoreFor(kind, self.currentChat, self.pagingFlags)) {
+            self.loadOlderMessages();
+          }
         }
         // 滚到底部（读完全部未读）后，未读分隔线应消失，否则会长期滞留在列表中
         var distToBottom = container.scrollHeight - container.scrollTop - container.clientHeight;
@@ -3644,6 +3957,15 @@ export default {
         }
         if (!awayFromBottom && self.pendingNewCount > 0) {
           self.pendingNewCount = 0;
+        }
+        // 已经回到最新消息：把翻历史时撑大的渲染窗口收回去，DOM 不会越用越长。
+        // 只在贴底时收，视线本来就在底部，不会看到内容凭空消失。
+        if (distToBottom <= 40 && self.renderWindowSize > 120) {
+          self.renderWindowSize = 80;
+          var el = container;
+          self.$nextTick(function() {
+            el.scrollTop = el.scrollHeight;
+          });
         }
       });
     },
@@ -3665,6 +3987,8 @@ export default {
           if (olderMessages.length > 0) {
             var container = self.$refs.messageContainer;
             var prevScrollHeight = container ? container.scrollHeight : 0;
+            // 窗口按「尾部 N 条」算：不把窗口一起扩大，新拉到的历史会立刻被挤出去
+            self.renderWindowSize += olderMessages.length;
             self.$store.commit('chat/PREPEND_MESSAGES', olderMessages);
             self.$nextTick(function() {
               if (container) {
@@ -3692,6 +4016,7 @@ export default {
           if (olderMessages.length > 0) {
             var container = self.$refs.messageContainer;
             var prevScrollHeight = container ? container.scrollHeight : 0;
+            self.renderWindowSize += olderMessages.length;
             self.$store.commit('chat/PREPEND_GROUP_MESSAGES', { groupId: chatId, messages: olderMessages });
             self.$nextTick(function() {
               if (container) {
@@ -3723,6 +4048,7 @@ export default {
             var container = self.$refs.messageContainer;
             var prevHeight = container ? container.scrollHeight : 0;
             var prevTop = container ? container.scrollTop : 0;
+            self.renderWindowSize += older.length;
             // SET_PRIVATE_MESSAGES 是合并语义：传入更早的一页即自动按时间归并去重
             self.$store.commit('chat/SET_PRIVATE_MESSAGES', { chatId: chatId, messages: older });
             self.$nextTick(function() {
@@ -3771,15 +4097,14 @@ export default {
     },
     _scrollToMatch: function() {
       var self = this;
-      self.$nextTick(function() {
-        var container = self.$refs.messageContainer;
-        if (!container) return;
-        var bubbles = container.querySelectorAll('.chat-bubble');
-        var el = bubbles[self.searchMatchIndex];
-        if (el) {
-          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        }
-      });
+      // 命中集合是全量的，DOM 只渲染窗口内的一段 —— 不能再拿「第 N 个 .chat-bubble」
+      // 去对第 N 个命中，否则搜索结果一多就跳到错的消息上。
+      var msgs = self.filteredMessages;
+      var msg = msgs[self.searchMatchIndex];
+      if (!msg) return;
+      var id = msg.id || msg.message_id;
+      if (!id) return;
+      self.scrollToMessage(id);
     },
     onInputChange: function() {
       this.autoResizeInput();
@@ -4740,6 +5065,39 @@ export default {
   display: flex;
   flex-direction: column;
   position: relative;
+}
+
+/* 渲染窗口容器：撑满宽度、不吃 flex 压缩，否则长列表会被裁掉一截 */
+.msg-list {
+  flex: 0 0 auto;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+/* 顶部「还有已加载消息」提示：点了就把更早的一段放出来，不用等网络 */
+.load-older-hint {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 2px auto 6px;
+  padding: 6px 14px;
+  border-radius: var(--radius-pill);
+  background: var(--card-bg);
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+
+/* Chrome 80 的 flex 没有 gap：图标用 margin 撑开（项目兼容规则） */
+.load-older-hint i {
+  margin-right: 6px;
+}
+
+.load-older-hint:active {
+  opacity: 0.75;
 }
 
 .chat-input-area {
@@ -6323,6 +6681,35 @@ export default {
   margin: 0 auto;
   padding: 18px 22px 26px;
 }
+/* 当前红包封提示条：一行小字 + 一枚封色小样，「换封」去装扮页 */
+.pk-skin-tip {
+  display: flex;
+  align-items: center;
+  margin-bottom: 14px;
+  padding: 8px 12px;
+  border-radius: 10px;
+  background: var(--card-bg);
+  border: 1px solid var(--border-color);
+  cursor: pointer;
+}
+.pk-skin-tip:active { transform: scale(0.99); }
+.pk-skin-swatch {
+  width: 22px;
+  height: 22px;
+  border-radius: 6px;
+  margin-right: 9px;
+  background: linear-gradient(180deg, var(--pk-c1, #E15043), var(--pk-c2, #C43A2E));
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+}
+.pk-skin-name { font-size: 12px; color: var(--text-secondary); }
+.pk-skin-change {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  font-size: 12px;
+  color: #C9922E;
+}
+.pk-skin-change i { margin-left: 3px; font-size: 9px; }
 .pay-amount {
   display: flex;
   align-items: flex-end;
@@ -6391,8 +6778,9 @@ export default {
   height: 44px;
   margin-bottom: 10px;
   border-radius: 12px;
-  background: #F4F5F7;
-  color: #333;
+  background: var(--card-bg);
+  border: 1px solid var(--border-color);
+  color: var(--text-primary);
   font-size: 15px;
 }
 
@@ -6407,17 +6795,17 @@ export default {
 .pk-detail-head {
   text-align: center;
   padding: 10px 0 18px;
-  border-bottom: 1px solid #F0F0F0;
+  border-bottom: 1px solid var(--separator-color);
 }
-.pk-detail-note { font-size: 18px; font-weight: 600; color: #333; }
-.pk-detail-sub { margin-top: 6px; font-size: var(--font-size-footnote); color: #888; }
+.pk-detail-note { font-size: 18px; font-weight: 600; color: var(--text-primary); }
+.pk-detail-sub { margin-top: 6px; font-size: var(--font-size-footnote); color: var(--text-secondary); }
 .pk-detail-total { margin-top: 4px; font-size: var(--font-size-footnote); color: #E4574F; }
 .pk-detail-list { flex: 1; padding-top: 6px; }
 .pk-detail-row {
   display: flex;
   align-items: center;
   padding: 12px 2px;
-  border-bottom: 1px solid #F5F5F5;
+  border-bottom: 1px solid var(--separator-color);
 }
 .pk-detail-avatar {
   width: 34px;
@@ -6437,7 +6825,7 @@ export default {
   min-width: 0;
   margin-left: 10px;
   font-size: 15px;
-  color: #333;
+  color: var(--text-primary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -6446,14 +6834,29 @@ export default {
   margin-left: 6px;
   padding: 1px 5px;
   border-radius: 4px;
-  background: #EEF3FF;
+  background: rgba(47, 124, 246, 0.12);
   color: #2F7CF6;
   font-size: 11px;
   font-style: normal;
 }
+/* 手气最佳：领完揭晓。金渐变 pill + 皇冠，最佳者的头像圈也换上金描边——
+   拆红包页那枚金印的延伸：谁是「学」字印认定的赢家，一眼可见。 */
+.pk-best {
+  background: linear-gradient(165deg, #FFD876 0%, #F0B23E 60%, #D0961F 100%) !important;
+  color: #6B3508 !important;
+  font-weight: 600;
+  padding: 1px 7px !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 1px 3px rgba(208, 150, 31, 0.3);
+}
+.pk-best i { margin-right: 3px; font-size: 10px; }
+.pk-detail-row.pk-best-row .pk-detail-avatar {
+  background: radial-gradient(circle at 34% 28%, #FFF2C8 0%, #FFD876 40%, #F0B23E 75%, #D0961F 100%);
+  color: #6B3508;
+  box-shadow: inset 0 0 0 1.5px rgba(166, 106, 14, 0.4);
+}
 .pk-detail-amount { font-size: 15px; font-weight: 600; color: #E4574F; }
-.pk-detail-empty { padding: 46px 0; text-align: center; color: #999; font-size: 14px; }
-.pk-detail-foot { padding-top: 14px; text-align: center; color: #999; font-size: 12px; }
+.pk-detail-empty { padding: 46px 0; text-align: center; color: var(--text-tertiary); font-size: 14px; }
+.pk-detail-foot { padding-top: 14px; text-align: center; color: var(--text-tertiary); font-size: 12px; }
 
 .pay-result {
   padding: 52px 26px 26px;
@@ -6488,55 +6891,369 @@ export default {
   color: var(--text-secondary);
 }
 
-/* 开红包：整屏红底，中间金色按钮 */
+/* ===== 学元红包 · 拆红包页 =====
+   一套独立的红金视觉：绒面纸红（三层渐变 + 纸噪点 + 暗角），
+   红包封是一张实体封，中央一枚「学」字金印——金印就是品牌，
+   按下方的「拆」钮是同一枚印的放大。红里只允许金和墨褐，
+   绿色（成功语义）在这里不出现。 */
 .open-pk {
+  --rg-hi: #E8564C;
+  --rg-mid: #C93A2F;
+  --rg-deep: #A2271F;
+  --gold-hi: #FFF2C8;
+  --gold: #FFD876;
+  --gold-mid: #F0B23E;
+  --gold-deep: #D0961F;
+  --gold-line: #A66A0E;
+  --ink: #7A3A0C;
+  position: relative;
   min-height: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 40px 24px;
+  padding: 44px 24px;
   box-sizing: border-box;
-  background: radial-gradient(circle at 50% 18%, #E8564C 0%, #B72F26 72%);
+  background:
+    radial-gradient(120% 90% at 50% 0%, var(--pk-c1, #E8564C) 0%, var(--pk-c2, #C93A2F) 46%, var(--pk-deep, #A2271F) 100%);
   color: #fff;
+  overflow: hidden;
 }
-.open-pk-avatar {
-  width: 84px;
-  height: 84px;
+/* 纸噪点：一层极淡的 feTurbulence，让红底有「绒面纸」的纤维感 */
+.open-pk::before {
+  content: '';
+  position: absolute;
+  top: 0; right: 0; bottom: 0; left: 0;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E");
+  opacity: 0.05;
+  pointer-events: none;
+}
+/* 暗角：四周往里收一点，光留在中央 */
+.open-pk::after {
+  content: '';
+  position: absolute;
+  top: 0; right: 0; bottom: 0; left: 0;
+  background: radial-gradient(90% 70% at 50% 42%, rgba(0, 0, 0, 0) 55%, rgba(70, 10, 6, 0.32) 100%);
+  pointer-events: none;
+}
+
+/* 红包封：实体封套。金线封口 + 中央金印 + 祝福语竖排。 */
+.open-pk-pack {
+  position: relative;
+  z-index: 1;
+  width: 216px;
+  padding: 26px 20px 34px;
+  border-radius: 14px 14px 10px 10px;
+  background: linear-gradient(168deg, var(--pk-c1, #DE4638) 0%, var(--pk-c2, #C93A2F) 58%, var(--pk-deep, #B83228) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    inset 0 -10px 24px rgba(90, 12, 8, 0.28),
+    0 18px 40px rgba(70, 8, 5, 0.38);
+  text-align: center;
+}
+/* 封口盖：上 40% 是压深一号的红，底缘一道金线 —— 传统封的翻盖缝 */
+.pack-flap {
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 42%;
+  border-radius: 14px 14px 46% 46% / 14px 14px 22% 22%;
+  background: linear-gradient(180deg, var(--pk-c1, #E4544A) 0%, var(--pk-c2, #CE3E33) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 2px 0 rgba(166, 106, 14, 0.55),
+    0 5px 10px rgba(90, 12, 8, 0.2);
+}
+/* 金印：封的灵魂。「学」字圆章，压线双环 + 顶光。 */
+.pack-seal {
+  position: relative;
+  z-index: 2;
+  width: 54px;
+  height: 54px;
+  margin: 10px auto 0;
+  border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.16);
-  border: 1px solid rgba(255, 255, 255, 0.24);
-  font-size: 34px;
-  color: #FFE7B0;
+  background: radial-gradient(circle at 34% 28%, var(--gold-hi) 0%, var(--gold) 38%, var(--gold-mid) 70%, var(--gold-deep) 100%);
+  box-shadow:
+    inset 0 0 0 2px rgba(166, 106, 14, 0.4),
+    inset 0 -3px 6px rgba(166, 106, 14, 0.3),
+    0 3px 8px rgba(90, 20, 4, 0.3);
 }
-.open-pk-note {
-  margin-top: 22px;
-  font-size: 20px;
-  font-weight: 600;
-  text-align: center;
-}
-.open-pk-from {
-  margin-top: 8px;
-  font-size: var(--font-size-footnote);
-  opacity: 0.78;
-}
-.open-pk-btn {
-  margin-top: 46px;
-  width: 132px;
-  height: 132px;
-  border-radius: 50%;
-  background: linear-gradient(160deg, #F7D07A, #D9A03A);
-  color: #7A3A0C;
-  font-size: 16px;
+.pack-seal span {
+  font-size: 24px;
   font-weight: 700;
-  letter-spacing: 1px;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.26);
+  line-height: 1;
+  color: var(--ink);
+  text-shadow: 0 1px 0 rgba(255, 240, 190, 0.6);
 }
-.open-pk-btn:active { transform: scale(0.97); }
-.open-pk-btn:disabled { opacity: 0.75; }
+.pack-greet {
+  position: relative;
+  z-index: 2;
+  margin-top: 16px;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: 2px;
+  color: var(--pk-ink, #FFEDCB);
+  text-shadow: 0 1px 2px rgba(90, 12, 8, 0.4);
+}
+.pack-from {
+  position: relative;
+  z-index: 2;
+  margin-top: 7px;
+  font-size: 12px;
+  color: var(--pk-ink, rgba(255, 237, 203, 0.72));
+  opacity: 0.75;
+  letter-spacing: 0.5px;
+}
+
+/* 「拆」钮：与金印同构的放大版，探出封底一截。
+   呼吸光环用独立伪元素画（不挤按钮自己的 box-shadow）。 */
+.open-pk-btn {
+  position: relative;
+  z-index: 3;
+  width: 104px;
+  height: 104px;
+  margin-top: -22px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 34% 28%, var(--gold-hi) 0%, var(--gold) 36%, var(--gold-mid) 68%, var(--gold-deep) 100%);
+  box-shadow:
+    inset 0 0 0 3px rgba(166, 106, 14, 0.35),
+    inset 0 3px 8px rgba(255, 255, 255, 0.5),
+    inset 0 -6px 12px rgba(166, 106, 14, 0.32),
+    0 12px 30px rgba(70, 8, 5, 0.42);
+  animation: open-pk-glow 2.6s ease-in-out infinite;
+}
+.open-pk-btn-face {
+  display: block;
+  font-size: 34px;
+  font-weight: 800;
+  color: var(--ink);
+  text-shadow: 0 1px 0 rgba(255, 240, 190, 0.7);
+  line-height: 104px;
+}
+/* 呼吸光环：一层柔光向外推，缓慢、克制 */
+@keyframes open-pk-glow {
+  0%, 100% { box-shadow:
+    inset 0 0 0 3px rgba(166, 106, 14, 0.35),
+    inset 0 3px 8px rgba(255, 255, 255, 0.5),
+    inset 0 -6px 12px rgba(166, 106, 14, 0.32),
+    0 12px 30px rgba(70, 8, 5, 0.42),
+    0 0 0 0 rgba(255, 216, 118, 0.4); }
+  55% { box-shadow:
+    inset 0 0 0 3px rgba(166, 106, 14, 0.35),
+    inset 0 3px 8px rgba(255, 255, 255, 0.5),
+    inset 0 -6px 12px rgba(166, 106, 14, 0.32),
+    0 12px 30px rgba(70, 8, 5, 0.42),
+    0 0 0 22px rgba(255, 216, 118, 0); }
+}
+.open-pk-btn:active { animation-play-state: paused; transform: scale(0.96); }
+.open-pk-btn:disabled { opacity: 0.8; animation: none; }
+
+/* ===== 学元红包 · 拆开之后（结果页 party 态） =====
+   顶部一枚翻开的红包封：盖朝天翻，露出内里的金衬里，
+   金币与金屑从封口爆出。金额用印金渐变字 + 滚动到面额。
+   只动 transform/opacity —— 平板 Chrome 80 上不掉帧。 */
+.pay-result--party {
+  position: relative;
+  overflow: hidden;
+  padding-top: 40px;
+}
+.party-pack {
+  position: relative;
+  z-index: 1;
+  width: 158px;
+  height: 118px;
+  margin: 0 auto 6px;
+  perspective: 400px;
+}
+/* 封袋：内里是金衬里——钱就是从这个口袋里出来的 */
+.party-pack-pocket {
+  position: absolute;
+  left: 6px; right: 6px; bottom: 0;
+  height: 86px;
+  border-radius: 10px 10px 14px 14px;
+  background: linear-gradient(180deg, var(--pk-c2, #DE4638) 0%, var(--pk-deep, #B83228) 100%);
+  box-shadow:
+    inset 0 6px 12px rgba(60, 8, 4, 0.42),
+    inset 0 -2px 0 rgba(255, 255, 255, 0.08),
+    0 10px 26px rgba(0, 0, 0, 0.2);
+}
+.party-pack-pocket::after {
+  content: '';
+  position: absolute;
+  left: 12px; right: 12px; top: 9px;
+  height: 26px;
+  border-radius: 7px;
+  background: linear-gradient(180deg, #FFEFC0 0%, #F0B23E 100%);
+  box-shadow: inset 0 -2px 4px rgba(166, 106, 14, 0.35);
+}
+/* 盖：向后上方翘起（不是完全翻过去）——像刚被拆开的瞬间，
+   封口金线朝天，金衬里从盖下露出来。金印留在封袋正面。 */
+.party-pack-lid {
+  position: absolute;
+  left: 0; right: 0; top: 0;
+  height: 70px;
+  transform-origin: 50% 100%;
+  border-radius: 12px 12px 6px 6px;
+  background: linear-gradient(180deg, var(--pk-c1, #E4544A) 0%, var(--pk-c2, #CE3E33) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 6px 14px rgba(90, 12, 8, 0.34);
+  animation: pack-lid-open 0.7s cubic-bezier(0.2, 0.9, 0.3, 1.1) 0.1s both;
+}
+.party-pack-lid::before {
+  content: '';
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  height: 3px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, rgba(166, 106, 14, 0.2), rgba(255, 216, 118, 0.85), rgba(166, 106, 14, 0.2));
+}
+@keyframes pack-lid-open {
+  from { transform: rotateX(14deg); opacity: 0.9; }
+  to { transform: rotateX(-52deg); }
+}
+/* 金印：印在封袋正面下半 —— 「学」字印认了这笔账 */
+.party-pack-seal {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  width: 42px;
+  height: 42px;
+  margin-left: -21px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 34% 28%, #FFF2C8 0%, #FFD876 38%, #F0B23E 70%, #D0961F 100%);
+  box-shadow:
+    inset 0 0 0 2px rgba(166, 106, 14, 0.4),
+    inset 0 -3px 6px rgba(166, 106, 14, 0.28),
+    0 3px 8px rgba(60, 8, 4, 0.36);
+  font-size: 19px;
+  font-weight: 700;
+  color: #7A3A0C;
+  text-shadow: 0 1px 0 rgba(255, 240, 190, 0.6);
+  z-index: 2;
+}
+
+/* 金币雨：铸币质感（高光弧 + 外圈压线 + 内环 + 「学」字铸文），
+   从封口袋口爆出、抛物线散落，落点用逐枚变量错开。 */
+.gold-rain {
+  position: absolute;
+  top: 74px;
+  left: 50%;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+.gold-coin {
+  position: absolute;
+  left: -9px;
+  top: -9px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 32% 28%, #FFF6D8 0%, #FFD876 40%, #F0B23E 72%, #D0961F 100%);
+  box-shadow:
+    inset 0 0 0 2px rgba(166, 106, 14, 0.42),
+    inset 0 -3px 5px rgba(166, 106, 14, 0.28),
+    0 2px 5px rgba(0, 0, 0, 0.16);
+  opacity: 0;
+  animation: gold-burst 1.5s cubic-bezier(0.22, 0.68, 0.55, 1) forwards;
+}
+.gold-coin::before {
+  content: '';
+  position: absolute;
+  top: 3px; left: 3px; right: 3px; bottom: 3px;
+  border-radius: 50%;
+  border: 1px solid rgba(166, 106, 14, 0.4);
+  box-sizing: border-box;
+}
+/* 铸文：币面上的小「学」字 —— 学元的钱，一眼认得出 */
+.gold-coin::after {
+  content: '学';
+  position: absolute;
+  top: 0; left: 0; right: 0; bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 8px;
+  font-weight: 700;
+  color: rgba(146, 92, 8, 0.62);
+}
+@keyframes gold-burst {
+  0% { opacity: 0; transform: translate3d(0, 10px, 0) rotateY(0deg) scale(0.4); }
+  12% { opacity: 1; transform: translate3d(calc(var(--gx, 0px) * 0.35), -46px, 0) rotateY(160deg) scale(1); }
+  30% { opacity: 1; }
+  100% { opacity: 0; transform: translate3d(var(--gx, 0px), var(--gy, 150px), 0) rotateY(540deg) scale(1); }
+}
+/* 逐枚编排：8 枚小币、稀疏落点、稍慢的节奏 —— 少而轻，撒一把就够，
+   堆满屏是给廉价感开门。6 枚飘落淡出 + 2 枚落定。 */
+.gold-coin--1  { --gx: -92px;  --gy: 140px; width: 15px; height: 15px; animation-delay: 0.08s; animation-duration: 1.45s; }
+.gold-coin--2  { --gx: -44px;  --gy: 190px; width: 17px; height: 17px; animation-delay: 0.2s;  animation-duration: 1.5s; }
+.gold-coin--3  { --gx: 4px;    --gy: 150px; width: 14px; height: 14px; animation-delay: 0.02s; animation-duration: 1.4s; }
+.gold-coin--4  { --gx: 52px;   --gy: 200px; width: 18px; height: 18px; animation-delay: 0.3s;  animation-duration: 1.55s; }
+.gold-coin--5  { --gx: 104px;  --gy: 148px; width: 14px; height: 14px; animation-delay: 0.14s; animation-duration: 1.42s; }
+.gold-coin--6  { --gx: 148px;  --gy: 208px; width: 16px; height: 16px; animation-delay: 0.42s; animation-duration: 1.5s; }
+/* 落定组：两枚不淡出，散在封袋左右——钱是真的落在这里了（reduced-motion 也留这两枚） */
+.gold-coin--7  { --gx: -76px;  --gy: 92px;  width: 18px; height: 18px; animation: gold-land 0.8s cubic-bezier(0.2, 0.9, 0.35, 1.15) 0.55s both; }
+.gold-coin--8  { --gx: 88px;   --gy: 104px; width: 15px; height: 15px; animation: gold-land 0.8s cubic-bezier(0.2, 0.9, 0.35, 1.15) 0.7s both; }
+@keyframes gold-land {
+  0% { opacity: 0; transform: translate3d(0, -18px, 0) rotateY(80deg) scale(0.6); }
+  60% { opacity: 1; transform: translate3d(var(--gx, 0px), calc(var(--gy, 90px) + 6px), 0) rotateY(-18deg) scale(1.06); }
+  100% { opacity: 1; transform: translate3d(var(--gx, 0px), var(--gy, 90px), 0) rotateY(-30deg) rotateZ(-8deg) scale(1) scaleY(0.94); }
+}
+
+/* 金额：印金渐变字，随滚动从 0 涨到面额（JS 驱动 partyAmount） */
+.pay-result--party .party-amount {
+  font-size: 48px;
+  font-weight: 700;
+  letter-spacing: -0.5px;
+  font-variant-numeric: tabular-nums;
+  background: linear-gradient(180deg, #FFDF94 0%, #F0B23E 58%, #C9922E 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 3px 6px rgba(166, 106, 14, 0.28));
+  animation: party-amount-pop 0.55s cubic-bezier(0.2, 0.9, 0.3, 1.35) both;
+  animation-delay: 0.12s;
+}
+.pay-result--party .pay-result-text {
+  color: var(--text-secondary);
+  animation: party-fade 0.5s ease-out both;
+  animation-delay: 0.32s;
+}
+/* 完成钮：红包语境里用印金收尾，绿色（成功语义）不进这条线 */
+.pay-primary.party-done {
+  background: linear-gradient(165deg, #FFD876 0%, #F0B23E 55%, #D0961F 100%);
+  color: #6B3508;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 6px 16px rgba(208, 150, 31, 0.32);
+}
+.pay-primary.party-done:active { transform: scale(0.985); }
+@keyframes party-amount-pop {
+  from { opacity: 0; transform: translateY(16px) scale(0.85); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes party-fade {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+/* 系统开了「减弱动态效果」就全部静止：仪式感不该打扰任何人。
+   但落定的三枚金币保留静态散落 —— 不动效，也得让人看见「拆出了钱」。 */
+@media (prefers-reduced-motion: reduce) {
+  .open-pk-btn { animation: none; }
+  .party-pack-lid { animation: none; transform: rotateX(-52deg); }
+  .gold-coin { animation-duration: 0.01s; animation-delay: 0s; opacity: 0; }
+  .gold-coin--7, .gold-coin--8 {
+    animation: none; opacity: 1;
+    transform: translate3d(var(--gx, 0px), var(--gy, 90px), 0) rotateY(-30deg) rotateZ(-8deg) scale(1) scaleY(0.94);
+  }
+  .pay-result--party .party-amount,
+  .pay-result--party .pay-result-text { animation: none; }
+}
 
 /* 跨班 / 本班 切换（红包表单） */
 .scope-seg {
@@ -6544,7 +7261,8 @@ export default {
   margin-left: auto;
   padding: 2px;
   border-radius: 9px;
-  background: rgba(255, 255, 255, 0.06);
+  /* 中性灰底：以前是 rgba(255,255,255,.06)，浅色主题下整个分段控件隐形 */
+  background: rgba(127, 127, 127, 0.14);
 }
 .scope-seg button {
   padding: 5px 14px;
@@ -6571,7 +7289,7 @@ export default {
   align-items: center;
   width: 100%;
   padding: 10px 12px;
-  border-bottom: 1px solid rgba(255,255,255,.05);
+  border-bottom: 1px solid var(--separator-color);
   text-align: left;
 }
 .people-item:last-child { border-bottom: none; }
@@ -6592,7 +7310,7 @@ export default {
   margin-left: auto;
   padding: 4px 10px;
   border-radius: 10px;
-  background: rgba(255,255,255,.06);
+  background: rgba(127, 127, 127, 0.14);
   color: var(--text-secondary);
   font-size: 11px;
 }
@@ -6618,20 +7336,24 @@ export default {
 .pin-mode-link { width: 100%; margin-top: 12px; font-size: var(--font-size-caption); color: var(--primary-color); }
 
 /* 口令红包：拆开页加输入框 */
-.open-pk-phrase { margin-top: 26px; width: 232px; }
+/* 口令红包：输入框也是红金语言里的东西——金线描边，不用白玻璃 */
+.open-pk-phrase { margin-top: 24px; width: 236px; }
 .open-pk-phrase input {
   width: 100%;
-  height: 42px;
-  border-radius: 10px;
-  border: 1px solid rgba(255,255,255,.35);
-  background: rgba(255,255,255,.12);
-  color: #fff;
+  height: 44px;
+  border-radius: 12px;
+  border: 1px solid rgba(255, 216, 118, 0.5);
+  background: rgba(90, 12, 8, 0.22);
+  color: #FFEDCB;
   text-align: center;
   font-size: 16px;
+  letter-spacing: 1px;
   outline: none;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.18);
 }
-.open-pk-phrase input::placeholder { color: rgba(255,255,255,.7); }
-.open-pk-phrase-tip { margin-top: 8px; font-size: 11px; color: rgba(255,255,255,.8); }
+.open-pk-phrase input:focus { border-color: #FFD876; background: rgba(90, 12, 8, 0.3); }
+.open-pk-phrase input::placeholder { color: rgba(255, 237, 203, 0.55); }
+.open-pk-phrase-tip { margin-top: 8px; font-size: 11px; color: rgba(255, 237, 203, 0.65); }
 
 /* ===== 聊天体验 v2：可见的等待 / 错误出口 / 平板换行 ===== */
 /* 不使用 flex gap：基线 Chrome 80 不支持，间距一律用 margin。 */

@@ -1,5 +1,5 @@
 <template>
-  <div class="chat-bubble-wrapper">
+  <div class="chat-bubble-wrapper" :data-msg-id="msgKey">
     <div v-if="showUnreadDivider" class="unread-divider">
       <div class="unread-divider-line"></div>
       <span class="unread-divider-text">{{ unreadCount }} 条未读消息</span>
@@ -150,14 +150,17 @@
         <div class="forward-action">点击加入对局 <i class="fa-solid fa-chevron-right"></i></div>
       </div>
       <!-- 学元转账 / 红包卡片：在聊天页内打开全屏支付页，不跳应用。
-           用文本前缀而不是新 msg_type，是为了不碰 WS 协议与历史消息兼容 —— 
+           红包卡是一枚迷你红包封：封口弧 + 金印压缝，和拆红包页同一构图。
+           用文本前缀而不是新 msg_type，是为了不碰 WS 协议与历史消息兼容 ——
            旧客户端收到也只会当成一行普通文本。 -->
       <div
         v-else-if="payCard"
         class="bubble-content pay-card"
         :class="['pay-card--' + payCard.kind, { 'pay-card--own': isOwn }]"
+        :style="payCard.kind === 'packet' ? packetSkinStyle(payCard.data.skin) : null"
         @click="onPayCardClick"
       >
+        <div v-if="payCard.kind === 'packet'" class="pcp-seal" aria-hidden="true">学</div>
         <div class="pay-card-top">
           <span class="pay-card-ico" :class="'pay-card-ico--' + payCard.kind">
             <i :class="payCard.kind === 'packet' ? 'fa-solid fa-envelope-open-text' : 'fa-solid fa-money-bill-transfer'"></i>
@@ -177,7 +180,7 @@
           <div class="reply-quote-name">{{ message.reply_to.user_name }}</div>
           <div class="reply-quote-preview">{{ message.reply_to.content_preview }}</div>
         </div>
-        <span v-html="renderContent(message.content)" @click="onContentClick"></span>
+        <span v-html="renderedContent" @click="onContentClick"></span>
       </div>
       <div v-if="message.reactions && hasReactions" class="bubble-reactions">
         <span
@@ -189,7 +192,7 @@
         >{{ reaction.emoji }} {{ reaction.count }}</span>
       </div>
       <div class="bubble-time-row">
-        <span v-if="showTimestamp" class="bubble-time">{{ formatTime(message.created_at) }}</span>
+        <span v-if="showTimestamp" class="bubble-time">{{ timeLabel }}</span>
         <span v-if="isOwn && status === 'sending'" class="status-icon status-sending">
           <i class="fa-solid fa-spinner fa-spin"></i>
         </span>
@@ -222,6 +225,7 @@
 import RichTextRenderer from '@/utils/rich-text-renderer';
 import AudioPlayerManager from '@/utils/audio-player-manager';
 import UserAvatar from '@/components/UserAvatar.vue';
+import { packetSkinStyle } from '@/utils/packet-skins';
 
 export default {
   name: 'ChatBubble',
@@ -322,6 +326,19 @@ export default {
     };
   },
   computed: {
+    // 富文本解析（正则 + 链接 / 媒体识别）不便宜，旧实现写成 method，
+    // 每次重渲染每条气泡都要重跑一遍。computed 会按内容缓存。
+    renderedContent: function() {
+      return this.renderContent(this.message.content);
+    },
+    timeLabel: function() {
+      return this.formatTime(this.message.created_at);
+    },
+    // 消息定位用的稳定标识：搜索结果跳转 / 引用跳转按它查 DOM。
+    // 渲染窗口化之后，不能再靠「第几条 = 第几个 .chat-bubble-wrapper」对索引。
+    msgKey: function() {
+      return this.message ? (this.message.id || this.message.message_id || '') : '';
+    },
     // 学元转账/红包卡片（内容前缀约定，见模板注释）
     payCard: function() {
       var c = String(this.message.content || '');
@@ -514,7 +531,9 @@ export default {
     }
   },
   mounted: function() {
-    document.addEventListener('click', this.closeContextMenu);
+    // 这里原来挂了一个 document click 监听，只为把 showContextMenu 置 false ——
+    // 但这个状态从来没有被置为 true，模板也没读它。500 条消息 = 500 个全局监听，
+    // 每次点击都要挨个跑一遍。右键菜单由父组件的 openContextMenu 统一管理，直接删掉。
     var self = this;
     this.$nextTick(function() {
       self.audioManager.initBars(self.$el);
@@ -528,7 +547,6 @@ export default {
     });
   },
   beforeDestroy: function() {
-    document.removeEventListener('click', this.closeContextMenu);
     if (this.longPressTimer) {
       clearTimeout(this.longPressTimer);
       this.longPressTimer = null;
@@ -536,6 +554,7 @@ export default {
     this.audioManager.cleanup();
   },
   methods: {
+    packetSkinStyle: packetSkinStyle,
     onPayCardClick: function() {
       if (!this.payCard) return;
       this.$emit('pay-card', {
@@ -660,8 +679,7 @@ export default {
         // 无超能岛浏览器权限时，链接显示为纯文本
         linksAsText: !this.browserEnabled
       });
-    },
-    onContextMenu: function(e) {
+    },    onContextMenu: function(e) {
       if (this.message.recalled === 1) return;
       this.$emit('context-menu', this.message, e);
     },
@@ -809,8 +827,10 @@ export default {
   flex-direction: row-reverse;
 }
 
-/* 暗色：对方气泡用 iOS dark 提亮档（#2C2C2E），与纯黑背景拉开层次 */
-[data-theme="dark"] .chat-bubble:not(.own-bubble) .bubble-main .bubble-content {
+/* 暗色：对方气泡用 iOS dark 提亮档（#2C2C2E），与纯黑背景拉开层次。
+   排除 pay-card：红包/转账卡有自己的固定色 —— 这条规则曾把它们压成灰，
+   导致红包卡自上线以来在聊天里从没红过。 */
+[data-theme="dark"] .chat-bubble:not(.own-bubble) .bubble-main .bubble-content:not(.pay-card) {
   background: #2C2C2E;
 }
 
@@ -876,13 +896,15 @@ export default {
   word-break: break-word;
 }
 
-.own-bubble .bubble-content {
+/* 气泡底色规则一律排除 pay-card：红包/转账卡有固定品牌色，
+   不随气泡（蓝底/白底）与主题走 —— 排除前它们一直被这两条规则压成灰/蓝 */
+.own-bubble .bubble-content:not(.pay-card) {
   background: var(--primary-color);
   color: #fff;
   border-bottom-right-radius: 6px;
 }
 
-.chat-bubble:not(.own-bubble) .bubble-content {
+.chat-bubble:not(.own-bubble) .bubble-content:not(.pay-card) {
   background: var(--card-bg);
   color: var(--text-primary);
   border-bottom-left-radius: 6px;
@@ -1641,39 +1663,49 @@ export default {
 }
 .pay-card:active { transform: scale(0.985); }
 .pay-card--transfer {
-  background: linear-gradient(140deg, #FFF9F0 0%, #FFE9CB 62%, #FFDBA8 100%);
-  border: 1px solid rgba(224, 139, 30, 0.32);
+  background: linear-gradient(168deg, #FFF7E8 0%, #FAE3BE 100%);
+  border: 1px solid rgba(224, 139, 30, 0.3);
   color: #7A4312;
 }
+/* 转账卡的票据压顶线：一张回执的第一眼 */
+.pay-card--transfer::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 12px;
+  right: 12px;
+  height: 2px;
+  border-radius: 0 0 3px 3px;
+  background: linear-gradient(90deg, rgba(200, 115, 26, 0.12), rgba(200, 115, 26, 0.55), rgba(200, 115, 26, 0.12));
+}
+/* 红包卡：消息流里的卡要安静 —— 近乎单色的红 + 微弱纵向明度变化，
+   装饰只剩右上角一枚小金印。华丽留给点开之后的拆红包页。
+   颜色走 --pk-* 皮肤变量（packet-skins.js 注入）：皮肤换色，金印恒「学」。 */
 .pay-card--packet {
-  background: linear-gradient(145deg, #F4715E 0%, #DD4639 55%, #C4332A 100%);
-  border: 1px solid rgba(168, 34, 27, 0.55);
+  background: linear-gradient(180deg, var(--pk-c1, #E15043) 0%, var(--pk-c2, #C43A2E) 100%);
+  border: 1px solid rgba(90, 10, 6, 0.35);
   color: #fff;
 }
-/* 红包卡片的光斑与压边，让整块更像实体红包 */
-.pay-card--packet::before {
-  content: '';
-  position: absolute;
-  top: -34px;
-  right: -30px;
-  width: 96px;
-  height: 96px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.1);
-  pointer-events: none;
-}
-.pay-card--packet::after {
-  content: '';
-  position: absolute;
-  left: -24px;
-  bottom: -38px;
-  width: 78px;
-  height: 78px;
-  border-radius: 50%;
-  background: rgba(120, 10, 6, 0.16);
-  pointer-events: none;
-}
 .pay-card--own.pay-card--packet { opacity: 0.94; }
+/* 右上角一枚小金印：唯一的品牌件，22px */
+.pcp-seal {
+  position: absolute;
+  top: 8px;
+  right: 9px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: #6B3508;
+  background: radial-gradient(circle at 34% 28%, #FFF2C8 0%, #FFD876 42%, #F0B23E 100%);
+  box-shadow: inset 0 0 0 1px rgba(166, 106, 14, 0.4);
+  z-index: 2;
+  pointer-events: none;
+}
 .pay-card-top {
   position: relative;
   z-index: 1;
@@ -1714,7 +1746,7 @@ export default {
   text-overflow: ellipsis;
   font-variant-numeric: tabular-nums;
 }
-.pay-card--transfer .pay-card-title { color: #8A4A0B; }
+.pay-card--transfer .pay-card-title { color: #8A4A0B; font-size: 18px; }
 .pay-card-bottom {
   position: relative;
   z-index: 1;
