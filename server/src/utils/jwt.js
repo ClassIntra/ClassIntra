@@ -40,6 +40,11 @@ var config = require('../config');
 var ASYMMETRIC_ALGS = ['RS256', 'RS384', 'RS512', 'ES256', 'ES384', 'ES512'];
 
 // 密钥对只读一次：每次签发都读盘会拖慢登录
+// v5.13.4：**解析结果也要缓存**。原来 cachedKeys 里存的是 PEM 字符串，
+// jsonwebtoken 每次 verify 都会 crypto.createPublicKey(pem) 重新解析一遍 ——
+// 100 人 × 10Hz 同步时这一项占到整个进程 CPU 的 8%（实测 profile：
+// init <- createPublicKey <- getSecret <- verifyToken <- requireAuth）。
+// KeyObject 是只读的，缓存它是安全的；jsonwebtoken 两种入参都接受。
 var cachedKeys = null;
 
 // 相对路径统一按「本文件位置」解析，不用 cwd：
@@ -170,14 +175,22 @@ function getKeys() {
   // 验签一律用「与私钥同源」的公钥，配置值仅在无私钥时作为兜底
   publicKey = derivedPub || configuredPub;
 
-  cachedKeys = { privateKey: privateKey, publicKey: publicKey };
+  // 预解析成 KeyObject（只读、可复用）：热路径上不再反复解析 PEM
+  var pubObj = null, privObj = null;
+  try { if (publicKey) pubObj = crypto.createPublicKey(publicKey); } catch (e) { /* 解析失败就退回 PEM 字符串 */ }
+  try { if (privateKey) privObj = crypto.createPrivateKey(privateKey); } catch (e) { /* 同上 */ }
+
+  cachedKeys = {
+    privateKey: privateKey, publicKey: publicKey,
+    privateKeyObject: privObj, publicKeyObject: pubObj
+  };
   return cachedKeys;
 }
 
 function generateToken(userInfo) {
   var keys = getKeys();
   if (keys.privateKey) {
-    return jwt.sign(userInfo, keys.privateKey, {
+    return jwt.sign(userInfo, keys.privateKeyObject || keys.privateKey, {
       algorithm: 'RS256',
       expiresIn: config.jwt.expiresIn
     });
@@ -204,7 +217,7 @@ function verifyToken(token) {
   if (keys.publicKey) {
     try {
       // ⚠️ algorithms 必须显式给出，否则可被 HS256 公钥重签绕过
-      var decoded = jwt.verify(token, keys.publicKey, { algorithms: ASYMMETRIC_ALGS });
+      var decoded = jwt.verify(token, keys.publicKeyObject || keys.publicKey, { algorithms: ASYMMETRIC_ALGS });
       return { valid: true, data: decoded };
     } catch (err) {
       // 不是本系统私钥签的 → 继续试共享密钥（兼容旧的 HS256 token）
