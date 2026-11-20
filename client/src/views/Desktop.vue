@@ -442,7 +442,10 @@ export default {
       videoLastStallTime: 0,
       videoRetryCount: 0,
       performanceCheckTimer: null,
-      activeVideo: 'A',
+      // 空串 = 视频层透明（露出静态壁纸），等 canplay/playing（首帧可用）再置 'A'。
+      // 之前默认 'A'：video 元素一挂载就 opacity:1，零帧的合成层直接铺满全屏 ——
+      // 慢网/弱解码设备上返回桌面会看到整屏空黑（实测 readyState=0 时已 video-active）。
+      activeVideo: '',
       unreadAnnouncements: [],
       showAnnouncementFloat: false,
       currentAnnouncementIndex: 0,
@@ -768,8 +771,12 @@ export default {
       if (!_desktopEnteredOnce) {
         _desktopEnteredOnce = true;
         self.entered = true;
+        self.playVideoWallpaper();
+      } else {
+        // 从应用返回：先让图标/Dock 的 img 请求走完（组件重建会重新请求），
+        // 再起 4K 视频壁纸。否则 77MB 的视频会把带宽吃光，桌面只剩空壁纸。
+        self.playVideoWallpaper(400);
       }
-      self.playVideoWallpaper();
     });
     self.loadUnreadAnnouncements();
     // 空闲预取常用应用的懒加载 chunk：把「点开才下载+解析」的等待前移到桌面空闲期。
@@ -834,6 +841,10 @@ export default {
     if (this._retryTimer) {
       clearTimeout(this._retryTimer);
       this._retryTimer = null;
+    }
+    if (this._videoStartTimer) {
+      clearTimeout(this._videoStartTimer);
+      this._videoStartTimer = null;
     }
     if (this._launchTimer) {
       clearTimeout(this._launchTimer);
@@ -1096,8 +1107,14 @@ export default {
         video.style.maxHeight = '1080px';
       }
     },
+    // 视频有可显示帧才淡入（0.8s）：静态壁纸是有内容的渐变，比「黑/空」体面得多。
+    // 这是 iPadOS 壁纸切换的语义——新壁纸准备好才交叉淡入。
+    markVideoVisible: function() {
+      if (this.activeVideo !== 'A') this.activeVideo = 'A';
+    },
     onVideoCanPlay: function() {
-      // 视频就绪，无需额外处理
+      // canplay = 已有可播放帧，此时淡入不会露黑
+      this.markVideoVisible();
     },
     onVideoWaiting: function() {
       var self = this;
@@ -1116,6 +1133,7 @@ export default {
     onVideoPlaying: function() {
       this.videoBuffering = false;
       this.videoRetryCount = 0;
+      this.markVideoVisible();
     },
     onVideoError: function() {
       var self = this;
@@ -1724,18 +1742,35 @@ export default {
         this.launchApp(meta, sourceEl);
       }
     },
-    playVideoWallpaper: function() {
+    // delayMs：从应用返回桌面时传延迟，让图标/Dock 的图片请求先占住连接。
+    // 4K 视频壁纸是 77MB 级文件，一挂载就 autoplay 会把校园网带宽吃光，
+    // 图标 img 只能排队 —— 这正是「返回桌面后几秒空桌面」的另一半原因。
+    playVideoWallpaper: function(delayMs) {
       var self = this;
       var video = self.$refs.videoA;
       if (!video) return;
-      self.activeVideo = 'A';
+      // 不在这里激活视频层：置 'A' 交给 canplay/playing（有帧才淡入）
       self.applyPerformanceOptimizations();
-      video.play().catch(function() {
-        video.addEventListener('canplay', function onCanPlay() {
-          video.removeEventListener('canplay', onCanPlay);
-          video.play().catch(function() {});
+      var start = function() {
+        if (self._isDestroyed) return;
+        var v = self.$refs.videoA;
+        if (!v) return;
+        v.play().catch(function() {
+          v.addEventListener('canplay', function onCanPlay() {
+            v.removeEventListener('canplay', onCanPlay);
+            v.play().catch(function() {});
+          });
         });
-      });
+      };
+      if (self._videoStartTimer) { clearTimeout(self._videoStartTimer); self._videoStartTimer = null; }
+      if (delayMs) {
+        self._videoStartTimer = setTimeout(function() {
+          self._videoStartTimer = null;
+          start();
+        }, delayMs);
+      } else {
+        start();
+      }
     },
     loadUnreadAnnouncements: function() {
       var self = this;

@@ -176,7 +176,13 @@ app.use('/resources', express.static(config.resourcesDir, {
     // 改为「可校验缓存」：浏览器留副本、每次带 ETag 校验，内容没变只回 304（几百字节）。
     // 仍不用长 max-age：图标替换后必须立刻生效（校园运维经常换图）。
     if (/[\\/]public[\\/]/.test(filePath)) {
-      res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
+      // 2026-11-21：从 must-revalidate 改为 stale-while-revalidate。
+      // 现场：从应用返回桌面时 Desktop 组件重建，15~24 个图标 img 全部重新请求；
+      // 慢网/视频壁纸抢占带宽时图标要排队几秒，桌面只剩空壁纸（用户说「必须刷新」）。
+      // SWR 语义：先立刻用本地副本渲染，再后台校验 —— 返回桌面零等待；
+      // 换图后后台校验拿到新内容，下一次请求即生效（不再阻塞等 304）。
+      // 不用长 max-age：图标替换仍要尽快生效（校园运维经常换图）。
+      res.setHeader('Cache-Control', 'public, max-age=0, stale-while-revalidate=86400, stale-if-error=86400');
       res.removeHeader('Pragma');
       res.removeHeader('Expires');
     } else {
@@ -185,7 +191,8 @@ app.use('/resources', express.static(config.resourcesDir, {
       // 4MB 的照片和 40MB 的视频在校园网里就是「加载很慢」的主因。
       // 改为可缓存 1 天：重复访问直接命中本地副本，过期后靠 ETag 协商（命中只回 304）。
       // 不用更长是因为 photos/ 下的文件名可能是可替换的（不像 cloud 是按 hash 命名）。
-      res.setHeader('Cache-Control', 'public, max-age=86400, must-revalidate');
+      // 过期后同样用 SWR：聊天记录往回翻时先出图、后台校验，不再阻塞等 304。
+      res.setHeader('Cache-Control', 'public, max-age=86400, stale-while-revalidate=86400, stale-if-error=86400');
       res.removeHeader('Pragma');
       res.removeHeader('Expires');
     }
