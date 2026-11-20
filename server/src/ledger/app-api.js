@@ -24,9 +24,9 @@ var loan = require('./loan');
 // 已接入的第三方应用白名单。新增应用要在这里显式登记。
 var APPS = {
   stock: { label: '学元证券', asset: 'PRACTICE', loan: true },
-  // 拾光群岛：跨班同学的游戏世界。走赠送学元通道（GRANT 不可购买、无真钱风险），
+  // 拾光物语（原「拾光群岛」）：跨班同学的游戏世界。走赠送学元通道（GRANT 不可购买、无真钱风险），
   // 服务端限额兜底 —— 「游戏里的礼物不该要支付密码，但也不能没有闸门」。
-  shiguang: { label: '拾光群岛', asset: 'PRACTICE' }
+  shiguang: { label: '拾光物语', asset: 'PRACTICE' }
 };
 
 function assertApp(appId) {
@@ -154,7 +154,7 @@ function giftGrant(appId, from, to, amountCent, opts) {
     pool: 'grant',
     ref: ref,
     app: 'shiguang',
-    memo: String(o.memo || '拾光群岛·田间赠礼').slice(0, 40)
+    memo: String(o.memo || '拾光物语·田间赠礼').slice(0, 40)
   });
   return r;
 }
