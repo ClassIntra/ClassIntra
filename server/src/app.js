@@ -122,8 +122,12 @@ app.use('/resources/botmedia', express.static(path.join(config.resourcesDir, 'cl
   maxAge: '0',
   immutable: false,
   setHeaders: function(res, filePath) {
-    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-    res.setHeader('Pragma', 'no-cache');
+    // ⚠️ 这个挂载在 /resources 之前，会先截胡 /resources/botmedia/* ——
+    // 下面 /resources 的 SWR 策略覆盖不到它，必须单独设。
+    // bot 生图/生视频动辄几 MB，no-store 等于每次重看聊天记录都重新下载。
+    res.setHeader('Cache-Control', 'public, max-age=0, stale-while-revalidate=86400, stale-if-error=86400');
+    res.removeHeader('Pragma');
+    res.removeHeader('Expires');
   }
 }));
 
@@ -338,7 +342,11 @@ try { fs.readdirSync(faFontDir).forEach(function(f) { if (faFontFiles.hasOwnProp
 app.use(function(req, res, next) {
   var fname = path.basename(req.path);
   if (faFontFiles[fname]) {
-    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    // 字体是纯静态、文件名带版本号（fa-solid-900 等），内容只在升级 FA 时变。
+    // 原 no-store 让每次刷新重下 156KB woff2 / 420KB ttf —— 首屏最重的一笔。
+    res.setHeader('Cache-Control', 'public, max-age=0, stale-while-revalidate=86400, stale-if-error=86400');
+    res.removeHeader('Pragma');
+    res.removeHeader('Expires');
     res.setHeader('Access-Control-Allow-Origin', '*');
     res.sendFile(faFontFiles[fname]);
     return;
@@ -363,9 +371,18 @@ app.use(express.static(path.join(__dirname, '../../client/dist'), {
       res.removeHeader('Expires');
       return;
     }
-    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-    res.setHeader('Pragma', 'no-cache');
-    res.setHeader('Expires', '0');
+    // index.html 是发版入口：必须每次拿最新的 assets hash，绝不能缓存。
+    if (path.basename(filePath) === 'index.html') {
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
+      return;
+    }
+    // 其余非哈希静态（xgplayer/index.min.js 280KB、public/ 拷贝进来的音效/图标等）：
+    // 原 no-store → 每次刷新重下；改 SWR 后可校验缓存 + 先出内容再后台校验。
+    res.setHeader('Cache-Control', 'public, max-age=0, stale-while-revalidate=86400, stale-if-error=86400');
+    res.removeHeader('Pragma');
+    res.removeHeader('Expires');
   }
 }));
 
@@ -377,9 +394,12 @@ try {
       maxAge: '0',
       immutable: false,
       setHeaders: function(res) {
-        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-        res.setHeader('Pragma', 'no-cache');
-        res.setHeader('Expires', '0');
+        // 应用目录图标（manifest.icon 写成 './icon.png' 时走这里）：原 no-store
+        // 导致每次进桌面都重新下载。SWR 与 /resources/public 口径一致：
+        // 立即用本地副本，后台校验，换图标后下一次请求生效。
+        res.setHeader('Cache-Control', 'public, max-age=0, stale-while-revalidate=86400, stale-if-error=86400');
+        res.removeHeader('Pragma');
+        res.removeHeader('Expires');
         res.setHeader('Access-Control-Allow-Origin', '*');
       }
     }));
@@ -400,7 +420,9 @@ try {
         // 2026-11-02：第三方应用素材（桌宠 webm 每段 ~500KB、style.css 431KB）此前是 no-store
         // → 每次进桌面都整包重下，弱网下桌宠要等好几秒。改为可校验缓存（ETag 304），
         // 更新应用后文件 mtime 变、ETag 变，仍立即生效（entry/style 还带 ?v=version）。
-        res.setHeader('Cache-Control', 'public, max-age=0, must-revalidate');
+        // 2026-11-21：再加 SWR —— 304 虽然只有几百字节，但桌宠/样式是「进桌面就请求」，
+        // 多个文件的往返延迟叠加起来仍是白屏。SWR 让它们直接用本地副本、后台校验。
+        res.setHeader('Cache-Control', 'public, max-age=0, stale-while-revalidate=86400, stale-if-error=86400');
         res.removeHeader('Pragma');
         res.removeHeader('Expires');
         res.setHeader('Access-Control-Allow-Origin', '*');
@@ -428,9 +450,11 @@ try {
       maxAge: '0',
       immutable: false,
       setHeaders: function(res) {
-        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-        res.setHeader('Pragma', 'no-cache');
-        res.setHeader('Expires', '0');
+        // 主题包（pack.json/tokens.json/icon）：切主题、启动都要读，原 no-store
+        // 等于每次都全量重拉。SWR：先用本地副本渲染主题，后台校验更新。
+        res.setHeader('Cache-Control', 'public, max-age=0, stale-while-revalidate=86400, stale-if-error=86400');
+        res.removeHeader('Pragma');
+        res.removeHeader('Expires');
         res.setHeader('Access-Control-Allow-Origin', '*');
       }
     }));
