@@ -33,9 +33,6 @@
       @error="onVideoError"
     ></video>
 
-    <!-- iPadOS 顶栏：时间 / 日期 / 网络 / 电量（编辑态隐藏，避免与编辑控件抢视觉） -->
-    <DesktopStatusBar v-if="isGridLayout && !isEditMode" />
-
     <transition name="announcement-float">
       <div
         v-if="showAnnouncementFloat && hasUnreadAnnouncements && currentAnnouncement"
@@ -398,7 +395,6 @@ import DesktopFolderExpanded from '@/components/DesktopFolderExpanded.vue';
 import DesktopPageIndicator from '@/components/DesktopPageIndicator.vue';
 import DesktopSettingsPanel from '@/components/DesktopSettingsPanel.vue';
 import DesktopContextMenu from '@/components/DesktopContextMenu.vue';
-import DesktopStatusBar from '@/components/DesktopStatusBar.vue';
 import BirthdayCelebration from '@/components/BirthdayCelebration.vue';
 import desktopDrag from '@/mixins/desktop-drag.js';
 import desktopGestures from '@/mixins/desktop-gestures.js';
@@ -426,7 +422,6 @@ export default {
     DesktopPageIndicator: DesktopPageIndicator,
     DesktopSettingsPanel: DesktopSettingsPanel,
     DesktopContextMenu: DesktopContextMenu,
-    DesktopStatusBar: DesktopStatusBar,
     BirthdayCelebration: BirthdayCelebration
   },
   mixins: [desktopDrag, desktopGestures],
@@ -2661,8 +2656,7 @@ export default {
 /* ===== Announcement Float ===== */
 .announcement-float {
   position: fixed;
-  /* 68px = 状态栏 64px + 4px 呼吸位：通知卡片从顶栏下方展开（iPadOS 语义） */
-  top: 68px;
+  top: 24px;
   right: 24px;
   max-width: 360px;
   width: calc(100vw - 48px);

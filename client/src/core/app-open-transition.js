@@ -69,6 +69,12 @@ function clearLast() {
 // 是否允许播放（临时总开关 + 用户偏好 + 性能档位）
 function enabled() {
   if (DISABLED) return false;
+  // 用户主动关闭动效（ThemeEngine.setMotionEnabled(false)）。CSS 侧靠 [data-no-motion]
+  // 全局降级，但 WAAPI 的 element.animate() 不受 CSS 规则约束——必须在这里显式挡掉，
+  // 否则「关了动画」后容器缩放/滑入照播。
+  try {
+    if (document.documentElement && document.documentElement.getAttribute('data-no-motion') === 'true') return false;
+  } catch (e) {}
   try {
     if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
   } catch (e) {}

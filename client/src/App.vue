@@ -33,8 +33,6 @@
     <transition name="lock-fade">
       <LockScreen v-if="isLocked" @unlock="unlockScreen" />
     </transition>
-    <!-- iPadOS Home Indicator：屏幕底部那条常驻白色横线（纯装饰，不吃触摸） -->
-    <div v-if="!isLocked" class="home-indicator" aria-hidden="true"></div>
   </div>
 </template>
 
@@ -98,31 +96,32 @@ function playZoomTransitionEl(pageEl, rect, mode) {
 // ErrorBoundary 组件（它自身不销毁），router-view 的变化发生在它的 slot 内部，
 // 所以 .page-fade-* 的 class 从来没有被加上过 —— 那套 CSS 实际是死代码。
 // 这里用 WAAPI 直接作用在 ErrorBoundary 的根元素上，方向由 popstate 标记决定。
-function playSlideTransition(vm, back) {
-  var boundary = vm.$refs.pageBoundary;
-  var pageEl = boundary && boundary.$el;
+// iPadOS push 的位移比 pop 略大：进新页要有「推入」的份量，返回要利落。
+function playSlideTransitionEl(pageEl, back) {
   if (!pageEl || !pageEl.animate) return;
-  var offset = back ? -32 : 32;
+  var offset = back ? -28 : 40;
   try {
     pageEl.animate([
       { transform: 'translateX(' + offset + 'px)', opacity: 0.4 },
       { transform: 'translateX(0px)', opacity: 1 }
-    ], { duration: 260, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' });
+    ], { duration: back ? 220 : 280, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' });
   } catch (e) {}
 }
 
 // 等新页面渲染出内容再播：应用组件是懒加载的，路由切换那一帧可能还是空容器，
-// 此时播 300ms 缩放会看到「空白页放大 → 内容突然出现」。
+// 此时播动画会看到「空白页放大/滑入 → 内容突然出现」。
 // 只等「出现任意子元素」（AppShell 的 loading 骨架也算），最多约 0.5s。
-function waitAndPlayZoom(vm, rect, mode, tries) {
+// zoom 与 slide 共用：此前只有缩放转场走了等待，应用内 push/pop 直接在 $nextTick 播，
+// 懒加载页会露出空容器先滑入的破绽。
+function waitPageReady(vm, callback, tries) {
   var boundary = vm.$refs.pageBoundary;
   var el = boundary && boundary.$el;
   if (el && (el.querySelector('*') || tries >= 30)) {
-    playZoomTransitionEl(el, rect, mode);
+    callback(el);
     return;
   }
   window.requestAnimationFrame(function() {
-    waitAndPlayZoom(vm, rect, mode, tries + 1);
+    waitPageReady(vm, callback, tries + 1);
   });
 }
 
@@ -161,7 +160,7 @@ export default {
         var o = appOpenTransition.consumeOrigin(to.path);
         if (!o) return;
         this.$nextTick(function() {
-          waitAndPlayZoom(self, o, 'open', 0);
+          waitPageReady(self, function(el) { playZoomTransitionEl(el, o, 'open'); }, 0);
         });
       } else if (!fromDesktop && toDesktop && appOpenTransition.canCollapse(from && from.path)) {
         // 返回收缩（与打开动画镜像）：桌面从最近展开的图标 rect 弹回全屏。
@@ -170,12 +169,12 @@ export default {
         appOpenTransition.clearLast();
         if (!origin) return;
         this.$nextTick(function() {
-          waitAndPlayZoom(self, origin, 'close', 0);
+          waitPageReady(self, function(el) { playZoomTransitionEl(el, origin, 'close'); }, 0);
         });
       } else if (!fromDesktop && !toDesktop && from && to && from.path !== to.path) {
         // 应用内页面切换：push 从右侧滑入、pop 从左侧滑入
         this.$nextTick(function() {
-          playSlideTransition(self, back);
+          waitPageReady(self, function(el) { playSlideTransitionEl(el, back); }, 0);
         });
       }
     },
@@ -987,23 +986,6 @@ export default {
   flex-direction: column;
   background-size: cover;
   background-position: center;
-}
-
-/* Home Indicator：iPadOS 的常驻底部横线。
-   白 + 一圈极淡外发光 —— 深色页面上是纯白，浅色页面上靠轮廓仍可辨；
-   不用 mix-blend-mode（会让下方动画层整片变色，代价远大于收益）。 */
-.home-indicator {
-  position: fixed;
-  left: 50%;
-  bottom: 5px;
-  width: 134px;
-  height: 5px;
-  margin-left: -67px;
-  border-radius: 3px;
-  background: rgba(255, 255, 255, 0.82);
-  box-shadow: 0 0 3px rgba(0, 0, 0, 0.22);
-  z-index: 99999;
-  pointer-events: none;
 }
 
 #app > .page-fade-enter-active,

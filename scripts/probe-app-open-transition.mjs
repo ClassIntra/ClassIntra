@@ -204,20 +204,16 @@ ok(!stagger.enterClass, '返回桌面不再挂 desktop-enter（只有本次会�
 ok(stagger.slotAnim === 'none' || !stagger.slotAnim, '图标槽位无入场动画（' + stagger.slotAnim + '）');
 ok(!stagger.hasStaggerVar, '不再下发 --stagger 延时变量');
 
-console.log('\n=== 3. 状态栏 ===');
-const sb = await evalJS(`(function(){
-  var el = document.querySelector('.desktop-status-bar');
-  if (!el) return { missing: true };
-  var s = getComputedStyle(el);
-  var r = el.getBoundingClientRect();
-  var time = el.querySelector('.status-time');
-  return { w: Math.round(r.width), h: Math.round(r.height), pe: s.pointerEvents, text: time ? time.textContent : '', font: time ? getComputedStyle(time).fontSize : '', hasWifi: !!el.querySelector('.fa-wifi'), hasBattery: !!el.querySelector('.fa-battery-full,.fa-battery-three-quarters,.fa-battery-half,.fa-battery-quarter,.fa-bolt') };
+console.log('\n=== 3. 装饰元素已移除（状态栏 / Home Indicator）===');
+const deco = await evalJS(`(function(){
+  return {
+    statusBar: !!document.querySelector('.desktop-status-bar'),
+    homeIndicator: !!document.querySelector('.home-indicator')
+  };
 })()`);
-console.log('  状态栏 =', JSON.stringify(sb));
-ok(!sb.missing, '状态栏已渲染');
-ok(sb.pe === 'none', '状态栏不吃手势（pointer-events: none）');
-ok(/^\d{2}:\d{2}$/.test(sb.text), '时间格式 HH:MM（' + sb.text + '）');
-ok(sb.hasWifi, 'Wi-Fi 状态存在');
+console.log('  装饰元素 =', JSON.stringify(deco));
+ok(!deco.statusBar, '桌面状态栏不存在（本轮未要求）');
+ok(!deco.homeIndicator, '底部悬浮条不存在（本轮未要求）');
 
 console.log('\n=== 4. 壁纸兜底（静态层永在）===');
 const wp = await evalJS(`(function(){
