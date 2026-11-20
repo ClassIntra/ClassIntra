@@ -5,7 +5,7 @@
     @click="onClick"
   >
     <div class="app-icon-img-wrap">
-      <img :src="resolveIcon(app)" :alt="app.label" loading="eager" draggable="false" />
+      <img :src="resolveIcon(app)" :alt="app.label" loading="eager" decoding="async" draggable="false" />
       <span v-if="badge" class="app-icon-badge" :class="{ 'app-icon-badge--dot': badge === '●' }">
         {{ badge === '●' ? '' : badge }}
       </span>
@@ -80,12 +80,14 @@ export default {
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
-  transition: transform var(--duration-fast) var(--ease-standard);
+  /* 跟手曲线：按下要「立刻跟手」，松手才用弹性回收（iPadOS 手感的关键） */
+  transition: transform var(--duration-fast) var(--ease-spring-interactive);
 }
 
+/* 按压：只做形变，不叠 opacity——旧实现松手瞬间 0.7 透明度会「闪一下」 */
 .app-icon:active {
-  transform: scale(0.94);
-  opacity: 0.7;
+  transform: scale(0.92);
+  transition-duration: var(--duration-instant);
 }
 
 /* 图标容器：尺寸由宿主 --app-icon-size 驱动（桌面设置三档），60px 为缺省标准档 */

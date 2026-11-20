@@ -11,26 +11,30 @@
     @wheel="onDesktopWheel"
     @contextmenu.prevent="onDesktopContextMenu"
   >
-    <template v-if="videoWallpaperSrc && !videoWallpaperFailed">
-      <video
-        ref="videoA"
-        class="desktop-video-wallpaper"
-        :class="{ 'video-active': activeVideo === 'A' }"
-        :src="videoWallpaperSrc"
-        preload="none"
-        autoplay
-        muted
-        playsinline
-        loop
-        disablePictureInPicture
-        @loadedmetadata="onVideoMeta"
-        @waiting="onVideoWaiting"
-        @playing="onVideoPlaying"
-        @canplay="onVideoCanPlay"
-        @error="onVideoError"
-      ></video>
-    </template>
-    <div v-else class="desktop-static-wallpaper" :style="staticWallpaperStyle"></div>
+    <!-- 静态层永远垫底：视频壁纸解码失败/慢速加载/文件缺失时不会出现纯黑板，
+         视频一旦真正开始播放再由 .video-active 淡入覆盖（18i 上曾整屏黑 12s） -->
+    <div class="desktop-static-wallpaper" :style="staticWallpaperStyle"></div>
+    <video
+      v-if="videoWallpaperSrc && !videoWallpaperFailed"
+      ref="videoA"
+      class="desktop-video-wallpaper"
+      :class="{ 'video-active': activeVideo === 'A' }"
+      :src="videoWallpaperSrc"
+      preload="none"
+      autoplay
+      muted
+      playsinline
+      loop
+      disablePictureInPicture
+      @loadedmetadata="onVideoMeta"
+      @waiting="onVideoWaiting"
+      @playing="onVideoPlaying"
+      @canplay="onVideoCanPlay"
+      @error="onVideoError"
+    ></video>
+
+    <!-- iPadOS 顶栏：时间 / 日期 / 网络 / 电量（编辑态隐藏，避免与编辑控件抢视觉） -->
+    <DesktopStatusBar v-if="isGridLayout && !isEditMode" />
 
     <transition name="announcement-float">
       <div
@@ -272,7 +276,7 @@
         @click="onDockClick($event, name)"
       >
         <div class="dock-icon">
-          <img :src="dockIconUrl(name)" :alt="dockAppMeta(name).label" loading="eager">
+          <img :src="dockIconUrl(name)" :alt="dockAppMeta(name).label" loading="eager" decoding="async">
         </div>
         <span v-if="appBadges[name]" class="dock-badge" :class="{ 'dock-badge-dot': appBadges[name] === '●' }">{{ appBadges[name] === '●' ? '' : appBadges[name] }}</span>
         <!-- 编辑态删除徽章：从 Dock 移除（固定图标不可移除） -->
@@ -394,6 +398,7 @@ import DesktopFolderExpanded from '@/components/DesktopFolderExpanded.vue';
 import DesktopPageIndicator from '@/components/DesktopPageIndicator.vue';
 import DesktopSettingsPanel from '@/components/DesktopSettingsPanel.vue';
 import DesktopContextMenu from '@/components/DesktopContextMenu.vue';
+import DesktopStatusBar from '@/components/DesktopStatusBar.vue';
 import BirthdayCelebration from '@/components/BirthdayCelebration.vue';
 import desktopDrag from '@/mixins/desktop-drag.js';
 import desktopGestures from '@/mixins/desktop-gestures.js';
@@ -405,36 +410,9 @@ import appOpenTransition from '@/core/app-open-transition';
 import { resolveAppIcon } from '@/utils/icon-resolver.js';
 import { prefetchRoutes } from '@/core/route-prefetch';
 import { ROUTE_APP_MAP } from '@/core/router-aggregator';
+import { isVideoWallpaper, resolveStaticWallpaper } from '@/utils/wallpaper-bg';
 
-// 渐变壁纸预设：多层合成（主渐变 + radial 光晕），与 utils/wallpaper-bg.js
-// 的 GRADIENT_MAP 保持一致，两边若调整需同步。
-var WALLPAPER_MAP = {
-  'default': 'radial-gradient(90% 70% at 82% 8%, rgba(191,238,255,0.85) 0%, rgba(191,238,255,0) 55%), radial-gradient(110% 85% at 8% 96%, rgba(0,61,122,0.55) 0%, rgba(0,61,122,0) 60%), linear-gradient(135deg, #0A84FF 0%, #2E7CF6 48%, #4FB3F9 100%)',
-  'ocean': 'radial-gradient(100% 75% at 80% 12%, rgba(90,200,250,0.5) 0%, rgba(90,200,250,0) 55%), linear-gradient(140deg, #001D45 0%, #003D7A 40%, #0055B8 75%, #007AFF 100%)',
-  'sky': 'radial-gradient(90% 70% at 85% 6%, rgba(255,255,255,0.75) 0%, rgba(255,255,255,0) 55%), linear-gradient(135deg, #0A84FF 0%, #3FA1F8 45%, #5AC8FA 75%, #BFEEFF 100%)',
-  'night': 'linear-gradient(135deg, #000000 0%, #1C1C1E 50%, #2C2C2E 100%)',
-  'dawn': 'radial-gradient(90% 70% at 80% 10%, rgba(255,204,0,0.55) 0%, rgba(255,204,0,0) 55%), linear-gradient(135deg, #FF2D55 0%, #FF9500 55%, #FFCC00 100%)',
-  'arctic': 'radial-gradient(90% 70% at 82% 10%, rgba(255,255,255,0.8) 0%, rgba(255,255,255,0) 55%), linear-gradient(135deg, #90CAF9 0%, #BBDEFB 50%, #E3F2FD 100%)'
-};
-
-var VIDEO_EXTS = ['.mp4', '.webm', '.mov'];
-var IMAGE_EXTS = ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp'];
-
-function isVideoWallpaper(wp) {
-  if (!wp) return false;
-  for (var i = 0; i < VIDEO_EXTS.length; i++) {
-    if (wp.endsWith(VIDEO_EXTS[i])) return true;
-  }
-  return false;
-}
-
-function isImageFile(wp) {
-  if (!wp) return false;
-  for (var i = 0; i < IMAGE_EXTS.length; i++) {
-    if (wp.endsWith(IMAGE_EXTS[i])) return true;
-  }
-  return false;
-}
+// 壁纸解析统一走 utils/wallpaper-bg（应用打开/返回转场要在页面背后露出同一套壁纸）
 
 export default {
   name: 'Desktop',
@@ -445,6 +423,7 @@ export default {
     DesktopPageIndicator: DesktopPageIndicator,
     DesktopSettingsPanel: DesktopSettingsPanel,
     DesktopContextMenu: DesktopContextMenu,
+    DesktopStatusBar: DesktopStatusBar,
     BirthdayCelebration: BirthdayCelebration
   },
   mixins: [desktopDrag, desktopGestures],
@@ -503,25 +482,7 @@ export default {
       return '';
     },
     staticWallpaperStyle: function() {
-      var wp = this.wallpaper || 'default';
-      if (wp.startsWith('/') || wp.startsWith('http')) {
-        return {
-          backgroundImage: 'url(' + wp + ')',
-          backgroundSize: 'cover',
-          backgroundPosition: 'center'
-        };
-      }
-      if (isImageFile(wp)) {
-        return {
-          backgroundImage: 'url(/resources/public/wallpaper/' + wp + ')',
-          backgroundSize: 'cover',
-          backgroundPosition: 'center'
-        };
-      }
-      if (WALLPAPER_MAP[wp]) {
-        return { background: WALLPAPER_MAP[wp] };
-      }
-      return { background: WALLPAPER_MAP['default'] };
+      return resolveStaticWallpaper(this.wallpaper);
     },
     appBadges: function() {
       var badges = {};
@@ -1263,7 +1224,11 @@ export default {
     // 预取候选：重块优先（社区/聊天/音乐/日历），再补 Dock 与当前页图标（都是最短路径的高频入口）
     _buildPrefetchPaths: function() {
       var self = this;
-      var order = ['community', 'chat', 'music', 'calendar'];
+      // 优先级：Dock（用户最常点）→ 当前页图标 → 兜底名单（按体积从小到大）
+      // 旧的硬编码 ['community','chat','music','calendar'] 把 1.1MB 的 community
+      // 排在第一位，且 MAX_CHUNKS=4 会截掉 Dock 里第 5 个往后的应用
+      // → settings 这类高频应用永远冷启动（实测首开 585ms）。
+      var order = [];
       function push(name) {
         if (name && order.indexOf(name) === -1) order.push(name);
       }
@@ -1274,6 +1239,7 @@ export default {
           if (slot && slot.type === 'app') push(slot.name);
         });
       }
+      ['chat', 'settings', 'notes', 'calendar', 'music', 'community'].forEach(push);
       var enabled = self.enabledApps;  // null=清单未到，先不筛
       var paths = [];
       order.forEach(function(name) {
@@ -1407,7 +1373,10 @@ export default {
     },
     // 槽位附加样式：入场 stagger + 大文件夹跨格（grid span）
     slotExtraStyle: function(pageIndex, index, slot) {
-      var style = { '--stagger': ((pageIndex === this.currentPage ? index : 6 * this.gridRows) * 22) + 'ms' };
+      // stagger 上限 11 档（≈242ms）：24 个槽若线性递增，最后一个图标要等 500ms+ 才落位，
+      // 首屏观感「慢半拍」。截断后整屏在同一拍子里完成入场。
+      var order = Math.min(index, 11);
+      var style = { '--stagger': ((pageIndex === this.currentPage ? order : 12) * 22) + 'ms' };
       var pv = this.pagesView[pageIndex];
       if (slot && slot.type === 'folder' && pv && pv.spans && pv.spans[index]) {
         style.gridColumn = 'span ' + pv.spans[index].w;
@@ -1729,29 +1698,18 @@ export default {
       if (app.name === 'settings') {
         self.markVersionSeen();
       }
+      // 记下图标 rect：容器展开动画以它为起点（导航完成后由 App.vue 后置播放）
       if (sourceEl) {
         appOpenTransition.captureOrigin(sourceEl);
       }
-      // 打开动画关闭（性能救急）：立即导航，跳过图标脉冲的 250ms 等待
-      if (!appOpenTransition.enabled()) {
-        if (self._launchTimer) {
-          clearTimeout(self._launchTimer);
-          self._launchTimer = null;
-        }
-        self.launchingApp = '';
-        self.$router.push(app.route).catch(function() {});
-        return;
-      }
-      self.launchingApp = app.name;
-      // 重入保护：250ms 延迟内连点其他图标时以最后一次为准，旧计时作废
+      // 点下即进：不再等 250ms 图标脉冲（那段等待才是「点了没反应」的元凶）。
+      // 视觉反馈交给图标自身的 :active 即时缩放 + 页面展开动画。
       if (self._launchTimer) {
         clearTimeout(self._launchTimer);
-      }
-      self._launchTimer = setTimeout(function() {
         self._launchTimer = null;
-        self.launchingApp = '';
-        self.$router.push(app.route).catch(function() {});
-      }, 250);
+      }
+      self.launchingApp = '';
+      self.$router.push(app.route).catch(function() {});
     },
     // Dock 图标点击：编辑态下不启动应用（与 AppIcon 一致），仅非编辑态启动
     onDockClick: function(e, name) {
@@ -2174,7 +2132,8 @@ export default {
   transition: transform var(--duration-fast) var(--ease-standard);
   /* 兜底背景，避免 widget 内部组件未设背景时与壁纸融合看不清 */
   background: var(--card-bg, rgba(255, 255, 255, 0.7));
-  box-shadow: var(--shadow-sm, 0 1px 3px rgba(0, 0, 0, 0.08));
+  /* 内描边高光：让纯色卡片在壁纸上“立”起来（iPadOS 小组件的边缘光） */
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07), var(--shadow-sm, 0 1px 3px rgba(0, 0, 0, 0.08));
 }
 .desktop-widget.widget-editing {
   /* 与图标 wiggle 统一节奏（±2deg alternate）——原 ±0.5deg 对称循环与图标三重不一致 */
@@ -2368,12 +2327,13 @@ export default {
   backdrop-filter: var(--glass-blur-container);
   border-radius: var(--radius-2xl);
   border: none;
-  -webkit-box-shadow: var(--shadow-lg);
-  box-shadow: var(--shadow-lg);
+  /* 内描边 = 玻璃边缘高光（iPadOS Dock 的关键细节）；外阴影沿用令牌。
+     不挂 box-shadow transition —— 每帧重绘大模糊阴影是掉帧源（红线） */
+  -webkit-box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.10), var(--shadow-lg);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.10), var(--shadow-lg);
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
-  transition: background var(--duration-normal) var(--ease-standard), box-shadow var(--duration-normal) var(--ease-standard);
 }
 /* Chrome/Safari/Edge 隐藏滚动条 */
 .dock-bar::-webkit-scrollbar {  display: none;
@@ -2695,7 +2655,8 @@ export default {
 /* ===== Announcement Float ===== */
 .announcement-float {
   position: fixed;
-  top: 24px;
+  /* 68px = 状态栏 64px + 4px 呼吸位：通知卡片从顶栏下方展开（iPadOS 语义） */
+  top: 68px;
   right: 24px;
   max-width: 360px;
   width: calc(100vw - 48px);

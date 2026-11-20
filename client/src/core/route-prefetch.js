@@ -19,7 +19,10 @@
 
 var START_DELAY_MS = 2600;
 var STEP_GAP_MS = 900;
-var MAX_CHUNKS = 4;
+// 5 块：原为 4，导致 Dock 里第 5 个往后的应用（如 settings）永远冷启动。
+// 实测冷启动首个应用 ≈ 585ms，预取命中后 ≈ 40ms。串行 + 900ms 间隔，
+// 5 块全部拉完约 6.2s，全程走空闲回调，不影响点击与滚动。
+var MAX_CHUNKS = 5;
 
 var _started = false;
 var _queue = [];

@@ -21,11 +21,13 @@
 
 import { getPerfPolicy } from '@/core/perf-policy';
 
-// ===== 临时总开关（性能救急，2026-11-01）=====
-// true = 不播应用打开/关闭的容器变换动画（回退普通 page-fade），
-// 且 Desktop.vue 的 launchApp 读 enabled() 同步跳过图标脉冲的 250ms 等待——点下即进应用。
-// 恢复动画：改回 false 即可，两条消费路径（App.vue 路由 watcher / launchApp）自动跟随。
-var DISABLED = true;
+// ===== 总开关（2026-11-20 恢复）=====
+// 11-01 性能救急时置 true，同时把 launchApp 的 250ms 图标脉冲等待一起关掉。
+// 现在两头解耦：导航仍然「点下即进」（不再等脉冲），容器变换改到路由完成后以
+// WAAPI 后置播放（不阻塞导航），并用 transform-origin + 等比 scale 代替
+// translate+scale（少一次矩阵分解、去掉 borderRadius 每帧重绘）。
+// 真机上若再次出现掉帧，把这里改回 true 即可，两条消费路径自动跟随。
+var DISABLED = false;
 
 var _pendingOrigin = null; // 本次打开的图标 rect（enter 时消费）
 var _lastOrigin = null;    // 最近一次打开的图标 rect（返回收缩用）

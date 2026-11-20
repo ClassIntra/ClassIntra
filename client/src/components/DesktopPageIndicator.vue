@@ -74,7 +74,9 @@ export default {
 <style scoped>
 .page-indicator {
   position: absolute;
-  bottom: 160px;
+  /* 124px = Dock 顶边（bottom 12 + 高 88）+ 24px 净间隙：
+     之前 160px 让页码点悬在半空，和 Dock 断了视觉联系（iPadOS 是紧贴 Dock 上方） */
+  bottom: 124px;
   left: 0;
   right: 0;
   display: flex;

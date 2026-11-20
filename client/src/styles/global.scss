@@ -493,6 +493,37 @@ a:focus-visible {
   box-shadow: 0 0 0 3px rgba(var(--danger-rgb), 0.1) !important;
 }
 
+/* ============================================================
+   默认滚动条基线（iPadOS overlay 语义）
+   未自定义的元素在 Windows Chrome 上会拿到 17px 的灰色经典滚动条，
+   这是「网页感」最强的破绽。这里统一压到 6px 半透明圆角条、无轨道。
+   特异性 (0,0,1) 最低，任何页面自己的 `.xxx::-webkit-scrollbar` 仍然优先，
+   已定制过的页面（聊天隐藏条、资源页细条）不受影响。
+   ============================================================ */
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  background: rgba(120, 120, 128, 0.32);
+  border-radius: var(--radius-pill);
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: rgba(120, 120, 128, 0.5);
+}
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+[data-theme="dark"] *::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.18);
+}
+[data-theme="dark"] *::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.3);
+}
+
 .scrollbar-thin {
   scrollbar-width: thin;
   scrollbar-color: rgba(0, 0, 0, 0.1) transparent;

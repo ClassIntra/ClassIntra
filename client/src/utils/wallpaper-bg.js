@@ -5,11 +5,72 @@
  * 包括第三方版权素材），认证页固定使用这张项目内置的纯 CSS 渐变：
  * 深空蓝夜色 + 极光光晕，与品牌蓝同源，适配白色标识与毛玻璃面板。
  * 零资源加载、开箱一致，视觉上仍延续「启动动画 → 登录 → 桌面」的
- * iOS 式多层渐变合成语言（与 views/Desktop.vue 的 WALLPAPER_MAP 同构）。
+ * iOS 式多层渐变合成语言（与下方 WALLPAPER_MAP 同构）。
  */
 export var AUTH_WALLPAPER =
   'radial-gradient(90% 70% at 82% 8%, rgba(120,190,255,0.30) 0%, rgba(120,190,255,0) 55%),' +
   'radial-gradient(110% 85% at 10% 96%, rgba(64,140,255,0.32) 0%, rgba(64,140,255,0) 60%),' +
   'linear-gradient(135deg, #001233 0%, #06255C 52%, #0A3D8F 100%)';
 
-export default { AUTH_WALLPAPER: AUTH_WALLPAPER };
+/**
+ * 渐变壁纸预设（单一数据源）
+ *
+ * 原先 Desktop.vue 内联一份、并注释「与 utils/wallpaper-bg.js 的 GRADIENT_MAP 保持一致」，
+ * 但那份 GRADIENT_MAP 从未存在 —— 两处同步是空约定。应用打开/返回转场需要在
+ * 页面容器背后露出「桌面」，这里统一出口，Desktop 与应用背景共用同一套渐变。
+ *
+ * 多层合成：主渐变 + radial 光晕（iOS 壁纸的景深感来自光晕，不是单色渐变）。
+ */
+export var WALLPAPER_MAP = {
+  'default': 'radial-gradient(90% 70% at 82% 8%, rgba(191,238,255,0.85) 0%, rgba(191,238,255,0) 55%), radial-gradient(110% 85% at 8% 96%, rgba(0,61,122,0.55) 0%, rgba(0,61,122,0) 60%), linear-gradient(135deg, #0A84FF 0%, #2E7CF6 48%, #4FB3F9 100%)',
+  'ocean': 'radial-gradient(100% 75% at 80% 12%, rgba(90,200,250,0.5) 0%, rgba(90,200,250,0) 55%), linear-gradient(140deg, #001D45 0%, #003D7A 40%, #0055B8 75%, #007AFF 100%)',
+  'sky': 'radial-gradient(90% 70% at 85% 6%, rgba(255,255,255,0.75) 0%, rgba(255,255,255,0) 55%), linear-gradient(135deg, #0A84FF 0%, #3FA1F8 45%, #5AC8FA 75%, #BFEEFF 100%)',
+  'night': 'linear-gradient(135deg, #000000 0%, #1C1C1E 50%, #2C2C2E 100%)',
+  'dawn': 'radial-gradient(90% 70% at 80% 10%, rgba(255,204,0,0.55) 0%, rgba(255,204,0,0) 55%), linear-gradient(135deg, #FF2D55 0%, #FF9500 55%, #FFCC00 100%)',
+  'arctic': 'radial-gradient(90% 70% at 82% 10%, rgba(255,255,255,0.8) 0%, rgba(255,255,255,0) 55%), linear-gradient(135deg, #90CAF9 0%, #BBDEFB 50%, #E3F2FD 100%)'
+};
+
+var VIDEO_RE = /\.(mp4|webm|mov)$/i;
+var IMAGE_RE = /\.(png|jpe?g|webp|gif|bmp)$/i;
+
+export function isVideoWallpaper(wp) {
+  return !!wp && VIDEO_RE.test(wp);
+}
+
+export function isImageWallpaper(wp) {
+  return !!wp && IMAGE_RE.test(wp);
+}
+
+/**
+ * 静态壁纸样式（渐变 / 图片 / 绝对 URL）
+ * 视频壁纸不在静态层处理 —— 调用方保留视频元素，静态层只做兜底。
+ */
+export function resolveStaticWallpaper(wp) {
+  var value = wp || 'default';
+  if (value.indexOf('/') === 0 || value.indexOf('http') === 0) {
+    return {
+      backgroundImage: 'url(' + value + ')',
+      backgroundSize: 'cover',
+      backgroundPosition: 'center'
+    };
+  }
+  if (isImageWallpaper(value)) {
+    return {
+      backgroundImage: 'url(/resources/public/wallpaper/' + value + ')',
+      backgroundSize: 'cover',
+      backgroundPosition: 'center'
+    };
+  }
+  if (WALLPAPER_MAP[value]) {
+    return { background: WALLPAPER_MAP[value] };
+  }
+  return { background: WALLPAPER_MAP['default'] };
+}
+
+export default {
+  AUTH_WALLPAPER: AUTH_WALLPAPER,
+  WALLPAPER_MAP: WALLPAPER_MAP,
+  isVideoWallpaper: isVideoWallpaper,
+  isImageWallpaper: isImageWallpaper,
+  resolveStaticWallpaper: resolveStaticWallpaper
+};

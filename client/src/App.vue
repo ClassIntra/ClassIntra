@@ -1,5 +1,13 @@
 <template>
-  <div id="app" :data-theme="theme" @click="handleGlobalTap">
+  <div
+    id="app"
+    :data-theme="theme"
+    :style="showDesktopBackdrop ? desktopBackdropStyle : null"
+    @click="handleGlobalTap"
+  >
+    <!-- 应用页时 #app 自身铺桌面壁纸：容器缩放转场必须露出「桌面」而不是纯黑，
+         否则「从图标展开」会变成「从黑洞里冒出来」。
+         用根容器背景而不是额外的一层 div —— 零层叠风险，页面内容天然盖在上面。 -->
     <SuperIsland ref="superIsland" v-show="!isLocked && !desktopSettingsPanelOpen" />
     <!-- 页面切换：保持与原版完全一致的结构（本系统数月的稳定基线）。
          应用打开动画不挂在这里 —— 由 appOpenTransition 在导航完成后以 WAAPI 播放
@@ -25,6 +33,8 @@
     <transition name="lock-fade">
       <LockScreen v-if="isLocked" @unlock="unlockScreen" />
     </transition>
+    <!-- iPadOS Home Indicator：屏幕底部那条常驻白色横线（纯装饰，不吃触摸） -->
+    <div v-if="!isLocked" class="home-indicator" aria-hidden="true"></div>
   </div>
 </template>
 
@@ -48,6 +58,73 @@ import { syncOverlays, setOverlaysVisible, setActiveRoute } from '@/core/market-
 import { syncMarketWidgets } from '@/core/widget-aggregator';
 import { syncMarketThemes } from '@/core/theme-market';
 import appOpenTransition from '@/core/app-open-transition';
+import { initEdgeSwipeBack } from '@/core/edge-swipe-back';
+import { WALLPAPER_MAP, isVideoWallpaper, resolveStaticWallpaper } from '@/utils/wallpaper-bg';
+
+// 应用容器缩放转场（iPadOS zoom 语义）
+// ------------------------------------------------------------
+// 与旧实现的区别：
+//   1. transform-origin 钉在图标中心 + 等比 scale —— 只做一次矩阵插值，内容不会被压扁
+//      （旧实现是 translate + 非等比 scale，视觉上像把页面「拉」出来）
+//   2. 不做 borderRadius 逐帧动画：每帧重绘全屏层的圆角是这类转场最大的掉帧源；
+//      圆角交给容器常驻样式
+//   3. 结束后清 transform-origin，不常驻合成层（不做 will-change 长期挂载）
+//   4. ⚠️ transition 是 mode="out-in"：watcher 里 $nextTick 时旧页还在 leave，
+//      $refs.pageBoundary.$el 指向「即将被移除的旧页」——直接 animate 等于把动画
+//      播在废元素上（表现为「打开时没有任何展开效果」）。必须 rAF 轮询到带
+//      *-enter-active 的新根元素再播。
+function playZoomTransitionEl(pageEl, rect, mode) {
+  if (!pageEl || !pageEl.animate) return;
+  var vw = window.innerWidth || 1;
+  var from = Math.min(1, Math.max(0.12, rect.w / vw));
+  pageEl.style.transformOrigin = (rect.x + rect.w / 2) + 'px ' + (rect.y + rect.h / 2) + 'px';
+  // 打开 300ms / 返回 240ms：返回要更利落（退出不占用注意力）
+  var duration = mode === 'close' ? 240 : 300;
+  try {
+    var anim = pageEl.animate([
+      { transform: 'scale(' + from.toFixed(3) + ')', opacity: 0.35 },
+      { transform: 'scale(1)', opacity: 1 }
+    ], { duration: duration, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' });
+    if (anim && anim.onfinish !== undefined) {
+      anim.onfinish = function() { pageEl.style.transformOrigin = ''; };
+    }
+  } catch (e) {
+    pageEl.style.transformOrigin = '';
+  }
+}
+
+// 应用内页面切换（push/pop）：整页容器的短位移 + 淡入
+// 为什么不用 <transition> 的 CSS 过渡：#app 里的 transition 直接子节点是
+// ErrorBoundary 组件（它自身不销毁），router-view 的变化发生在它的 slot 内部，
+// 所以 .page-fade-* 的 class 从来没有被加上过 —— 那套 CSS 实际是死代码。
+// 这里用 WAAPI 直接作用在 ErrorBoundary 的根元素上，方向由 popstate 标记决定。
+function playSlideTransition(vm, back) {
+  var boundary = vm.$refs.pageBoundary;
+  var pageEl = boundary && boundary.$el;
+  if (!pageEl || !pageEl.animate) return;
+  var offset = back ? -32 : 32;
+  try {
+    pageEl.animate([
+      { transform: 'translateX(' + offset + 'px)', opacity: 0.4 },
+      { transform: 'translateX(0px)', opacity: 1 }
+    ], { duration: 260, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' });
+  } catch (e) {}
+}
+
+// 等新页面渲染出内容再播：应用组件是懒加载的，路由切换那一帧可能还是空容器，
+// 此时播 300ms 缩放会看到「空白页放大 → 内容突然出现」。
+// 只等「出现任意子元素」（AppShell 的 loading 骨架也算），最多约 0.5s。
+function waitAndPlayZoom(vm, rect, mode, tries) {
+  var boundary = vm.$refs.pageBoundary;
+  var el = boundary && boundary.$el;
+  if (el && (el.querySelector('*') || tries >= 30)) {
+    playZoomTransitionEl(el, rect, mode);
+    return;
+  }
+  window.requestAnimationFrame(function() {
+    waitAndPlayZoom(vm, rect, mode, tries + 1);
+  });
+}
 
 export default {
   name: 'App',
@@ -74,25 +151,17 @@ export default {
       // 悬浮层门禁：登录/注册/封禁页、未登录、账号被封 —— 必须整体隐藏。
       // 放在动画分支之前：后面有 early return，漏在这里就会「登录页上还蹲着桌宠」。
       this.syncOverlayGate(to);
-      if (!appOpenTransition.enabled()) return;
       var fromDesktop = !!from && (from.name === 'Desktop' || from.path === '/');
       var toDesktop = !to || to.name === 'Desktop' || to.path === '/';
+      // 应用内前进/后退方向（iPadOS push 从右入、pop 从左入）
+      var back = !!this._navBack;
+      this._navBack = false;
+      if (!appOpenTransition.enabled()) return;
       if (fromDesktop && !toDesktop && appOpenTransition.hasPendingOrigin()) {
         var o = appOpenTransition.consumeOrigin(to.path);
         if (!o) return;
         this.$nextTick(function() {
-          // 动画目标：路由页根元素（ErrorBoundary 的 $el 即 slot 内容根）
-          var boundary = self.$refs.pageBoundary;
-          var pageEl = boundary && boundary.$el;
-          if (!pageEl || !pageEl.animate || !pageEl.getBoundingClientRect) return;
-          try {
-            var vw = window.innerWidth || 1;
-            var vh = window.innerHeight || 1;
-            pageEl.animate([
-              { transform: 'translate(' + o.x + 'px, ' + o.y + 'px) scale(' + (o.w / vw).toFixed(4) + ', ' + (o.h / vh).toFixed(4) + ')', borderRadius: '28px', opacity: 0.3 },
-              { transform: 'translate(0px, 0px) scale(1, 1)', borderRadius: '0px', opacity: 1 }
-            ], { duration: 320, easing: 'cubic-bezier(0, 0, 0.2, 1)' });
-          } catch (e) {}
+          waitAndPlayZoom(self, o, 'open', 0);
         });
       } else if (!fromDesktop && toDesktop && appOpenTransition.canCollapse(from && from.path)) {
         // 返回收缩（与打开动画镜像）：桌面从最近展开的图标 rect 弹回全屏。
@@ -101,17 +170,12 @@ export default {
         appOpenTransition.clearLast();
         if (!origin) return;
         this.$nextTick(function() {
-          var boundary = self.$refs.pageBoundary;
-          var pageEl = boundary && boundary.$el;
-          if (!pageEl || !pageEl.animate || !pageEl.getBoundingClientRect) return;
-          try {
-            var vw = window.innerWidth || 1;
-            var vh = window.innerHeight || 1;
-            pageEl.animate([
-              { transform: 'translate(' + origin.x + 'px, ' + origin.y + 'px) scale(' + (origin.w / vw).toFixed(4) + ', ' + (origin.h / vh).toFixed(4) + ')', borderRadius: '28px', opacity: 0.3 },
-              { transform: 'translate(0px, 0px) scale(1, 1)', borderRadius: '0px', opacity: 1 }
-            ], { duration: 320, easing: 'cubic-bezier(0, 0, 0.2, 1)' });
-          } catch (e) {}
+          waitAndPlayZoom(self, origin, 'close', 0);
+        });
+      } else if (!fromDesktop && !toDesktop && from && to && from.path !== to.path) {
+        // 应用内页面切换：push 从右侧滑入、pop 从左侧滑入
+        this.$nextTick(function() {
+          playSlideTransition(self, back);
         });
       }
     },
@@ -122,6 +186,18 @@ export default {
   computed: {
     theme: function() {
       return this.$store.state.settings.theme;
+    },
+    // 只在「应用页」需要桌面底色：桌面自己有壁纸层，登录/注册/封禁页有认证壁纸
+    showDesktopBackdrop: function() {
+      var r = this.$route;
+      if (!r) return false;
+      return !!(r.meta && r.meta.appName) && r.path !== '/';
+    },
+    desktopBackdropStyle: function() {
+      var wp = this.$store.state.settings.wallpaper;
+      // 视频壁纸在应用背后无法播放（页面已卸载），用同色系渐变代表桌面
+      if (isVideoWallpaper(wp)) return { background: WALLPAPER_MAP['default'] };
+      return resolveStaticWallpaper(wp);
     },
     toast: function() {
       return this.$store.state.toast || { show: false, message: '', type: 'info' };
@@ -445,6 +521,16 @@ export default {
     // 命令侧通过自定义事件解耦，避免 search-sources 反向依赖 App 组件。
     this._onLockRequest = function() { self.lockScreen(); };
     window.addEventListener('classintra:lock', this._onLockRequest);
+    // 浏览器/手势返回时 Vue Router 由 popstate 驱动：在这里打标，
+    // 交给 $route watcher 选择反向过渡。400ms 后自动复位，避免异常路径残留。
+    this._onPopState = function() {
+      self._navBack = true;
+      if (self._navBackTimer) clearTimeout(self._navBackTimer);
+      self._navBackTimer = setTimeout(function() { self._navBack = false; }, 400);
+    };
+    window.addEventListener('popstate', this._onPopState);
+    // 左边缘右滑返回（iPadOS 手势）：全局单例，内部按路由/锁屏状态自行门禁
+    try { initEdgeSwipeBack(); } catch (e) {}
     self._unwatchToken = null;
     if (self.$modal && self.$refs.modalDialog) {
       self.$modal._setInstance(self.$refs.modalDialog);
@@ -799,6 +885,13 @@ export default {
     if (this._onLockRequest) {
       window.removeEventListener('classintra:lock', this._onLockRequest);
     }
+    if (this._onPopState) {
+      window.removeEventListener('popstate', this._onPopState);
+    }
+    if (this._navBackTimer) {
+      clearTimeout(this._navBackTimer);
+      this._navBackTimer = null;
+    }
     if (this._onAccountDisabled) {
       window.removeEventListener('classintra-account-disabled', this._onAccountDisabled);
     }
@@ -885,11 +978,32 @@ export default {
 }
 .app-close-enter-from { opacity: 0; }
 
+/* 应用页背后的桌面壁纸：直接铺在 #app 上（页面内容天然盖住它）。
+   转场时容器缩小，露出的就是这套壁纸。 */
 #app {
   width: 100%;
   height: 100%;
   display: flex;
   flex-direction: column;
+  background-size: cover;
+  background-position: center;
+}
+
+/* Home Indicator：iPadOS 的常驻底部横线。
+   白 + 一圈极淡外发光 —— 深色页面上是纯白，浅色页面上靠轮廓仍可辨；
+   不用 mix-blend-mode（会让下方动画层整片变色，代价远大于收益）。 */
+.home-indicator {
+  position: fixed;
+  left: 50%;
+  bottom: 5px;
+  width: 134px;
+  height: 5px;
+  margin-left: -67px;
+  border-radius: 3px;
+  background: rgba(255, 255, 255, 0.82);
+  box-shadow: 0 0 3px rgba(0, 0, 0, 0.22);
+  z-index: 99999;
+  pointer-events: none;
 }
 
 #app > .page-fade-enter-active,
