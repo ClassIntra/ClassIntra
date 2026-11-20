@@ -119,7 +119,7 @@
         :key="page.id"
         class="desktop-page"
       >
-        <div class="desktop-grid" :style="{ gridTemplateRows: 'repeat(' + gridRows + ', 1fr)', maxHeight: gridMaxHeight }">
+        <div class="desktop-grid" :style="{ gridTemplateRows: 'repeat(' + gridRows + ', var(--desktop-row-h, 104px))', maxHeight: gridMaxHeight }">
           <!-- 小组件（与 app 图标共用同一网格，grid-auto-flow: dense 实现环绕分布） -->
           <div
             v-for="w in ((pagesView[pageIndex] && pagesView[pageIndex].widgets) || [])"
@@ -413,6 +413,34 @@ import { isVideoWallpaper, resolveStaticWallpaper } from '@/utils/wallpaper-bg';
 // 本次会话是否已经完成过一次桌面入场（首次启动淡入，之后不再重复）
 var _desktopEnteredOnce = false;
 
+// ===== 视频壁纸首帧快照 =====
+// 视频壁纸的兜底层原本是一张与壁纸无关的渐变（WALLPAPER_MAP.default）——
+// 从应用返回桌面、视频还没重新解码时，用户看到的是「壁纸没了」。
+// 这里在视频播放时抓一帧存起来，之后每次进桌面先显示这张快照，
+// 视频就绪后再淡入，看起来就是「壁纸一直在」。
+function _strHash(s) {
+  var h = 5381;
+  for (var i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(36);
+}
+
+function _posterKeyFor(wallpaper) {
+  return 'ci_wp_poster_' + _strHash(String(wallpaper || ''));
+}
+
+function _readVideoPoster(wallpaper) {
+  try {
+    return localStorage.getItem(_posterKeyFor(wallpaper)) || '';
+  } catch (e) {
+    return '';
+  }
+}
+
+// 快照宽度 480 足够铺满平板（本身还会被 object-fit: cover 放大），
+// JPEG 0.72 下约 30~60KB，localStorage 完全放得下。
+var POSTER_WIDTH = 480;
+var POSTER_QUALITY = 0.72;
+
 export default {
   name: 'Desktop',
   components: {
@@ -446,6 +474,8 @@ export default {
       // 之前默认 'A'：video 元素一挂载就 opacity:1，零帧的合成层直接铺满全屏 ——
       // 慢网/弱解码设备上返回桌面会看到整屏空黑（实测 readyState=0 时已 video-active）。
       activeVideo: '',
+      // 视频壁纸的首帧快照（dataURL）：进桌面立刻铺上，视频就绪后淡入覆盖
+      videoPosterUrl: '',
       unreadAnnouncements: [],
       showAnnouncementFloat: false,
       currentAnnouncementIndex: 0,
@@ -483,6 +513,17 @@ export default {
       return '';
     },
     staticWallpaperStyle: function() {
+      // 视频壁纸：优先用首帧快照 —— 从应用返回时立刻有画面，
+      // 而不是露出与壁纸无关的渐变（用户会以为「壁纸没加载出来」）。
+      // 注意必须校验当前仍是视频壁纸：切到静态壁纸后残留的快照会盖住新壁纸。
+      if (this.videoPosterUrl && isVideoWallpaper(this.wallpaper)) {
+        return {
+          backgroundImage: 'url(' + this.videoPosterUrl + ')',
+          backgroundSize: 'cover',
+          backgroundPosition: 'center',
+          backgroundRepeat: 'no-repeat'
+        };
+      }
       return resolveStaticWallpaper(this.wallpaper);
     },
     appBadges: function() {
@@ -765,6 +806,9 @@ export default {
       }
     );
     self.detectPerformanceLevel();
+    // 进桌面立刻把上次抓的视频首帧铺到静态层（没有就用渐变兜底），
+    // 这样从应用返回时壁纸区域不会先空一下。
+    self.videoPosterUrl = isVideoWallpaper(self.wallpaper) ? _readVideoPoster(self.wallpaper) : '';
     self.$nextTick(function() {
       // 只在本次会话第一次进桌面时淡入；从应用返回时由容器缩放转场主导，
       // 再叠一层整屏淡入会让返回看起来「闪一下」。
@@ -846,6 +890,10 @@ export default {
       clearTimeout(this._videoStartTimer);
       this._videoStartTimer = null;
     }
+    if (this._posterTimer) {
+      clearTimeout(this._posterTimer);
+      this._posterTimer = null;
+    }
     if (this._launchTimer) {
       clearTimeout(this._launchTimer);
       this._launchTimer = null;
@@ -880,6 +928,9 @@ export default {
       self.videoWallpaperFailed = false;
       self.videoRetryCount = 0;
       self.videoStallCount = 0;
+      // 首帧快照跟着壁纸走：换到新视频时先读它的快照（没有就渐变），
+      // 切到静态壁纸时清空，避免旧视频的快照盖住新壁纸。
+      self.videoPosterUrl = isVideoWallpaper(self.wallpaper) ? _readVideoPoster(self.wallpaper) : '';
       self.$nextTick(function() {
         self.playVideoWallpaper();
       });
@@ -1112,6 +1163,30 @@ export default {
     markVideoVisible: function() {
       if (this.activeVideo !== 'A') this.activeVideo = 'A';
     },
+    // 抓当前帧存成快照。只在有真实画面时抓（readyState>=2 且有尺寸）；
+    // 跨域源会污染 canvas，toDataURL 抛错 → 直接放弃，保留渐变兜底，不影响播放。
+    captureVideoPoster: function() {
+      var self = this;
+      if (self.videoPosterUrl) return;
+      var video = self.$refs.videoA;
+      if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) return;
+      try {
+        var w = POSTER_WIDTH;
+        var h = Math.max(1, Math.round(w * video.videoHeight / video.videoWidth));
+        var canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        var ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        ctx.drawImage(video, 0, 0, w, h);
+        var dataUrl = canvas.toDataURL('image/jpeg', POSTER_QUALITY);
+        if (!dataUrl || dataUrl.length < 1024) return;
+        self.videoPosterUrl = dataUrl;
+        try { localStorage.setItem(_posterKeyFor(self.wallpaper), dataUrl); } catch (e) {}
+      } catch (e) {
+        // canvas 被跨域内容污染 / 内存不足：静默放弃
+      }
+    },
     onVideoCanPlay: function() {
       // canplay = 已有可播放帧，此时淡入不会露黑
       this.markVideoVisible();
@@ -1134,6 +1209,15 @@ export default {
       this.videoBuffering = false;
       this.videoRetryCount = 0;
       this.markVideoVisible();
+      // 播放 600ms 后再抓快照：避开视频开头的黑帧/淡入帧，
+      // 抓到的这一帧要作为下次进桌面的兜底壁纸。
+      var self = this;
+      if (!self.videoPosterUrl && !self._posterTimer) {
+        self._posterTimer = setTimeout(function() {
+          self._posterTimer = null;
+          if (!self._isDestroyed) self.captureVideoPoster();
+        }, 600);
+      }
     },
     onVideoError: function() {
       var self = this;
@@ -2120,9 +2204,9 @@ export default {
   flex-direction: column;
   -webkit-align-items: center;
   align-items: center;
-  -webkit-justify-content: center;
-  justify-content: center;
-  padding: 0 32px;
+  -webkit-justify-content: flex-start;
+  justify-content: flex-start;
+  padding: 24px 32px 0;
 }
 
 /* 编辑态：小组件占位溢出提示（浮在页面顶部，不挡拖拽落点判定） */
@@ -2261,13 +2345,13 @@ export default {
 .desktop-grid {
   width: 100%;
   max-width: 760px;
-  -webkit-flex: 1;
-  flex: 1;
-  min-height: 0;
-  max-height: 440px;
+  -webkit-flex: 0 0 auto;
+  flex: 0 0 auto;
+  -webkit-align-content: start;
+  align-content: start;
   display: grid;
   grid-template-columns: repeat(6, 1fr);
-  grid-template-rows: repeat(4, 1fr);
+  grid-auto-rows: var(--desktop-row-h, 104px);
   /* dense 模式：app icon 自动填充 widget 旁边的空位，实现环绕分布 */
   grid-auto-flow: row dense;
   grid-gap: 12px;
@@ -2278,7 +2362,6 @@ export default {
   .desktop-grid {
     max-width: 940px;
     grid-gap: 16px;
-    max-height: 480px;
   }
 }
 
