@@ -78,8 +78,8 @@ export default {
       mountToken: 0,
       // 应用 manifest 提供的标题（用于导航栏）
       appTitle: '',
-      // 应用是否隐藏系统导航栏（默认显示，保障「出得去」）
-      hideNavbar: false,
+      // 导航栏方案：provided（宿主提供，缺省）/ custom（应用自绘，宿主隐藏）/ none（不显示）
+      navbarMode: 'provided',
       // 应用经 hostNavbar 注入的标题覆盖与右侧动作（见 app-navbar-store.js）
       navbarTitle: '',
       navbarActions: [],
@@ -99,7 +99,8 @@ export default {
       return this.navbarTitle || this.appTitle || this.appName;
     },
     showNavbar: function() {
-      return !this.hideNavbar;
+      // 只有 provided 显示宿主栏；custom / none 都由应用自己负责返回入口
+      return this.navbarMode === 'provided';
     },
     // 静态站形态的 iframe 地址（manifest frontend.static 透传为 frontendStatic）
     // 预览应用走服务端 /market-static-dev/ 前缀（_staticBase 透传），按 _previewAt 击穿缓存
@@ -126,7 +127,7 @@ export default {
       self.$nextTick(function() {
         if (self._isDestroyed) return;
         var host = self.$refs.navHostSlot;
-        if (!host) return;   // 宿主导航栏被隐藏（navbar:'custom'）→ 无处挂载
+        if (!host) return;   // 宿主导航栏被隐藏（navbar 为 custom/none）→ 无处挂载
         host.innerHTML = '';
         snapshot.actions.forEach(function(a) {
           if (a.element) host.appendChild(a.element);
@@ -174,9 +175,22 @@ export default {
       var manifest = (def && def.manifest) || marketRegistry.getInstalled(self.appName) || {};
       // 标题：优先 manifest.label / name
       self.appTitle = manifest.label || manifest.title || manifest.name || self.appName;
-      // 导航栏：manifest.layout.navbar === 'custom' 时隐藏系统导航栏
+      // 导航栏三选一：provided（缺省）/ custom / none。
+      // 只有 provided 显示宿主栏；其余两种都由应用自行提供返回入口。
+      // 'default' 是历史别名；未知值回退 provided，保证用户始终出得去。
       var layout = manifest.layout || {};
-      self.hideNavbar = layout.navbar === 'custom';
+      var raw = layout.navbar;
+      var mode = 'provided';
+      if (raw === 'custom') {
+        mode = 'custom';
+      } else if (raw === 'none') {
+        mode = 'none';
+      } else if (raw !== undefined && raw !== 'default' && raw !== 'provided') {
+        console.warn('[market:' + self.appName + '] 未知 layout.navbar 值 "' + raw + '"，已回退为 provided');
+      }
+      self.navbarMode = mode;
+      // 同步给 SDK：custom/none 下 hostNavbar 注入无效，set* 会返回 false
+      navbarStore.setMode(self.appName, mode);
     },
 
     mountApp: function() {
@@ -184,6 +198,9 @@ export default {
       var token = ++self.mountToken;
       var appName = self.appName;
       if (!self.$refs.container) return;
+      // 先用已安装信息定导航栏模式：custom/none 的应用不要在加载态闪一条宿主栏
+      //（ensureLoaded 之后还会用 definition.manifest 再校准一次）
+      self.readLayout();
       self.error = '';
       self.loading = true;
 
@@ -191,11 +208,7 @@ export default {
       if (self.staticUrl) {
         self.loading = false;
         self.lifecycleState = 'active';
-        self.appTitle = appName;
-        try {
-          var installed = marketRegistry.getInstalled(appName) || {};
-          self.appTitle = installed.label || appName;
-        } catch (e) {}
+        // 静态站同样遵守 layout.navbar 三选一（readLayout 已在入口处调用）
         // 主题变化推送给 iframe（CI.onTheme 订阅方接收）
         try {
           var engine = getThemeEngine();
@@ -295,6 +308,9 @@ export default {
       navbarStore.clear(this.appName);
       this.navbarActions = [];
       this.navbarTitle = '';
+      // 下一个应用在 readLayout 之前先回落到「宿主提供导航栏」，
+      // 避免继承上一个应用的 none/custom 导致加载态没有返回入口
+      this.navbarMode = 'provided';
       // 清理注入的令牌
       try {
         if (this.$refs.container) getTokenInjector().clean(this.$refs.container);

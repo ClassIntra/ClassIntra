@@ -35,6 +35,8 @@
 | `ui.hostNavbar.setStatus` | v1 | |
 | `ui.hostNavbar.setActions` | v1 | |
 | `ui.hostNavbar.clear` | v1 | |
+| `ui.hostNavbar.mode` | 1.8.0 | 值成员（provided/custom/none；历史别名 default 归一为 provided） |
+| `ui.hostNavbar.isAvailable` | 1.8.0 | custom/none 下为 false；set* 同步返回布尔值 |
 | `data.request` | v1 | 解包业务值 + 统一错误；旧宿主先 `supports('data.request')` |
 | `data.channels.join` | v1 | |
 | `data.channels.leave` | v1 | |

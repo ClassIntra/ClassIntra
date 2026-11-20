@@ -2046,15 +2046,43 @@ function createContext(appName, deps) {
   var uiApi = Object.assign({}, ui);
 
   // hostNavbar：把内容注入「宿主」的统一导航栏（区别于 ui.navbar——
-  // 那是在应用自己页面里画一条导航栏）。前提：manifest.layout.navbar
-  // 不要设成 'custom'（custom = 隐藏宿主导航栏，注入了也看不见）。
+  // 那是在应用自己页面里画一条导航栏）。
+  // 三种导航栏方案由 manifest.layout.navbar 决定：
+  //   provided（缺省）→ 宿主栏可见，注入生效
+  //   custom         → 应用自绘导航栏，宿主栏隐藏（set* 返回 false）
+  //   none           → 不显示导航栏，应用自行提供返回入口（set* 返回 false）
   // 标题传空串表示交还 manifest.label；卸载时 MarketRuntime 会自动 clear。
+  var navWarned = false;
+  function navUnavailable() {
+    if (navWarned) return;
+    navWarned = true;
+    try {
+      console.warn('[market:' + appName + '] 宿主导航栏当前不可注入（layout.navbar 为 custom/none 或宿主栏尚未就绪）；' +
+        '请在应用内自绘导航并自行提供返回入口（system.goDesktop / system.navigate）');
+    } catch (e) {}
+  }
+  function hostNavbarWrite(write) {
+    var ok = write();
+    if (!ok) navUnavailable();
+    return ok;
+  }
   uiApi.hostNavbar = {
-    setTitle: function(title) { navbarStore.setTitle(appName, title); },
+    // 宿主栏模式：provided / custom / none（宿主按 manifest 归一化，历史别名 default 视为 provided）
+    get mode() { return navbarStore.get().mode; },
+    // 当前能否注入：mode === 'provided' 且宿主栏归属本应用
+    isAvailable: function() { return navbarStore.isAvailable(appName); },
+    // 以下 set* 返回是否注入成功；custom/none 下返回 false，不会搬走应用自己的节点
+    setTitle: function(title) {
+      return hostNavbarWrite(function() { return navbarStore.setTitle(appName, title); });
+    },
     // 状态段（DOM 节点）注入标题右侧：如棋类的「轮到黑方 · 红方」灰色小字，
     // 节点仍归应用所有（appendChild 搬运，render 照常更新它）
-    setStatus: function(element) { navbarStore.setStatus(appName, element); },
-    setActions: function(actions) { navbarStore.setActions(appName, actions); },
+    setStatus: function(element) {
+      return hostNavbarWrite(function() { return navbarStore.setStatus(appName, element); });
+    },
+    setActions: function(actions) {
+      return hostNavbarWrite(function() { return navbarStore.setActions(appName, actions); });
+    },
     clear: function() { navbarStore.clear(appName); }
   };
 

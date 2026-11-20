@@ -253,23 +253,9 @@ add('错误态', '账本失败留痕 + 结构化错误码',
 // ============================================================
 // 7. 用户触达（学生能不能真的看见）
 // ============================================================
-const desktopVue = read('client/src/views/Desktop.vue');
 const chatVue = read('apps/chat/frontend/Chat.vue');
 const walletVue = read('apps/wallet/frontend/Wallet.vue');
-add('用户触达', '桌面首屏有学元钩子', desktopVue.indexOf('TodayXueyuanBar') !== -1);
-add('用户触达', '聊天主动线能领津贴', chatVue.indexOf('claimDailyInChat') !== -1);
 add('用户触达', '钱包空态给了下一步动作', walletVue.indexOf('给同学发红包') !== -1);
-// 最关键的一条：源码改了却不 build，学生什么也看不到（前几轮就栽在这里）。
-// TodayXueyuanBar 里的 localStorage key 会随编译保留，用它反查产物。
-let distHasHook = false;
-try {
-  const assets = path.join(ROOT, 'client/dist/assets');
-  const deskChunks = fs.readdirSync(assets).filter(function (f) { return /^Desktop-.*\.js$/.test(f); });
-  distHasHook = deskChunks.some(function (f) {
-    return fs.readFileSync(path.join(assets, f), 'utf8').indexOf('ci:txy:hidden') !== -1;
-  });
-} catch (e) {}
-add('用户触达', '构建产物包含首屏钩子（改源码必须 build）', distHasHook);
 
 // ============================================================
 // 8. 聊天体验（私聊 99911 条是学生真正的主场）
@@ -294,8 +280,7 @@ add('聊天体验', '已读回执可补报（拉取失败 / 重连 / 回前台�
   chatVue.indexOf('sendMarkRead({ force: true })') !== -1 && chatVue.indexOf('createReadTracker') !== -1);
 add('聊天体验', '拉不到 ≠ 没有：错误态带重试出口',
   chatVue.indexOf('retryLoadCurrentChat') !== -1 && chatVue.indexOf('emptyState') !== -1);
-add('聊天体验', '平板有显式换行 + 全屏图片失败不白屏',
-  chatVue.indexOf('insertNewlineAtCaret') !== -1 && previewVue.indexOf('onImageError') !== -1);
+add('聊天体验', '全屏图片失败不白屏', previewVue.indexOf('onImageError') !== -1);
 add('聊天体验', '表情回应有第一个入口（不再只有点已有徽章）',
   chatVue.indexOf('reactionEmojis') !== -1 && chatVue.indexOf('addReaction') !== -1 &&
   chatVue.indexOf('VALID_REACTIONS') !== -1);

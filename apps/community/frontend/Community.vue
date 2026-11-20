@@ -1214,6 +1214,7 @@ import 'katex/dist/katex.min.css';
 import 'highlight.js/styles/github-dark.min.css';
 import LatexRenderer from '@/utils/latex-renderer';
 import { getMediaTypeByName } from '@/utils/media-recorder.js';
+import { markdownToPreview } from '@/utils/chat-content-clean';
 import { IOS_PALETTE, hashColor } from '@/utils/ios-palette';
 import { generateTextCover, peekTextCover } from '@/utils/cover-generator';
 import { filterRenderable } from '@/utils/emoji-support';
@@ -1267,10 +1268,18 @@ customRenderer.tablecell = function(content, flags) {
   var align = flags.align ? ' style="text-align:' + flags.align + '"' : '';
   return '<' + tag + align + '>' + content + '</' + tag + '>';
 };
+// 上传文件名形如 1791602389302.png / uuid.jpeg / gen_xxx.png：
+// 它们不能当图片的替代文字，加载中或失败时会把文件名露给读者
+function readableImageAlt(text) {
+  var alt = String(text || '').trim();
+  if (!alt) return '图片';
+  if (/^[\w.\-]{6,}\.(?:png|jpe?g|webp|gif|bmp)$/i.test(alt)) return '图片';
+  return alt;
+}
 // 自定义图片渲染：添加 class 和 data 属性以支持点击预览/长按转存
 customRenderer.image = function(href, title, text) {
   var url = href || '';
-  var alt = text || '图片';
+  var alt = readableImageAlt(text);
   var safeUrl = url.replace(/"/g, '&quot;');
   var safeAlt = alt.replace(/"/g, '&quot;').replace(/</g, '&lt;');
   return '<img class="md-media" data-media-url="' + safeUrl + '" data-media-type="image" src="' + safeUrl + '" alt="' + safeAlt + '" loading="lazy" />';
@@ -3196,19 +3205,15 @@ export default {
     // 生成纯文本预览，用于列表页性能优化
     getPostPreview: function(content) {
       if (!content) return '';
-      // 去除 Markdown 和 LaTeX 标记，生成纯文本预览
-      var text = content
+      // 棋类邀请标记 → 固定文案；LaTeX 块先移除，媒体/链接交给统一预览处理
+      // （Markdown 图片帖的 alt 是上传文件名，预览里不能把它露出来）
+      var text = String(content)
         .replace(/\[gomoku:[0-9A-Za-z]{3,8}\]/g, '[五子棋对局邀请]') // 五子棋房间邀请标记 → 固定文案
         .replace(/\[chess:[0-9A-Za-z]{3,8}\]/g, '[象棋对局邀请]') // 象棋房间邀请标记 → 固定文案
-        .replace(/```[\s\S]*?```/g, '') // 移除代码块
         .replace(/\$\$[\s\S]*?\$\$/g, '') // 移除块级 LaTeX
         .replace(/\$[\s\S]*?\$/g, '') // 移除行内 LaTeX
-        .replace(/\\[\s\S]*?\\[\s\S]*?/g, '') // 移除 LaTeX 环境
-        .replace(/\[.*?\]\(.*?\)/g, '') // 移除链接
-        .replace(/[#*`>\-\[\]()!]/g, '') // 移除 Markdown 标记
-        .replace(/\n+/g, ' ') // 换行转空格
-        .trim();
-      return text.length > 100 ? text.substring(0, 100) + '...' : text;
+        .replace(/\\[\s\S]*?\\[\s\S]*?/g, ''); // 移除 LaTeX 环境
+      return markdownToPreview(text, 100);
     },
     canDeleteComment: function(comment) {
       var user = this.currentUser;

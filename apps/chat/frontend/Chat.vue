@@ -307,17 +307,9 @@
                     <span class="plus-ico"><i class="fa-solid fa-cloud"></i></span>
                     <span>云盘</span>
                   </button>
-                  <!-- 聊天是全班最常待的地方：把领津贴放进主动线，不必专程去钱包 -->
-                  <button class="plus-item" @click="claimDailyInChat">
-                    <span class="plus-ico gold"><i class="fa-solid fa-coins"></i></span>
-                    <span>领津贴</span>
-                  </button>
                 </div>
               </transition>
             </div>
-            <button class="newline-btn" type="button" title="插入换行" aria-label="插入换行" @click="insertNewlineAtCaret">
-              <i class="fa-solid fa-arrow-turn-down"></i>
-            </button>
             <textarea
               v-model="inputText"
               class="chat-input"
@@ -977,6 +969,7 @@ import { autoConnect } from '@/utils/websocket';
 import api from '@/utils/api';
 import { hashColor } from '@/utils/ios-palette';
 import richTextRenderer from '@/utils/rich-text-renderer';
+import { cleanBotNoise, isBotNoiseOnly } from '@/utils/chat-content-clean';
 import cloudPickerReceiver from '@/mixins/cloud-picker-receiver';
 import * as ChatX from './chat-experience.js';
 var detectMediaType = richTextRenderer.detectMediaType;
@@ -1361,6 +1354,12 @@ export default {
     filteredMessages: function() {
       var self = this;
       var msgs = self.currentMessages;
+      // 机器人插件会把内部任务日志（如 [ImageGenerationTask] delivered_paths=[...]）
+      // 当成消息发出来：整条都是日志的直接不渲染，避免空气泡和裸露路径
+      msgs = msgs.filter(function(msg) {
+        if (msg.type && msg.type !== 'text') return true;
+        return !(ChatX.isBotChat(msg.sender_id) && isBotNoiseOnly(msg.content));
+      });
       if (self.searchText) {
         var term = self.searchText.toLowerCase();
         msgs = msgs.filter(function(msg) {
@@ -1460,12 +1459,24 @@ export default {
         var status = (msg.tempId && statuses[msg.tempId]) || statuses[mid] ||
           ((msg.tempId && !msg._serverId) ? 'sending' : 'sent');
 
+        // 机器人消息先剔除插件内部日志（任务状态、delivered_paths、裸盘符路径），
+        // 只把清理后的文本交给气泡渲染；原始数据不动
+        var renderMsg = msg;
+        var botText = msg.content;
+        if ((!msg.type || msg.type === 'text') && ChatX.isBotChat(msg.sender_id)) {
+          var cleaned = cleanBotNoise(msg.content);
+          if (cleaned !== msg.content) {
+            botText = cleaned;
+            renderMsg = Object.assign({}, msg, { content: cleaned });
+          }
+        }
+
         rows.push({
           key: mid || ('idx_' + i),
-          msg: msg,
+          msg: renderMsg,
           isOwn: isOwn,
-          botHtml: (!msg.recalled && ChatX.isBotChat(msg.sender_id) && ChatX.needsMarkdown(msg.content))
-            ? ChatX.renderBotReply(msg.content) : '',
+          botHtml: (!msg.recalled && ChatX.isBotChat(msg.sender_id) && ChatX.needsMarkdown(botText))
+            ? ChatX.renderBotReply(botText) : '',
           canRecall: msg.recalled !== 1 && isOwn && isFinite(ts) && (now.getTime() - ts) < 120000,
           status: status,
           showDateSeparator: showDateSeparator,
@@ -1610,6 +1621,10 @@ export default {
       if (!this.pendingForward) return '帖子';
       if (this.pendingForwardType === 'music_playlist' || this.pendingForward.playlistId) return '音乐歌单';
       if (this.pendingForwardType === 'ai_batch') return 'AI对话记录';
+      // 棋类邀请：分享弹窗里的类型标签与卡片标题保持一致
+      if (this.pendingForwardType === 'weiqi_invite' || (this.pendingForward.roomCode && this.pendingForward.app === 'weiqi')) return '围棋对局邀请';
+      if (this.pendingForwardType === 'chess_invite' || (this.pendingForward.roomCode && this.pendingForward.app === 'chess')) return '象棋对局邀请';
+      if (this.pendingForwardType === 'gomoku_invite' || this.pendingForward.roomCode) return '五子棋对局邀请';
       var t = this.pendingForward.postType;
       if (t === 'food') return '美食推荐';
       if (t === 'hot') return '热事爆料';
@@ -1620,6 +1635,7 @@ export default {
       // 棋类邀请卡片：固定标题，房间码作为副内容展示。
       // 按应用区分标题：chess 的 cardData 带 app:'chess'（旧兜底「带 roomCode 即五子棋」
       // 会让象棋邀请显示成五子棋——2026-09-22 用户实测）
+      if (this.pendingForwardType === 'weiqi_invite' || (this.pendingForward.roomCode && this.pendingForward.app === 'weiqi')) return '围棋对局邀请';
       if (this.pendingForwardType === 'chess_invite' || (this.pendingForward.roomCode && this.pendingForward.app === 'chess')) return '象棋对局邀请';
       if (this.pendingForwardType === 'gomoku_invite' || this.pendingForward.roomCode) return '五子棋对局邀请';
       if (this.pendingForward.playlistName) return this.pendingForward.playlistName;
@@ -1627,6 +1643,9 @@ export default {
     },
     forwardPreviewContent: function() {
       if (!this.pendingForward) return '';
+      if (this.pendingForwardType === 'weiqi_invite' || (this.pendingForward.roomCode && this.pendingForward.app === 'weiqi')) {
+        return '房间码 ' + this.pendingForward.roomCode + ' · 点击卡片直接进入对局';
+      }
       if (this.pendingForwardType === 'chess_invite' || (this.pendingForward.roomCode && this.pendingForward.app === 'chess')) {
         return '房间码 ' + this.pendingForward.roomCode + ' · 点击卡片直接进入对局';
       }
@@ -1806,14 +1825,21 @@ export default {
   },
   methods: {
     // 格式化预览内容：云盘媒体 URL 替换为 [图片]/[视频]/[音频]
-    formatPreviewContent: function(content, type) {
+    formatPreviewContent: function(content, type, senderId) {
       if (!content) return '';
       // community_forward 已在各预览函数单独处理
       if (type === 'community_forward') return content;
       // 棋类邀请卡片：侧栏预览显示固定文案，不暴露 JSON 原文
       if (type === 'chess_invite') return '[象棋对局邀请]';
       if (type === 'gomoku_invite') return '[五子棋对局邀请]';
+      if (type === 'weiqi_invite') return '[围棋对局邀请]';
       if (typeof content !== 'string') content = String(content);
+      // 机器人消息：预览里也不露出插件日志与裸盘符路径
+      if (senderId && ChatX.isBotChat(senderId)) {
+        var cleaned = cleanBotNoise(content);
+        if (!cleaned) return '[消息]';
+        content = cleaned;
+      }
       var mediaType = detectMediaType(content);
       if (mediaType === 'image') return '[图片]';
       if (mediaType === 'video') return '[视频]';
@@ -2802,34 +2828,6 @@ export default {
     closePay: function() {
       this.pay = this.payReset();
     },
-    // 聊天「+」里的领津贴：全班最常待的地方直接给钩子，不必专程跑钱包。
-    // 后端 daily 自带按天幂等（duplicate），双击不会重复入账。
-    claimDailyInChat: function() {
-      var self = this;
-      self.showPlusMenu = false;
-      return api.post('/wallet/daily').then(function(res) {
-        var body = res.data || {};
-        var d = body.data || {};
-        if (body.code !== 200) throw { message: body.message || '领取失败' };
-        self.pay = Object.assign({}, self.pay, {
-          view: 'result',
-          result: {
-            ok: true,
-            title: d.duplicate ? '今天已经领过啦' : '津贴已到账',
-            amount: '+' + String(d.amount || 0) + ' 学元',
-            text: d.duplicate
-              ? '明天再来，连签越久津贴越多'
-              : ('连签 ' + (d.streak || 1) + ' 天 · 攒着去给同学发个红包吧')
-          }
-        });
-        try { window.dispatchEvent(new CustomEvent('ci:xueyuan-changed')); } catch (e) {}
-      }).catch(function(err) {
-        self.$store.commit('toast/SHOW_TOAST', {
-          message: (err && err.message) || '领取失败，稍后再试',
-          type: 'error'
-        });
-      });
-    },
     payNext: function() {
       var self = this;
       var f = self.pay;
@@ -3193,23 +3191,6 @@ export default {
       if (this._botTypingTimer) { clearTimeout(this._botTypingTimer); this._botTypingTimer = null; }
       if (this.currentChat === chatId) this.botTyping = false;
     },
-    // Chrome 80 平板的软键盘没有 Shift+Enter，裸 Enter 会把半句话发出去。
-    // 不改键位习惯，只给一个明确的换行按钮。
-    insertNewlineAtCaret: function() {
-      var self = this;
-      var el = self.$el.querySelector('.chat-input');
-      var start = el ? el.selectionStart : self.inputText.length;
-      var end = el ? el.selectionEnd : start;
-      var r = ChatX.insertNewline(self.inputText, start, end);
-      self.inputText = r.text;
-      self.$nextTick(function() {
-        if (el) {
-          el.focus();
-          try { el.setSelectionRange(r.caret, r.caret); } catch (e) {}
-        }
-        self.autoResizeInput();
-      });
-    },
     // 加载失败的可见出口：拉不到 ≠ 没有
     retryLoadCurrentChat: function() {
       var self = this;
@@ -3416,7 +3397,7 @@ export default {
         if (last.type === 'community_forward') {
           try { var fwd = JSON.parse(content); content = '[分享] ' + (fwd.title || fwd.dish_name || '帖子'); } catch (e) {}
         } else {
-          content = this.formatPreviewContent(content, last.type);
+          content = this.formatPreviewContent(content, last.type, last.sender_id);
         }
         return prefix + content.substring(0, 20);
       }
@@ -3428,7 +3409,7 @@ export default {
         if (contact.last_message_type === 'community_forward') {
           try { var fwd = JSON.parse(content); content = '[分享] ' + (fwd.title || fwd.dish_name || '帖子'); } catch (e) {}
         } else {
-          content = this.formatPreviewContent(content, contact.last_message_type);
+          content = this.formatPreviewContent(content, contact.last_message_type, contact.last_message_sender_id);
         }
         return prefix + content.substring(0, 20);
       }
@@ -3447,7 +3428,7 @@ export default {
         if (last.type === 'community_forward') {
           try { var fwd = JSON.parse(content); content = '[分享] ' + (fwd.title || fwd.dish_name || '帖子'); } catch (e) {}
         } else {
-          content = this.formatPreviewContent(content, last.type);
+          content = this.formatPreviewContent(content, last.type, last.sender_id);
         }
         return prefix + ': ' + content.substring(0, 15);
       }
@@ -3460,7 +3441,7 @@ export default {
         if (group.last_message_type === 'community_forward') {
           try { var fwd = JSON.parse(content); content = '[分享] ' + (fwd.title || fwd.dish_name || '帖子'); } catch (e) {}
         } else {
-          content = this.formatPreviewContent(content, group.last_message_type);
+          content = this.formatPreviewContent(content, group.last_message_type, group.last_message_sender_id);
         }
         return sender + ': ' + content.substring(0, 15);
       }
@@ -4177,15 +4158,22 @@ export default {
       var isAiForward = self.pendingForwardType === 'ai_forward';
       var isAiBatch = self.pendingForwardType === 'ai_batch';
       // 棋类邀请卡片：forwardType 显式指定，或数据带 roomCode 字段（兼容缺省）。
-      // chess 的 cardData 带 app:'chess'，必须先于五子棋兜底判断，否则被发成 gomoku_invite
-      var isChessInvite = self.pendingForwardType === 'chess_invite' || (forwardData.roomCode && forwardData.app === 'chess');
-      var isGomokuInvite = !isChessInvite && (self.pendingForwardType === 'gomoku_invite' || !!forwardData.roomCode);
-      var msgType = isMusicPlaylist ? 'music_playlist' : (isCommunityForward ? 'community_forward' : (isAiForward ? 'ai_forward' : (isAiBatch ? 'ai_batch' : (isChessInvite ? 'chess_invite' : (isGomokuInvite ? 'gomoku_invite' : 'text')))));
+      // app 字段必须先于「带 roomCode 即五子棋」兜底判断，否则围棋/象棋会被发成 gomoku_invite
+      var isWeiqiInvite = self.pendingForwardType === 'weiqi_invite' || (forwardData.roomCode && forwardData.app === 'weiqi');
+      var isChessInvite = !isWeiqiInvite && (self.pendingForwardType === 'chess_invite' || (forwardData.roomCode && forwardData.app === 'chess'));
+      var isGomokuInvite = !isWeiqiInvite && !isChessInvite && (self.pendingForwardType === 'gomoku_invite' || !!forwardData.roomCode);
+      var msgType = isMusicPlaylist ? 'music_playlist' : (isCommunityForward ? 'community_forward' : (isAiForward ? 'ai_forward' : (isAiBatch ? 'ai_batch' : (isWeiqiInvite ? 'weiqi_invite' : (isChessInvite ? 'chess_invite' : (isGomokuInvite ? 'gomoku_invite' : 'text'))))));
       var content;
       if (isCommunityForward) {
         content = JSON.stringify(forwardData);
       } else if (isMusicPlaylist) {
         content = JSON.stringify(forwardData);
+      } else if (isWeiqiInvite) {
+        content = JSON.stringify({
+          app: 'weiqi',
+          roomCode: forwardData.roomCode,
+          senderName: forwardData.senderName || ''
+        });
       } else if (isChessInvite) {
         content = JSON.stringify({
           app: 'chess',
@@ -7444,7 +7432,7 @@ export default {
 .open-pk-phrase input::placeholder { color: rgba(255, 237, 203, 0.55); }
 .open-pk-phrase-tip { margin-top: 8px; font-size: 11px; color: rgba(255, 237, 203, 0.65); }
 
-/* ===== 聊天体验 v2：可见的等待 / 错误出口 / 平板换行 ===== */
+/* ===== 聊天体验 v2：可见的等待 / 错误出口 ===== */
 /* 不使用 flex gap：基线 Chrome 80 不支持，间距一律用 margin。 */
 .chat-empty-hint { margin-top: 8px; font-size: 12px; opacity: .72; }
 .chat-retry-btn {
@@ -7478,12 +7466,6 @@ export default {
   30% { opacity: 1; transform: translateY(-3px); }
 }
 .bot-typing-label { margin-left: 10px; font-size: 12px; opacity: .6; }
-.newline-btn {
-  flex: 0 0 auto; min-width: 44px; min-height: 44px;
-  border: none; background: transparent; border-radius: 10px; cursor: pointer;
-  color: var(--text-secondary, #8a8f98);
-}
-.newline-btn:active { background: rgba(127,127,127,.12); }
 .ctx-reactions {
   display: flex; align-items: center; justify-content: space-around;
   padding: 6px 4px 8px; border-bottom: 1px solid rgba(127,127,127,.18);

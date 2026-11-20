@@ -89,9 +89,13 @@ export interface AppManifest {
   capabilities?: string[];
   /**
    * 版式：fullscreen / sheet / window
-   * navbar: 'custom' 表示隐藏宿主导航栏（此时 context.ui.hostNavbar 无效）
+   * navbar（三选一）：
+   *   'provided'（缺省）宿主提供统一导航栏，可用 context.ui.hostNavbar 注入标题/状态/动作；
+   *   'custom'   应用自绘导航栏，宿主隐藏自己的（hostNavbar 不可用，应用自行提供返回）；
+   *   'none'     不显示任何导航栏（全屏沉浸），应用自行提供返回/退出入口（hostNavbar 不可用）。
+   * 历史别名 'default' 与 'provided' 等价。
    */
-  layout?: { mode?: 'fullscreen' | 'sheet' | 'window'; navbar?: 'default' | 'custom'; [key: string]: unknown };
+  layout?: { mode?: 'fullscreen' | 'sheet' | 'window'; navbar?: 'provided' | 'custom' | 'none' | 'default'; [key: string]: unknown };
   frontend?: {
     route: string;
     routeName?: string;
@@ -218,13 +222,21 @@ export interface MarketContext {
     ensureStyles(): void;
     /**
      * 把内容注入「宿主」的统一导航栏（区别于 ui.navbar——那是在应用自己页面里画）。
-     * 前提：manifest.layout.navbar 不是 'custom'。卸载时宿主自动 clear。
+     * 仅当 manifest.layout.navbar 为 'provided'（缺省）时生效；'custom' / 'none'
+     * 下宿主栏隐藏，set* 一律返回 false 且不会搬走应用自己的节点。
+     * 卸载时宿主自动 clear。
      */
     hostNavbar: {
-      setTitle(title: string): void;
-      /** 状态段 DOM 注入标题右侧（如「轮到黑方 · 红方」），节点仍归应用所有 */
-      setStatus(element: HTMLElement | null): void;
-      setActions(actions: Array<{ id?: string; label?: string; icon?: string; variant?: 'plain' | 'tinted' | 'danger'; disabled?: boolean; element?: HTMLElement; onClick?: () => void }>): void;
+      /** 宿主按 manifest 归一化后的导航栏模式（'default' 视为 'provided'） */
+      readonly mode: 'provided' | 'custom' | 'none';
+      /** 当前能否注入（mode 为 provided 且宿主栏归属本应用） */
+      isAvailable(): boolean;
+      /** 返回是否注入成功；custom/none 下为 false */
+      setTitle(title: string): boolean;
+      /** 状态段 DOM 注入标题右侧（如「轮到黑方 · 红方」），节点仍归应用所有；返回是否注入成功 */
+      setStatus(element: HTMLElement | null): boolean;
+      /** 右侧动作（最多 6 个）；返回是否注入成功 */
+      setActions(actions: Array<{ id?: string; label?: string; icon?: string; variant?: 'plain' | 'tinted' | 'danger'; disabled?: boolean; element?: HTMLElement; onClick?: () => void }>): boolean;
       clear(): void;
     };
   };

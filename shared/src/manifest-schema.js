@@ -36,13 +36,13 @@ var FIELD_DEFS = {
   extraBackends: { type: 'array', required: false, description: '额外后端路由（阶段 0 引入）' },
   integration: { type: 'object', required: false, description: '插件联动配置（type=plugin 时使用）：contract/frontendBridge/clientEntry/channels' },
   sdk: { type: 'string', required: false, default: '1', description: '所需 SDK 主版本（缺省视为 "1"，向后兼容旧应用）' },
+  minHostVersion: { type: 'string', required: false, description: '最低宿主版本（semver，如 "1.7.0"）：宿主低于此版本时拒绝安装/预览/挂载；格式校验在此，与宿主版本比较在安装与预览链路' },
   capabilities: { type: 'array', required: false, default: [], description: '能力披露清单（仅展示，不拦截）' },
-  layout: { type: 'object', required: false, description: '布局偏好：mode(fullscreen/sheet/window) / resizable / minWidth / minHeight' },
+  layout: { type: 'object', required: false, description: '布局偏好：mode(fullscreen/sheet/window) / navbar(provided/custom/none) / resizable / minWidth / minHeight' },
   visibleRoles: { type: 'array', required: false, default: [], description: '可见角色白名单（空数组=所有角色可见）：classAdmin / admin / officer / student' },
   config: { type: 'array', required: false, default: [], description: '配置项声明 [{key,label,type,required,default,description}]：安装时引导管理员填写，值存数据库 app_config 表（读取回退：DB → process.env → default）' }
 ,
-  shareTarget: { type: 'object', required: false, description: '接收分享声明 { title, accept: ["text","url"] }：让本应用出现在宿主的分享面板里' },
-  minHostVersion: { type: 'string', required: false, description: '最低宿主版本（semver，如 "1.7.0"）：宿主低于此版本时拒绝安装/预览/挂载；格式校验在此，与宿主版本比较在安装与预览链路' }
+  shareTarget: { type: 'object', required: false, description: '接收分享声明 { title, accept: ["text","url"] }：让本应用出现在宿主的分享面板里' }
 };
 
 // 配置项类型枚举（type 字段；secret 在管理端回显时打码）
@@ -88,6 +88,13 @@ var KNOWN_CAPABILITIES = [
 
 // ========== 布局模式 ==========
 var LAYOUT_MODES = ['fullscreen', 'sheet', 'window'];
+
+// ========== 应用导航栏模式 ==========
+//   provided —— 宿主提供统一导航栏（缺省；可用 context.ui.hostNavbar 注入标题/状态/动作）
+//   custom   —— 应用自绘导航栏，宿主隐藏自己的（hostNavbar 注入无效，应用自行提供返回）
+//   none     —— 完全不显示导航栏（全屏沉浸），应用自行提供返回/退出入口
+// 历史别名 'default' 与 'provided' 等价（devkit 早期类型曾这样声明）。
+var NAVBAR_MODES = ['provided', 'custom', 'none'];
 
 // 简易 semver 校验：x.y.z（允许前导 v）
 var SEMVER_RE = /^v?\d+\.\d+\.\d+(?:-[a-zA-Z0-9.]+)?(?:\+[a-zA-Z0-9.]+)?$/;
@@ -207,6 +214,12 @@ function validateManifest(m) {
         mode = 'fullscreen';
       }
       layout = Object.assign({}, m.layout, { mode: mode });
+      // navbar：三选一；'default' 是历史别名，归一化为 'provided'
+      if (layout.navbar === 'default') layout.navbar = 'provided';
+      if (layout.navbar !== undefined && NAVBAR_MODES.indexOf(layout.navbar) === -1) {
+        warnings.push('layout.navbar "' + layout.navbar + '" 不在枚举中（' + NAVBAR_MODES.join(' / ') + '），已回退为 "provided"');
+        delete layout.navbar;
+      }
       if (layout.resizable !== undefined && typeof layout.resizable !== 'boolean') {
         warnings.push('layout.resizable 应为布尔类型，已忽略');
         delete layout.resizable;
@@ -368,5 +381,5 @@ function validateManifest(m) {
 
 export {
   FIELD_DEFS, SEMVER_RE, MAJOR_RE, CURRENT_SDK_VERSION,
-  KNOWN_CAPABILITIES, KNOWN_ROLES, LAYOUT_MODES, CONFIG_TYPES, compareVersions, validateManifest
+  KNOWN_CAPABILITIES, KNOWN_ROLES, LAYOUT_MODES, NAVBAR_MODES, CONFIG_TYPES, compareVersions, validateManifest
 };

@@ -48,7 +48,7 @@ function appFiles(name, opts) {
     capabilities: withBackend
       ? ['data.storage', 'data.http', 'ui.toast']
       : ['data.storage', 'ui.toast'],
-    layout: { mode: 'fullscreen' },
+    layout: { mode: 'fullscreen', navbar: 'provided' },
     frontend: {
       route: '/' + name,
       entry: './frontend/entry.js',
@@ -295,7 +295,7 @@ function siteFiles(name, opts) {
     category: 'desktop',
     order: opts.order || 50,
     capabilities: ['ui.toast'],
-    layout: { mode: 'fullscreen' },
+    layout: { mode: 'fullscreen', navbar: 'provided' },
     frontend: {
       route: '/' + name,
       static: './frontend/index.html'

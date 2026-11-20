@@ -149,6 +149,46 @@
         </div>
         <div class="forward-action">点击加入对局 <i class="fa-solid fa-chevron-right"></i></div>
       </div>
+      <!-- 围棋对局邀请卡片：结构对齐五子棋，图标为密网格围棋盘 + 黑白子 -->
+      <div v-else-if="message.type === 'weiqi_invite'" class="bubble-content bubble-forward bubble-weiqi" @click="onWeiqiInviteClick">
+        <div class="forward-label"><i class="fa-solid fa-circle-dot"></i> 围棋对局邀请</div>
+        <div class="forward-card forward-card-weiqi">
+          <svg class="weiqi-invite-icon" width="44" height="44" viewBox="0 0 44 44" aria-hidden="true">
+            <defs>
+              <linearGradient id="weiqiInviteWood" x1="0" y1="0" x2="0" y2="1">
+                <stop offset="0" stop-color="#F5E3B8"/>
+                <stop offset="1" stop-color="#DBB273"/>
+              </linearGradient>
+              <radialGradient id="weiqiInviteBlack" cx="0.34" cy="0.28" r="0.95">
+                <stop offset="0" stop-color="#6A6F78"/>
+                <stop offset="0.4" stop-color="#272A30"/>
+                <stop offset="1" stop-color="#0A0B0E"/>
+              </radialGradient>
+              <radialGradient id="weiqiInviteWhite" cx="0.34" cy="0.28" r="1">
+                <stop offset="0" stop-color="#FFFFFF"/>
+                <stop offset="0.65" stop-color="#EFF2F6"/>
+                <stop offset="1" stop-color="#C6CFDB"/>
+              </radialGradient>
+            </defs>
+            <rect width="44" height="44" rx="10" fill="url(#weiqiInviteWood)"/>
+            <rect x="1.25" y="1.25" width="41.5" height="41.5" rx="8.75" fill="none" stroke="#FFF4DC" stroke-opacity="0.75" stroke-width="1.5"/>
+            <g stroke="#A87F42" stroke-width="1" opacity="0.6" stroke-linecap="round">
+              <path d="M8 12h28M8 17.5h28M8 23h28M8 28.5h28M8 34h28M12 8v28M17.5 8v28M23 8v28M28.5 8v28M34 8v28"/>
+            </g>
+            <circle cx="17.5" cy="17.5" r="1" fill="#A87F42" opacity="0.85"/>
+            <circle cx="12" cy="12" r="5.4" fill="url(#weiqiInviteBlack)"/>
+            <ellipse cx="10.2" cy="10" rx="2.1" ry="1.4" fill="#FFF" opacity="0.4" transform="rotate(-24 10.2 10)"/>
+            <circle cx="28.5" cy="28.5" r="5.4" fill="url(#weiqiInviteWhite)"/>
+            <circle cx="28.5" cy="28.5" r="5.4" fill="none" stroke="#9FAEC1" stroke-opacity="0.5" stroke-width="0.6"/>
+            <ellipse cx="26.8" cy="26.6" rx="1.9" ry="1.3" fill="#FFF" opacity="0.9" transform="rotate(-24 26.8 26.6)"/>
+          </svg>
+          <div class="forward-music-info">
+            <div class="forward-title">房间码 {{ weiqiInviteData.roomCode || '------' }}</div>
+            <div class="forward-meta"><i class="fa-solid fa-users"></i> {{ weiqiInviteData.senderName || '同学' }} 邀请你手谈一局</div>
+          </div>
+        </div>
+        <div class="forward-action">点击加入对局 <i class="fa-solid fa-chevron-right"></i></div>
+      </div>
       <!-- 学元转账 / 红包卡片：在聊天页内打开全屏支付页，不跳应用。
            红包卡是一枚迷你红包封：封口弧 + 金印压缝，和拆红包页同一构图。
            用文本前缀而不是新 msg_type，是为了不碰 WS 协议与历史消息兼容 ——
@@ -230,6 +270,7 @@
 
 <script>
 import RichTextRenderer from '@/utils/rich-text-renderer';
+import { markdownToPreview } from '@/utils/chat-content-clean';
 import AudioPlayerManager from '@/utils/audio-player-manager';
 import UserAvatar from '@/components/UserAvatar.vue';
 import { packetSkinStyle } from '@/utils/packet-skins';
@@ -498,6 +539,15 @@ export default {
         return {};
       }
     },
+    // 围棋邀请卡片数据：结构与五子棋 / 象棋一致（roomCode / senderName）
+    weiqiInviteData: function() {
+      if (this.message.type !== 'weiqi_invite') return {};
+      try {
+        return JSON.parse(this.message.content) || {};
+      } catch (e) {
+        return {};
+      }
+    },
     aiBatchCount: function() {
       return (this.aiBatchData.messages || []).length;
     },
@@ -517,7 +567,8 @@ export default {
     forwardPreviewText: function() {
       var text = this.forwardData.content || this.forwardData.reason || this.forwardData.detail || '';
       if (!text) return '';
-      return text.length > 60 ? text.substring(0, 60) + '...' : text;
+      // 媒体贴的原文是 ![文件名](/api/cloud/files/…)：预览只显示 [图片]，不露文件名和 URL
+      return markdownToPreview(text, 60);
     },
     hasReactions: function() {
       var reactions = this.message.reactions;
@@ -719,6 +770,12 @@ export default {
       if (this._suppressClickAfterLongPress()) return;
       var code = this.chessInviteData.roomCode;
       if (code) this.$router.push('/chess?roomCode=' + encodeURIComponent(String(code).toUpperCase()));
+    },
+    // 围棋邀请卡片：点击直达围棋房间（满员时后端自动转观战）
+    onWeiqiInviteClick: function() {
+      if (this._suppressClickAfterLongPress()) return;
+      var code = this.weiqiInviteData.roomCode;
+      if (code) this.$router.push('/weiqi?roomCode=' + encodeURIComponent(String(code).toUpperCase()));
     },
     // 长按弹出菜单后的合成 click 需要被抑制，否则会误触底层跳转/预览。
     // touchend 上的 preventDefault 不足以阻止合成 click，故改用时间窗判定。
@@ -1206,6 +1263,30 @@ export default {
 }
 
 .own-bubble .bubble-chess .forward-label {
+  color: rgba(255, 255, 255, 0.7);
+}
+
+/* 围棋邀请卡片：结构对齐五子棋卡片，强调色用「棋枰青」 */
+.forward-card-weiqi {
+  display: flex;
+  align-items: center;
+}
+
+.weiqi-invite-icon {
+  display: block;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-md);
+  flex-shrink: 0;
+  margin-right: 12px;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+}
+
+.bubble-weiqi .forward-label {
+  color: #2f6f62;
+}
+
+.own-bubble .bubble-weiqi .forward-label {
   color: rgba(255, 255, 255, 0.7);
 }
 

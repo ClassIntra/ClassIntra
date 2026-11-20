@@ -26,6 +26,7 @@ var validateManifest = require('./manifest-schema').validateManifest;
 var CURRENT_SDK_VERSION = require('./manifest-schema').CURRENT_SDK_VERSION;
 var KNOWN_ROLES = require('./manifest-schema').KNOWN_ROLES;
 var LAYOUT_MODES = require('./manifest-schema').LAYOUT_MODES;
+var NAVBAR_MODES = require('./manifest-schema').NAVBAR_MODES;
 var rateLimitLib = require('../middleware/rate-limit').createRateLimiter;
 var appConfig = require('../utils/app-config');
 var marketProcess = require('./market-process');
@@ -552,7 +553,7 @@ function _clientDescriptor(m, staticBase, source, enabled, atMs) {
     // 能力披露：安装前告知用户「这个应用会用到什么」。
     // 非拦截（开放模型），仅用于 UI 展示与市场审核参考。
     capabilities: Array.isArray(m.capabilities) ? m.capabilities : [],
-    // 布局偏好透传（如 navbar: 'custom' 让应用自绘标题栏）
+    // 布局偏好透传（如 navbar: 'custom' / 'none' 由应用自行提供导航与返回）
     layout: m.layout || null,
     route: m.frontend && m.frontend.route ? m.frontend.route : '',
     frontendEntry: m.frontend && m.frontend.entry ? m.frontend.entry : '',
@@ -999,6 +1000,10 @@ function _validateMarketManifest(m, expectedName) {
       errors.push('layout 应为对象类型');
     } else if (m.layout.mode !== undefined && LAYOUT_MODES.indexOf(m.layout.mode) === -1) {
       errors.push('layout.mode "' + m.layout.mode + '" 不在枚举中（' + LAYOUT_MODES.join(' / ') + '）');
+    } else if (m.layout.navbar !== undefined && m.layout.navbar !== 'default' && NAVBAR_MODES.indexOf(m.layout.navbar) === -1) {
+      // navbar 三选一：provided 宿主提供 / custom 应用自绘 / none 不显示（应用自行提供返回）。
+      // 'default' 是 devkit 早期类型里的历史别名，与 'provided' 等价，放行。
+      errors.push('layout.navbar "' + m.layout.navbar + '" 不在枚举中（' + NAVBAR_MODES.join(' / ') + '，历史别名 default）');
     }
   }
 

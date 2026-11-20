@@ -1170,9 +1170,14 @@ function queryUserProfile(targetUserId, currentUserId) {
   var user = stmt.get(targetUserId);
   if (!user) return null;
 
-  // 提取生日
+  // 提取生日；装扮（cosmetic）是公开的社交属性 —— 主页皮肤/红包皮肤就是给人看的，不过隐私过滤
   var birthday = '';
-  try { var info = JSON.parse(user.info_json || '{}'); birthday = info.birthday || ''; } catch (e) { console.error('[Community] Operation failed:', e.message); }
+  var cosmetic = null;
+  try {
+    var info = JSON.parse(user.info_json || '{}');
+    birthday = info.birthday || '';
+    if (info.cosmetic && typeof info.cosmetic === 'object') cosmetic = info.cosmetic;
+  } catch (e) { console.error('[Community] Operation failed:', e.message); }
   delete user.info_json;
 
   var privacySettings = {};
@@ -1186,6 +1191,7 @@ function queryUserProfile(targetUserId, currentUserId) {
     // 暴露 hide_real_name 标记，供"我的"页条件显示 real_name
     hide_real_name: !!privacySettings.hide_real_name
   };
+  if (cosmetic) result.cosmetic = cosmetic;
 
   // 真实姓名：根据隐私设置决定是否显示（hide_real_name=true 则隐藏，含自己——开关即彻底隐藏）
   if (!privacySettings.hide_real_name) {

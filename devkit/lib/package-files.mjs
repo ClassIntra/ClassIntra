@@ -6,6 +6,8 @@ import path from 'node:path';
 export const ALLOWED_EXTENSIONS = new Set([
   '.json', '.js', '.mjs', '.css', '.svg', '.png', '.jpg', '.jpeg', '.gif', '.webp', '.ico',
   '.woff', '.woff2', '.ttf', '.otf', '.txt', '.md', '.html', '.jsonc', '.mov', '.mp4', '.webm',
+  // 音频：游戏/互动类应用离不开（与宿主 ALLOWED_EXTS 保持同步）
+  '.ogg', '.wav', '.mp3', '.m4a',
   '.exe', '.nnue', '.py', '.rb', '.go', '.java', '.rs', '.php', '.sh', '.bat', '.ps1',
   '.toml', '.yaml', '.yml', '.xml', '.csv', '.ini', '.cfg', '.lock',
   '.c', '.h', '.cpp', '.cs', '.kt', '.sql', '.wasm', '.map'

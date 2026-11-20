@@ -145,6 +145,39 @@ test('already-aborted and unavailable typed requests never start network activit
   await assert.rejects(unavailable.data.request({ url: '/notes-demo/items' }), error => error.code === 'SDK_UNAVAILABLE');
 });
 
+test('host navbar injection is available only in provided mode', () => {
+  const { createContext, navbar } = loadMarketSdk({ console: { warn() {}, error() {}, log() {} } });
+  navbar.setMode('notes-demo', 'provided');
+  const context = createContext('notes-demo');
+  assert.equal(context.ui.hostNavbar.mode, 'provided');
+  assert.equal(context.ui.hostNavbar.isAvailable(), true);
+  assert.equal(context.ui.hostNavbar.setTitle('便笺'), true);
+  assert.equal(context.ui.hostNavbar.setActions([{ id: 'save', label: '保存' }]), true);
+  assert.equal(navbar.get().title, '便笺');
+  assert.equal(navbar.get().actions.length, 1);
+
+  // custom：应用自绘导航栏，宿主栏隐藏 —— 注入必须失败且不接管节点
+  navbar.setMode('notes-demo', 'custom');
+  const statusNode = { nodeType: 1 };
+  assert.equal(context.ui.hostNavbar.mode, 'custom');
+  assert.equal(context.ui.hostNavbar.isAvailable(), false);
+  assert.equal(context.ui.hostNavbar.setTitle('忽略'), false);
+  assert.equal(context.ui.hostNavbar.setActions([{ id: 'save', label: '保存' }]), false);
+  assert.equal(context.ui.hostNavbar.setStatus(statusNode), false);
+  assert.equal(navbar.get().title, '');
+  assert.equal(navbar.get().actions.length, 0);
+  assert.equal(navbar.get().statusEl, null);
+
+  // none：完全不显示导航栏，同样不可注入
+  navbar.setMode('notes-demo', 'none');
+  assert.equal(context.ui.hostNavbar.mode, 'none');
+  assert.equal(context.ui.hostNavbar.isAvailable(), false);
+
+  // 切换应用时 clear 复位为 provided，避免模式漏进下一个应用
+  navbar.clear('notes-demo');
+  assert.equal(navbar.get().mode, 'provided');
+});
+
 test('asset URLs stay inside the package and encode filenames without changing queries', () => {
   const { createContext } = loadMarketSdk();
   const context = createContext('notes-demo');

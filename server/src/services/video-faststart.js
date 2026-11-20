@@ -104,6 +104,11 @@ function cacheKey(filePath, stat) {
 // 同一文件并发请求只转一次
 var _inflight = Object.create(null);
 
+// 转失败的文件（损坏/格式怪）短时间内不再重试：
+// 否则每次播放都拉起一次 ffmpeg，Windows 上还会弹控制台窗口
+var _failed = Object.create(null);
+var FAIL_RETRY_MS = 10 * 60 * 1000;
+
 function remux(filePath, outPath) {
   if (_inflight[outPath]) return _inflight[outPath];
   // 临时文件必须保留 .mp4 扩展名：ffmpeg 靠后缀选封装器，
@@ -114,7 +119,8 @@ function remux(filePath, outPath) {
     var args = ['-y', '-v', 'error', '-i', filePath, '-c', 'copy', '-movflags', '+faststart', tmp];
     var proc;
     try {
-      proc = spawn(ff, args, { stdio: ['ignore', 'ignore', 'pipe'] });
+      // windowsHide 必须显式给：服务在后台跑，不加每次 spawn 都会弹一个控制台窗口
+      proc = spawn(ff, args, { stdio: ['ignore', 'ignore', 'pipe'], windowsHide: true });
     } catch (e) {
       resolve(null);
       return;
@@ -177,7 +183,17 @@ function resolvePlayable(filePath) {
       if (fs.existsSync(out) && fs.statSync(out).size > 0) { resolve(out); return; }
     } catch (e) {}
 
+    if (_failed[key] && Date.now() - _failed[key] < FAIL_RETRY_MS) { resolve(filePath); return; }
+
     var job = remux(filePath, out);
+    job.then(function(p) {
+      if (p) return;
+      _failed[key] = Date.now();
+      var keys = Object.keys(_failed);
+      if (keys.length > 2000) {
+        for (var i = 0; i < 1000; i++) delete _failed[keys[i]];
+      }
+    });
     if (stat.size <= SYNC_MAX_BYTES) {
       var settled = false;
       var t = setTimeout(function() {

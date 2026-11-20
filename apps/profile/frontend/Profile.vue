@@ -1,5 +1,5 @@
 <template>
-  <div class="profile-page ci-skin-scope">
+  <div class="profile-page ci-skin-scope" :style="profileSkinStyle">
     <AppNavBar :title="pageTitle" />
 
     <!-- 骨架屏：比整页转圈体感快，也避免布局跳动 -->
@@ -308,6 +308,7 @@ import FollowListSheet from '@/components/FollowListSheet.vue';
 import { computeCropTransform, COVER_ASPECT } from '@/utils/avatar-crop';
 import { coverGradient } from '@/utils/profile-cover';
 import { seedAvatars } from '@/utils/avatar-store';
+import profileSkin from '@/core/profile-skin';
 
 // 主页首屏的 SWR 缓存（模块级，跨路由往返都还在）
 // 为什么需要：每次进主页要打 5 个小接口（资料/统计/等级/封面/关注），弱网下前半屏空了半秒。
@@ -382,6 +383,17 @@ export default {
   computed: {
     userId: function() {
       return String(this.$route.params.userId || '');
+    },
+    // 主页装扮（社交语义）：看谁的主页就套谁的皮肤。
+    // 皮肤 code 从 info_json.cosmetic.profile_skin 来（装扮服务 equip 时写入）；
+    // 没装扮时返回空 style —— 输入层不被触碰，跟随当前主题。
+    profileSkinStyle: function() {
+      var code = '';
+      try {
+        code = String((this.profile && this.profile.cosmetic && this.profile.cosmetic.profile_skin) || '');
+      } catch (e) { code = ''; }
+      if (!code || code === 'default') return {};
+      return profileSkin.toStyle(code).style;
     },
     isSelf: function() {
       var me = this.$store.state.auth.user;

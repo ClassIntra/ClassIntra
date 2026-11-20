@@ -29,6 +29,8 @@ The source code of this project is released under the [MIT License](LICENSE) (Co
 |---|---|---|---|---|
 | Pikafish | 象棋应用的「人机练习 / 局面分析」引擎（服务端 UCI 进程调用） | https://github.com/official-pikafish/Pikafish | GPL-3.0 | **否**（二进制与权重不入库，由 `scripts/chess-engine-setup.mjs` 在目标机按需下载；许可原文见 `market-apps/chess/backend/engine/`） |
 | Pikafish NNUE 权重 | 引擎评估网络 | https://github.com/official-pikafish/Networks | 见其 `NNUE-License.md` | **否**（同上） |
+| KataGo（v1.18.1，OpenCL 版） | 围棋应用的「人机练习 / AI 分析」引擎（服务端 `katago analysis` 子进程调用；CPU 后备为 Eigen 版） | https://github.com/lightvector/KataGo | MIT | **否**（仅放在服务器 `Resources/engines/katago/` 或由 `WEIQI_KATAGO_DIR` 指定，不随市场包分发） |
+| KataGo b18c384nbt 权重 | 围棋引擎主评估网络（`model.bin.gz`，约 98MB） | https://katagotraining.org/networks/ | KataGo Neural Network License（MIT 式） | **否**（仅放服务器引擎目录） |
 
 各模块的详细出处（含界面参考、自研与第三方的边界说明）见对应应用 README，例如
-`market-apps/chess/README.md`。
+`market-apps/chess/README.md`、`market-apps/weiqi/README.md`。

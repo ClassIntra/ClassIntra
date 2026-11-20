@@ -30,6 +30,10 @@ var cashbook = require('../ledger/cashbook');
 
 var RETRY_GAP = 60 * 1000;
 var MAX_ATTEMPTS = 30;          // 约 30 分钟；领取接口幂等，重试是安全的
+var HINT_TTL = 30 * 60 * 1000;
+// 卡片 base → 归属班。发送方浏览器的 origin 可能对别的班不可达（LAN/nip.io），
+// 首次回退成功后记住「这张卡片该问谁」，之后同源卡片不再白等一次超时。
+var hintCache = Object.create(null);
 var ready = false;
 var retryTimer = null;
 var retrying = false;
@@ -159,20 +163,38 @@ function relayCandidates() {
 async function resolveOwner(locator, baseHint) {
   ensure();
   var hint = peers.normalizeBase(baseHint || '');
-  if (hint) {
-    var d = await probe(hint, locator);
-    if (d) return { base_url: hint, server_id: (d.packet && d.packet.server_id) || d.server_id || '', packet: d.packet };
-    return null;
-  }
   var list = peers.list();
   if (process.env.WALLET_DEBUG) {
-    console.error('[packet-cross] resolve locator=' + locator + ' peers=' + list.length);
+    console.error('[packet-cross] resolve locator=' + locator + ' hint=' + (hint || '-') + ' peers=' + list.length);
+  }
+
+  var tried = {};
+  // 卡片里的 base 是发送方浏览器的 origin（LAN IP / nip.io / 域名都可能是），
+  // 对别的班不一定可达；它只是**首选线索**，不是终点。
+  // 过去这里 probe(hint) 失败就直接返回 null —— 8 班的卡片带的是 8 班局域网地址，
+  // 18 班打不通，于是永远「对方班级当前离线」。
+  // pid 定位在不同班之间会撞号，所以线索按优先级串行问，命中即止。
+  if (hint) {
+    tried[hint] = true;
+    var cached = hintCache[hint];
+    if (cached && nowMs() - cached.at > HINT_TTL) { delete hintCache[hint]; cached = null; }
+    if (cached && cached.base && cached.base !== hint) {
+      var dc = await probe(cached.base, locator);
+      if (dc) return { base_url: cached.base, server_id: (dc.packet && dc.packet.server_id) || dc.server_id || cached.server_id, packet: dc.packet };
+      delete hintCache[hint];
+    }
+    var d = await probe(hint, locator);
+    if (d) {
+      var hitHint = { base_url: hint, server_id: (d.packet && d.packet.server_id) || d.server_id || '', packet: d.packet };
+      hintCache[hint] = { base: hint, server_id: hitHint.server_id, at: nowMs() };
+      return hitHint;
+    }
   }
 
   async function askAll(candidates) {
     var tasks = candidates.map(function (p) {
-      return probe(p.base_url || p, locator).then(function (d) {
-        var base = p.base_url || p;
+      var base = p.base_url || p;
+      return probe(base, locator).then(function (d) {
         if (!d) return null;
         if (!p.server_id) peers.upsert(d.server_id || base, base, '', 'packet-fallback');
         return { base_url: base, server_id: d.server_id || p.server_id || '', packet: d.packet };
@@ -183,17 +205,44 @@ async function resolveOwner(locator, baseHint) {
     return null;
   }
 
+  function untried(candidates) {
+    return candidates.filter(function (p) {
+      var b = peers.normalizeBase(p.base_url || p);
+      if (!b || tried[b]) return false;
+      tried[b] = true;
+      return true;
+    });
+  }
+
+  function remember(hit) {
+    if (hint && hit.base_url && hit.base_url !== hint) {
+      hintCache[hint] = { base: hit.base_url, server_id: hit.server_id || '', at: nowMs() };
+    }
+    return hit;
+  }
+
   if (list.length) {
-    var hit = await askAll(list);
-    if (hit) return hit;
+    var hit = await askAll(untried(list.filter(function (p) { return p.server_id !== peers.serverId(); })));
+    if (hit) return remember(hit);
   }
   // 登记表没找到（可能是空表）→ 用 RELAY_SERVERS 推导的候选再问一圈
-  var relays = relayCandidates();
+  var relays = untried(relayCandidates().map(function (b) { return { base_url: b }; }));
   if (relays.length) {
     var hit2 = await askAll(relays);
-    if (hit2) return hit2;
+    if (hit2) return remember(hit2);
   }
   return null;
+}
+
+// probe 回来的归属是不是本班自己（base 可能只是本班的另一个访问别名）
+function isSelfOwner(owner) {
+  if (!owner) return false;
+  var sid = String(owner.server_id || '');
+  var mine = peers.serverId();
+  if (sid && sid !== 'local' && sid === mine) return true;
+  var base = peers.normalizeBase(owner.base_url || '');
+  var local = peers.localBaseHint();
+  return !!base && !!local && base === local;
 }
 
 // 红包预览（本班 / 外班同一个入口）。
@@ -344,6 +393,17 @@ function markFailed(ref, error) {
   } catch (e) { /* 忽略 */ }
 }
 
+function claimLocal(local, uid, phrase, locator) {
+  if (String(local.sender) === uid) throw new Error('不能领自己发的红包');
+  var res = yuanbao.claim(local.id, uid, 'wallet', {
+    phrase: phrase || (isPid(locator) ? '' : locator)
+  });
+  return {
+    amount: res.amount, amount_cent: res.amount_cent, duplicate: !!res.duplicate,
+    note: res.note || '', sender_name: yuanbao.userName(res.sender), local: true, kind: res.kind
+  };
+}
+
 // ---- 对外：领取跨班红包 ----
 // opts: { userId, code?, phrase?, packetId?, base? } —— 三选一
 async function claimRemote(opts) {
@@ -363,19 +423,19 @@ async function claimRemote(opts) {
   var forceRemote = !!hint && hint !== peers.localBaseHint();
 
   var local = forceRemote ? null : findLocalPacket(locator);
-  if (local) {
-    if (String(local.sender) === uid) throw new Error('不能领自己发的红包');
-    var res = yuanbao.claim(local.id, uid, 'wallet', {
-      phrase: opts.phrase || (isPid(locator) ? '' : locator)
-    });
-    return {
-      amount: res.amount, amount_cent: res.amount_cent, duplicate: !!res.duplicate,
-      note: res.note || '', sender_name: yuanbao.userName(res.sender), local: true, kind: res.kind
-    };
-  }
+  if (local) return claimLocal(local, uid, opts.phrase, locator);
 
   var owner = await resolveOwner(locator, hint);
   if (!owner) throw new Error('红包不存在、已过期，或对方班级当前离线');
+
+  // 卡片 base 可能是本班的另一个访问别名（LAN IP / nip.io / Tailscale）。
+  // 这种情况必须按本班领取：走跨班会 burn + mint 两次，还会写一条假的
+  // 真金 cross_in，I2「账面现金 ≡ 负债」立刻破。
+  if (isSelfOwner(owner)) {
+    var mine = findLocalPacket(locator);
+    if (!mine) throw new Error('红包不存在或已过期');
+    return claimLocal(mine, uid, opts.phrase, locator);
+  }
 
   var ref = 'xq:' + uid + ':' + crypto.randomBytes(6).toString('hex');
   var t = nowMs();

@@ -25,5 +25,5 @@ export function loadMarketSdk(globals = {}) {
   const sdk = load('core/market-sdk.js', {
     ...ui, ...tokens, ...requests, navbarStore: navbar
   });
-  return { ...sdk, EventEmitter: events.EventEmitter, SearchRegistry: search.SearchRegistry, ui, sandbox };
+  return { ...sdk, EventEmitter: events.EventEmitter, SearchRegistry: search.SearchRegistry, ui, navbar, sandbox };
 }

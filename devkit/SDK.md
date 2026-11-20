@@ -137,7 +137,48 @@ function loadItems(context) {
 
 `app.assetUrl('frontend/images/my icon.png')` 生成包内资源地址并编码文件名，拒绝外部 URL 和目录穿越。资源必须进入最终包；该方法不会启动本地预览。
 
-`ui.hostNavbar` 设置宿主标题、状态 DOM 和动作；`layout.navbar: 'custom'` 会隐藏宿主导航。`system.openApp(name, params)` 打开另一应用，`system.navigate()` 跳转路由。
+### 导航栏三选一（`manifest.layout.navbar`）
+
+| 取值 | 宿主行为 | 应用要做什么 |
+| --- | --- | --- |
+| `provided`（缺省） | 显示宿主导航栏（返回 + 标题） | 只填内容区；需要标题/状态/动作时用 `ui.hostNavbar` |
+| `custom` | 隐藏宿主导航栏 | 自绘导航栏（推荐 `ui.navbar()`），返回按钮自行接 `system.goDesktop()` 或应用内路由 |
+| `none` | 完全不显示导航栏 | 全屏沉浸；必须自行提供返回/退出入口（悬浮按钮、手势等） |
+
+`ui.hostNavbar` 只在 `provided` 下生效：`setTitle` / `setStatus` / `setActions` 返回布尔值，`custom` / `none` 下返回 `false` 且不会接管应用节点；可先用 `ui.hostNavbar.mode` / `isAvailable()` 判断。卸载时宿主自动清理注入内容。`system.openApp(name, params)` 打开另一应用，`system.navigate()` 跳转路由，`system.goDesktop()` 返回桌面。
+
+```js
+(function() {
+  /**
+   * manifest.layout.navbar 三选一：provided 宿主提供 / custom 应用自绘 / none 不显示
+   * @param {HTMLElement} container
+   * @param {import('classintra-devkit/sdk').MarketContext} context
+   */
+  function mountNavbar(container, context) {
+    // 方案一：宿主导航栏 + 右侧动作（layout.navbar 缺省 / "provided"）
+    context.ui.hostNavbar.setActions([
+      { id: 'leave', label: '离开', variant: 'danger', onClick: function() { context.system.goDesktop(); } }
+    ]);
+
+    // 方案二：自绘导航栏（manifest.layout.navbar = "custom"）
+    var nav = context.ui.navbar({
+      title: '我的应用',
+      back: { label: '返回', onClick: function() { context.system.goDesktop(); } }
+    });
+    container.appendChild(nav.root);
+
+    // 方案三：不显示导航栏（manifest.layout.navbar = "none"），应用自行放置退出入口
+    var exit = context.ui.button({
+      label: '退出',
+      variant: 'tinted',
+      onClick: function() { context.system.goDesktop(); }
+    });
+    container.appendChild(exit.root);
+  }
+})();
+```
+
+`custom` / `none` 下用户没有宿主返回按钮，应用必须提供可见的返回/退出入口；应用加载失败时宿主错误页仍有「返回桌面」兜底。
 
 相机、麦克风、通知和剪贴板读取经 SDK 调用时，会经过宿主授权，再受浏览器权限限制。缓存按账号与登录会话区分；授权期间切换账号会中止操作。`capabilities` 仍是披露清单，同页面代码可以直接访问浏览器接口，这套流程不构成沙箱。请使用专用测试账号和测试宿主开发。
 
