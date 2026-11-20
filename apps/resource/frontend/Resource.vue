@@ -244,11 +244,31 @@ import { marked } from 'marked';
 import DOMPurify from 'dompurify';
 import LatexRenderer from '@/utils/latex-renderer';
 import 'katex/dist/katex.min.css';
-import videojs from 'video.js';
+// video.js 与插件改为按需加载（见下方 _loadVideoJs）：只是浏览文件/图片列表时
+// 不该下载这 ~900KB。CSS 保留静态（体积很小，且播放器骨架需要它）。
 import 'video.js/dist/video-js.css';
 import 'videojs-mobile-ui/dist/videojs-mobile-ui.css';
-import 'videojs-mobile-ui';
-import '@videojs/http-streaming';
+
+var _videojsLib = null;
+var _videojsLoading = null;
+
+// 动态装载 video.js + 移动端 UI + VHS，返回 videojs 构造函数。
+// 失败不缓存结果，允许下次点击重试。
+function _loadVideoJs() {
+  if (_videojsLib) return Promise.resolve(_videojsLib);
+  if (_videojsLoading) return _videojsLoading;
+  _videojsLoading = Promise.all([
+    import('video.js'),
+    import('videojs-mobile-ui'),
+    import('@videojs/http-streaming')
+  ]).then(function(mods) {
+    return (mods[0] && mods[0].default) || mods[0];
+  }).catch(function(e) {
+    _videojsLoading = null;
+    throw e;
+  });
+  return _videojsLoading;
+}
 
 var HISTORY_KEY = 'resource_visit_history';
 
@@ -324,8 +344,17 @@ export default {
   },
   mounted: function() {
     this.loadFiles('');
+    // 空闲预取播放器（~900KB）：放在首屏文件列表之后，不抢带宽；
+    // 用户点开视频时通常已就绪，不会看到「正在准备播放器」。
+    this._videojsPrefetch = setTimeout(function() {
+      _loadVideoJs().catch(function() {});
+    }, 1500);
   },
   beforeDestroy: function() {
+    if (this._videojsPrefetch) {
+      clearTimeout(this._videojsPrefetch);
+      this._videojsPrefetch = null;
+    }
     if (this._dragMoveHandler) {
       document.removeEventListener('mousemove', this._dragMoveHandler);
       this._dragMoveHandler = null;
@@ -594,6 +623,19 @@ export default {
       self._disposeVideoPlayer();
       var container = self.$refs.videoContainer;
       if (!container) return;
+      // 库未就绪：先加载再重入（下面的初始化逻辑完全不变）。
+      // 进应用 1.5s 后已空闲预取过，正常点击视频时这里是命中缓存、同步通过。
+      if (!_videojsLib) {
+        _loadVideoJs().then(function(lib) {
+          _videojsLib = lib;
+          if (!self._isDestroyed) self._initVideoPlayer();
+        }).catch(function(e) {
+          console.error('[Video] 播放器加载失败', e);
+          self.$store.commit('toast/SHOW_TOAST', { message: '播放器加载失败，请检查网络后重试', type: 'error' });
+        });
+        return;
+      }
+      var videojs = _videojsLib;
       container.innerHTML = '';
 
       var videoEl = document.createElement('video');
