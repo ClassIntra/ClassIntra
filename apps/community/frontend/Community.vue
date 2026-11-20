@@ -1215,6 +1215,16 @@ import 'highlight.js/styles/github-dark.min.css';
 import LatexRenderer from '@/utils/latex-renderer';
 import { getMediaTypeByName } from '@/utils/media-recorder.js';
 import { markdownToPreview } from '@/utils/chat-content-clean';
+import { escapeHtml } from '@shared/html';
+import {
+  appCardFromForward,
+  decodeAppCardMarker,
+  buildAppCardAction,
+  isAppCardExpired,
+  encodeAppCardToken,
+  replaceAppCardMarkers
+} from '@/utils/app-card';
+import { resolveAppCardMeta } from '@/core/app-card-meta';
 import { IOS_PALETTE, hashColor } from '@/utils/ios-palette';
 import { generateTextCover, peekTextCover } from '@/utils/cover-generator';
 import { filterRenderable } from '@/utils/emoji-support';
@@ -1735,26 +1745,29 @@ export default {
       var target = e.target;
       // 跳过音频原生控件点击（音频保留 controls）
       if (target.tagName === 'AUDIO') return;
-      // 五子棋邀请卡片：点击直达对局（房间满员时后端自动分配观战）
-      var gomokuCard = target.closest ? target.closest('[data-gomoku-room]') : null;
-      if (gomokuCard) {
-        var roomCode = gomokuCard.getAttribute('data-gomoku-room');
-        if (roomCode) {
-          e.preventDefault();
-          e.stopPropagation();
-          this.$router.push('/gomoku?roomCode=' + encodeURIComponent(roomCode));
+      // 通用应用卡片：按 app 名解析路由，payload 里的 action 必须落在该应用路由下
+      var appCardEl = target.closest ? target.closest('[data-ci-card]') : null;
+      if (appCardEl) {
+        e.preventDefault();
+        e.stopPropagation();
+        var card = decodeAppCardMarker(appCardEl.getAttribute('data-ci-card'));
+        if (!card) return;
+        if (isAppCardExpired(card, Date.now())) {
+          this.$store.commit('toast/SHOW_TOAST', { message: '卡片已过期', type: 'info' });
+          return;
         }
-        return;
-      }
-      // 象棋邀请卡片：点击直达对局（房间满员时后端自动分配观战）
-      var chessCard = target.closest ? target.closest('[data-chess-room]') : null;
-      if (chessCard) {
-        var chessRoomCode = chessCard.getAttribute('data-chess-room');
-        if (chessRoomCode) {
-          e.preventDefault();
-          e.stopPropagation();
-          this.$router.push('/chess?roomCode=' + encodeURIComponent(chessRoomCode));
+        var meta = resolveAppCardMeta(card.app);
+        if (!meta.installed) {
+          this.$store.commit('toast/SHOW_TOAST', { message: '应用未安装或已停用', type: 'error' });
+          return;
         }
+        var action = buildAppCardAction(card, meta.route);
+        if (!action) {
+          this.$store.commit('toast/SHOW_TOAST', { message: '卡片暂不可用', type: 'error' });
+          return;
+        }
+        var pushed = this.$router.push(action);
+        if (pushed && typeof pushed.catch === 'function') pushed.catch(function() {});
         return;
       }
       // 链接点击：拦截并跳转到超能岛浏览器
@@ -3127,64 +3140,48 @@ export default {
         this.pullRefreshY = 0;
       }
     },
+    // 通用应用卡片（第三方应用的 [ci-card] 与旧棋类邀请标记共用同一张卡片）。
+    // 样式内联自包含（marked 保留 inline HTML，不受 scoped 影响）；
+    // 图标/名称/路由按 app 名查已装清单，payload 文字只做纯文本转义。
+    renderAppCardPostHtml: function(card, subtitleOverride) {
+      if (!card) return '';
+      var meta = resolveAppCardMeta(card.app);
+      var label = meta.label || card.app;
+      var token = encodeAppCardToken(card);
+      if (!token) return '';
+      var color = meta.color || 'var(--primary-color)';
+      var icon = meta.icon
+        ? '<img src="' + escapeHtml(meta.icon) + '" alt="" style="display:block;width:100%;height:100%;object-fit:cover;">'
+        : '<span style="display:flex;align-items:center;justify-content:center;width:100%;height:100%;background:' + color + ';color:#fff;font-size:20px;font-weight:700;">' + escapeHtml(label.charAt(0) || '?') + '</span>';
+      var subtitle = subtitleOverride || card.subtitle || '';
+      var expired = isAppCardExpired(card, Date.now());
+      var actionText = expired ? '已过期' : (meta.installed ? (card.actionLabel || '点击查看') : '应用未安装');
+      return '<div class="ci-app-post-card" data-ci-card="' + token + '" style="display:flex;align-items:center;margin:10px 0;padding:12px 14px;border-radius:var(--radius-lg);border:1px solid var(--separator-color);background:var(--card-bg);' + (expired ? 'opacity:0.65;' : 'cursor:pointer;') + '">' +
+        '<span style="display:block;width:44px;height:44px;border-radius:10px;overflow:hidden;flex-shrink:0;margin-right:12px;box-shadow:0 1px 3px rgba(0,0,0,0.18);">' + icon + '</span>' +
+        '<span style="flex:1;min-width:0;">' +
+          '<span style="display:block;font-size:12px;font-weight:600;color:' + color + ';letter-spacing:0.3px;">' + escapeHtml(label + (card.badge ? ' · ' + card.badge : '')) + '</span>' +
+          '<span style="display:block;font-size:16px;font-weight:700;color:var(--text-primary);">' + escapeHtml(card.title) + '</span>' +
+          (subtitle ? '<span style="display:block;font-size:12px;color:var(--text-secondary);">' + escapeHtml(subtitle) + '</span>' : '') +
+        '</span>' +
+        '<span style="font-size:12px;color:var(--text-secondary);flex-shrink:0;margin-left:8px;">' + escapeHtml(actionText) + ' <i class="fa-solid fa-chevron-right"></i></span>' +
+      '</div>';
+    },
     renderMarkdown: function(content, authorUserId) {
       if (!content) return '';
-      // 五子棋房间邀请标记 [gomoku:房间码] → 可点击卡片（在 Markdown 解析前替换为 HTML 原文，
-      // marked 会保留 inline HTML；样式内联自包含，不受 scoped 样式影响）
-      var gomokuCardHtml = function(code) {
-        var c = String(code).toUpperCase();
-        return '<div class="gomoku-post-card" data-gomoku-room="' + c + '" style="display:flex;align-items:center;margin:10px 0;padding:12px 14px;border-radius:var(--radius-lg);border:1px solid rgba(176,125,43,0.35);background:linear-gradient(135deg,rgba(232,200,143,0.25),rgba(212,167,106,0.15));cursor:pointer;">' +
-          '<svg width="44" height="44" viewBox="0 0 44 44" style="display:block;border-radius:var(--radius-md);flex-shrink:0;margin-right:12px;box-shadow:0 1px 3px rgba(0,0,0,0.18);" aria-hidden="true">' +
-            '<defs>' +
-              '<linearGradient id="gomokuPostWood" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F5E3B8"/><stop offset="1" stop-color="#DBB273"/></linearGradient>' +
-              '<radialGradient id="gomokuPostBlack" cx="0.34" cy="0.28" r="0.95"><stop offset="0" stop-color="#6A6F78"/><stop offset="0.4" stop-color="#272A30"/><stop offset="1" stop-color="#0A0B0E"/></radialGradient>' +
-              '<radialGradient id="gomokuPostWhite" cx="0.34" cy="0.28" r="1"><stop offset="0" stop-color="#FFFFFF"/><stop offset="0.65" stop-color="#EFF2F6"/><stop offset="1" stop-color="#C6CFDB"/></radialGradient>' +
-            '</defs>' +
-            '<rect width="44" height="44" rx="10" fill="url(#gomokuPostWood)"/>' +
-            '<rect x="1.25" y="1.25" width="41.5" height="41.5" rx="8.75" fill="none" stroke="#FFF4DC" stroke-opacity="0.75" stroke-width="1.5"/>' +
-            '<g stroke="#A87F42" stroke-width="1.5" opacity="0.65" stroke-linecap="round"><path d="M9 13h26M9 22h26M9 31h26M13 9v26M22 9v26M31 9v26"/></g>' +
-            '<circle cx="22" cy="22" r="1.4" fill="#A87F42" opacity="0.8"/>' +
-            '<circle cx="13" cy="13" r="6.8" fill="url(#gomokuPostBlack)"/>' +
-            '<ellipse cx="10.8" cy="10.6" rx="2.6" ry="1.7" fill="#FFF" opacity="0.4" transform="rotate(-24 10.8 10.6)"/>' +
-            '<circle cx="31" cy="31" r="6.8" fill="url(#gomokuPostWhite)"/>' +
-            '<circle cx="31" cy="31" r="6.8" fill="none" stroke="#9FAEC1" stroke-opacity="0.5" stroke-width="0.6"/>' +
-            '<ellipse cx="28.9" cy="28.7" rx="2.4" ry="1.6" fill="#FFF" opacity="0.9" transform="rotate(-24 28.9 28.7)"/>' +
-          '</svg>' +
-          '<span style="flex:1;min-width:0;">' +
-            '<span style="display:block;font-size:12px;font-weight:600;color:#b07d2b;letter-spacing:0.5px;">五子棋对局邀请</span>' +
-            '<span style="display:block;font-size:16px;font-weight:700;">房间码 ' + c + '</span>' +
-            '<span style="display:block;font-size:12px;color:#b07d2b;">点击加入对局（满员自动观战）</span>' +
-          '</span>' +
-        '</div>';
+      var self = this;
+      // 通用应用卡片标记 [ci-card:token] → 可点击卡片
+      content = replaceAppCardMarkers(String(content), function(card) {
+        return self.renderAppCardPostHtml(card);
+      });
+      // 旧棋类邀请标记 [gomoku:房间码] / [chess:房间码] / [weiqi:房间码] → 同一张通用卡片
+      var legacyCardHtml = function(type, code) {
+        var parsed = appCardFromForward(type, { roomCode: code });
+        return parsed ? self.renderAppCardPostHtml(parsed.card, '点击加入对局（满员自动观战）') : '';
       };
-      // 象棋房间邀请标记 [chess:房间码] → 可点击卡片（与五子棋同机制：Markdown 解析前
-      // 替换为内联 HTML 原文，marked 保留 inline HTML；样式内联自包含，不受 scoped 影响）
-      var chessCardHtml = function(code) {
-        var c = String(code).toUpperCase();
-        return '<div class="chess-post-card" data-chess-room="' + c + '" style="display:flex;align-items:center;margin:10px 0;padding:12px 14px;border-radius:var(--radius-lg);border:1px solid rgba(var(--danger-rgb),0.35);background:linear-gradient(135deg,rgba(245,214,196,0.28),rgba(220,164,138,0.16));cursor:pointer;">' +
-          '<svg width="44" height="44" viewBox="0 0 44 44" style="display:block;border-radius:var(--radius-md);flex-shrink:0;margin-right:12px;box-shadow:0 1px 3px rgba(0,0,0,0.18);" aria-hidden="true">' +
-            '<defs>' +
-              '<linearGradient id="chessPostWood" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#F5E3B8"/><stop offset="1" stop-color="#DBB273"/></linearGradient>' +
-              '<radialGradient id="chessPostPiece" cx="0.34" cy="0.28" r="1"><stop offset="0" stop-color="#FCE8DD"/><stop offset="0.55" stop-color="#D9805E"/><stop offset="1" stop-color="#8E3B24"/></radialGradient>' +
-            '</defs>' +
-            '<rect width="44" height="44" rx="10" fill="url(#chessPostWood)"/>' +
-            '<rect x="1.25" y="1.25" width="41.5" height="41.5" rx="8.75" fill="none" stroke="#FFF4DC" stroke-opacity="0.75" stroke-width="1.5"/>' +
-            '<g stroke="#A87F42" stroke-width="1.5" opacity="0.65" stroke-linecap="round"><path d="M9 13h26M9 22h26M9 31h26M13 9v26M22 9v26M31 9v26"/></g>' +
-            '<path d="M13 22l18 9M31 22l-18 9" stroke="#A87F42" stroke-width="1" opacity="0.5" stroke-linecap="round"/>' +
-            '<circle cx="22" cy="22" r="12.5" fill="url(#chessPostPiece)"/>' +
-            '<circle cx="22" cy="22" r="12.5" fill="none" stroke="#7A2018" stroke-opacity="0.55" stroke-width="1"/>' +
-            '<circle cx="22" cy="22" r="9.8" fill="none" stroke="#7A2018" stroke-opacity="0.5" stroke-width="0.9"/>' +
-            '<text x="22" y="27" text-anchor="middle" font-size="12.5" font-weight="700" fill="#5E170E" style="font-family:\'Kaiti SC\',KaiTi,STKaiti,serif">帅</text>' +
-          '</svg>' +
-          '<span style="flex:1;min-width:0;">' +
-            '<span style="display:block;font-size:12px;font-weight:600;color:var(--danger-color);letter-spacing:0.5px;">象棋对局邀请</span>' +
-            '<span style="display:block;font-size:16px;font-weight:700;">房间码 ' + c + '</span>' +
-            '<span style="display:block;font-size:12px;color:var(--danger-color);">点击加入对局（满员自动观战，空位可替补）</span>' +
-          '</span>' +
-        '</div>';
-      };
-      content = String(content).replace(/\[gomoku:([0-9A-Za-z]{3,8})\]/g, function(m, code) { return gomokuCardHtml(code); });
-      content = String(content).replace(/\[chess:([0-9A-Za-z]{3,8})\]/g, function(m, code) { return chessCardHtml(code); });
+      content = String(content)
+        .replace(/\[gomoku:([0-9A-Za-z]{3,8})\]/g, function(m, code) { return legacyCardHtml('gomoku_invite', code) || m; })
+        .replace(/\[chess:([0-9A-Za-z]{3,8})\]/g, function(m, code) { return legacyCardHtml('chess_invite', code) || m; })
+        .replace(/\[weiqi:([0-9A-Za-z]{3,8})\]/g, function(m, code) { return legacyCardHtml('weiqi_invite', code) || m; });
       var result = LatexRenderer.processContent(content, marked);
       result.html = DOMPurify.sanitize(result.html);
       var html = LatexRenderer.renderFinalHtml(result.html, result.placeholders);
@@ -3205,11 +3202,23 @@ export default {
     // 生成纯文本预览，用于列表页性能优化
     getPostPreview: function(content) {
       if (!content) return '';
-      // 棋类邀请标记 → 固定文案；LaTeX 块先移除，媒体/链接交给统一预览处理
+      // 应用卡片标记 → 类型 + 标题；LaTeX 块先移除，媒体/链接交给统一预览处理
       // （Markdown 图片帖的 alt 是上传文件名，预览里不能把它露出来）
-      var text = String(content)
-        .replace(/\[gomoku:[0-9A-Za-z]{3,8}\]/g, '[五子棋对局邀请]') // 五子棋房间邀请标记 → 固定文案
-        .replace(/\[chess:[0-9A-Za-z]{3,8}\]/g, '[象棋对局邀请]') // 象棋房间邀请标记 → 固定文案
+      var previewCard = function(card) { return '[' + (card.badge || '应用卡片') + '] ' + card.title; };
+      var text = replaceAppCardMarkers(String(content), previewCard);
+      text = text
+        .replace(/\[gomoku:([0-9A-Za-z]{3,8})\]/g, function(m, code) {
+          var parsed = appCardFromForward('gomoku_invite', { roomCode: code });
+          return parsed ? previewCard(parsed.card) : '[五子棋对局邀请]';
+        })
+        .replace(/\[chess:([0-9A-Za-z]{3,8})\]/g, function(m, code) {
+          var parsed = appCardFromForward('chess_invite', { roomCode: code });
+          return parsed ? previewCard(parsed.card) : '[象棋对局邀请]';
+        })
+        .replace(/\[weiqi:([0-9A-Za-z]{3,8})\]/g, function(m, code) {
+          var parsed = appCardFromForward('weiqi_invite', { roomCode: code });
+          return parsed ? previewCard(parsed.card) : '[围棋对局邀请]';
+        })
         .replace(/\$\$[\s\S]*?\$\$/g, '') // 移除块级 LaTeX
         .replace(/\$[\s\S]*?\$/g, '') // 移除行内 LaTeX
         .replace(/\\[\s\S]*?\\[\s\S]*?/g, ''); // 移除 LaTeX 环境

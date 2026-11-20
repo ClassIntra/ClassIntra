@@ -68,6 +68,7 @@
 | `system.getToken` | v1 | |
 | `system.notify` | v1 | |
 | `system.share` | v1 | |
+| `system.shareCard` | 1.8.0 | 应用卡片：打开聊天转发弹窗（target=chat）或社区发帖预填（target=community） |
 | `system.setBadge` | v1 | |
 | `system.openApp` | v1 | |
 | `system.registerSearchProvider` | v1 | |

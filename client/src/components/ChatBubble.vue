@@ -73,121 +73,29 @@
           <div class="forward-preview">{{ aiBatchPreview }}</div>
         </div>
       </div>
-      <!-- 五子棋对局邀请卡片：点击直达对局（满员时自动转观战） -->
-      <div v-else-if="message.type === 'gomoku_invite'" class="bubble-content bubble-forward bubble-gomoku" @click="onGomokuInviteClick">
-        <div class="forward-label"><i class="fa-solid fa-chess-board"></i> 五子棋对局邀请</div>
-        <div class="forward-card forward-card-gomoku">
-          <!-- 迷你棋盘图标：与桌面应用图标同风格（木纹棋盘 + 光泽棋子） -->
-          <svg class="gomoku-invite-icon" width="44" height="44" viewBox="0 0 44 44" aria-hidden="true">
-            <defs>
-              <linearGradient id="gomokuInviteWood" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0" stop-color="#F5E3B8"/>
-                <stop offset="1" stop-color="#DBB273"/>
-              </linearGradient>
-              <radialGradient id="gomokuInviteBlack" cx="0.34" cy="0.28" r="0.95">
-                <stop offset="0" stop-color="#6A6F78"/>
-                <stop offset="0.4" stop-color="#272A30"/>
-                <stop offset="1" stop-color="#0A0B0E"/>
-              </radialGradient>
-              <radialGradient id="gomokuInviteWhite" cx="0.34" cy="0.28" r="1">
-                <stop offset="0" stop-color="#FFFFFF"/>
-                <stop offset="0.65" stop-color="#EFF2F6"/>
-                <stop offset="1" stop-color="#C6CFDB"/>
-              </radialGradient>
-            </defs>
-            <rect width="44" height="44" rx="10" fill="url(#gomokuInviteWood)"/>
-            <rect x="1.25" y="1.25" width="41.5" height="41.5" rx="8.75" fill="none" stroke="#FFF4DC" stroke-opacity="0.75" stroke-width="1.5"/>
-            <g stroke="#A87F42" stroke-width="1.5" opacity="0.65" stroke-linecap="round">
-              <path d="M9 13h26M9 22h26M9 31h26M13 9v26M22 9v26M31 9v26"/>
-            </g>
-            <circle cx="22" cy="22" r="1.4" fill="#A87F42" opacity="0.8"/>
-            <circle cx="13" cy="13" r="6.8" fill="url(#gomokuInviteBlack)"/>
-            <ellipse cx="10.8" cy="10.6" rx="2.6" ry="1.7" fill="#FFF" opacity="0.4" transform="rotate(-24 10.8 10.6)"/>
-            <circle cx="31" cy="31" r="6.8" fill="url(#gomokuInviteWhite)"/>
-            <circle cx="31" cy="31" r="6.8" fill="none" stroke="#9FAEC1" stroke-opacity="0.5" stroke-width="0.6"/>
-            <ellipse cx="28.9" cy="28.7" rx="2.4" ry="1.6" fill="#FFF" opacity="0.9" transform="rotate(-24 28.9 28.7)"/>
-          </svg>
+      <!-- 通用应用卡片：第三方应用发 app_card，旧棋类邀请消息也由同一处渲染 -->
+      <div
+        v-else-if="appCardView"
+        class="bubble-content bubble-forward bubble-app-card"
+        :class="{ 'bubble-app-card--disabled': !appCardView.clickable }"
+        @click="onAppCardClick"
+      >
+        <div class="forward-label">
+          <img v-if="appCardView.icon" class="app-card-label-icon" :src="appCardView.icon" alt="" />
+          <i v-else class="fa-solid fa-puzzle-piece"></i>
+          {{ appCardView.label }}<span v-if="appCardView.badge" class="app-card-badge">{{ appCardView.badge }}</span>
+        </div>
+        <div class="forward-card forward-card-app">
+          <div class="app-card-tile" :style="appCardView.color ? { background: appCardView.color } : null">
+            <img v-if="appCardView.icon" :src="appCardView.icon" alt="" />
+            <span v-else class="app-card-tile-text">{{ appCardView.fallbackChar }}</span>
+          </div>
           <div class="forward-music-info">
-            <div class="forward-title">房间码 {{ gomokuInviteData.roomCode || '------' }}</div>
-            <div class="forward-meta"><i class="fa-solid fa-users"></i> {{ gomokuInviteData.senderName || '同学' }} 邀请你加入对局</div>
+            <div class="forward-title">{{ appCardView.title }}</div>
+            <div v-if="appCardView.subtitle" class="forward-meta"><i class="fa-solid fa-circle-info"></i> {{ appCardView.subtitle }}</div>
           </div>
         </div>
-        <div class="forward-action">点击加入对局 <i class="fa-solid fa-chevron-right"></i></div>
-      </div>
-      <!-- 象棋对局邀请卡片：结构与五子棋卡片一致，图标换朱砂棋子 -->
-      <div v-else-if="message.type === 'chess_invite'" class="bubble-content bubble-forward bubble-chess" @click="onChessInviteClick">
-        <div class="forward-label"><i class="fa-solid fa-chess-rook"></i> 象棋对局邀请</div>
-        <div class="forward-card forward-card-chess">
-          <svg class="chess-invite-icon" width="44" height="44" viewBox="0 0 44 44" aria-hidden="true">
-            <defs>
-              <linearGradient id="chessInviteWood" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0" stop-color="#F5E3B8"/>
-                <stop offset="1" stop-color="#DBB273"/>
-              </linearGradient>
-              <radialGradient id="chessInvitePiece" cx="0.34" cy="0.28" r="1">
-                <stop offset="0" stop-color="#FCE8DD"/>
-                <stop offset="0.55" stop-color="#D9805E"/>
-                <stop offset="1" stop-color="#8E3B24"/>
-              </radialGradient>
-            </defs>
-            <rect width="44" height="44" rx="10" fill="url(#chessInviteWood)"/>
-            <rect x="1.25" y="1.25" width="41.5" height="41.5" rx="8.75" fill="none" stroke="#FFF4DC" stroke-opacity="0.75" stroke-width="1.5"/>
-            <g stroke="#A87F42" stroke-width="1.5" opacity="0.65" stroke-linecap="round">
-              <path d="M9 13h26M9 22h26M9 31h26M13 9v26M22 9v26M31 9v26"/>
-            </g>
-            <circle cx="22" cy="22" r="1.4" fill="#A87F42" opacity="0.8"/>
-            <!-- 朱砂圆棋子 + 刻字「帅」 -->
-            <circle cx="22" cy="22" r="12.5" fill="url(#chessInvitePiece)"/>
-            <circle cx="22" cy="22" r="12.5" fill="none" stroke="#7A2018" stroke-opacity="0.55" stroke-width="1"/>
-            <circle cx="22" cy="22" r="9.8" fill="none" stroke="#7A2018" stroke-opacity="0.5" stroke-width="0.9"/>
-            <text x="22" y="27" text-anchor="middle" font-size="12.5" font-weight="700" fill="#5E170E" style="font-family: 'Kaiti SC', KaiTi, STKaiti, serif">帅</text>
-          </svg>
-          <div class="forward-music-info">
-            <div class="forward-title">房间码 {{ chessInviteData.roomCode || '------' }}</div>
-            <div class="forward-meta"><i class="fa-solid fa-users"></i> {{ chessInviteData.senderName || '同学' }} 邀请你加入对局</div>
-          </div>
-        </div>
-        <div class="forward-action">点击加入对局 <i class="fa-solid fa-chevron-right"></i></div>
-      </div>
-      <!-- 围棋对局邀请卡片：结构对齐五子棋，图标为密网格围棋盘 + 黑白子 -->
-      <div v-else-if="message.type === 'weiqi_invite'" class="bubble-content bubble-forward bubble-weiqi" @click="onWeiqiInviteClick">
-        <div class="forward-label"><i class="fa-solid fa-circle-dot"></i> 围棋对局邀请</div>
-        <div class="forward-card forward-card-weiqi">
-          <svg class="weiqi-invite-icon" width="44" height="44" viewBox="0 0 44 44" aria-hidden="true">
-            <defs>
-              <linearGradient id="weiqiInviteWood" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0" stop-color="#F5E3B8"/>
-                <stop offset="1" stop-color="#DBB273"/>
-              </linearGradient>
-              <radialGradient id="weiqiInviteBlack" cx="0.34" cy="0.28" r="0.95">
-                <stop offset="0" stop-color="#6A6F78"/>
-                <stop offset="0.4" stop-color="#272A30"/>
-                <stop offset="1" stop-color="#0A0B0E"/>
-              </radialGradient>
-              <radialGradient id="weiqiInviteWhite" cx="0.34" cy="0.28" r="1">
-                <stop offset="0" stop-color="#FFFFFF"/>
-                <stop offset="0.65" stop-color="#EFF2F6"/>
-                <stop offset="1" stop-color="#C6CFDB"/>
-              </radialGradient>
-            </defs>
-            <rect width="44" height="44" rx="10" fill="url(#weiqiInviteWood)"/>
-            <rect x="1.25" y="1.25" width="41.5" height="41.5" rx="8.75" fill="none" stroke="#FFF4DC" stroke-opacity="0.75" stroke-width="1.5"/>
-            <g stroke="#A87F42" stroke-width="1" opacity="0.6" stroke-linecap="round">
-              <path d="M8 12h28M8 17.5h28M8 23h28M8 28.5h28M8 34h28M12 8v28M17.5 8v28M23 8v28M28.5 8v28M34 8v28"/>
-            </g>
-            <circle cx="17.5" cy="17.5" r="1" fill="#A87F42" opacity="0.85"/>
-            <circle cx="12" cy="12" r="5.4" fill="url(#weiqiInviteBlack)"/>
-            <ellipse cx="10.2" cy="10" rx="2.1" ry="1.4" fill="#FFF" opacity="0.4" transform="rotate(-24 10.2 10)"/>
-            <circle cx="28.5" cy="28.5" r="5.4" fill="url(#weiqiInviteWhite)"/>
-            <circle cx="28.5" cy="28.5" r="5.4" fill="none" stroke="#9FAEC1" stroke-opacity="0.5" stroke-width="0.6"/>
-            <ellipse cx="26.8" cy="26.6" rx="1.9" ry="1.3" fill="#FFF" opacity="0.9" transform="rotate(-24 26.8 26.6)"/>
-          </svg>
-          <div class="forward-music-info">
-            <div class="forward-title">房间码 {{ weiqiInviteData.roomCode || '------' }}</div>
-            <div class="forward-meta"><i class="fa-solid fa-users"></i> {{ weiqiInviteData.senderName || '同学' }} 邀请你手谈一局</div>
-          </div>
-        </div>
-        <div class="forward-action">点击加入对局 <i class="fa-solid fa-chevron-right"></i></div>
+        <div class="forward-action">{{ appCardView.actionLabel }} <i class="fa-solid fa-chevron-right"></i></div>
       </div>
       <!-- 学元转账 / 红包卡片：在聊天页内打开全屏支付页，不跳应用。
            红包卡是一枚迷你红包封：封口弧 + 金印压缝，和拆红包页同一构图。
@@ -271,6 +179,8 @@
 <script>
 import RichTextRenderer from '@/utils/rich-text-renderer';
 import { markdownToPreview } from '@/utils/chat-content-clean';
+import { appCardFromMessage, buildAppCardAction, isAppCardExpired } from '@/utils/app-card';
+import { resolveAppCardMeta } from '@/core/app-card-meta';
 import AudioPlayerManager from '@/utils/audio-player-manager';
 import UserAvatar from '@/components/UserAvatar.vue';
 import { packetSkinStyle } from '@/utils/packet-skins';
@@ -521,32 +431,34 @@ export default {
         return {};
       }
     },
-    // 五子棋邀请卡片数据：content 为 JSON 字符串（roomCode/senderName 等）
-    gomokuInviteData: function() {
-      if (this.message.type !== 'gomoku_invite') return {};
-      try {
-        return JSON.parse(this.message.content) || {};
-      } catch (e) {
-        return {};
-      }
-    },
-    // 象棋邀请卡片数据：结构对齐五子棋卡片
-    chessInviteData: function() {
-      if (this.message.type !== 'chess_invite') return {};
-      try {
-        return JSON.parse(this.message.content) || {};
-      } catch (e) {
-        return {};
-      }
-    },
-    // 围棋邀请卡片数据：结构与五子棋 / 象棋一致（roomCode / senderName）
-    weiqiInviteData: function() {
-      if (this.message.type !== 'weiqi_invite') return {};
-      try {
-        return JSON.parse(this.message.content) || {};
-      } catch (e) {
-        return {};
-      }
+    // 通用应用卡片：app_card 新消息 + 旧棋类邀请消息统一解析。
+    // 展示名/图标/路由一律按 app 名查已装清单，payload 里的文字只当纯文本渲染。
+    appCardView: function() {
+      var parsed = appCardFromMessage(this.message);
+      if (!parsed) return null;
+      var card = parsed.card;
+      var meta = resolveAppCardMeta(card.app);
+      var route = meta.route || '';
+      var now = this.nowTick || Date.now();
+      var expired = isAppCardExpired(card, now);
+      var action = buildAppCardAction(card, route);
+      var label = meta.label || parsed.fallbackLabel || card.app;
+      var actionLabel = card.actionLabel || '点击查看';
+      if (expired) actionLabel = '已过期';
+      else if (!meta.installed) actionLabel = '应用未安装';
+      else if (!action) actionLabel = '暂不可用';
+      return {
+        label: label,
+        badge: card.badge || '',
+        icon: meta.icon || '',
+        color: meta.color || '',
+        title: card.title,
+        subtitle: card.subtitle || '',
+        fallbackChar: label.charAt(0) || '?',
+        action: action,
+        actionLabel: actionLabel,
+        clickable: !!action && !expired
+      };
     },
     aiBatchCount: function() {
       return (this.aiBatchData.messages || []).length;
@@ -759,23 +671,13 @@ export default {
         this.$router.push('/music?playlist=' + data.playlistId);
       }
     },
-    // 五子棋邀请卡片：直达对局页面并携带房间码（房间满员时后端自动分配观战）
-    onGomokuInviteClick: function() {
+    // 通用应用卡片：目标已由 app-card 契约校验为站内路径且属于该应用自己的路由
+    onAppCardClick: function() {
       if (this._suppressClickAfterLongPress()) return;
-      var code = this.gomokuInviteData.roomCode;
-      if (code) this.$router.push('/gomoku?roomCode=' + encodeURIComponent(String(code).toUpperCase()));
-    },
-    // 象棋邀请卡片：点击直达象棋房间（对齐五子棋卡片跳转）
-    onChessInviteClick: function() {
-      if (this._suppressClickAfterLongPress()) return;
-      var code = this.chessInviteData.roomCode;
-      if (code) this.$router.push('/chess?roomCode=' + encodeURIComponent(String(code).toUpperCase()));
-    },
-    // 围棋邀请卡片：点击直达围棋房间（满员时后端自动转观战）
-    onWeiqiInviteClick: function() {
-      if (this._suppressClickAfterLongPress()) return;
-      var code = this.weiqiInviteData.roomCode;
-      if (code) this.$router.push('/weiqi?roomCode=' + encodeURIComponent(String(code).toUpperCase()));
+      var view = this.appCardView;
+      if (!view || !view.clickable) return;
+      var pushed = this.$router.push(view.action);
+      if (pushed && typeof pushed.catch === 'function') pushed.catch(function() {});
     },
     // 长按弹出菜单后的合成 click 需要被抑制，否则会误触底层跳转/预览。
     // touchend 上的 preventDefault 不足以阻止合成 click，故改用时间窗判定。
@@ -1217,77 +1119,79 @@ export default {
   display: block;
 }
 
-/* 五子棋邀请卡片 */
-.forward-card-gomoku {
+/* 通用应用卡片（第三方应用共用，不按应用写样式） */
+.forward-card-app {
   display: flex;
   align-items: center;
 }
 
-/* 迷你棋盘图标（内联 SVG，与桌面应用图标同风格） */
-.gomoku-invite-icon {
+.app-card-tile {
   display: block;
   width: 44px;
   height: 44px;
   border-radius: var(--radius-md);
+  overflow: hidden;
   flex-shrink: 0;
   margin-right: 12px;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+  background: var(--fill-secondary);
 }
 
-.bubble-gomoku .forward-label {
-  color: #b07d2b;
+.app-card-tile img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
-.own-bubble .bubble-gomoku .forward-label {
-  color: rgba(255, 255, 255, 0.7);
-}
-
-/* 象棋邀请卡片：结构对齐五子棋卡片，强调色换朱砂 */
-.forward-card-chess {
+.app-card-tile-text {
   display: flex;
   align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  color: #fff;
+  font-size: 20px;
+  font-weight: 700;
 }
 
-.chess-invite-icon {
-  display: block;
-  width: 44px;
-  height: 44px;
-  border-radius: var(--radius-md);
-  flex-shrink: 0;
-  margin-right: 12px;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+.app-card-label-icon {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border-radius: 4px;
+  object-fit: cover;
+  vertical-align: -2px;
+  margin-right: 4px;
 }
 
-.bubble-chess .forward-label {
-  color: #b91c1c;
+.app-card-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.5;
+  background: var(--fill-secondary);
+  color: var(--text-secondary);
+  vertical-align: 1px;
 }
 
-.own-bubble .bubble-chess .forward-label {
+.bubble-app-card .forward-label {
+  color: var(--primary-color);
+}
+
+.own-bubble .bubble-app-card .forward-label {
   color: rgba(255, 255, 255, 0.7);
 }
 
-/* 围棋邀请卡片：结构对齐五子棋卡片，强调色用「棋枰青」 */
-.forward-card-weiqi {
-  display: flex;
-  align-items: center;
+.bubble-app-card--disabled {
+  cursor: default;
 }
 
-.weiqi-invite-icon {
-  display: block;
-  width: 44px;
-  height: 44px;
-  border-radius: var(--radius-md);
-  flex-shrink: 0;
-  margin-right: 12px;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
-}
-
-.bubble-weiqi .forward-label {
-  color: #2f6f62;
-}
-
-.own-bubble .bubble-weiqi .forward-label {
-  color: rgba(255, 255, 255, 0.7);
+.bubble-app-card--disabled .forward-action {
+  opacity: 0.55;
 }
 
 /* AI forward card（ai-chat 已下线：存量卡片仅展示，不可点击） */

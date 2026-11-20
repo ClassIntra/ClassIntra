@@ -68,7 +68,7 @@ manifest 的 `name`、目录名和 `define().name` 必须一致。页面、桌�
 | --- | --- | --- |
 | `ui` | 按钮、列表、搜索、空态、抽屉、导航栏 | 通过片段 `.root` 挂载、`.destroy()` 释放；抽屉另有 `open/close` |
 | `data` | HTTP、存储、实时事件、房间 | HTTP 返回 axios 响应，`store` 返回业务值 |
-| `system` | 用户、角色、跳转、分享、通知、剪贴板、搜索 | 前端角色控制展示，后端负责鉴权 |
+| `system` | 用户、角色、跳转、分享、应用卡片、通知、剪贴板、搜索 | 前端角色控制展示，后端负责鉴权 |
 | `device` | 文件、拍照、录音录像、网络、屏幕 | 依赖浏览器与用户授权；关闭应用释放采集 |
 | `theme` | 当前主题、令牌、主题订阅 | 支持 `getToken('--ci-color-primary')` 和短名 `getToken('color-primary')` |
 | `app` | manifest、配置、资源、日志、生命周期 | `onDestroy/onPause/onResume/onShare` 返回注销函数 |
@@ -183,6 +183,27 @@ function loadItems(context) {
 相机、麦克风、通知和剪贴板读取经 SDK 调用时，会经过宿主授权，再受浏览器权限限制。缓存按账号与登录会话区分；授权期间切换账号会中止操作。`capabilities` 仍是披露清单，同页面代码可以直接访问浏览器接口，这套流程不构成沙箱。请使用专用测试账号和测试宿主开发。
 
 文件选择取消或应用销毁时 resolve 空数组；拍照返回 Blob，录音录像返回 `{ blob, duration, mimeType }`（`duration` 为毫秒，录像另有 `hasAudio`）。浏览器不支持、用户拒绝或应用销毁时，媒体 Promise 会 reject，界面应保留可恢复状态。
+
+## 应用卡片（聊天 / 社区）
+
+房间邀请、内容摘要这类结构化分享统一用 `context.system.shareCard()`：宿主按应用名取图标/名称/路由并渲染，不需要为每个应用改聊天或社区。
+
+```js
+context.system.shareCard({
+  title: '房间码 ' + roomCode,        // 必填，≤80 字
+  subtitle: '林晞 邀请你加入对局',     // 可选，≤120 字
+  badge: '对局邀请',                  // 可选角标，≤24 字
+  actionLabel: '加入对局',            // 可选动作文案，≤16 字
+  params: { roomCode: roomCode }      // 点击时拼到应用路由：/my-app?roomCode=...
+});
+```
+
+- 默认打开聊天的转发弹窗（`target: 'chat'`）：用户选会话后发出卡片，接收方点卡片直达本应用。
+- `target: 'community'`：打开社区发帖框，正文预填卡片标记（可加 `intro` 导语）；发布后渲染为同一张卡片。
+- `app` 由宿主固定为当前应用；`action`（可选）必须是本应用路由下的站内路径，否则 reject。
+- 名称、图标、颜色按 app 名解析自已装清单。接收方未安装/停用该应用时，卡片仍展示但不可点击。
+- 旧宿主先探测：`context.host.supports('system.shareCard')`（或 `typeof context.system.shareCard === 'function'`），不可用时退回文本邀请。
+- 底层聊天消息是 `msg_type: 'app_card'` + JSON content；一般不需要自己拼 WebSocket。历史 `gomoku_invite / chess_invite / weiqi_invite` 继续可读，但新应用不要新增自定义消息类型。
 
 ## 验证与发布
 

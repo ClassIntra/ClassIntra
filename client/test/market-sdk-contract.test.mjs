@@ -492,6 +492,51 @@ for (const method of ['camera', 'recordAudio', 'recordVideo']) {
   });
 }
 
+test('shareCard opens the chat forward dialog with app/action derived from the manifest', async () => {
+  const { createContext } = loadMarketSdk();
+  const pushed = [];
+  const context = createContext('gomoku', {
+    router: { push: async url => { pushed.push(url); }, currentRoute: { query: {} } },
+    manifest: { name: 'gomoku', frontend: { route: '/gomoku' } }
+  });
+  const result = await context.system.shareCard({
+    title: '房间码 1234',
+    subtitle: '邀请你加入对局',
+    badge: '对局邀请',
+    params: { roomCode: '1234' }
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.target, 'chat');
+  assert.equal(pushed.length, 1);
+  assert.match(pushed[0], /^\/chat\?forward=.*&forwardType=app_card$/);
+  const payload = JSON.parse(decodeURIComponent(/forward=([^&]+)/.exec(pushed[0])[1]));
+  assert.equal(payload.app, 'gomoku');
+  assert.equal(payload.action, '/gomoku?roomCode=1234');
+  assert.equal(payload.title, '房间码 1234');
+
+  await assert.rejects(context.system.shareCard({ title: 'x', action: '/chess?roomCode=1' }), /路由/);
+  await assert.rejects(context.system.shareCard({ title: 'x', action: 'https://example.invalid' }), /站内路径/);
+  await assert.rejects(context.system.shareCard({ subtitle: '缺少标题' }), /title/);
+});
+
+test('shareCard community target prefills the composer with a ci-card marker', async () => {
+  const { createContext } = loadMarketSdk();
+  const pushed = [];
+  const context = createContext('gomoku', {
+    router: { push: async url => { pushed.push(url); }, currentRoute: { query: {} } },
+    manifest: { name: 'gomoku', frontend: { route: '/gomoku' } }
+  });
+  const result = await context.system.shareCard(
+    { title: '房间码 88', badge: '对局邀请', params: { roomCode: '88' } },
+    { target: 'community', intro: '来下棋' }
+  );
+  assert.equal(result.ok, true);
+  assert.equal(result.target, 'community');
+  assert.match(pushed[0], /^\/community\?prefill=/);
+  const text = decodeURIComponent(pushed[0].split('prefill=')[1]);
+  assert.match(text, /^来下棋\n\n\[ci-card:[A-Za-z0-9_-]+\]$/);
+});
+
 test('share payloads are delivered only to the target and stop after unsubscribe', async () => {
   const { createContext } = loadMarketSdk();
   const target = createContext('notes-demo', { router: { currentRoute: { query: { ci_share: '1', ci_share_text: 'private note' } } } });

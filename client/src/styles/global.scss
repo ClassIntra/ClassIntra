@@ -8,6 +8,7 @@
 //   3. 动画开关：[data-no-motion="true"] 全局禁用（见 _motion.scss）
 // ============================================================
 @use './motion';
+@use './ios27';
 
 // 个人主页 / 装扮令牌：输入层 → 消费别名的映射（见下方 :root 处的长注释）
 // 抽成 mixin 是因为要在两个地方求值：:root（全局默认）与 .ci-skin-scope（元素级覆盖）。
@@ -422,6 +423,11 @@ button {
 button:active {
   transform: scale(0.97);
   opacity: 0.85;
+  /* 「按下立即、抬起回弹」：默认 transition 时长（0.15s）只管松手后的回收，
+     按下这一下必须几乎无延迟，否则整体点击会显得粘手——这是触摸反馈失真
+     最容易被察觉的一环。0.06s 是 iPadOS 触摸高亮的实际感知档位。
+     自定义了 :active 的类（.pressable/.icon-btn 等）若有自己的时长会被它们覆盖。 */
+  transition-duration: 0.06s;
 }
 
 button:disabled {
@@ -757,6 +763,34 @@ a:focus-visible {
 .error-fade-leave-active {
   transition: opacity var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard);
 }
+
+/* 全屏浮层（ImagePreview 图片预览）：name="fade" 此前没有对应 CSS——
+   预览是瞬开瞬关的，观感生硬。大面积遮罩入场稍长看清、退出加速利落。 */
+.fade-enter-active {
+  transition: opacity var(--duration-normal) var(--ease-decelerate);
+}
+.fade-leave-active {
+  transition: opacity var(--duration-fast) var(--ease-accelerate);
+}
+.fade-enter,
+.fade-leave-to {
+  opacity: 0;
+}
+
+/* 快速浮层（Chat/Community 的回底按钮、加号菜单、长按菜单）：小元素瞬变更显突兀，
+   用更短档——入场 0.1s、出场 0.1s，快到不打断操作又不至于闪现。
+   注意：这两个 transition 的 name 在 Chat.vue / Community.vue 里，CSS 放这里
+   全局定义即可生效，不需要动那些组件文件。 */
+.fade-quick-enter-active {
+  transition: opacity var(--duration-instant) var(--ease-decelerate);
+}
+.fade-quick-leave-active {
+  transition: opacity var(--duration-instant) var(--ease-accelerate);
+}
+.fade-quick-enter,
+.fade-quick-leave-to {
+  opacity: 0;
+}
 .error-fade-enter,
 .error-fade-leave-to {
   opacity: 0;
@@ -999,6 +1033,9 @@ input[type="radio"]:checked::after {
   --dock-bg: rgba(255, 255, 255, 0.95);
   --nav-bg: rgba(249, 249, 249, 0.95);
   --sidebar-bg: rgba(242, 242, 247, 0.95);
+  /* iOS 27 透明度滑块:低性能档锁到 tinted(0.25)——alpha ×1.325 ≈ 0.93,
+     即便 backdrop-filter 被杀也不至于透底;旧 --*-bg 变量保留给未迁移组件 */
+  --ios27-glass-transparency: 0.25;
 }
 
 /* 暗色壳层质感：玻璃上缘受光边（Fluent 暗色材质立体感来源） */

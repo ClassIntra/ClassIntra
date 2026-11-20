@@ -230,6 +230,19 @@
                   >{{ t.name }}</button>
                 </div>
               </div>
+              <!-- iOS 27 Liquid Glass 透明度滑块（五档预设，实时驱动 --ios27-glass-transparency） -->
+              <div class="form-row">
+                <label class="form-label">玻璃透明度</label>
+                <div class="toggle-group">
+                  <button
+                    v-for="g in glassChoices"
+                    :key="g.id"
+                    class="toggle-btn"
+                    :class="{ active: glassTransparency === g.id }"
+                    @click="setGlassTransparency(g.id)"
+                  >{{ g.name }}</button>
+                </div>
+              </div>
               <div class="form-row">
                 <label class="form-label">壁纸</label>
               </div>
@@ -536,6 +549,19 @@ export default {
     theme: function() {
       return this.$store.state.settings.theme;
     },
+    // iOS 27 五档预设（materials.json transparency.presets）
+    glassChoices: function() {
+      return [
+        { id: 'fully-tinted', name: '不透明' },
+        { id: 'tinted', name: '偏实' },
+        { id: 'default', name: '默认' },
+        { id: 'clear', name: '清透' },
+        { id: 'ultra-clear', name: '最透' }
+      ];
+    },
+    glassTransparency: function() {
+      return this.$store.state.settings.glassTransparency;
+    },
     wallpaper: function() {
       return this.$store.state.settings.wallpaper;
     },
@@ -709,6 +735,14 @@ export default {
       this.$store.commit('toast/SHOW_TOAST', { message: '主题已切换为' + name, type: 'success' });
       api.post('/user/settings', { theme: theme }).catch(function() {});
     },
+    setGlassTransparency: function(val) {
+      this.$store.dispatch('settings/setGlassTransparency', val);
+      var name = '';
+      for (var i = 0; i < this.glassChoices.length; i++) {
+        if (this.glassChoices[i].id === val) name = this.glassChoices[i].name;
+      }
+      this.$store.commit('toast/SHOW_TOAST', { message: '玻璃透明度已切换为' + name, type: 'success' });
+    },
     setWallpaper: function(wallpaper) {
       this.$store.commit('settings/SET_WALLPAPER', wallpaper);
       this.$store.commit('toast/SHOW_TOAST', { message: '壁纸已更换', type: 'success' });
@@ -828,7 +862,7 @@ export default {
       }).then(function(result) {
         if (!result) return;
 
-        var keepKeys = ['token', 'user', 'theme', 'wallpaper', 'autoWallpaper'];
+        var keepKeys = ['token', 'user', 'theme', 'wallpaper', 'autoWallpaper', 'glassTransparency'];
         var allKeys = Object.keys(localStorage);
         for (var i = 0; i < allKeys.length; i++) {
           if (keepKeys.indexOf(allKeys[i]) === -1) {
@@ -1208,6 +1242,13 @@ export default {
   min-height: 44px;
   padding: 11px 16px;
   position: relative;
+  /* 按压高亮（iOS grouped list 语义）：按下立即着色、抬起快速褪去 */
+  transition: background-color var(--duration-fast) var(--ease-standard);
+  -webkit-tap-highlight-color: transparent;
+}
+
+.form-row:active {
+  background-color: var(--primary-lighter);
 }
 
 /* 分隔线从文字起始位置缩进（iOS grouped list 的关键细节：
@@ -1410,7 +1451,7 @@ export default {
 
 .toggle-btn:active {
   transform: scale(0.94);
-  opacity: 0.7;
+  opacity: 0.85; /* 与全局按钮按压口径一致（0.7 会闪） */
 }
 
 .toggle-btn.active {

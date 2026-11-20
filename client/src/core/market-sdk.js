@@ -23,6 +23,7 @@ import { ui, ensureStyles } from '@/core/market-sdk-ui';
 import { getTokenInjector, collectTokens } from '@/core/token-injector';
 import * as navbarStore from '@/core/app-navbar-store';
 import { createSdkRequest } from '@/core/market-sdk-request';
+import { sanitizeAppCard, buildAppCardAction, encodeAppCardMarker } from '@/utils/app-card';
 
 // ============================================================
 // 一、版本与兼容探测（context.compat）
@@ -1884,6 +1885,44 @@ function createContext(appName, deps) {
     // 最后退回复制到剪贴板。
     share: function(data) {
       return shareContent(d, appName, data);
+    },
+    // 应用卡片：把邀请 / 内容摘要发到聊天或社区（1.8.0）。
+    //   target 'chat'（缺省）：打开聊天的转发弹窗，用户选会话后发送 app_card
+    //   target 'community'：打开社区发帖框，正文预填 [ci-card:...] 标记
+    // 卡片里的 app 由宿主固定为当前应用，action 必须落在本应用路由下。
+    shareCard: function(card, options) {
+      if (_disposed) return Promise.reject(new Error('应用上下文已销毁'));
+      var opts = options || {};
+      var target = opts.target === 'community' ? 'community' : 'chat';
+      var manifest = d.manifest || {};
+      var baseRoute = (manifest.frontend && manifest.frontend.route) ? String(manifest.frontend.route) : '';
+      var inputHadAction = !!(card && typeof card.action === 'string' && card.action);
+      var clean = sanitizeAppCard(Object.assign({}, card || {}, { app: appName }));
+      if (!clean) return Promise.reject(new Error('卡片内容无效：至少需要 title'));
+      if (inputHadAction) {
+        if (!clean.action) return Promise.reject(new Error('卡片 action 必须是站内路径'));
+        if (!buildAppCardAction(clean, baseRoute)) {
+          return Promise.reject(new Error('卡片 action 必须位于本应用路由 ' + (baseRoute || '(未声明)') + ' 下'));
+        }
+      } else {
+        var action = buildAppCardAction(clean, baseRoute);
+        if (action) clean.action = action;
+      }
+      if (!d.router || typeof d.router.push !== 'function') {
+        return Promise.reject(new Error('当前环境不支持页面跳转'));
+      }
+      var url;
+      if (target === 'community') {
+        var marker = encodeAppCardMarker(clean);
+        if (!marker) return Promise.reject(new Error('卡片内容无效'));
+        var intro = typeof opts.intro === 'string' ? opts.intro.trim().slice(0, 80) : '';
+        url = '/community?prefill=' + encodeURIComponent(intro ? intro + '\n\n' + marker : marker);
+      } else {
+        url = '/chat?forward=' + encodeURIComponent(JSON.stringify(clean)) + '&forwardType=app_card';
+      }
+      return Promise.resolve(d.router.push(url)).then(function() {
+        return { ok: true, target: target };
+      });
     },
     // 桌面角标（capability: system.badge）。传 0 / '' / null 即清除。
     setBadge: function(value) {

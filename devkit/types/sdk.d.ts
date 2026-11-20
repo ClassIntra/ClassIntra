@@ -11,7 +11,7 @@
  * 命名空间总览：
  *   context.ui      —— 预制 iOS 风格 DOM 片段（返回 UiFragment，不是裸 DOM）
  *   context.data    —— 数据能力（api / realtime / websocket / channels / storage / store）
- *   context.system  —— 系统能力（user / role / can / router / toast / modal / clipboard / share / 搜索收录）
+ *   context.system  —— 系统能力（user / role / can / router / toast / modal / clipboard / share / shareCard / 搜索收录）
  *   context.device  —— 设备能力（info / filePicker / camera / recordAudio / recordVideo / vibrate / network / screen）
  *   context.theme   —— 主题便捷层（current / getToken / subscribe）
  *   context.app     —— 应用自身（name / version / manifest / config / assetUrl / log / onDestroy / onPause / onResume）
@@ -188,6 +188,27 @@ export interface UiSheetFragment {
 
 export interface UiAction { label?: string; icon?: string; onClick?: (event: MouseEvent) => void; }
 export interface UiButtonOptions extends UiAction { variant?: 'filled' | 'tinted' | 'plain' | 'destructive'; size?: 'sm' | 'md' | 'lg'; disabled?: boolean; }
+/**
+ * 应用卡片（system.shareCard）：聊天 / 社区里的通用卡片。
+ * 宿主按 app 名从已装清单取名称、图标、路由；payload 只提供文案与参数。
+ */
+export interface AppCardInput {
+  /** 主标题（必填，≤80 字） */
+  title: string;
+  /** 副标题（≤120 字） */
+  subtitle?: string;
+  /** 类型角标，如「对局邀请」（≤24 字） */
+  badge?: string;
+  /** 动作文案，缺省「点击查看」（≤16 字） */
+  actionLabel?: string;
+  /** 站内跳转地址；缺省由 manifest.frontend.route + params 生成，且必须落在本应用路由下 */
+  action?: string;
+  /** 追加到路由上的 query 参数（最多 12 个键） */
+  params?: Record<string, string | number | boolean>;
+  /** 过期时间（ISO 8601）；过期后卡片仍展示但不可点击 */
+  expiresAt?: string;
+}
+
 export interface UiNavbarOptions { title?: string; subtitle?: string; back?: UiAction; actions?: UiAction[]; }
 export interface UiSheetOptions { title?: string; message?: string; content?: Node | string; actions?: Array<{ label: string; variant?: 'destructive' | 'plain'; onClick?: () => boolean | void }>; onClose?: () => void; }
 
@@ -351,6 +372,12 @@ export interface MarketContext {
     };
     /** 分享（capability: system.share）：系统面板 → 宿主应用面板 → 复制，逐级降级 */
     share(data: { text?: string; url?: string; title?: string }): Promise<{ channel: 'share' | 'app' | 'clipboard' | 'none' | 'cancelled'; app?: string; error?: string }>;
+    /**
+     * 应用卡片（1.8.0）：把房间邀请 / 内容摘要发到聊天或社区。
+     * target='chat'（缺省）打开聊天转发弹窗；target='community' 打开社区发帖并预填卡片。
+     * 旧宿主没有此方法，先 `context.host.supports('system.shareCard')` 探测。
+     */
+    shareCard(card: AppCardInput, options?: { target?: 'chat' | 'community'; intro?: string }): Promise<{ ok: boolean; target: 'chat' | 'community' }>;
     /** 桌面角标（capability: system.badge），传 0 / '' / null 清除 */
     setBadge(value: number | string | null): boolean;
     /** 打开另一个应用（capability: system.openApp），params 作为 query 传给目标 */

@@ -1641,6 +1641,34 @@ function handleConnect(ws, data) {
   relayBus.emit('user_online', { user_id: userId, user_info: userInfo }, userId);
 }
 
+// ===== 消息类型闸门 =====
+// 新应用卡片统一走 app_card（第三方应用无需宿主改协议）；旧棋类邀请类型保留，
+// 只为历史消息与尚未更新的客户端继续可用。
+var CHAT_MSG_TYPES = [
+  'text', 'community_forward', 'music_playlist', 'ai_forward', 'ai_batch',
+  'gomoku_invite', 'chess_invite', 'weiqi_invite', 'app_card'
+];
+
+// app_card：content 必须是 JSON 对象，app/title 必填，整体不超过 4KB。
+// 这里只校验形状，不查安装清单——接收端按应用名解析已装清单，
+// 未安装/停用的应用卡片保持可展示但不可点击。
+function isAppCardContent(content) {
+  if (typeof content !== 'string' || content.length === 0 || content.length > 4096) return false;
+  var card;
+  try { card = JSON.parse(content); } catch (e) { return false; }
+  if (!card || typeof card !== 'object' || Array.isArray(card)) return false;
+  if (typeof card.app !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(card.app)) return false;
+  if (typeof card.title !== 'string' || !card.title.trim() || card.title.length > 80) return false;
+  return true;
+}
+
+function normalizeChatMsgType(rawType, content) {
+  var type = typeof rawType === 'string' ? rawType : 'text';
+  if (CHAT_MSG_TYPES.indexOf(type) === -1) return 'text';
+  if (type === 'app_card' && !isAppCardContent(content)) return 'text';
+  return type;
+}
+
 function handleTextMessage(ws, data) {
   var userId = ws.userId;
   if (!userId) {
@@ -1669,11 +1697,7 @@ function handleTextMessage(ws, data) {
   var senderRow = stmtGetUserInfo.get(userId);
   var senderName = (senderRow && (senderRow.net_name || senderRow.real_name)) || userId;
 
-  var msgType = data.msg_type || 'text';
-  //gomoku_invite / chess_invite / weiqi_invite：棋类对局邀请卡片（分享房间码，点击直达对局）
-  if (msgType !== 'text' && msgType !== 'community_forward' && msgType !== 'music_playlist' && msgType !== 'ai_forward' && msgType !== 'ai_batch' && msgType !== 'gomoku_invite' && msgType !== 'chess_invite' && msgType !== 'weiqi_invite') {
-    msgType = 'text';
-  }
+  var msgType = normalizeChatMsgType(data.msg_type, content);
 
   var extraJson = '{}';
   if (data.reply_to) {
@@ -1792,11 +1816,7 @@ function handlePrivateMessage(ws, data) {
   }
   trackClientMsg(userId, targetUserId + ':' + content);
 
-  var msgType = data.msg_type || 'text';
-  //gomoku_invite / chess_invite / weiqi_invite：棋类对局邀请卡片（分享房间码，点击直达对局）
-  if (msgType !== 'text' && msgType !== 'community_forward' && msgType !== 'music_playlist' && msgType !== 'ai_forward' && msgType !== 'ai_batch' && msgType !== 'gomoku_invite' && msgType !== 'chess_invite' && msgType !== 'weiqi_invite') {
-    msgType = 'text';
-  }
+  var msgType = normalizeChatMsgType(data.msg_type, content);
 
   var extraJson = '{}';
   if (data.reply_to) {
@@ -1998,11 +2018,7 @@ function handleGroupMessage(ws, data) {
   var senderRow = stmtGetUserInfo.get(userId);
   var senderName = (senderRow && (senderRow.net_name || senderRow.real_name)) || userId;
 
-  var msgType = data.msg_type || 'text';
-  //gomoku_invite / chess_invite / weiqi_invite：棋类对局邀请卡片（分享房间码，点击直达对局）
-  if (msgType !== 'text' && msgType !== 'community_forward' && msgType !== 'music_playlist' && msgType !== 'ai_forward' && msgType !== 'ai_batch' && msgType !== 'gomoku_invite' && msgType !== 'chess_invite' && msgType !== 'weiqi_invite') {
-    msgType = 'text';
-  }
+  var msgType = normalizeChatMsgType(data.msg_type, content);
 
   var extraJson = '{}';
   if (data.reply_to) {

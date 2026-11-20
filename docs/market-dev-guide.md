@@ -455,3 +455,44 @@ node scripts/market-lifecycle-probe.mjs            # 安装→使用→卸载→
 
 参考实现：`market-apps/shiguang`（共享大世界，含地形下发、频道外的事件定向、
 广播合并、迷雾位图与卸载清理）。
+
+## 11. 应用卡片：把内容分享到聊天 / 社区
+
+应用想发「邀请卡片 / 分享卡片」时，不要自己拼聊天消息，也不要指望宿主认识你的应用名——
+调用一个接口即可，聊天与社区由宿主统一渲染。宿主版本 **1.8.0** 起提供。
+
+```js
+// context.system.shareCard(card, options) → Promise<{ ok, target }>
+// target: 'chat'（默认，打开聊天转发弹窗）| 'community'（打开社区发帖并预填）
+await context.system.shareCard({
+  title: '房间码 7F3K',              // 必填，≤80
+  subtitle: '小明 邀请你加入对局',     // 可选，≤120
+  badge: '对局邀请',                  // 可选，≤24，聊天/社区里的小标签
+  actionLabel: '加入对局',            // 可选，≤16，卡片右侧动作文案
+  action: '/gomoku?roomCode=7F3K',   // 可选；不填则由宿主按本应用路由 + params 生成
+  params: { roomCode: '7F3K' },      // 可选，≤12 个、值 ≤200
+  expiresAt: '2026-12-01T00:00:00Z'  // 可选，过期后卡片显示「已过期」且不可点
+});
+
+// 老宿主兜底：先特性探测，再走历史 forward 链接
+if (!(context.system && context.system.shareCard)) { /* 旧路径 */ }
+```
+
+规则（宿主强制，违反会被静默降级或拒绝）：
+
+- `app` 字段由宿主按当前应用自动填，**应用不能自己指定别人的 app**。
+- `action` 只接受**站内路径**，且必须落在**本应用自己的路由前缀**内（`/gomoku?...`）。
+  外链、`//host`、跨应用路径都会被拒绝。
+- 卡片渲染时只信任 `app` 名，图标 / 名称 / 路由从已装市场描述符与官方 manifest 解析：
+  应用**未安装 / 被禁用**时卡片仍显示但不可点（显示「应用未安装」）。
+- 文案全部按纯文本转义，不会执行 HTML。
+- 聊天消息类型固定为 `app_card`，内容为上述字段的 JSON 字符串（≤4096 字节）；
+  服务端会校验结构，非法内容降级为普通文本。
+- 社区里卡片以 `[ci-card:<base64url(JSON)>]` 标记写入帖子正文，宿主在渲染时还原成卡片；
+  老标记 `[gomoku:CODE]` / `[chess:CODE]` / `[weiqi:CODE]` 仍可读，但**新应用不要再产**。
+
+> 历史遗留的 `gomoku_invite` / `chess_invite` / `weiqi_invite` 消息类型由宿主内的
+> 兼容适配器只读支持，新代码请一律走 `app_card`。
+
+参考实现：`market-apps/gomoku`、`market-apps/chess`、`market-apps/weiqi` 的 `shareRoom()`
+（特性探测 + 旧 `forwardType` 兜底）。

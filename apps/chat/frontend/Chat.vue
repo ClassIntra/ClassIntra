@@ -970,6 +970,8 @@ import api from '@/utils/api';
 import { hashColor } from '@/utils/ios-palette';
 import richTextRenderer from '@/utils/rich-text-renderer';
 import { cleanBotNoise, isBotNoiseOnly } from '@/utils/chat-content-clean';
+import { appCardFromForward, appCardFromMessage } from '@/utils/app-card';
+import { resolveAppCardMeta } from '@/core/app-card-meta';
 import cloudPickerReceiver from '@/mixins/cloud-picker-receiver';
 import * as ChatX from './chat-experience.js';
 var detectMediaType = richTextRenderer.detectMediaType;
@@ -1617,14 +1619,21 @@ export default {
     isCurrentPinned: function() {
       return this.$store.getters['chat/isPinned'](this.currentChat);
     },
+    // 通用应用卡片：第三方 app_card 与旧棋类邀请在这里归一化
+    pendingAppCard: function() {
+      if (!this.pendingForward) return null;
+      var parsed = appCardFromForward(this.pendingForwardType, this.pendingForward);
+      return parsed ? parsed.card : null;
+    },
     forwardModalTypeLabel: function() {
       if (!this.pendingForward) return '帖子';
+      var card = this.pendingAppCard;
+      if (card) {
+        var meta = resolveAppCardMeta(card.app);
+        return (meta.label || card.app) + (card.badge ? ' · ' + card.badge : '');
+      }
       if (this.pendingForwardType === 'music_playlist' || this.pendingForward.playlistId) return '音乐歌单';
       if (this.pendingForwardType === 'ai_batch') return 'AI对话记录';
-      // 棋类邀请：分享弹窗里的类型标签与卡片标题保持一致
-      if (this.pendingForwardType === 'weiqi_invite' || (this.pendingForward.roomCode && this.pendingForward.app === 'weiqi')) return '围棋对局邀请';
-      if (this.pendingForwardType === 'chess_invite' || (this.pendingForward.roomCode && this.pendingForward.app === 'chess')) return '象棋对局邀请';
-      if (this.pendingForwardType === 'gomoku_invite' || this.pendingForward.roomCode) return '五子棋对局邀请';
       var t = this.pendingForward.postType;
       if (t === 'food') return '美食推荐';
       if (t === 'hot') return '热事爆料';
@@ -1632,25 +1641,17 @@ export default {
     },
     forwardPreviewTitle: function() {
       if (!this.pendingForward) return '';
-      // 棋类邀请卡片：固定标题，房间码作为副内容展示。
-      // 按应用区分标题：chess 的 cardData 带 app:'chess'（旧兜底「带 roomCode 即五子棋」
-      // 会让象棋邀请显示成五子棋——2026-09-22 用户实测）
-      if (this.pendingForwardType === 'weiqi_invite' || (this.pendingForward.roomCode && this.pendingForward.app === 'weiqi')) return '围棋对局邀请';
-      if (this.pendingForwardType === 'chess_invite' || (this.pendingForward.roomCode && this.pendingForward.app === 'chess')) return '象棋对局邀请';
-      if (this.pendingForwardType === 'gomoku_invite' || this.pendingForward.roomCode) return '五子棋对局邀请';
+      var card = this.pendingAppCard;
+      if (card) return card.title;
       if (this.pendingForward.playlistName) return this.pendingForward.playlistName;
       return this.pendingForward.title || this.pendingForward.dish_name || '帖子';
     },
     forwardPreviewContent: function() {
       if (!this.pendingForward) return '';
-      if (this.pendingForwardType === 'weiqi_invite' || (this.pendingForward.roomCode && this.pendingForward.app === 'weiqi')) {
-        return '房间码 ' + this.pendingForward.roomCode + ' · 点击卡片直接进入对局';
-      }
-      if (this.pendingForwardType === 'chess_invite' || (this.pendingForward.roomCode && this.pendingForward.app === 'chess')) {
-        return '房间码 ' + this.pendingForward.roomCode + ' · 点击卡片直接进入对局';
-      }
-      if (this.pendingForwardType === 'gomoku_invite' || this.pendingForward.roomCode) {
-        return '房间码 ' + this.pendingForward.roomCode + ' · 点击卡片直接进入对局';
+      var card = this.pendingAppCard;
+      if (card) {
+        if (card.subtitle) return card.subtitle;
+        return card.actionLabel || '点击卡片查看详情';
       }
       if (this.pendingForward.description) return this.pendingForward.description.substring(0, 60);
       return (this.pendingForward.content || this.pendingForward.reason || this.pendingForward.detail || '').substring(0, 60);
@@ -1829,10 +1830,11 @@ export default {
       if (!content) return '';
       // community_forward 已在各预览函数单独处理
       if (type === 'community_forward') return content;
-      // 棋类邀请卡片：侧栏预览显示固定文案，不暴露 JSON 原文
-      if (type === 'chess_invite') return '[象棋对局邀请]';
-      if (type === 'gomoku_invite') return '[五子棋对局邀请]';
-      if (type === 'weiqi_invite') return '[围棋对局邀请]';
+      // 应用卡片：侧栏预览显示类型 + 标题，不暴露 JSON 原文
+      if (type === 'app_card' || type === 'chess_invite' || type === 'gomoku_invite' || type === 'weiqi_invite') {
+        var appCardParsed = appCardFromMessage({ type: type, content: content });
+        if (appCardParsed) return '[' + (appCardParsed.card.badge || '应用卡片') + '] ' + appCardParsed.card.title;
+      }
       if (typeof content !== 'string') content = String(content);
       // 机器人消息：预览里也不露出插件日志与裸盘符路径
       if (senderId && ChatX.isBotChat(senderId)) {
@@ -4157,36 +4159,16 @@ export default {
       var isMusicPlaylist = self.pendingForwardType === 'music_playlist' || !!forwardData.playlistId;
       var isAiForward = self.pendingForwardType === 'ai_forward';
       var isAiBatch = self.pendingForwardType === 'ai_batch';
-      // 棋类邀请卡片：forwardType 显式指定，或数据带 roomCode 字段（兼容缺省）。
-      // app 字段必须先于「带 roomCode 即五子棋」兜底判断，否则围棋/象棋会被发成 gomoku_invite
-      var isWeiqiInvite = self.pendingForwardType === 'weiqi_invite' || (forwardData.roomCode && forwardData.app === 'weiqi');
-      var isChessInvite = !isWeiqiInvite && (self.pendingForwardType === 'chess_invite' || (forwardData.roomCode && forwardData.app === 'chess'));
-      var isGomokuInvite = !isWeiqiInvite && !isChessInvite && (self.pendingForwardType === 'gomoku_invite' || !!forwardData.roomCode);
-      var msgType = isMusicPlaylist ? 'music_playlist' : (isCommunityForward ? 'community_forward' : (isAiForward ? 'ai_forward' : (isAiBatch ? 'ai_batch' : (isWeiqiInvite ? 'weiqi_invite' : (isChessInvite ? 'chess_invite' : (isGomokuInvite ? 'gomoku_invite' : 'text'))))));
+      // 通用应用卡片：新 app_card 与旧棋类邀请都归一化后发送，不再按应用分叉
+      var appCard = self.pendingAppCard;
+      var msgType = isMusicPlaylist ? 'music_playlist' : (isCommunityForward ? 'community_forward' : (isAiForward ? 'ai_forward' : (isAiBatch ? 'ai_batch' : (appCard ? 'app_card' : 'text'))));
       var content;
       if (isCommunityForward) {
         content = JSON.stringify(forwardData);
       } else if (isMusicPlaylist) {
         content = JSON.stringify(forwardData);
-      } else if (isWeiqiInvite) {
-        content = JSON.stringify({
-          app: 'weiqi',
-          roomCode: forwardData.roomCode,
-          senderName: forwardData.senderName || ''
-        });
-      } else if (isChessInvite) {
-        content = JSON.stringify({
-          app: 'chess',
-          roomCode: forwardData.roomCode,
-          senderName: forwardData.senderName || ''
-        });
-      } else if (isGomokuInvite) {
-        content = JSON.stringify({
-          app: 'gomoku',
-          roomCode: forwardData.roomCode,
-          size: forwardData.size || 15,
-          senderName: forwardData.senderName || ''
-        });
+      } else if (appCard) {
+        content = JSON.stringify(appCard);
       } else if (isAiForward) {
         content = JSON.stringify({
           content: forwardData.content,
@@ -4274,6 +4256,7 @@ export default {
     cancelForward: function() {
       this.showForwardModal = false;
       this.pendingForward = null;
+      this.pendingForwardType = 'community_forward';
       this.forwardSearch = '';
     },
     stayInChat: function() {
@@ -4456,6 +4439,10 @@ export default {
             // use raw content
           }
         }
+        var appCardRef = appCardFromMessage(msg);
+        if (appCardRef) {
+          content = appCardRef.card.title + (appCardRef.card.subtitle ? ' · ' + appCardRef.card.subtitle : '');
+        }
         if (navigator.clipboard && window.isSecureContext) {
           navigator.clipboard.writeText(content).then(function() {
             self.$store.commit('toast/SHOW_TOAST', { message: '已复制', type: 'success' });
@@ -4482,6 +4469,13 @@ export default {
         // Forward the message content
         var forwardContent = msg.content || '';
         var forwardType = 'text';
+        var forwardCardRef = appCardFromMessage(msg);
+        if (forwardCardRef) {
+          self.pendingForward = forwardCardRef.card;
+          self.pendingForwardType = 'app_card';
+          self.showForwardModal = true;
+          return;
+        }
         if (msg.type === 'community_forward') {
           try {
             var fwdData = JSON.parse(msg.content);
