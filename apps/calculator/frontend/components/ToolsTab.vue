@@ -315,6 +315,20 @@ export default {
       return groupBinary(b2.value.replace(/\s+/g, ''));
     }
   },
+  mounted: function() {
+    var self = this;
+    // 农历库（302KB）按需加载：日期工具先显示公历，库就绪后重渲染补农历
+    self._onLunarReady = function() {
+      self.$forceUpdate();
+    };
+    window.addEventListener('ci-lunar-ready', self._onLunarReady);
+  },
+  beforeDestroy: function() {
+    if (this._onLunarReady) {
+      window.removeEventListener('ci-lunar-ready', this._onLunarReady);
+      this._onLunarReady = null;
+    }
+  },
   methods: {
     fmt: function(v) {
       if (typeof v !== 'number') return String(v);
