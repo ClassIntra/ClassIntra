@@ -1033,9 +1033,9 @@ input[type="radio"]:checked::after {
   --dock-bg: rgba(255, 255, 255, 0.95);
   --nav-bg: rgba(249, 249, 249, 0.95);
   --sidebar-bg: rgba(242, 242, 247, 0.95);
-  /* iOS 27 透明度滑块:低性能档锁到 tinted(0.25)——alpha ×1.325 ≈ 0.93,
-     即便 backdrop-filter 被杀也不至于透底;旧 --*-bg 变量保留给未迁移组件 */
-  --ios27-glass-transparency: 0.25;
+  /* iOS 27 透明度滑块:低性能档锁到 fully-tinted(0)=干净纯色 chrome,
+     降级语义与 [data-glass="flat"] 等一致(见 _ios27.scss);旧 --*-bg 变量保留给未迁移组件 */
+  --ios27-glass-transparency: 0;
 }
 
 /* 暗色壳层质感：玻璃上缘受光边（Fluent 暗色材质立体感来源） */
@@ -1763,4 +1763,19 @@ input[type="radio"]:checked::after {
   font-size: var(--font-size-footnote);
   color: var(--text-secondary);
   line-height: var(--line-height-normal);
+}
+
+/* KaTeX 懒加载占位：公式先以淡色等宽原文出现（内容不缺席），
+   katex 到位后由 latex-renderer.hydrateLatex 原地替换为排版结果。
+   这个「原文 → 排版」的过渡比「空白 → 公式」体面得多。 */
+.latex-pending {
+  opacity: 0.55;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.92em;
+  white-space: pre-wrap;
+  word-break: break-word;
+  transition: opacity var(--duration-fast) var(--ease-standard);
+}
+.latex-hydrate-error {
+  color: var(--color-danger, #ff3b30);
 }

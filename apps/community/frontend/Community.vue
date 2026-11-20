@@ -1247,7 +1247,8 @@ hljs.registerLanguage('yaml', yamlLang);
 hljs.registerLanguage('go', goLang);
 hljs.registerLanguage('rust', rustLang);
 hljs.registerLanguage('php', phpLang);
-import katex from 'katex';
+// katex 的 JS 由 utils/latex-renderer 按需动态加载（大多数帖子没有公式）；
+// 这里只保留样式表（小、可缓存），公式水合后需要它。
 import 'katex/dist/katex.min.css';
 import 'highlight.js/styles/github-dark.min.css';
 import LatexRenderer from '@/utils/latex-renderer';
