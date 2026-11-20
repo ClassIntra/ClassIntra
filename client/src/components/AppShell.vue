@@ -35,11 +35,19 @@
 
     <!-- 内容区 -->
     <div class="app-shell-body">
-      <!-- 装载中 -->
-      <div v-if="state === 'loading'" class="app-shell-state">
-        <div class="app-shell-spinner"></div>
-        <h2>正在打开应用</h2>
-        <p>正在准备应用界面，请稍候</p>
+      <!-- 装载中：骨架屏（iPadOS 语义——展示「内容即将出现」的轮廓，而不是转圈等待）。
+           延迟 90ms 才淡入：绝大多数应用在 100ms 内就绪，避免骨架闪一下反而更吵。 -->
+      <div v-if="state === 'loading'" class="app-shell-skeleton" aria-busy="true" aria-label="正在打开应用">
+        <div class="sk-group">
+          <div class="sk-line" style="width: 34%"></div>
+          <div class="sk-block sk-block--tall"></div>
+        </div>
+        <div class="sk-group">
+          <div class="sk-line" style="width: 24%"></div>
+          <div class="sk-block"></div>
+          <div class="sk-block"></div>
+          <div class="sk-block"></div>
+        </div>
       </div>
 
       <!-- 错误态 -->
@@ -212,6 +220,64 @@ export default {
 }
 
 /* 状态页 */
+/* ===== 加载骨架（iPadOS：内容轮廓，不是转圈） =====
+   注意基线 Chrome 80：flex gap 不支持（Chrome 84+），间距一律用 margin。 */
+.app-shell-skeleton {
+  padding: 22px 20px;
+  opacity: 0;
+  animation: skAppear 160ms var(--ease-decelerate, ease-out) 90ms forwards;
+}
+.sk-group + .sk-group {
+  margin-top: 22px;
+}
+.sk-group > * + * {
+  margin-top: 10px;
+}
+.sk-line,
+.sk-block {
+  position: relative;
+  overflow: hidden;
+  background: var(--fill-quaternary, rgba(120, 120, 128, 0.12));
+  border-radius: var(--radius-sm, 8px);
+}
+.sk-line {
+  height: 12px;
+}
+.sk-block {
+  height: 64px;
+  border-radius: var(--radius-md, 12px);
+}
+.sk-block--tall {
+  height: 132px;
+}
+/* 微光走伪元素 translateX（合成层），不用 background-position（会整块重绘） */
+.sk-line::after,
+.sk-block::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 34%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.22), transparent);
+  transform: translateX(-120%);
+  animation: skShimmer 1.15s var(--ease-standard, ease) infinite;
+}
+@keyframes skAppear {
+  to { opacity: 1; }
+}
+@keyframes skShimmer {
+  to { transform: translateX(320%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .app-shell-skeleton { animation: none; opacity: 1; }
+  .sk-line::after,
+  .sk-block::after { animation: none; }
+}
+[data-no-motion="true"] .app-shell-skeleton { animation: none; opacity: 1; }
+[data-no-motion="true"] .sk-line::after,
+[data-no-motion="true"] .sk-block::after { animation: none; }
+
 .app-shell-state {
   display: flex;
   min-height: 60vh;
