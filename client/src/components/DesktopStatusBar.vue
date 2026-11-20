@@ -49,14 +49,21 @@ export default {
     }
   },
   mounted: function() {
+    var self = this;
     this.refreshClock();
     this.scheduleClock();
-    this.refreshNetwork();
+    // 首次探测延后 1.2s：服务端要跑 netsh（实测 ~200ms），没必要跟首屏资源抢连接；
+    // 空着就空着，Wi-Fi 图标先按「未知」显示，1.2s 后落位。
+    this._netDelay = setTimeout(function() {
+      self._netDelay = null;
+      self.refreshNetwork();
+    }, 1200);
     this._netTimer = setInterval(this.refreshNetwork, 60000);
     this.initBattery();
   },
   beforeDestroy: function() {
     if (this._tickTimer) clearTimeout(this._tickTimer);
+    if (this._netDelay) clearTimeout(this._netDelay);
     if (this._netTimer) clearInterval(this._netTimer);
   },
   methods: {

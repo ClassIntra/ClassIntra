@@ -414,6 +414,9 @@ import { isVideoWallpaper, resolveStaticWallpaper } from '@/utils/wallpaper-bg';
 
 // 壁纸解析统一走 utils/wallpaper-bg（应用打开/返回转场要在页面背后露出同一套壁纸）
 
+// 本次会话是否已经完成过一次桌面入场（首次启动淡入，之后不再重复）
+var _desktopEnteredOnce = false;
+
 export default {
   name: 'Desktop',
   components: {
@@ -765,7 +768,12 @@ export default {
     );
     self.detectPerformanceLevel();
     self.$nextTick(function() {
-      self.entered = true;
+      // 只在本次会话第一次进桌面时淡入；从应用返回时由容器缩放转场主导，
+      // 再叠一层整屏淡入会让返回看起来「闪一下」。
+      if (!_desktopEnteredOnce) {
+        _desktopEnteredOnce = true;
+        self.entered = true;
+      }
       self.playVideoWallpaper();
     });
     self.loadUnreadAnnouncements();
@@ -1371,12 +1379,9 @@ export default {
       var pv = this.pagesView[pageIndex];
       return !!(pv && pv.covered && pv.covered[index]);
     },
-    // 槽位附加样式：入场 stagger + 大文件夹跨格（grid span）
+    // 槽位附加样式：大文件夹跨格（grid span）
     slotExtraStyle: function(pageIndex, index, slot) {
-      // stagger 上限 11 档（≈242ms）：24 个槽若线性递增，最后一个图标要等 500ms+ 才落位，
-      // 首屏观感「慢半拍」。截断后整屏在同一拍子里完成入场。
-      var order = Math.min(index, 11);
-      var style = { '--stagger': ((pageIndex === this.currentPage ? order : 12) * 22) + 'ms' };
+      var style = {};
       var pv = this.pagesView[pageIndex];
       if (slot && slot.type === 'folder' && pv && pv.spans && pv.spans[index]) {
         style.gridColumn = 'span ' + pv.spans[index].w;
@@ -2005,19 +2010,20 @@ export default {
 .desktop[data-icon-size="small"] { --app-icon-size: 52px; }
 .desktop[data-icon-size="large"] { --app-icon-size: 68px; }
 
-/* 入场编排：桌面挂载/返回时图标按序弹入（.desktop-enter 由 mounted 置位） */
-.desktop-enter .desktop-slot {
-  animation: slotIn var(--duration-normal) var(--ease-spring) both;
-  animation-delay: var(--stagger, 0ms);
+/* 入场：整屏一次轻淡入。
+   不再逐图标弹入（slotIn + stagger）—— 从应用返回时，容器缩放转场和 24 个图标
+   各自落位叠在同一窗口里，画面很乱；而且「图标一个个掉下来」这个动作本身不 iPadOS。 */
+.desktop-enter {
+  animation: desktopFadeIn var(--duration-fast) var(--ease-decelerate) both;
 }
-@keyframes slotIn {
-  0% { opacity: 0; transform: scale(0.86) translateY(6px); }
-  100% { opacity: 1; transform: none; }
+@keyframes desktopFadeIn {
+  0% { opacity: 0; }
+  100% { opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
-  .desktop-enter .desktop-slot { animation: none; }
+  .desktop-enter { animation: none; }
 }
-[data-no-motion="true"] .desktop-enter .desktop-slot { animation: none; }
+[data-no-motion="true"] .desktop-enter { animation: none; }
 
 .desktop-video-wallpaper {
   position: absolute;

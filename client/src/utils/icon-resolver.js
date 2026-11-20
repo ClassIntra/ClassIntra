@@ -10,11 +10,30 @@
 // 2026-11-02 性能：官方桌面图标原图 180×180（3x），DPR≤2 的设备改取
 // 预生成的 120px 变体（Resources/public/icons/120/）——60 CSS px × 2 = 120，
 // 逐像素等价，首屏图标体积从 515KB 降到 202KB（慢网启动快 ~1s）。
+//
+// 2026-11-20 再瘦一档：同一目录现在还有 WebP 版（quality 82，13 个图标 202KB → 40KB）。
+// 支持 WebP 的内核优先取 .webp，PNG 只作为回退 —— 两个格式由同一个脚本生成，
+// 覆盖范围永远一致（新增图标仍只需跑 scripts/build-icon-thumbs.mjs）。
 
 import store from '@/store';
 
 var THUMB_DIR = '/resources/public/icons/120/';
 var OFFICIAL_ICON_RE = /^\/resources\/public\/icons\/([^/?]+\.png)(\?[^#]*)?$/i;
+
+var _webpSupport = null;
+
+// 一次性检测 WebP 编码支持（Chrome 80 / X5 均支持；老内核回退 PNG）
+function supportsWebp() {
+  if (_webpSupport !== null) return _webpSupport;
+  try {
+    var canvas = document.createElement('canvas');
+    if (!canvas || !canvas.getContext) { _webpSupport = false; return _webpSupport; }
+    _webpSupport = canvas.toDataURL('image/webp').indexOf('data:image/webp') === 0;
+  } catch (e) {
+    _webpSupport = false;
+  }
+  return _webpSupport;
+}
 
 function currentDpr() {
   if (typeof window === 'undefined') return 1;
@@ -27,7 +46,11 @@ export function resolveIconPath(path) {
   var m = OFFICIAL_ICON_RE.exec(path);
   if (!m) return path;
   if (currentDpr() > 2) return path;  // 3x 屏用原图，保持清晰度
-  return THUMB_DIR + m[1] + (m[2] || '');
+  var suffix = m[2] || '';
+  if (supportsWebp()) {
+    return THUMB_DIR + m[1].replace(/\.png$/i, '.webp') + suffix;
+  }
+  return THUMB_DIR + m[1] + suffix;
 }
 
 // 解析应用图标路径

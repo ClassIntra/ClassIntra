@@ -1041,12 +1041,12 @@ export default {
 }
 
 .settings-sidebar {
-  width: 200px;
+  width: 224px;
   background: var(--sidebar-bg);
   border-right: 0.5px solid var(--separator-color);
   backdrop-filter: var(--glass-blur-container);
   -webkit-backdrop-filter: var(--glass-blur-container);
-  padding: 16px 10px;
+  padding: 12px 10px;
   flex-shrink: 0;
   overflow-y: auto;
 }
@@ -1054,16 +1054,16 @@ export default {
 .sidebar-nav {
   display: flex;
   flex-direction: column;
-  gap: 4px;
+  gap: 2px;
 }
 
 .nav-item {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 12px 16px;
-  min-height: 44px;
-  border-radius: var(--radius-md);
+  padding: 10px 12px;
+  min-height: 42px;
+  border-radius: var(--radius-sm);
   font-size: var(--font-size-body);
   color: var(--text-primary);
   transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
@@ -1099,50 +1099,57 @@ export default {
 .settings-content {
   flex: 1;
   overflow-y: auto;
-  padding: 32px 40px;
+  /* iPadOS 设置页的内容边距：比网页表单窄一档，让分组卡片自己撑开呼吸感 */
+  padding: 28px 32px 48px;
 }
 
 .settings-section {
-  max-width: 640px;
+  max-width: 720px;
 }
 
+/* 分组标题：iPadOS 是「小号灰字」而不是带彩色图标的大标题。
+   大标题属于导航栏（AppNavBar），内容区再出现一次 22px 标题会让层级变平。 */
 .section-title {
-  font-size: var(--font-size-title2);
+  font-size: var(--font-size-footnote);
   font-weight: var(--font-weight-semibold);
-  letter-spacing: 0.2px;
-  color: var(--text-primary);
-  margin-bottom: 16px;
+  letter-spacing: 0.3px;
+  color: var(--text-secondary);
+  margin: 0 0 8px 4px;
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 6px;
   min-width: 0;
 }
 
 .section-title-icon {
-  font-size: var(--font-size-headline);
-  color: var(--primary-color);
+  font-size: var(--font-size-caption1);
+  color: var(--text-secondary);
 }
 
+/* 分组卡片：iOS grouped list 容器 —— 无内边距（分隔线要通到右边缘）、
+   12px 圆角、无描边，靠背景与周围留白分层 */
 .form-card {
   background: var(--card-bg);
-  border: 0.5px solid var(--border-color);
-  border-radius: var(--radius-xl);
-  padding: 0 var(--spacing-md);
-  margin: 0 var(--spacing-md) var(--spacing-lg);
+  border: none;
+  border-radius: var(--radius-md);
+  padding: 0;
+  margin: 0 0 26px;
   box-shadow: none;
+  overflow: hidden;
 }
 
-/* 迁走项提示卡：告诉用户「头像/封面/签名…去哪儿了」，并给一个直达入口 */
+/* 迁走项提示卡：与分组卡片同一套材质（无描边、12px 圆角、淡色底），
+   避免页面上出现「卡片套卡片、还各带一圈边框」的网页感 */
 .moved-card {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 16px;
   flex-wrap: wrap;
-  margin: 0 var(--spacing-md) var(--spacing-lg);
-  padding: 14px var(--spacing-md);
-  border: 0.5px solid var(--border-color);
-  border-radius: var(--radius-lg);
+  margin: 0 0 26px;
+  padding: 16px;
+  border: none;
+  border-radius: var(--radius-md);
   background: var(--primary-lighter);
 }
 
@@ -1199,22 +1206,33 @@ export default {
   align-items: center;
   justify-content: space-between;
   min-height: 44px;
-  padding: 12px var(--spacing-sm);
-  border-bottom: 0.5px solid var(--separator-color);
+  padding: 11px 16px;
+  position: relative;
 }
 
-.form-row:last-of-type {
-  border-bottom: none;
+/* 分隔线从文字起始位置缩进（iOS grouped list 的关键细节：
+   通栏线是「表格」，缩进线才是「列表」）。用伪元素而非 border，
+   这样末行不用单独清线、hover 背景也不会盖住线。 */
+.form-row + .form-row::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 16px;
+  right: 0;
+  height: 0.5px;
+  background: var(--separator-color);
+  pointer-events: none;
 }
 
 .form-label {
   font-size: var(--font-size-body);
   color: var(--text-primary);
-  font-weight: var(--font-weight-medium);
-  min-width: 100px;
+  font-weight: var(--font-weight-regular);
+  min-width: 92px;
   display: flex;
   align-items: center;
   gap: 8px;
+  flex-shrink: 0;
 }
 
 .form-row-icon {
@@ -1228,28 +1246,44 @@ export default {
   color: var(--danger-color);
 }
 
+/* 表单值：iPadOS 设置页的「右对齐值文本」，不再是网页输入框。
+   去掉边框与填充底色，聚焦时才浮出主色下划线 —— 既明确「这里能改」，
+   又不让每一行都长成一个输入框。 */
 .form-input {
   flex: 1;
-  max-width: 360px;
-  min-height: 44px;
-  height: 44px;
-  padding: 0 14px;
-  border: 0.5px solid var(--separator-color);
-  border-radius: var(--radius-sm);
-  font-size: var(--font-size-footnote);
-  color: var(--text-primary);
-  background: var(--bg-color);
-  transition: border-color var(--duration-normal) var(--ease-standard), box-shadow var(--duration-normal) var(--ease-standard);
+  min-width: 0;
+  max-width: none;
+  min-height: 22px;
+  height: auto;
+  padding: 0;
+  border: none;
+  border-bottom: 1px solid transparent;
+  border-radius: 0;
+  font-size: var(--font-size-body);
+  color: var(--text-secondary);
+  background: transparent;
+  text-align: right;
+  transition: border-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
 }
 
 .form-input:focus {
-  border-color: var(--primary-color);
-  box-shadow: 0 0 0 3px var(--primary-light);
+  outline: none;
+  border-bottom-color: var(--primary-color);
+  color: var(--text-primary);
 }
 
+/* disabled 值：iOS 里是灰色「只读值」，浏览器默认会给它更低的不透明度 + 灰底 */
 .form-input:disabled {
-  opacity: 0.6;
-  cursor: not-allowed;
+  color: var(--text-secondary);
+  -webkit-text-fill-color: var(--text-secondary);
+  opacity: 1;
+  cursor: default;
+}
+
+.form-input::placeholder {
+  color: var(--text-tertiary);
+  text-align: right;
+  -webkit-text-fill-color: var(--text-tertiary);
 }
 
 .form-hint {
@@ -1269,10 +1303,37 @@ export default {
   font-size: var(--font-size-caption2);
 }
 
+/* 保存动作：作为分组卡片的最后一行（整行主色文字），而不是卡片外挂的胶囊按钮。
+   iPadOS 的分组列表里，「动作行」就是列表的一部分。 */
 .form-actions {
-  margin-top: 20px;
+  margin: 0;
   display: flex;
-  justify-content: flex-end;
+  border-top: 0.5px solid var(--separator-color);
+}
+
+.form-actions .btn-primary {
+  flex: 1;
+  min-height: 46px;
+  height: 46px;
+  border-radius: 0;
+  background: transparent;
+  color: var(--primary-color);
+  font-size: var(--font-size-body);
+  font-weight: var(--font-weight-semibold);
+  box-shadow: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+
+.form-actions .btn-primary:active {
+  background: var(--primary-lighter);
+}
+
+.form-actions .btn-primary:disabled {
+  color: var(--text-tertiary);
+  background: transparent;
 }
 
 .btn-icon {
@@ -2369,10 +2430,9 @@ export default {
   border-top: 0.5px solid var(--separator-color);
 }
 
-/* ========== 生日输入禁用态 ========== */
-.form-input:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-  background: var(--bg-color);
-}
+/* ========== 生日输入禁用态 ==========
+   已并入上方 .form-input:disabled（透明底、灰色文字）。
+   这里不再重复定义 background —— 上一版在这里写 var(--bg-color)，
+   会把「右对齐的值文本」重新画成一块浅色输入框，破坏 grouped list 观感。 */
+
 </style>

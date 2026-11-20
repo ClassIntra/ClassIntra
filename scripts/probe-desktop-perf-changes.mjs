@@ -49,14 +49,16 @@ for (let i = 0; i < 120; i++) { await sleep(250); if (await evalJS(`!!document.q
 await evalJS(`(function(){ var r=document.documentElement; r.removeAttribute('data-no-motion'); r.removeAttribute('data-glass'); return true; })()`);
 await sleep(1200);
 
-// T1 图标：桌面 + Dock 全走 120 变体
+// T1 图标：桌面 + Dock 全走 120 变体（2026-11-20 起同一目录同时提供 WebP，
+// resolver 按内核支持优先取 .webp，PNG 只做回退 —— 两种都算「走缩略图」）
 const iconAudit = await evalJS(`(function(){
   var imgs = Array.prototype.slice.call(document.querySelectorAll('.desktop-pages .app-icon img, .dock-bar img'));
-  var png = imgs.filter(function(i){ return /\\.png(\\?|$)/i.test(i.src); });
-  var thumbs = png.filter(function(i){ return i.src.indexOf('/icons/120/') !== -1; });
-  return { total: png.length, thumbs: thumbs.length, sample: (png[0]||{}).src || '' };
+  var official = imgs.filter(function(i){ return /\\/resources\\/public\\/icons\\/.+\\.(png|webp)(\\?|$)/i.test(i.src); });
+  var thumbs = official.filter(function(i){ return i.src.indexOf('/icons/120/') !== -1; });
+  var webp = thumbs.filter(function(i){ return /\\.webp(\\?|$)/i.test(i.src); });
+  return { total: official.length, thumbs: thumbs.length, webp: webp.length, sample: (official[0]||{}).src || '' };
 })()`);
-rec('T1 官方 PNG 图标走 120px 变体', iconAudit.total > 0 && iconAudit.thumbs === iconAudit.total, `${iconAudit.thumbs}/${iconAudit.total} 个，例：${String(iconAudit.sample).split('/').slice(-2).join('/')}`);
+rec('T1 官方图标走 120px 变体（png/webp）', iconAudit.total > 0 && iconAudit.thumbs === iconAudit.total, `${iconAudit.thumbs}/${iconAudit.total} 个（其中 webp ${iconAudit.webp}），例：${String(iconAudit.sample).split('/').slice(-2).join('/')}`);
 
 // 玻璃采样点：dock-bar / 公告浮窗 上是否有 backdrop-filter
 const glassBefore = await evalJS(`(function(){

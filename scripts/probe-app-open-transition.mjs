@@ -190,6 +190,20 @@ ok(ltBack.n <= 3, '返回窗口长任务 ≤ 3 个（实际 ' + ltBack.n + '）'
 await sleep(900);
 await shot('back-settled');
 
+console.log('\n=== 2b. 返回桌面不应有逐图标弹入 ===');
+const stagger = await evalJS(`(function(){
+  var slot = document.querySelector('.desktop-slot');
+  return {
+    enterClass: !!document.querySelector('.desktop-enter'),
+    slotAnim: slot ? getComputedStyle(slot).animationName : null,
+    hasStaggerVar: slot ? !!slot.style.getPropertyValue('--stagger') : false
+  };
+})()`);
+console.log('  返回后 =', JSON.stringify(stagger));
+ok(!stagger.enterClass, '返回桌面不再挂 desktop-enter（只有本次会话首次进桌面才淡入）');
+ok(stagger.slotAnim === 'none' || !stagger.slotAnim, '图标槽位无入场动画（' + stagger.slotAnim + '）');
+ok(!stagger.hasStaggerVar, '不再下发 --stagger 延时变量');
+
 console.log('\n=== 3. 状态栏 ===');
 const sb = await evalJS(`(function(){
   var el = document.querySelector('.desktop-status-bar');

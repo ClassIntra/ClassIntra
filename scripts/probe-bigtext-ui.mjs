@@ -220,8 +220,14 @@ await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-reduced-m
       '字号按视口自适应（基准 140 → 实际 ' + expectFs + 'px）/ 字重 900 生效', overlay.font);
     ok(/center/.test(overlay.font), '居中对齐生效', overlay.font);
     ok(overlay.sender.indexOf('𝙉𝙚𝙫𝙞𝙣𝙤') !== -1, '显示发送者署名', overlay.sender);
-    // 覆盖层有 0.22s 淡入，采样可能落在过渡中途（0.998）—— 断言「接近 1」而非严格等于 1
-    ok(parseFloat(overlay.op) > 0.9, '完全不透明（不是半透明蒙层）', overlay.op);
+    // 覆盖层有 0.22s 淡入：轮询捕获到元素的那一刻可能还在过渡极早期（实测 0.06），
+    // 直接拿当帧 opacity 断言会随「桌面初始化快慢」随机失败 —— 等它落定再读。
+    let opSettled = overlay.op;
+    for (let w = 0; w < 12 && parseFloat(opSettled) <= 0.9; w++) {
+      await sleep(60);
+      opSettled = await evalJS(`(function(){var el=document.querySelector('.big-text-overlay');return el?getComputedStyle(el).opacity:'0';})()`);
+    }
+    ok(parseFloat(opSettled) > 0.9, '完全不透明（不是半透明蒙层）', opSettled);
     // 内容渲染已收敛到共用组件 BigTextStage（管理端预览复用同一个）
     ok(overlay.hasStage, '内容由共用组件 BigTextStage 渲染（与预览同源）', overlay.hasStage);
     // 修复前 .big-text-sender 写的是 0.28em，相对父级 16px 解析只有 4.5px
