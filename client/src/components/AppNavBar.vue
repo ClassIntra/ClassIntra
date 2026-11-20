@@ -1,5 +1,5 @@
 <template>
-  <div class="app-nav-bar-wrapper">
+  <div class="app-nav-bar-wrapper" :class="{ 'nav-scrolled': scrolled }">
     <div class="app-nav-bar" :class="{ 'nav-bar-large-title': largeTitle && !collapsed }">
       <div class="nav-left">
         <button v-if="showBack" class="nav-btn nav-back" @click="goBack" title="返回上一页">
@@ -67,14 +67,51 @@ export default {
       } else {
         this.$router.push({ name: 'Desktop' });
       }
+    },
+    // 滚动感知：iOS 的导航栏分隔线只在内容滚上去之后才出现。
+    // 用 document 捕获阶段监听（scroll 不冒泡但走捕获路径）——一次注册、
+    // 零 DOM 遍历，也不依赖任何页面把滚动容器暴露出来。
+    onAnyScroll: function(e) {
+      var el = e.target;
+      if (!el || el.nodeType !== 1) return;
+      // 横向滚动容器（分类 tabs、表格横滑）不参与判定
+      if (el.scrollHeight <= el.clientHeight + 4) return;
+      var next = el.scrollTop > 6;
+      if (next !== this.scrolled) this.scrolled = next;
     }
+  },
+  data: function() {
+    return {
+      scrolled: false
+    };
+  },
+  mounted: function() {
+    document.addEventListener('scroll', this.onAnyScroll, true);
+  },
+  beforeDestroy: function() {
+    document.removeEventListener('scroll', this.onAnyScroll, true);
   }
 };
 </script>
 
 <style scoped>
+/* 导航区外壳：整块一层毛玻璃（原先 nav-bar 与大标题区各做一次 backdrop-filter，
+   大标题页面等于同一块区域算两遍模糊）。分隔线也收到这里 —— iOS 的线在
+   「导航区底部」，不是「标题栏底部」。 */
 .app-nav-bar-wrapper {
   flex-shrink: 0;
+  position: relative;
+  z-index: 20;
+  background: var(--nav-bg);
+  backdrop-filter: var(--glass-blur-nav);
+  -webkit-backdrop-filter: var(--glass-blur-nav);
+  border-bottom: 0.5px solid transparent;
+  transition: border-bottom-color var(--duration-normal) var(--ease-standard);
+}
+
+/* 内容滚上去之后才浮出分隔线（iOS 行为）；静止时保持干净 */
+.app-nav-bar-wrapper.nav-scrolled {
+  border-bottom-color: var(--separator-color);
 }
 
 .app-nav-bar {
@@ -83,10 +120,8 @@ export default {
   justify-content: space-between;
   height: 44px;
   padding: 0 var(--spacing-sm);
-  background: var(--nav-bg);
-  backdrop-filter: var(--glass-blur-nav);
-  -webkit-backdrop-filter: var(--glass-blur-nav);
-  border-bottom: 0.5px solid var(--separator-color);
+  background: transparent;
+  border-bottom: none;
   flex-shrink: 0;
   user-select: none;
   -webkit-user-select: none;
@@ -191,9 +226,8 @@ export default {
   align-items: flex-end;
   justify-content: space-between;
   padding: 0 var(--spacing-md) var(--spacing-xs);
-  background: var(--nav-bg);
-  backdrop-filter: var(--glass-blur-nav);
-  -webkit-backdrop-filter: var(--glass-blur-nav);
+  /* 背景与模糊由 .app-nav-bar-wrapper 统一提供（一层毛玻璃覆盖整块导航区） */
+  background: transparent;
   min-height: 52px;
 }
 
