@@ -176,3 +176,6 @@ scripts/sync-env.host.local
 # 构建产物与临时文件
 *.tar
 _tmp_*
+
+# 本地截图 / 录帧产物（体积大，不入库）
+.screenshots/
