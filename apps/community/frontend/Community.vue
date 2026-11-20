@@ -1208,7 +1208,45 @@ import wsManager from '@/utils/websocket';
 import cloudPickerReceiver from '@/mixins/cloud-picker-receiver';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
-import hljs from 'highlight.js';
+// 代码高亮：原来是 `import hljs from 'highlight.js'`（全量）—— 几百种语言语法
+// 全部打进 Community chunk（实测 1083KB）。改用 core + 只注册常用语言，
+// API 完全一致（getLanguage / highlight / highlightAuto 都在 core 里）；
+// 未注册的语言 highlightAuto 会降级为纯文本，代码仍然可读。
+import hljs from 'highlight.js/lib/core';
+import javascript from 'highlight.js/lib/languages/javascript';
+import typescript from 'highlight.js/lib/languages/typescript';
+import xmlLang from 'highlight.js/lib/languages/xml';
+import cssLang from 'highlight.js/lib/languages/css';
+import jsonLang from 'highlight.js/lib/languages/json';
+import pythonLang from 'highlight.js/lib/languages/python';
+import javaLang from 'highlight.js/lib/languages/java';
+import cppLang from 'highlight.js/lib/languages/cpp';
+import cLang from 'highlight.js/lib/languages/c';
+import csharpLang from 'highlight.js/lib/languages/csharp';
+import bashLang from 'highlight.js/lib/languages/bash';
+import sqlLang from 'highlight.js/lib/languages/sql';
+import markdownLang from 'highlight.js/lib/languages/markdown';
+import yamlLang from 'highlight.js/lib/languages/yaml';
+import goLang from 'highlight.js/lib/languages/go';
+import rustLang from 'highlight.js/lib/languages/rust';
+import phpLang from 'highlight.js/lib/languages/php';
+hljs.registerLanguage('javascript', javascript);
+hljs.registerLanguage('typescript', typescript);
+hljs.registerLanguage('xml', xmlLang);          // 同时提供 html/vue 等别名
+hljs.registerLanguage('css', cssLang);
+hljs.registerLanguage('json', jsonLang);
+hljs.registerLanguage('python', pythonLang);
+hljs.registerLanguage('java', javaLang);
+hljs.registerLanguage('cpp', cppLang);
+hljs.registerLanguage('c', cLang);
+hljs.registerLanguage('csharp', csharpLang);
+hljs.registerLanguage('bash', bashLang);
+hljs.registerLanguage('sql', sqlLang);
+hljs.registerLanguage('markdown', markdownLang);
+hljs.registerLanguage('yaml', yamlLang);
+hljs.registerLanguage('go', goLang);
+hljs.registerLanguage('rust', rustLang);
+hljs.registerLanguage('php', phpLang);
 import katex from 'katex';
 import 'katex/dist/katex.min.css';
 import 'highlight.js/styles/github-dark.min.css';
