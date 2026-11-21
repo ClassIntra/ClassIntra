@@ -34,7 +34,11 @@ router.get('/wallpapers', function(req, res) {
       var file = files[i];
       var ext = path.extname(file).toLowerCase();
       var name = path.basename(file, ext);
-      var url = '/resources/public/wallpaper/' + encodeURIComponent(file);
+      // URL 带 mtime 版本：文件被替换（如 4K→1080p 转码）后 URL 立即变化，
+      // 浏览器不会拿着旧缓存当新片（/resources 是 SWR，光靠后台校验会滞后一次）
+      var mtime = 0;
+      try { mtime = Math.round(fs.statSync(path.join(WALLPAPER_DIR, file)).mtimeMs); } catch (e) {}
+      var url = '/resources/public/wallpaper/' + encodeURIComponent(file) + '?v=' + mtime;
 
       if (imageExts.indexOf(ext) !== -1) {
         wallpapers.push({
