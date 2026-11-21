@@ -16,6 +16,9 @@
 // 不做任何后台轮询。由 app-https.js 在最早设 WS_MIRROR_MODE=true。
 // ============================================================================
 var WS_MIRROR_MODE = process.env.WS_MIRROR_MODE === 'true';
+// 每条消息/每次中继都打一行日志，100 台设备时会把 pm2 日志刷成每秒数百行
+// （磁盘 I/O + 日志检索都被淹没）。排障时用 CI_VERBOSE_WS=1 恢复逐条记录。
+var WS_VERBOSE = process.env.CI_VERBOSE_WS === '1';
 
 if (WS_MIRROR_MODE) {
   // 空实现：键名与下方 module.exports 保持一致，另外用 Proxy 兜底以后新增的方法，
@@ -159,8 +162,28 @@ wss.on('error', function(err) {
   }
 });
 
-var clients = {};      // { user_id: websocket }
+var clients = {};      // { user_id: websocket } —— 主连接（最新一条），兼容旧逻辑
+// 同一用户允许多条连接：平板 + 电脑 + 多标签页同时在线是常态。
+// 旧实现只保留一条并在新连接到达时关闭旧连接，而客户端不知道「自己被顶替」，
+// 3 秒后重连又把另一台顶掉 —— 两台设备会无限互踢，聊天界面反复闪「正在连接聊天服务器」。
+var userSockets = {};  // { user_id: [websocket, ...] }
 var onlineUsers = {};  // { user_id: { user_id, net_name, real_name, gender, status } }
+
+function addUserSocket(userId, ws) {
+  var list = userSockets[userId] || (userSockets[userId] = []);
+  if (list.indexOf(ws) === -1) list.push(ws);
+  return list;
+}
+
+// 返回该用户剩余连接数（0 = 真正离线）
+function removeUserSocket(userId, ws) {
+  var list = userSockets[userId];
+  if (!list) return 0;
+  var idx = list.indexOf(ws);
+  if (idx !== -1) list.splice(idx, 1);
+  if (!list.length) { delete userSockets[userId]; return 0; }
+  return list.length;
+}
 
 var messageRateLimit = {};
 var recentClientMsgs = {};
@@ -455,23 +478,27 @@ var stmtMarkPrivateRead = db.prepare(
 // ===== Helper functions =====
 
 function broadcast(message, excludeClientId, skipRelay) {
-  if (message.type === 'new_message' || message.type === 'private_message' || message.type === 'group_message') {
+  if (WS_VERBOSE && (message.type === 'new_message' || message.type === 'private_message' || message.type === 'group_message')) {
     console.log('[Broadcast] type=' + message.type + ' skipRelay=' + skipRelay + ' msgId=' + ((message.message && message.message.id) || 'none') + ' sender=' + ((message.message && message.message.sender_id) || 'none'));
   }
   var data = JSON.stringify(message);
   var disconnected = [];
-  for (var clientId in clients) {
-    if (clientId !== excludeClientId) {
+  for (var clientId in userSockets) {
+    if (clientId === excludeClientId) continue;
+    var sockList = userSockets[clientId];
+    for (var si = 0; si < sockList.length; si++) {
+      var sock = sockList[si];
       try {
-        if (clients[clientId].bufferedAmount > 512 * 1024) continue;
-        clients[clientId].send(data);
+        if (sock.readyState !== WebSocket.OPEN) continue;
+        if (sock.bufferedAmount > 512 * 1024) continue;
+        sock.send(data);
       } catch (e) {
-        disconnected.push(clientId);
+        disconnected.push(sock);
       }
     }
   }
   for (var i = 0; i < disconnected.length; i++) {
-    handleDisconnect(disconnected[i]);
+    handleDisconnect(disconnected[i].userId, disconnected[i]);
   }
   // 同步推送给 HTTP 长轮询客户端（排除 excludeClientId）
   for (var pollerId in pollQueues) {
@@ -512,12 +539,26 @@ function handleRealtimePublish(ws, data) {
   });
 }
 
-function handleDisconnect(userId) {
+// ws 缺省时（中继/批量路径）视为该用户全部连接断开。
+function handleDisconnect(userId, ws) {
+  var remaining = 1;
+  if (ws) {
+    remaining = removeUserSocket(userId, ws);
+    if (clients[userId] === ws) {
+      delete clients[userId];
+      var rest = userSockets[userId];
+      if (rest && rest.length) clients[userId] = rest[rest.length - 1];
+    }
+  } else {
+    delete userSockets[userId];
+    delete clients[userId];
+    remaining = 0;
+  }
+  // 用户还有别的设备/标签页在线：只少一条连接，不算下线
+  if (remaining > 0) return;
+
   for (var roomCode in gomokuSubscriptions) {
     delete gomokuSubscriptions[roomCode][userId];
-  }
-  if (clients[userId]) {
-    delete clients[userId];
   }
   if (onlineUsers[userId]) {
     delete onlineUsers[userId];
@@ -529,22 +570,26 @@ function handleDisconnect(userId) {
 }
 
 function sendToClient(userId, message) {
-  // 优先走 WS
-  if (clients[userId] && clients[userId].readyState === WebSocket.OPEN) {
-    try {
-      var data = JSON.stringify(message);
-      if (data.length > 1024 * 1024) {
-        console.warn('[WS] Dropping large message to user', userId, '- size:', Math.round(data.length / 1024), 'KB');
-        return false;
-      }
-      if (clients[userId].bufferedAmount > 512 * 1024) {
-        return false;
-      }
-      clients[userId].send(data);
-      return true;
-    } catch (e) {
+  // 优先走 WS：发给该用户的全部在线连接（多设备/多标签页都收得到）
+  var list = userSockets[userId];
+  if (list && list.length) {
+    var data = JSON.stringify(message);
+    if (data.length > 1024 * 1024) {
+      console.warn('[WS] Dropping large message to user', userId, '- size:', Math.round(data.length / 1024), 'KB');
       return false;
     }
+    var sent = false;
+    for (var i = 0; i < list.length; i++) {
+      var sock = list[i];
+      if (sock.readyState !== WebSocket.OPEN) continue;
+      try {
+        if (sock.bufferedAmount > 512 * 1024) continue;
+        sock.send(data);
+        sent = true;
+      } catch (e) {}
+    }
+    if (sent) return true;
+    // 全部连接都发不出去 → 落入下方 poll 兜底
   }
   // 回退：若用户注册了 poll queue，推送到队列
   if (pollQueues[userId]) {
@@ -577,7 +622,9 @@ function relayToPeers(message) {
     return;
   }
   var category = message.category || (message.payload && message.payload.type) || 'unknown';
-  console.log('[Relay-Send] category=' + category + ' relay_msg_id=' + message.relay_msg_id + ' peers=' + relayPeers.length + ' peerIds=[' + relayPeers.map(function(p) { return p.serverId; }).join(',') + ']');
+  if (WS_VERBOSE) {
+    console.log('[Relay-Send] category=' + category + ' relay_msg_id=' + message.relay_msg_id + ' peers=' + relayPeers.length + ' peerIds=[' + relayPeers.map(function(p) { return p.serverId; }).join(',') + ']');
+  }
   var data = JSON.stringify(message);
   if (data.length > 10 * 1024 * 1024) {
     console.error('[Relay] Dropping oversized relay message:', Math.round(data.length / 1024 / 1024), 'MB');
@@ -854,6 +901,12 @@ relayBus.init({
 });
 
 function handleRelayConnection(ws) {
+  try {
+    if (ws._socket) {
+      ws._socket.setNoDelay(true);
+      ws._socket.setKeepAlive(true, 30000);
+    }
+  } catch (e) {}
   if (!relayEnabled) {
     console.log('[Relay] Relay is disabled, rejecting inbound connection');
     try { ws.close(); } catch (e) {}
@@ -1529,17 +1582,11 @@ function handleConnect(ws, data) {
     return;
   }
 
-  // If this user already has a connection, close the old one
-  if (clients[userId] && clients[userId].readyState === WebSocket.OPEN) {
-    try {
-      clients[userId]._replaced = true;
-      clients[userId].close();
-    } catch (e) {
-    }
-  }
-
-  // Register client
+  // 同一用户允许多条连接并存（多设备/多标签）：不再关闭旧连接。
+  // 旧实现在此 close 旧连接 + 客户端不知道被顶替而无限重连，
+  // 两台同账号设备会互相踢到天荒地老 —— 聊天界面反复弹「正在连接聊天服务器」。
   clients[userId] = ws;
+  addUserSocket(userId, ws);
   ws.userId = userId;
   // 让本用户出现在实时总线上（isRegistered 为真），第三方应用的 publishToUsers 才能定位到在线 WS 用户
   realtimeBus.register(userId);
@@ -2993,6 +3040,14 @@ function handleGomokuContinue(ws, data) {
 wss.on('connection', function connection(ws, req) {
   ws.isAlive = true;
   ws.userId = null;
+  // 校园 Wi-Fi / NAT 会静默丢弃空闲 TCP；由内核 keepalive 探测死连接，
+  // 配合应用层 ping（30s）避免「服务端以为在线、实际早已断」的幽灵连接。
+  try {
+    if (ws._socket) {
+      ws._socket.setNoDelay(true);
+      ws._socket.setKeepAlive(true, 30000);
+    }
+  } catch (e) {}
 
   ws.on('pong', function() {
     ws.isAlive = true;
@@ -3110,15 +3165,15 @@ wss.on('connection', function connection(ws, req) {
   });
 
   ws.on('close', function() {
-    if (ws.userId && !ws._replaced) {
-      handleDisconnect(ws.userId);
+    if (ws.userId) {
+      handleDisconnect(ws.userId, ws);
     }
   });
 
   ws.on('error', function(err) {
     console.error('WebSocket error for user', ws.userId, err);
-    if (ws.userId && !ws._replaced) {
-      handleDisconnect(ws.userId);
+    if (ws.userId) {
+      handleDisconnect(ws.userId, ws);
     }
   });
 });
@@ -3128,25 +3183,28 @@ wss.on('connection', function connection(ws, req) {
 var heartbeatInterval = setInterval(function() {
   try {
     var disconnected = [];
-    for (var userId in clients) {
-      var ws = clients[userId];
-      if (ws.isAlive === false) {
-        try { ws.close(); } catch (e) {}
-        disconnected.push(userId);
-      } else {
-        ws.isAlive = false;
-        // 刷新实时总线注册时间：WS 用户不消费队列，若不同步刷新会被 TTL 清理误判为离线
-        realtimeBus.register(userId);
-        try {
-          ws.ping();
-        } catch (e) {
-          try { ws.close(); } catch (e2) {}
-          disconnected.push(userId);
+    for (var userId in userSockets) {
+      var sockList = userSockets[userId];
+      for (var hi = 0; hi < sockList.length; hi++) {
+        var ws = sockList[hi];
+        if (ws.isAlive === false) {
+          try { ws.close(); } catch (e) {}
+          disconnected.push(ws);
+        } else {
+          ws.isAlive = false;
+          // 刷新实时总线注册时间：WS 用户不消费队列，若不同步刷新会被 TTL 清理误判为离线
+          realtimeBus.register(userId);
+          try {
+            ws.ping();
+          } catch (e) {
+            try { ws.close(); } catch (e2) {}
+            disconnected.push(ws);
+          }
         }
       }
     }
     for (var i = 0; i < disconnected.length; i++) {
-      handleDisconnect(disconnected[i]);
+      handleDisconnect(disconnected[i].userId, disconnected[i]);
     }
   } catch (e) {
     console.error('[Heartbeat] Error:', e.message);
