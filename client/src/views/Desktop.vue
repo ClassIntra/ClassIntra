@@ -425,7 +425,7 @@ function _strHash(s) {
 }
 
 function _posterKeyFor(wallpaper) {
-  return 'ci_wp_poster_' + _strHash(String(wallpaper || ''));
+  return 'ci_wp_poster_v2_' + _strHash(String(wallpaper || ''));
 }
 
 function _readVideoPoster(wallpaper) {
@@ -436,10 +436,11 @@ function _readVideoPoster(wallpaper) {
   }
 }
 
-// 快照宽度 480 足够铺满平板（本身还会被 object-fit: cover 放大），
-// JPEG 0.72 下约 30~60KB，localStorage 完全放得下。
-var POSTER_WIDTH = 480;
-var POSTER_QUALITY = 0.72;
+// 快照尺寸：480 宽在平板上铺满会明显发糊（2048 宽屏放大 4 倍），
+// 提到 1280（仍够兜底，JPEG 0.82 下约 120~200KB）。
+// key 带 _v2：旧的低清快照自然失效，重新抓一张。
+var POSTER_WIDTH = 1280;
+var POSTER_QUALITY = 0.82;
 
 export default {
   name: 'Desktop',
@@ -894,6 +895,14 @@ export default {
       clearTimeout(this._posterTimer);
       this._posterTimer = null;
     }
+    if (this._loadTimeoutTimer) {
+      clearTimeout(this._loadTimeoutTimer);
+      this._loadTimeoutTimer = null;
+    }
+    if (this._failedRetryTimer) {
+      clearTimeout(this._failedRetryTimer);
+      this._failedRetryTimer = null;
+    }
     if (this._launchTimer) {
       clearTimeout(this._launchTimer);
       this._launchTimer = null;
@@ -1162,6 +1171,11 @@ export default {
     // 这是 iPadOS 壁纸切换的语义——新壁纸准备好才交叉淡入。
     markVideoVisible: function() {
       if (this.activeVideo !== 'A') this.activeVideo = 'A';
+      // 画面已起来，撤销「卡住自愈」计时
+      if (this._loadTimeoutTimer) {
+        clearTimeout(this._loadTimeoutTimer);
+        this._loadTimeoutTimer = null;
+      }
     },
     // 抓当前帧存成快照。只在有真实画面时抓（readyState>=2 且有尺寸）；
     // 跨域源会污染 canvas，toDataURL 抛错 → 直接放弃，保留渐变兜底，不影响播放。
@@ -1229,9 +1243,21 @@ export default {
           self._retryTimer = null;
           self.retryVideoPlayback();
         }, 2000 * self.videoRetryCount);
-      } else {
-        self.videoWallpaperFailed = true;
+        return;
       }
+      // 3 次内联重试都失败：先降级到首帧快照（不白屏），但不是永久降级 ——
+      // 60s 后自己再试一次。此前这里直接 videoWallpaperFailed = true 后就不再动，
+      // 导致「返回桌面卡在图片、必须刷新」。
+      self.videoWallpaperFailed = true;
+      if (self._failedRetryTimer) clearTimeout(self._failedRetryTimer);
+      self._failedRetryTimer = setTimeout(function() {
+        self._failedRetryTimer = null;
+        if (self._isDestroyed) return;
+        self.videoWallpaperFailed = false;
+        self.videoRetryCount = 0;
+        self.videoStallCount = 0;
+        self.$nextTick(function() { self.playVideoWallpaper(); });
+      }, 60000);
     },
     retryVideoPlayback: function() {
       var self = this;
@@ -1845,6 +1871,18 @@ export default {
             v.play().catch(function() {});
           });
         });
+        // 大文件在弱网下容易长期卡在 waiting（不报错、只是一直没有画面），
+        // 15s 还没播起来就重新 load 一次，避免「永远停在首帧快照上」。
+        if (self._loadTimeoutTimer) clearTimeout(self._loadTimeoutTimer);
+        self._loadTimeoutTimer = setTimeout(function() {
+          self._loadTimeoutTimer = null;
+          if (self._isDestroyed || self.activeVideo === 'A') return;
+          var v2 = self.$refs.videoA;
+          if (!v2) return;
+          self.videoRetryCount = 0;
+          v2.load();
+          v2.play().catch(function() {});
+        }, 15000);
       };
       if (self._videoStartTimer) { clearTimeout(self._videoStartTimer); self._videoStartTimer = null; }
       if (delayMs) {
@@ -2441,9 +2479,10 @@ export default {
   -webkit-justify-content: flex-start;
   justify-content: flex-start;
   padding: 14px 28px;
-  background: var(--dock-bg);
-  -webkit-backdrop-filter: var(--glass-blur-container);
-  backdrop-filter: var(--glass-blur-container);
+  /* Apple Dock = Liquid Glass platter:medium 材质,壁纸透过 */
+  background: rgba(var(--ios27-glass-me-rgb, 255, 255, 255), calc(var(--ios27-glass-me-alpha, 0.7) * var(--ios27-glass-opacity-scale)));
+  -webkit-backdrop-filter: blur(var(--ios27-glass-blur)) saturate(var(--ios27-glass-saturate, 1.8));
+  backdrop-filter: blur(var(--ios27-glass-blur)) saturate(var(--ios27-glass-saturate, 1.8));
   border-radius: var(--radius-2xl);
   border: none;
   /* 内描边 = 玻璃边缘高光（iPadOS Dock 的关键细节）；外阴影沿用令牌。
@@ -2779,11 +2818,15 @@ export default {
   max-width: 360px;
   width: calc(100vw - 48px);
   z-index: 900;
-  background: var(--nav-bg);
-  -webkit-backdrop-filter: var(--glass-blur-container);
-  backdrop-filter: var(--glass-blur-container);
-  border-radius: var(--radius-lg);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  /* kit 通知规格:radius 24 + liquid glass medium 材质 + rim 环 */
+  background: rgba(var(--ios27-glass-me-rgb, 255, 255, 255), calc(var(--ios27-glass-me-alpha, 0.7) * var(--ios27-glass-opacity-scale)));
+  -webkit-backdrop-filter: blur(var(--ios27-glass-blur)) saturate(var(--ios27-glass-saturate, 1.8));
+  backdrop-filter: blur(var(--ios27-glass-blur)) saturate(var(--ios27-glass-saturate, 1.8));
+  border-radius: var(--ios27-radius-notification, 24px);
+  border: none;
+  box-shadow:
+    var(--ios27-glass-me-shadow),
+    0 0 0 0.5px var(--ios27-glass-rim);
   -webkit-box-shadow: 0 12px 48px rgba(0, 0, 0, 0.3), 0 0 0 1px rgba(255, 255, 255, 0.05) inset;
   box-shadow: 0 12px 48px rgba(0, 0, 0, 0.3), 0 0 0 1px rgba(255, 255, 255, 0.05) inset;
   overflow: hidden;
