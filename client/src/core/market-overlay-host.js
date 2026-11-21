@@ -136,10 +136,13 @@ function mountOne(app, generation, retryCount) {
   var retry = retryCount || 0;
   loading[app.name] = new Promise(function(resolve) {
     // 悬浮层样式：与脚本一同加载（缺失 = 悬浮层 DOM 无 position/尺寸，会被页面裁剪为不可见）
-    if (app.frontendStyle) {
+    // 优先用应用声明的 overlayStyle（只含悬浮层规则的子集），没有则回退 frontendStyle。
+    // 桌宠的 style.css 是 529KB/宠物屋+悬浮层共用，而悬浮层只用到 8KB 规则。
+    var overlayCss = app.overlayStyle || app.frontendStyle;
+    if (overlayCss) {
       var link = document.createElement('link');
       link.rel = 'stylesheet';
-      link.href = (app._staticBase || '/market-static/' + app.name + '/') + String(app.frontendStyle).replace(/^\.\//, '') +
+      link.href = (app._staticBase || '/market-static/' + app.name + '/') + String(overlayCss).replace(/^\.\//, '') +
         '?' + (app._preview ? 't=' + encodeURIComponent(app._previewAt || '') : 'v=' + encodeURIComponent(app.version || ''));
       link.dataset.marketOverlay = app.name;
       loadedStyles[app.name] = link;

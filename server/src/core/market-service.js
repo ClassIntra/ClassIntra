@@ -558,6 +558,10 @@ function _clientDescriptor(m, staticBase, source, enabled, atMs) {
     route: m.frontend && m.frontend.route ? m.frontend.route : '',
     frontendEntry: m.frontend && m.frontend.entry ? m.frontend.entry : '',
     frontendStyle: m.frontend && m.frontend.style ? m.frontend.style : '',
+    // 悬浮层专用样式（可选）：应用页面与悬浮层共用一张大样式表时，可另外声明
+    // 只服务悬浮层的子集，宿主优先用它，省掉首屏几百 KB 无关规则。
+    // 缺省为空 → 宿主回退到 frontendStyle，老应用零改动。
+    overlayStyle: m.frontend && m.frontend.overlayStyle ? m.frontend.overlayStyle : '',
     // 静态站点迁入（iframe 形态）：首页相对路径
     frontendStatic: m.frontend && m.frontend.static ? m.frontend.static : '',
     // 独立端口型后端：主服务 spawn 子进程并把 mountPath 反代到 127.0.0.1:port
