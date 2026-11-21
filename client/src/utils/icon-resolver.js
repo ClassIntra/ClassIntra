@@ -18,7 +18,9 @@
 import store from '@/store';
 
 var THUMB_DIR = '/resources/public/icons/120/';
-var OFFICIAL_ICON_RE = /^\/resources\/public\/icons\/([^/?]+\.png)(\?[^#]*)?$/i;
+// 2026-11-22：SVG 也纳入分流 —— Calculator.svg / Control.svg 是「SVG 壳 + 内嵌 1024px 位图」
+// （各 47/49KB，gzip 几乎压不动），桌面在 DPR≤2 上白拉 ~90KB。缩略图由 build-icon-thumbs 一并生成。
+var OFFICIAL_ICON_RE = /^\/resources\/public\/icons\/([^/?]+\.(?:png|svg))(\?[^#]*)?$/i;
 
 var _webpSupport = null;
 
@@ -48,9 +50,9 @@ export function resolveIconPath(path) {
   if (currentDpr() > 2) return path;  // 3x 屏用原图，保持清晰度
   var suffix = m[2] || '';
   if (supportsWebp()) {
-    return THUMB_DIR + m[1].replace(/\.png$/i, '.webp') + suffix;
+    return THUMB_DIR + m[1].replace(/\.(png|svg)$/i, '.webp') + suffix;
   }
-  return THUMB_DIR + m[1] + suffix;
+  return THUMB_DIR + m[1].replace(/\.(png|svg)$/i, '.png') + suffix;
 }
 
 // 解析应用图标路径

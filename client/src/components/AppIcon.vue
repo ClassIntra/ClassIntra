@@ -5,7 +5,7 @@
     @click="onClick"
   >
     <div class="app-icon-img-wrap">
-      <img :src="resolveIcon(app)" :alt="app.label" loading="eager" decoding="async" draggable="false" />
+      <img :src="iconSrc" :alt="app.label" loading="eager" decoding="async" draggable="false" @error="onIconError" />
       <span v-if="badge" class="app-icon-badge" :class="{ 'app-icon-badge--dot': badge === '●' }">
         {{ badge === '●' ? '' : badge }}
       </span>
@@ -47,10 +47,31 @@ export default {
     // 是否显示文字标签（桌面图标默认 false，Dock 不显示，文件夹内显示）
     showLabel: { type: Boolean, default: true }
   },
+  data: function() {
+    return {
+      // 120px 缩略图缺失时回落到 manifest 原图：宁可多下几十 KB，也不能留一个空格子。
+      // （缩略图由 scripts/build-icon-thumbs.mjs 生成，新增图标忘跑脚本时靠这条兜底）
+      iconFallback: false
+    };
+  },
+  computed: {
+    iconSrc: function() {
+      if (this.iconFallback) return this.app.icon || '';
+      return this.resolveIcon(this.app);
+    }
+  },
+  watch: {
+    'app.icon': function() {
+      this.iconFallback = false;
+    }
+  },
   methods: {
     // 通过 icon-resolver 解析图标路径（为未来主题图标切换预留接入点）
     resolveIcon: function(app) {
       return resolveAppIcon(app);
+    },
+    onIconError: function() {
+      if (!this.iconFallback) this.iconFallback = true;
     },
     onClick: function() {
       // 编辑态下点击图标不启动应用（仅 wiggle），符合 iPad 行为

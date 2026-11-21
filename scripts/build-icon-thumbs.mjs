@@ -14,18 +14,26 @@ const OUT = join(DIR, '120');
 const TARGET = 120;
 
 await mkdir(OUT, { recursive: true });
-const files = (await readdir(DIR)).filter(f => /\.png$/i.test(f));
+// 2026-11-22：SVG 也纳入。此前只处理 PNG，导致 Calculator.svg(47KB) / Control.svg(48KB)
+// 这两张「SVG 壳 + 内嵌 1024px 位图」的图标永远走原图，桌面在 DPR≤2 的平板上
+// 白拉 ~70KB（gzip 后）。sharp 能直接栅格化 SVG（width=1024px → 缩到 120）。
+const files = (await readdir(DIR)).filter(f => /\.(png|svg)$/i.test(f));
 let pngBefore = 0, pngAfter = 0, webpAfter = 0;
 for (const f of files) {
   const src = join(DIR, f);
-  const base = f.replace(/\.png$/i, '');
+  const base = f.replace(/\.(png|svg)$/i, '');
   const before = (await stat(src)).size;
-  const pipeline = () => sharp(src).resize(TARGET, TARGET, { fit: 'inside', kernel: 'lanczos3' });
+  // SVG 没有内建 DPI，显式给个高 density 保证栅格化时细节够（内嵌位图本身是 1024px）
+  const pipeline = () => {
+    const img = /\.svg$/i.test(f) ? sharp(src, { density: 160 }) : sharp(src);
+    return img.resize(TARGET, TARGET, { fit: 'inside', kernel: 'lanczos3' });
+  };
 
-  await pipeline().png({ compressionLevel: 9, palette: false }).toFile(join(OUT, f));
+  // 输出统一叫 <base>.png / <base>.webp（PNG 回退版本仍供不支持 WebP 的内核）
+  await pipeline().png({ compressionLevel: 9, palette: false }).toFile(join(OUT, base + '.png'));
   await pipeline().webp({ quality: 82, effort: 5 }).toFile(join(OUT, base + '.webp'));
 
-  const pngSize = (await stat(join(OUT, f))).size;
+  const pngSize = (await stat(join(OUT, base + '.png'))).size;
   const webpSize = (await stat(join(OUT, base + '.webp'))).size;
   pngBefore += before; pngAfter += pngSize; webpAfter += webpSize;
   console.log(
