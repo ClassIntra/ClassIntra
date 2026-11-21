@@ -95,6 +95,22 @@ await evalJS(`localStorage.setItem('token', ${JSON.stringify(tok)}); localStorag
 // 正式计时：清空记录，重新加载
 reqs.clear();
 markStart = Date.now();
+
+// 可选弱网注入：CI_THROTTLE="150/1500" = RTT 150ms / 下行 1500kbps（校园 Wi-Fi 的近似）。
+// ⚠️ 必须在「拿 localStorage 权限」那一跳之后才开，否则首跳自己就被限速卡死。
+if (process.env.CI_THROTTLE) {
+  const parts = String(process.env.CI_THROTTLE).split('/');
+  const rttMs = Number(parts[0]) || 0;
+  const downKbps = Number(parts[1]) || 1500;
+  const downBps = Math.round(downKbps * 1024 / 8);
+  await send('Network.emulateNetworkConditions', {
+    offline: false,
+    latency: rttMs,
+    downloadThroughput: downBps,
+    uploadThroughput: Math.round(downBps / 4)
+  });
+  console.log('弱网注入：RTT ' + rttMs + 'ms / 下行 ' + downKbps + 'kbps');
+}
 // 启动屏时长（导航 → #app-loading 从 DOM 移除）：这是用户真正感知的「启动快慢」
 await send('Page.addScriptToEvaluateOnNewDocument', {
   source: `window.__bootMark={start:Date.now(),gone:0};(function(){var t=setInterval(function(){if(!document.getElementById('app-loading')){window.__bootMark.gone=Date.now()-window.__bootMark.start;clearInterval(t);}},30);})();`
