@@ -825,6 +825,9 @@ export default {
       }
     });
     self.loadUnreadAnnouncements();
+    // 公告实时变更：后端广播 announcements_changed 时刷新未读公告列表
+    self._announceRealtimeHandler = function() { self.loadUnreadAnnouncements(); };
+    window.addEventListener('classintra:announcements-changed', self._announceRealtimeHandler);
     // 空闲预取常用应用的懒加载 chunk：把「点开才下载+解析」的等待前移到桌面空闲期。
     // 延迟 1.2s 触发（等 enabledApps 落地再筛名单），模块内部再等 2.6s 空闲才开拉。
     self._prefetchTimer = setTimeout(function() {
@@ -866,6 +869,10 @@ export default {
     if (this._marketUnsubscribe) {
       this._marketUnsubscribe();
       this._marketUnsubscribe = null;
+    }
+    if (this._announceRealtimeHandler) {
+      window.removeEventListener('classintra:announcements-changed', this._announceRealtimeHandler);
+      this._announceRealtimeHandler = null;
     }
     if (this._updateUnsubscribe) {
       this._updateUnsubscribe();

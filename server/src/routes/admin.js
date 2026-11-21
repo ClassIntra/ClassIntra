@@ -883,6 +883,21 @@ router.get('/available-officers', function(req, res) {
 
 // ======== Announcements ========
 
+// 公告变更实时推送：在线设备立即刷新浮窗/公告页，不必等下次进桌面或手动刷新。
+// 只走本地 WS/长轮询（公告按班独立，无需跨机中继）。
+function pushAnnouncementsChanged(action, id) {
+  try {
+    require('../ws/chat-server').broadcast({
+      type: 'announcements_changed',
+      action: action,
+      id: id ? Number(id) : null,
+      at: new Date().toISOString()
+    });
+  } catch (e) {
+    console.error('[Admin] announcement live push failed:', e.message);
+  }
+}
+
 router.get('/announcements', function(req, res) {
   try {
     var announcements = db.prepare('SELECT * FROM announcements ORDER BY pinned DESC, created_at DESC LIMIT 100').all();
@@ -915,6 +930,7 @@ router.post('/announcements', auth.requirePermission('manage_announcements'), fu
       type: type,
       author_id: req.user.user_id || ''
     });
+    pushAnnouncementsChanged('created', result.lastInsertRowid);
     res.json({ code: 200, message: '公告发布成功', data: { id: result.lastInsertRowid } });
   } catch (e) {
     res.status(500).json({ code: 500, message: '发布公告失败' });
@@ -927,6 +943,7 @@ router.patch('/announcements/:id/pin', auth.requirePermission('manage_announceme
   try {
     db.prepare('UPDATE announcements SET pinned = ? WHERE id = ?').run(pinned, id);
     logAction(req.user.user_id, 'pin_announcement', String(id), pinned ? 'pin' : 'unpin');
+    pushAnnouncementsChanged('pinned', id);
     res.json({ code: 200, message: pinned ? '已置顶' : '已取消置顶' });
   } catch (e) {
     res.status(500).json({ code: 500, message: '操作失败' });
@@ -938,6 +955,7 @@ router.delete('/announcements/:id', auth.requirePermission('manage_announcements
   try {
     db.prepare('DELETE FROM announcements WHERE id = ?').run(id);
     logAction(req.user.user_id, 'delete_announcement', String(id), '');
+    pushAnnouncementsChanged('deleted', id);
     res.json({ code: 200, message: '公告已删除' });
   } catch (e) {
     res.status(500).json({ code: 500, message: '删除失败' });
@@ -961,6 +979,7 @@ router.put('/announcements/:id', auth.requirePermission('manage_announcements'),
       db.prepare('UPDATE announcements SET title = ?, content = ? WHERE id = ?').run(title.trim(), content.trim(), id);
     }
     logAction(req.user.user_id, 'edit_announcement', String(id), title.trim());
+    pushAnnouncementsChanged('updated', id);
     res.json({ code: 200, message: '公告已更新' });
   } catch (e) {
     res.status(500).json({ code: 500, message: '更新失败' });

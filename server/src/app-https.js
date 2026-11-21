@@ -139,13 +139,68 @@ app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: false, limit: '1mb' }));
 app.use(cookieParser());
 
+// Bot 媒体库单独挂载（在 /resources 之前，与 9001 同口径）：
+// bot 生图/生视频动辄数 MB，no-store 等于每次翻聊天记录都重新下载。
+app.use('/resources/botmedia', express.static(path.join(config.resourcesDir, 'cloud', 'botmedia'), {
+  maxAge: '0',
+  immutable: false,
+  setHeaders: function(res) {
+    res.setHeader('Cache-Control', 'public, max-age=0, stale-while-revalidate=86400, stale-if-error=86400');
+    res.removeHeader('Pragma');
+    res.removeHeader('Expires');
+  }
+}));
+
+// 旧消息媒体（聊天图片/视频）与 9001 同口径：
+//   1) 视频 magic-faststart：moov 在尾部的 MP4 拖动进度条不必整段重下；
+//   2) 图片 ?w= 缩略转 webp：4MB 原图当 240px 缩略图用，弱网要转好几秒。
+var videoFaststart = require('./services/video-faststart');
+var imageThumb = require('./services/image-thumb');
+app.use('/resources', function(req, res, next) {
+  var rel;
+  try { rel = decodeURIComponent(req.path).replace(/^\/+/, ''); } catch (e) { return next(); }
+  if (rel.indexOf('..') !== -1) return next();
+  var full = path.join(config.resourcesDir, rel);
+
+  var exists = true;
+  try { exists = fs.existsSync(full); } catch (e) { exists = false; }
+  if (!exists) return next();
+
+  if (videoFaststart.isVideo(req.path)) {
+    return videoFaststart.resolvePlayable(full).then(function(playPath) {
+      if (playPath && playPath !== full) {
+        var relCache = path.relative(config.resourcesDir, playPath).split(path.sep).join('/');
+        var qs = req.url.indexOf('?');
+        req.url = '/' + relCache + (qs > -1 ? req.url.slice(qs) : '');
+      }
+      next();
+    }).catch(function() { next(); });
+  }
+
+  var wantW = parseInt(req.query.w, 10);
+  if (wantW > 0 && imageThumb.isBitmap(rel) && !/^public[\\/]/.test(rel)) {
+    return imageThumb.serve(req, res, full, wantW).then(function(handled) {
+      if (!handled) next();
+    }).catch(function() { next(); });
+  }
+
+  next();
+});
+
 app.use('/resources', express.static(config.resourcesDir, {
   maxAge: '0',
   immutable: false,
   setHeaders: function(res, filePath) {
-    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-    res.setHeader('Pragma', 'no-cache');
-    res.setHeader('Expires', '0');
+    // 构建期静态资产（public/ 下图标/品牌 SVG/FA 字体）用 SWR：先用本地副本立即渲染，
+    // 后台校验；换图后下一次请求生效（不用长 max-age，校园运维经常换图）。
+    // 用户媒体（聊天图片/视频）可缓存 1 天：重复翻聊天记录不再重下。
+    if (/[\\/]public[\\/]/.test(filePath)) {
+      res.setHeader('Cache-Control', 'public, max-age=0, stale-while-revalidate=86400, stale-if-error=86400');
+    } else {
+      res.setHeader('Cache-Control', 'public, max-age=86400, stale-while-revalidate=86400, stale-if-error=86400');
+    }
+    res.removeHeader('Pragma');
+    res.removeHeader('Expires');
     res.removeHeader('Cross-Origin-Embedder-Policy');
     res.removeHeader('Cross-Origin-Resource-Policy');
     res.removeHeader('Cross-Origin-Opener-Policy');
@@ -185,10 +240,24 @@ app.use(express.static(path.join(__dirname, '../../client/dist'), {
   index: false,
   maxAge: '0',
   immutable: false,
-  setHeaders: function(res) {
-    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-    res.setHeader('Pragma', 'no-cache');
-    res.setHeader('Expires', '0');
+  // 与 9001 主实例同口径（app.js 同段）：Vite 哈希资产长缓存 + immutable，
+  // 弱网平板二次进入零 bundle 请求；index.html 永远 no-store。
+  setHeaders: function(res, filePath) {
+    if (/[/\\]assets[/\\]/.test(filePath)) {
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      res.removeHeader('Pragma');
+      res.removeHeader('Expires');
+      return;
+    }
+    if (path.basename(filePath) === 'index.html') {
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
+      return;
+    }
+    res.setHeader('Cache-Control', 'public, max-age=0, stale-while-revalidate=86400, stale-if-error=86400');
+    res.removeHeader('Pragma');
+    res.removeHeader('Expires');
   }
 }));
 
@@ -198,9 +267,10 @@ try {
       maxAge: '0',
       immutable: false,
       setHeaders: function(res) {
-        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-        res.setHeader('Pragma', 'no-cache');
-        res.setHeader('Expires', '0');
+        // SWR 与 9001 同口径：先用本地副本，后台校验，避免每次进桌面重下图标
+        res.setHeader('Cache-Control', 'public, max-age=0, stale-while-revalidate=86400, stale-if-error=86400');
+        res.removeHeader('Pragma');
+        res.removeHeader('Expires');
         res.setHeader('Access-Control-Allow-Origin', '*');
       }
     }));
@@ -221,9 +291,10 @@ try {
     maxAge: '0',
     immutable: false,
     setHeaders: function(res) {
-      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-      res.setHeader('Pragma', 'no-cache');
-      res.setHeader('Expires', '0');
+      // 桌宠 webm / style.css 动辄数百 KB：SWR 让进桌面零等待，后台校验更新
+      res.setHeader('Cache-Control', 'public, max-age=0, stale-while-revalidate=86400, stale-if-error=86400');
+      res.removeHeader('Pragma');
+      res.removeHeader('Expires');
       res.setHeader('Access-Control-Allow-Origin', '*');
     }
   }));
@@ -237,9 +308,10 @@ try {
     maxAge: '0',
     immutable: false,
     setHeaders: function(res) {
-      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-      res.setHeader('Pragma', 'no-cache');
-      res.setHeader('Expires', '0');
+      // 桌宠 webm / style.css 动辄数百 KB：SWR 让进桌面零等待，后台校验更新
+      res.setHeader('Cache-Control', 'public, max-age=0, stale-while-revalidate=86400, stale-if-error=86400');
+      res.removeHeader('Pragma');
+      res.removeHeader('Expires');
       res.setHeader('Access-Control-Allow-Origin', '*');
     }
   }));

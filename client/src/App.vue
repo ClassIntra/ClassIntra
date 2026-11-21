@@ -630,6 +630,14 @@ export default {
           self.unlockScreen();
         }
       }
+      if (data.type === 'announcements_changed') {
+        // 公告实时变更通知：刷新桌面未读公告列表
+        try {
+          window.dispatchEvent(new CustomEvent('classintra:announcements-changed', { detail: data }));
+        } catch (e) {
+          console.error('[App] announcements_changed dispatch failed:', e.message);
+        }
+      }
     };
     wsManager.on('_message', self._banWsHandler);
 
