@@ -14,13 +14,14 @@
     <!-- 静态层永远垫底：视频壁纸解码失败/慢速加载/文件缺失时不会出现纯黑板，
          视频一旦真正开始播放再由 .video-active 淡入覆盖（18i 上曾整屏黑 12s） -->
     <div class="desktop-static-wallpaper" :style="staticWallpaperStyle"></div>
+    <!-- preload=auto：进桌面就开始缓冲，不等 play() —— 这是「过一会才动」的第一段等待 -->
     <video
       v-if="videoWallpaperSrc && !videoWallpaperFailed"
       ref="videoA"
       class="desktop-video-wallpaper"
       :class="{ 'video-active': activeVideo === 'A' }"
       :src="videoWallpaperSrc"
-      preload="none"
+      preload="auto"
       autoplay
       muted
       playsinline
@@ -818,9 +819,9 @@ export default {
         self.entered = true;
         self.playVideoWallpaper();
       } else {
-        // 从应用返回：先让图标/Dock 的 img 请求走完（组件重建会重新请求），
-        // 再起 4K 视频壁纸。否则 77MB 的视频会把带宽吃光，桌面只剩空壁纸。
-        self.playVideoWallpaper(400);
+        // 从应用返回：立即播放。视频已转码到 1080p（几 MB 级），
+        // 不再需要防「77MB 抢带宽饿死图标」的延迟。
+        self.playVideoWallpaper();
       }
     });
     self.loadUnreadAnnouncements();
