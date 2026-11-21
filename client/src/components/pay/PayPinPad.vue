@@ -178,7 +178,7 @@ export default {
   width: 38px;
   height: 44px;
   margin: 0 4px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--card-bg);
   border: 1px solid var(--border-color);
   position: relative;
@@ -223,7 +223,7 @@ export default {
 .pin-pool {
   margin: 4px 16px 0;
   padding: 10px 12px 12px;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   background: var(--card-bg);
 }
 .pool-label {

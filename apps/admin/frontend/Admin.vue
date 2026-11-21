@@ -8525,7 +8525,7 @@ export default {
 .xy-rate {
   margin-left: 10px;
   padding: 2px 8px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: rgba(208, 138, 23, 0.12);
   color: #D08A17;
   font-size: var(--font-size-caption2);
@@ -8555,7 +8555,7 @@ export default {
 .xy-health {
   margin-bottom: 16px;
   padding: 12px 14px;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   background: var(--bg-secondary);
   border: 1px solid var(--border-color);
   font-size: var(--font-size-caption1);
@@ -8729,7 +8729,7 @@ export default {
 .xy-shop {
   margin-top: 12px;
   padding: 12px 14px;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   border: 1px solid rgba(120, 140, 170, 0.24);
   background: rgba(120, 140, 170, 0.05);
 }
@@ -8737,7 +8737,7 @@ export default {
 .xy-shop-head > i { color: #378ADD; }
 .xy-shop-badge {
   padding: 1px 8px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   font-size: 11px;
   background: rgba(120, 140, 170, 0.16);
 }
@@ -8768,7 +8768,7 @@ export default {
 .xy-goods-row { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
 .xy-goods-chip {
   padding: 3px 9px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   font-size: 11px;
   background: rgba(120, 140, 170, 0.12);
 }
@@ -8776,7 +8776,7 @@ export default {
 .xy-goods-form { display: flex; gap: 6px; margin-top: 10px; flex-wrap: wrap; }
 .xg-input {
   padding: 5px 9px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   border: 1px solid rgba(120, 140, 170, 0.35);
   background: transparent;
   color: inherit;
@@ -8786,7 +8786,7 @@ export default {
 .xg-name { width: 140px; }
 .xg-add {
   padding: 5px 14px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   border: 0;
   background: #378ADD;
   color: #fff;
@@ -8797,7 +8797,7 @@ export default {
 .xy-ledger-notice {
   margin: 8px 0 0;
   padding: 6px 10px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   line-height: 1.6;
   background: rgba(208, 138, 23, 0.12);
   color: #D08A17;
@@ -8807,7 +8807,7 @@ export default {
   align-items: flex-start;
   margin-bottom: 16px;
   padding: 11px 14px;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   font-size: var(--font-size-caption1);
   line-height: 1.6;
 }
@@ -8854,7 +8854,7 @@ export default {
   display: inline-block;
   margin-left: 6px;
   padding: 0 6px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: rgba(208, 138, 23, 0.16);
   color: #D08A17;
   font-size: 11px;
@@ -8881,7 +8881,7 @@ export default {
 .view-chip {
   padding: 3px 12px;
   margin-right: 6px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   border: 1px solid var(--border-color);
   background: transparent;
   color: var(--text-secondary);
@@ -8899,7 +8899,7 @@ export default {
   gap: 8px;
   margin-bottom: 14px;
   padding: 10px 14px;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   background: rgba(208, 138, 23, 0.12);
   border: 1px solid rgba(208, 138, 23, 0.35);
   color: #D08A17;
@@ -8942,7 +8942,7 @@ export default {
 .xy-pick-chip {
   padding: 2px 10px;
   margin: 0 6px 6px 0;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: rgba(255, 59, 48, 0.12);
   border: 1px solid rgba(255, 59, 48, 0.35);
   color: var(--text-primary);
@@ -8970,7 +8970,7 @@ export default {
 .xp-tag {
   margin-left: 8px;
   padding: 0 6px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: rgba(255, 159, 10, 0.16);
   color: #d08a17;
   font-size: 11px;
@@ -9017,7 +9017,7 @@ export default {
 .xy-row .table-btn { margin-left: 8px; }
 .xy-status {
   padding: 1px 7px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   font-size: 11px;
   line-height: 18px;
 }

@@ -2384,7 +2384,7 @@ export default {
 .ct-btn {
   flex: 0 0 auto;
   padding: 6px 14px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   border: 0.5px solid var(--color-border-secondary, rgba(0, 0, 0, 0.2));
   background: transparent;
   color: inherit;
@@ -2406,7 +2406,7 @@ export default {
   gap: 12px;
   padding: 12px 14px;
   margin-bottom: 8px;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   background: var(--color-background-secondary, rgba(0, 0, 0, 0.03));
 }
 .ct-main { flex: 1; min-width: 0; }
@@ -2432,7 +2432,7 @@ export default {
 .ct-summary {
   margin-bottom: 18px;
   padding: 14px;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   background: var(--color-background-secondary, rgba(0, 0, 0, 0.03));
 }
 .ct-summary-title { font-size: 15px; font-weight: 500; }
@@ -2500,7 +2500,7 @@ export default {
   flex: 1;
   min-width: 0;
   padding: 9px 11px;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   background: rgba(255, 255, 255, 0.05);
   border: 1px solid rgba(255, 236, 190, 0.07);
   display: flex;
@@ -2555,7 +2555,7 @@ export default {
   display: inline-block;
   margin-right: 4px;
   padding: 0 6px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   border: 1px solid currentColor;
   opacity: 0.82;
   font-style: normal;
@@ -2613,7 +2613,7 @@ export default {
   min-width: 16px;
   height: 16px;
   padding: 0 4px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: #E4574F;
   color: #fff;
   font-size: 10px;
@@ -2626,7 +2626,7 @@ export default {
   display: flex;
   margin: 14px 0 10px;
   padding: 3px;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   background: rgba(var(--primary-rgb, 0, 122, 255), 0.06);
 }
 .seg-btn {
@@ -2778,7 +2778,7 @@ export default {
 .kind-chip {
   margin-right: 6px;
   padding: 3px 12px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   border: 1px solid var(--separator-color);
   background: transparent;
   color: var(--text-secondary);
@@ -2911,7 +2911,7 @@ export default {
 .pkt-codes {
   margin-bottom: 14px;
   padding: 10px 12px;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   background: rgba(228, 87, 79, 0.06);
   border: 1px solid rgba(228, 87, 79, 0.18);
 }
@@ -2968,7 +2968,7 @@ export default {
   margin-left: 6px;
   padding: 0 6px;
   height: 16px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: #E4574F;
   color: #fff;
   font-size: 10px;
@@ -3080,7 +3080,7 @@ export default {
 .pk-detail-name em {
   margin-left: 6px;
   padding: 1px 5px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   font-size: 11px;
   font-style: normal;
 }
@@ -3170,7 +3170,7 @@ export default {
 .sources {
   margin-top: 18px;
   padding: 14px 16px;
-  border-radius: 16px;
+  border-radius: var(--radius-lg);
   background: var(--card-bg);
   border: 1px solid var(--border-color);
 }
@@ -3200,7 +3200,7 @@ export default {
   align-items: center;
   justify-content: center;
   margin-right: 8px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: rgba(208, 138, 23, 0.12);
   color: #D08A17;
   font-size: 10px;
@@ -3248,7 +3248,7 @@ export default {
 .modal-x {
   width: 30px;
   height: 30px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   color: var(--text-secondary);
 }
 .modal-x:hover { background: var(--bg-color); }
@@ -3484,7 +3484,7 @@ export default {
   display: flex;
   flex-direction: column;
   padding: 10px 12px;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   line-height: 1.5;
 }
 .rc-split-item + .rc-split-item { margin-left: 10px; }
@@ -3567,7 +3567,7 @@ export default {
 .pay-primary {
   width: 100%;
   height: 46px;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   background: #07C160;
   color: #fff;
   font-size: 16px;
@@ -3755,7 +3755,7 @@ export default {
 .rp-chip {
   margin: 0 6px 6px 0;
   padding: 4px 12px;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   background: rgba(127, 127, 127, 0.14);
   color: var(--text-secondary);
   font-size: 12px;
@@ -3768,7 +3768,7 @@ export default {
   justify-content: center;
   margin: 4px 0 20px;
   padding: 12px 14px;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   background: rgba(228, 87, 79, 0.08);
   border: 1px solid rgba(228, 87, 79, 0.2);
 }
@@ -3813,7 +3813,7 @@ export default {
   align-items: center;
   margin: 8px 0 4px;
   padding: 14px;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   background: linear-gradient(135deg, rgba(228, 87, 79, 0.16), rgba(217, 59, 50, 0.12));
   border: 1px solid rgba(228, 87, 79, 0.24);
 }
@@ -3859,7 +3859,7 @@ export default {
   flex: 1;
   padding: 12px 8px;
   margin: 0 5px;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   background: var(--card-bg);
   border: 1px solid var(--border-color);
   text-align: center;
@@ -3913,7 +3913,7 @@ export default {
   max-height: 208px;
   overflow-y: auto;
   border: 1px solid var(--border-color);
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   margin: 8px 0 4px;
 }
 .people-item {
@@ -3963,7 +3963,7 @@ export default {
 }
 .pkt-pick {
   border: 1px solid var(--border-color);
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   padding: 10px 12px;
   margin-bottom: 10px;
 }
@@ -4108,7 +4108,7 @@ export default {
 .or-act {
   margin-top: 4px;
   padding: 3px 9px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   font-size: 11px;
   color: var(--primary-color, #0A84FF);
   border: 1px solid currentColor;
@@ -4119,7 +4119,7 @@ export default {
 .inv-head { display: flex; gap: 12px; align-items: center; margin-bottom: 14px; }
 .inv-ico {
   flex: 0 0 38px; height: 38px; display: flex; align-items: center; justify-content: center;
-  border-radius: 12px; font-size: 17px;
+  border-radius: var(--radius-md); font-size: 17px;
   color: var(--primary-color, #0A84FF);
   background: rgba(10, 132, 255, 0.10);
 }
@@ -4170,7 +4170,7 @@ export default {
 /* ============ 集市指路牌（小铺已搬去社区） ============ */
 .shop-moved {
   margin: 12px 0; padding: 34px 20px 28px; text-align: center;
-  border-radius: 16px;
+  border-radius: var(--radius-lg);
   background: linear-gradient(135deg, rgba(196, 76, 48, 0.9), rgba(214, 138, 48, 0.85), rgba(168, 62, 42, 0.9));
   color: #fff8ea;
 }
@@ -4196,7 +4196,7 @@ export default {
 .sc-seller {
   margin-left: 6px;
   padding: 1px 6px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   font-style: normal;
   font-size: 10px;
   background: rgba(90, 200, 250, 0.16);
@@ -4216,7 +4216,7 @@ export default {
   align-items: center;
   padding: 3px 10px;
   margin: 0 8px 8px 0;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   border: 1px solid var(--border-color);
   font-size: 11px;
 }

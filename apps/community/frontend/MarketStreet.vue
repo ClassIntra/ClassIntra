@@ -556,7 +556,7 @@ export default {
 .ms-gate {
   position: relative;
   margin: 0 0 20px;
-  border-radius: 16px;
+  border-radius: var(--radius-lg);
   overflow: hidden;
   background: linear-gradient(135deg, #9C2A1D 0%, #BE3A2B 50%, #A9531F 100%);
   box-shadow: 0 10px 26px rgba(120, 40, 20, 0.22);
@@ -711,7 +711,7 @@ export default {
   flex: 0 0 auto;
   min-width: 22px;
   padding: 2px 7px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   font-size: 11px;
   text-align: center;
   color: #8A4B12;
@@ -733,7 +733,7 @@ export default {
   padding: 0;
   padding-top: 9px;
   border: 1px solid var(--border-color);
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   background: var(--card-bg);
   color: var(--text-primary);
   font-family: inherit;
@@ -871,7 +871,7 @@ export default {
   align-items: center;
   width: 100%;
   padding: 26px 18px 20px;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   border: 2px dashed rgba(214, 138, 48, 0.45);
   background: rgba(214, 138, 48, 0.05);
   color: var(--text-primary);
@@ -913,7 +913,7 @@ export default {
 /* ── 摆摊台 ─────────────────────────────────────────── */
 .ms-stand {
   padding: 14px;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   border: 1px solid var(--border-color);
   background: var(--card-bg);
 }
@@ -985,7 +985,7 @@ export default {
 .ms-paper {
   margin-top: 12px;
   padding: 0 14px;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   border: 1px solid var(--border-color);
   background: var(--card-bg);
 }
@@ -1001,7 +1001,7 @@ export default {
 .ms-paper-head em {
   margin-left: 6px;
   padding: 0 6px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   font-style: normal;
   font-size: 10.5px;
   font-weight: 400;
@@ -1032,7 +1032,7 @@ export default {
 .ms-chip {
   flex: 0 0 auto;
   padding: 1px 8px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   font-size: 10.5px;
   background: rgba(128, 128, 128, 0.14);
   opacity: 0.85;
@@ -1049,7 +1049,7 @@ export default {
   flex: 0 0 auto;
   margin-left: 8px;
   padding: 3px 10px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   border: 1px solid rgba(214, 138, 48, 0.6);
   background: transparent;
   color: #B4651F;
@@ -1105,7 +1105,7 @@ export default {
   max-height: 84vh;
   overflow-y: auto;
   padding: 18px;
-  border-radius: 16px;
+  border-radius: var(--radius-lg);
   background: var(--card-bg);
   color: var(--text-primary);
   border: 1px solid rgba(214, 138, 48, 0.5);
@@ -1175,7 +1175,7 @@ export default {
   z-index: 3100;
   max-width: 76vw;
   padding: 10px 18px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: rgba(38, 24, 14, 0.94);
   color: #FFF6E4;
   font-size: 12px;
@@ -1241,7 +1241,7 @@ export default {
 }
 .ms-note-input {
   width: 100%; margin: 8px 0 4px; padding: 7px 9px;
-  border-radius: 8px; border: 1px solid rgba(140, 80, 30, 0.22);
+  border-radius: var(--radius-sm); border: 1px solid rgba(140, 80, 30, 0.22);
   background: rgba(255, 252, 244, 0.95); color: #4a2c12;
   font-size: 11.5px; font-family: inherit;
   box-sizing: border-box;
