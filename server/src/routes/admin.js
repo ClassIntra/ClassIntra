@@ -266,6 +266,8 @@ router.patch('/users/:id/status', auth.requirePermission('manage_users'), functi
     stmt = db.prepare('UPDATE users SET status = ?, ban_expires_at = NULL, ban_reason = NULL, updated_at = datetime(\'now\') WHERE id = ?');
     stmt.run(newStatus, userId);
   }
+  // 鉴权缓存立即失效：否则该用户最多 5s 内仍能以旧状态访问（封禁不生效的错觉）
+  auth.invalidateUserAuthCache(targetUser.user_id);
 
   var result = stmt;
   if (!result) {
@@ -370,6 +372,7 @@ router.post('/users/batch-status', auth.requirePermission('manage_users'), funct
     } else {
       updateStmt.run(newStatus, t.id);
     }
+    auth.invalidateUserAuthCache(t.user_id);
     affected++;
 
     // 实时通知 + 指令信箱（离线设备上线后自动补执行）
@@ -473,6 +476,7 @@ router.post('/users/bulk-status', auth.requirePermission('manage_users'), functi
     } else {
       updateStmt.run(newStatus, row.id);
     }
+    auth.invalidateUserAuthCache(row.user_id);
     affected++;
     okIds.push(row.user_id);
 
@@ -590,6 +594,7 @@ router.patch('/users/:id', function(req, res) {
 
   var targetUser = db.prepare('SELECT user_id FROM users WHERE id = ?').get(userId);
   if (targetUser) {
+    auth.invalidateUserAuthCache(targetUser.user_id);
     try {
       var relayBus = require('../utils/relay-bus');
       var updatedUser = db.prepare('SELECT * FROM users WHERE user_id = ?').get(targetUser.user_id);
@@ -778,6 +783,7 @@ router.post('/officers', function(req, res) {
     }
     db.prepare('UPDATE users SET role = ?, officer_permissions = ?, officer_title = ? WHERE user_id = ?')
       .run('officer', JSON.stringify(filteredPerms), title, userId);
+    auth.invalidateUserAuthCache(userId);
     logAction(req.user.user_id, 'set_officer', userId, 'Title: ' + title + ', Permissions: ' + filteredPerms.join(','));
     try {
       var cs = require('../ws/chat-server');
@@ -801,6 +807,7 @@ router.delete('/officers/:userId', function(req, res) {
   try {
     db.prepare('UPDATE users SET role = ?, officer_permissions = ?, officer_title = ? WHERE user_id = ?')
       .run('user', '[]', '', userId);
+    auth.invalidateUserAuthCache(userId);
     logAction(req.user.user_id, 'remove_officer', userId, '');
     try {
       var cs2 = require('../ws/chat-server');
@@ -834,6 +841,7 @@ router.patch('/officers/:userId/permissions', function(req, res) {
       db.prepare('UPDATE users SET officer_permissions = ? WHERE user_id = ?')
         .run(JSON.stringify(filteredPerms), userId);
     }
+    auth.invalidateUserAuthCache(userId);
     logAction(req.user.user_id, 'update_officer_perms', userId, 'Title: ' + (title || '') + ', Permissions: ' + filteredPerms.join(','));
     try {
       var cs3 = require('../ws/chat-server');
@@ -2465,6 +2473,7 @@ try {
         db.prepare('UPDATE users SET status = ?, ban_reason = ?, ban_expires_at = ? WHERE user_id = ?').run(
           newStatus, params.reason || '', params.ban_expires_at || null, targetUserId
         );
+        auth.invalidateUserAuthCache(targetUserId);
         var relayBusLocal = require('../utils/relay-bus');
         relayBusLocal.emit('admin_user_status_changed', {
           user_id: targetUserId,
@@ -2482,6 +2491,7 @@ try {
       if (fields.length > 0) {
         values.push(targetUserId);
         db.prepare('UPDATE users SET ' + fields.join(', ') + ' WHERE user_id = ?').run(values);
+        auth.invalidateUserAuthCache(targetUserId);
         var relayBusEdit = require('../utils/relay-bus');
         var editUpdatedUser = db.prepare('SELECT * FROM users WHERE user_id = ?').get(targetUserId);
         relayBusEdit.emitLocal('user_profile_updated', {
@@ -2506,6 +2516,7 @@ try {
         db.prepare('DELETE FROM community_likes WHERE user_id = ?').run(targetUserId);
         db.prepare('DELETE FROM community_bookmarks WHERE user_id = ?').run(targetUserId);
         db.prepare('DELETE FROM users WHERE user_id = ?').run(targetUserId);
+        auth.invalidateUserAuthCache(targetUserId);
         try {
           var relaySync = require('../utils/relay-sync');
           relaySync.recordTombstone('users', targetUserId);

@@ -724,18 +724,29 @@ export default {
       }
     });
 
-    // 心跳检测：2秒间隔，3秒超时，连续5次失败才触发锁屏（容忍PM2重启）
+    // 心跳检测：基础节拍 2s，实际发送频率自适应（100 台设备同网时最大的常量负载就是它）：
+    //   · WS 已鉴权 → 每 3 拍（6s）一次：实时消息/封禁走 WS，HTTP 心跳只做兜底；
+    //   · WS 断开   → 每拍（2s）一次：尽快发现服务器不可达并触发离线锁屏；
+    //   · 页面隐藏  → 不发请求（平板息屏/切后台不空转），回前台后下一拍立即补。
+    // 超时 3s、连续 5 次失败才锁屏的规则不变（WS 正常时最坏 30s 发现断网，期间 WS 也会暴露）。
     self._heartbeatPending = false;
     self._heartbeatFailCount = 0;
+    self._heartbeatTick = 0;
     self._heartbeatTimer = setInterval(function() {
       // 未登录时不发送心跳，避免401把注册页用户踢回登录页
       if (!self.$store.state.auth.token) return;
+      if (document.hidden) return;
+      self._heartbeatTick = (self._heartbeatTick + 1) % 3;
+      var wsReady = false;
+      try { wsReady = !!(wsManager && wsManager.isReady && wsManager.isReady()); } catch (e) {}
+      if (wsReady && self._heartbeatTick !== 0) return;
       if (self._heartbeatPending) return;
       self._heartbeatPending = true;
       api.get('/auth/check-status', { timeout: 3000 }).then(function(res) {
         self._heartbeatPending = false;
         self._heartbeatFailCount = 0;
-        if (!self.$store.state.network.online) {
+        // 成功响应拦截器可能已先设 online=true，仍须释放此前的断网遮罩。
+        if (!self.$store.state.network.online || self._offlineLocked) {
           self.$store.commit('network/SET_ONLINE', true);
           self.restoreFromOffline();
         }
@@ -845,8 +856,10 @@ export default {
     });
     commandInbox.start();
     // 从后台切回前台时立刻补拉一次（移动端切后台会挂起定时器）
+    // _heartbeatTick=2 让下一拍（≤2s）命中「WS 已连也发送」的窗口，无需等 6s。
     self._onVisibilityChange = function() {
       if (document.visibilityState === 'visible') {
+        self._heartbeatTick = 2;
         commandInbox.syncNow();
       }
     };

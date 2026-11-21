@@ -211,7 +211,8 @@ var commandInbox = {
     bindWs();
     sync();
     if (syncTimer) clearInterval(syncTimer);
-    syncTimer = setInterval(sync, SYNC_INTERVAL_MS);
+    // 抖动：避免全班设备的兜底补拉在同一秒对齐（服务端已按用户限流，这里只是削峰）
+    syncTimer = setInterval(sync, SYNC_INTERVAL_MS + Math.floor(Math.random() * 5000));
   },
 
   stop: function() {

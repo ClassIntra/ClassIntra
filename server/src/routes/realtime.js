@@ -21,9 +21,15 @@ router.get('/poll', function(req, res) {
   }
   var since = parseInt(req.query.since, 10) || 0;
   var started = Date.now();
+  // 设备断线/切网时立刻停止轮询循环（否则一次请求会在服务端空转 25s，
+  // 100 台设备抖动时就会积压出成百上千个无主定时器）
+  var aborted = false;
+  req.on('close', function() { aborted = true; });
   function waitForEvents() {
+    if (aborted) return;
     var events = realtimeBus.consume(userId, since);
     if (events.length > 0 || Date.now() - started >= 25000) {
+      if (aborted) return;
       return res.json({ code: 200, message: 'ok', data: { events: events, server_time: Date.now() } });
     }
     setTimeout(waitForEvents, 1000);

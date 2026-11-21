@@ -879,9 +879,14 @@ router.get('/poll', function(req, res) {
     var sinceSeq = parseInt(req.query.since_seq) || 0;
     var startTime = Date.now();
     var LONG_POLL_TIMEOUT_MS = 25000;
+    // 客户端断开后立即停止等待循环（否则每台掉线设备都会在服务端空转 25s）
+    var aborted = false;
+    req.on('close', function() { aborted = true; });
     function tryFetch() {
+      if (aborted) return;
       var events = cs.consumePollEvents(userId, since, sinceSeq);
       if (events.length > 0 || Date.now() - startTime >= LONG_POLL_TIMEOUT_MS) {
+        if (aborted) return;
         // last_seq 取本次返回事件的最大 seq；无事件时回传 sinceSeq 原值，
         // 客户端据此推进游标，不会跳过「入队早于响应」的事件。
         var lastSeq = sinceSeq;

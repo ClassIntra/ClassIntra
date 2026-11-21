@@ -310,8 +310,9 @@ router.post('/refresh-token', function(req, res) {
 router.get('/check-status', auth.requireAuth, function(req, res) {
   try {
     // 1. Token already verified by requireAuth middleware, req.user is set
-    // 2. Check user not disabled in database
-    var user = db.prepare('SELECT * FROM users WHERE user_id = ?').get(req.user.user_id);
+    // 2. 用户行直接复用 requireAuth 的查询结果（req.dbUser），不再重复 SELECT。
+    //    这是 100 台设备每 2~6 秒一次的最高频端点，双查询在这里是纯浪费。
+    var user = req.dbUser || db.prepare('SELECT * FROM users WHERE user_id = ?').get(req.user.user_id);
     if (!user) {
       return res.json({ code: 401, message: '用户不存在', data: null });
     }
@@ -373,6 +374,7 @@ router.get('/ban-info', authMiddleware, function(req, res) {
     var expiresAt = new Date(user.ban_expires_at + 'Z');
     if (expiresAt <= new Date()) {
       db.prepare('UPDATE users SET status = \'active\', ban_expires_at = NULL, ban_reason = NULL WHERE user_id = ?').run(userId);
+      auth.invalidateUserAuthCache(userId);
       return res.json({ code: 200, message: 'ok', data: { banned: false } });
     }
   }

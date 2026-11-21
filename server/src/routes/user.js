@@ -90,6 +90,7 @@ router.patch('/profile', function(req, res) {
     profileStmt.run.apply(profileStmt, params);
 
     db.prepare('UPDATE users SET updated_at = datetime(\'now\') WHERE user_id = ?').run(req.user.user_id);
+    auth.invalidateUserAuthCache(req.user.user_id);
 
     try {
       var relayBus = require('../utils/relay-bus');

@@ -75,7 +75,17 @@ morgan.token('safe-url', function(req) {
   var u = (req && (req.originalUrl || req.url)) || '';
   return String(u).replace(/([?&](?:token|access_token|refresh_token|secret|key|password|pwd)=)[^&]*/gi, '$1[REDACTED]');
 });
-app.use(morgan(':method :safe-url :status :response-time ms - :res[content-length] rid=:rid'));
+// 高频轮询日志降噪：100 台设备时 check-status（心跳）、device-commands（指令兜底）、
+// chat/realtime poll、pet state、拾光 10Hz 同步会刷掉访问日志的 90% +，每秒上千行写盘。
+// 这些请求的成功路径本身有独立指标（[Slow] 告警、sync-prof），不需要逐条留痕；
+// 失败（>=400）仍照常记录。要临时恢复逐条记录：CI_LOG_POLL=1。
+var QUIET_LOG_RE = /^\/api\/(?:auth\/check-status|device-commands\/pending|chat\/poll|realtime\/poll|pet\/state|shiguang\/v5\/sync)(?:\/|$)/;
+var LOG_QUIET_POLL = process.env.CI_LOG_POLL !== '1';
+app.use(morgan(':method :safe-url :status :response-time ms - :res[content-length] rid=:rid', {
+  skip: function(req, res) {
+    return LOG_QUIET_POLL && res.statusCode < 400 && QUIET_LOG_RE.test(req.path);
+  }
+}));
 // 关停期拒新：gracefulShutdown 触发后新 API 请求返回 503（客户端重试语义），
 // 静态资源照常放行，让已打开的页面不至于白屏
 app.use(function(req, res, next) {
@@ -519,6 +529,22 @@ app.get('/setup', function(req, res) {
   res.sendFile(path.join(__dirname, '../public/setup.html'));
 });
 
+// 首页 / 版本号按 mtime 缓存：100 台设备同时开机时，同一份 index.html 不必同步读盘 100 次
+// （Vite 发版会更新 mtime，缓存自然失效，无需重启）
+var _staticTextCache = {};
+function readTextCached(filePath) {
+  try {
+    var st = fs.statSync(filePath);
+    var hit = _staticTextCache[filePath];
+    if (hit && hit.mtimeMs === st.mtimeMs) return hit.text;
+    var text = fs.readFileSync(filePath, 'utf8');
+    _staticTextCache[filePath] = { mtimeMs: st.mtimeMs, text: text };
+    return text;
+  } catch (e) {
+    return null;
+  }
+}
+
 app.get('*', function(req, res) {
   // 带扩展名的路径一定是资源请求（媒体/脚本/样式）：静态层没命中就是真不存在。
   // 绝不能回退成 index.html —— 对端 CI 的 fetchPeerMedia 会把回退页当媒体存进
@@ -532,7 +558,8 @@ app.get('*', function(req, res) {
 
   var versionInfo = {};
   try {
-    versionInfo = JSON.parse(fs.readFileSync(path.join(__dirname, '../version.json'), 'utf8'));
+    var versionText = readTextCached(path.join(__dirname, '../version.json'));
+    if (versionText) versionInfo = JSON.parse(versionText);
   } catch (e) {}
   var currentHash = versionInfo.buildHash || '';
   var clientHash = req.cookies && req.cookies._cv ? req.cookies._cv : '';
@@ -544,16 +571,20 @@ app.get('*', function(req, res) {
   }
 
   var indexPath = path.join(__dirname, '../../client/dist/index.html');
-  try {
-    var html = fs.readFileSync(indexPath, 'utf8');
-    var wsPort = process.env.WS_PORT || '10001';
-    var injectScript = '<script>window.__WS_PORT__="' + wsPort + '";</script>';
-    html = html.replace('<head>', '<head>' + injectScript);
-    res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    res.end(html);
-  } catch (e) {
-    res.sendFile(indexPath);
+  var html = readTextCached(indexPath);
+  if (html) {
+    try {
+      var wsPort = process.env.WS_PORT || '10001';
+      var injectScript = '<script>window.__WS_PORT__="' + wsPort + '";</script>';
+      html = html.replace('<head>', '<head>' + injectScript);
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.end(html);
+      return;
+    } catch (e) {
+      // 注入失败走 sendFile 兜底
+    }
   }
+  res.sendFile(indexPath);
 });
 
 app.use(function(err, req, res, next) {
@@ -599,6 +630,18 @@ var server = app.listen(PORT, function() {
       else console.warn('[QWeather] JWT warm-up failed');
     });
   } catch (e) {}
+});
+
+// ===== 连接层调优（100 台设备同一校园网）=====
+// Node 默认 keepAliveTimeout=5s：设备心跳 6s 一次会每次重开 TCP，Wi-Fi 上握手 +
+// 慢启动成本全部重复支付。抬到 65s 让同一台设备的轮询/静态资源复用一条连接。
+server.keepAliveTimeout = 65000;
+server.headersTimeout = 66000;   // 必须大于 keepAliveTimeout，否则请求头会被提前掐断
+server.requestTimeout = 30000;   // 悬挂请求 30s 释放（Node 默认 300s，会长期占住 socket）
+server.on('connection', function(socket) {
+  socket.setNoDelay(true);
+  // TCP keepalive：校园 Wi-Fi / NAT 会静默丢弃空闲连接，由内核探测并回收死连接
+  socket.setKeepAlive(true, 30000);
 });
 
 server.on('error', function(err) {
