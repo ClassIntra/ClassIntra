@@ -75,6 +75,8 @@ function overlayUrl(app) {
   var entry = app && app.overlayEntry;
   if (!entry) return '';
   // 预览应用走服务端 /market-static-dev/ 前缀（_staticBase 由描述符透传）
+  // ⚠️ 版本参数由调用方（mountOne 的 script.src / link.href）统一追加，
+  //    这里再拼一次会得到 overlay.js?v=x?v=x —— 别加。
   return (app._staticBase || '/market-static/' + app.name + '/') + String(entry).replace(/^\.\//, '');
 }
 
