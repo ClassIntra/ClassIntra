@@ -2139,7 +2139,7 @@ export default {
   flex-shrink: 0;
   height: 24px;
   padding: 0 9px;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   border: 1px solid var(--border-color);
   font-size: 12px;
   line-height: 1;
@@ -2329,7 +2329,7 @@ export default {
   gap: 10px;
   max-width: calc(100% - 32px);
   padding: 10px 14px;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   background: var(--card-bg);
   border: 1px solid var(--border-color);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);

@@ -192,7 +192,7 @@ export default {
   font-weight: 500;
   padding: 8px 18px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: var(--ci-accent, #007aff);
   color: #fff;
   cursor: pointer;

@@ -1159,7 +1159,7 @@ export default {
   display: inline-block;
   width: 14px;
   height: 14px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   object-fit: cover;
   vertical-align: -2px;
   margin-right: 4px;
@@ -1169,7 +1169,7 @@ export default {
   display: inline-block;
   margin-left: 6px;
   padding: 1px 6px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   font-size: 10px;
   font-weight: 600;
   line-height: 1.5;
@@ -1565,7 +1565,7 @@ export default {
   right: 8px;
   bottom: 8px;
   padding: 1px 6px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: rgba(0, 0, 0, 0.55);
   color: #fff;
   font-size: 11px;
@@ -1785,7 +1785,7 @@ export default {
   width: 218px;
   min-width: 208px;
   padding: 10px 12px 9px;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   overflow: hidden;
   cursor: pointer;
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
@@ -1923,7 +1923,7 @@ export default {
 .bot-code-block {
   display: block; margin: 6px 0; padding: 9px 11px; max-width: 100%;
   overflow-x: auto; white-space: pre-wrap; word-break: break-word;
-  border-radius: 8px; background: rgba(127,127,127,.12); font-size: 12px;
+  border-radius: var(--radius-sm); background: rgba(127,127,127,.12); font-size: 12px;
 }
 .bot-list-item { display: inline-block; }
 </style>
