@@ -2316,6 +2316,15 @@ export default {
   overscroll-behavior-y: contain;
   -webkit-overflow-scrolling: touch;
   padding: 8px 32px 0;
+  /* 纵向滚动只服务短屏兜底（保留用户行数与图标尺寸），滚动条一律隐藏：
+     否则 960×564 这类边界分辨率下内容比可视区高几十像素，
+     右侧会露出灰色滑条，破坏整屏壁纸（与 Dock、页点同款处理）。 */
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.desktop-page::-webkit-scrollbar {
+  display: none;
 }
 
 /* 编辑态：小组件占位溢出提示（浮在页面顶部，不挡拖拽落点判定） */

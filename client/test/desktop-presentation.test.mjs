@@ -239,6 +239,8 @@ test('桌面传递用户壁纸、标签、尺寸和 Dock 内容，网格可滚�
     assert.match(grid.data.style.gridTemplateRows, /repeat\(4, minmax\(/);
     assert.match(grid.data.style.minHeight, /--app-icon-size/);
     assert.equal(rule('Desktop', '.desktop-page')['overflow-y'], 'auto');
+    assert.equal(rule('Desktop', '.desktop-page')['scrollbar-width'], 'none');
+    assert.equal(rule('Desktop', '.desktop-page::-webkit-scrollbar')['display'], 'none');
     assert.equal(JSON.stringify(store.state), before);
     assert.equal(store.calls.length, 0);
     assert.ok(Number.parseInt(rule('AppIcon', '.app-icon-label')['line-height']) >= 18);
