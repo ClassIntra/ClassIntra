@@ -869,12 +869,13 @@ export default {
     self._announceRealtimeHandler = function() { self.loadUnreadAnnouncements(); };
     window.addEventListener('classintra:announcements-changed', self._announceRealtimeHandler);
     // 空闲预取常用应用的懒加载 chunk：把「点开才下载+解析」的等待前移到桌面空闲期。
-    // 延迟 1.2s 触发（等 enabledApps 落地再筛名单），模块内部再等 2.6s 空闲才开拉。
+    // 延迟 600ms 触发（等 enabledApps 落地再筛名单），模块内部再等 0.5s 空闲就开拉，
+    // 启动屏淡出期间首块已开始，用户看清桌面后点应用基本只剩挂载开销。
     self._prefetchTimer = setTimeout(function() {
       self._prefetchTimer = null;
       if (self._isDestroyed) return;
       prefetchRoutes(self.$router, self._buildPrefetchPaths());
-    }, 1200);
+    }, 600);
     mergeMarketApps(self.eduFilterApps(marketRegistry.getInstalledApps()));
     self.dockApps = APP_REGISTRY.slice();
     self._marketUnsubscribe = marketRegistry.onChange(function(apps) {
