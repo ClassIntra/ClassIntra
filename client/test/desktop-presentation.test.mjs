@@ -248,6 +248,19 @@ test('桌面传递用户壁纸、标签、尺寸和 Dock 内容，网格可滚�
   } finally { vm.$destroy(); }
 });
 
+test('短屏可视行数不足时网格收窄到可视行数，溢出图标由分页承接', function() {
+  var store = storeFor(false);
+  var vm = harness('Desktop', {}, {}, store);
+  try {
+    vm.viewRows = 3;
+    assert.equal(vm.renderRows, 3);
+    var grid = find(vm._render(), 'desktop-grid');
+    assert.match(grid.data.style.gridTemplateRows, /repeat\(3, minmax\(/);
+    assert.match(vm.widgetStyle({ w: 2, h: 2, col: 5, row: 4 }).gridRow, /^2 \/ span 2$/);
+    assert.match(vm.widgetStyle({ w: 2, h: 2, col: 5, row: 4 }).gridColumn, /^5 \/ span 2$/);
+  } finally { vm.$destroy(); }
+});
+
 test('Dock 保留 Clear、内部滚动、原生启动与所有拖拽标识，失败图标有原图和字标兜底', function() {
   var vm = harness('Desktop');
   try {

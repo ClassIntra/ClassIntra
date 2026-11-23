@@ -1027,6 +1027,75 @@ function placeAppAnywhere(layout, item, preferPageIndex) {
   return false;  // 已达最大页数且无空槽
 }
 
+// ===== 溢出去向：按屏幕可视行数顺延到下一页 =====
+// 槽位占格数：普通应用 1 格；大文件夹按跨度占格（覆盖格在 slots 里是 null，不重复计）
+function slotCellCost(slot, folders) {
+  if (slot && slot.type === 'folder') {
+    var f = folders && folders[slot.id];
+    var span = folderSpanWH(f && f.size);
+    return span.w * span.h;
+  }
+  return 1;
+}
+
+// 在单页的可视容量内找落点：只允许落在 index < capacityRows*6 的区域，
+// 且整页「小组件 + 图标 + 大文件夹跨度」占格不得超过容量。
+function placeWithinCapacity(page, item, folders, capacityRows, widgets) {
+  if (!page || !item || !Array.isArray(page.slots)) return false;
+  var capacity = GRID_COLS * capacityRows;
+  var covered = pageFolderCoverage(page, folders, capacityRows).covered;
+  var used = 0;
+  for (var wi = 0; wi < (widgets || []).length; wi++) {
+    used += Math.max(1, (widgets[wi].w || 2) * (widgets[wi].h || 2));
+  }
+  for (var si = 0; si < capacity && si < page.slots.length; si++) {
+    if (page.slots[si] && !covered[si]) used += slotCellCost(page.slots[si], folders);
+  }
+  var span = item.type === 'folder'
+    ? folderSpanWH(folders && folders[item.id] && folders[item.id].size)
+    : { w: 1, h: 1 };
+  var cost = span.w * span.h;
+  if (used + cost > capacity) return false;
+  for (var i = 0; i < capacity && i < page.slots.length; i++) {
+    if (page.slots[i] !== null || covered[i]) continue;
+    var r0 = Math.floor(i / GRID_COLS);
+    var c0 = i % GRID_COLS;
+    if (c0 + span.w > GRID_COLS || r0 + span.h > capacityRows) continue;
+    // 大文件夹覆盖格必须为空，避免 tile 压住其他图标
+    var fits = true;
+    for (var dr = 0; dr < span.h && fits; dr++) {
+      for (var dc = 0; dc < span.w && fits; dc++) {
+        if (dr === 0 && dc === 0) continue;
+        var cell = i + dr * GRID_COLS + dc;
+        if (cell >= capacity || page.slots[cell] !== null || covered[cell]) fits = false;
+      }
+    }
+    if (!fits) continue;
+    page.slots[i] = item;
+    return true;
+  }
+  return false;
+}
+
+// 溢出项顺延：优先进入后续页的可视空位；都放不下且未到页数上限时新建一页
+function placeOverflowOnLaterPages(layout, item, startPage, capacityRows) {
+  var pages = layout.pages;
+  for (var pi = Math.max(0, startPage); pi < pages.length; pi++) {
+    var page = pages[pi];
+    if (!page) continue;
+    var widgets = (layout.widgets && layout.widgets[page.id]) || [];
+    if (placeWithinCapacity(page, item, layout.folders, capacityRows, widgets)) return true;
+  }
+  if (pages.length >= MAX_PAGES) return false;
+  var newPage = {
+    id: 'page-' + Date.now() + '-' + pages.length,
+    slots: new Array(gridSlotCount(layout)).fill(null)
+  };
+  if (!placeWithinCapacity(newPage, item, layout.folders, capacityRows, [])) return false;
+  pages.push(newPage);
+  return true;
+}
+
 // 大文件夹合法性兜底（运行时腾挪路径复用）：覆盖越界/被占/size 非法 → 回退 1×1
 function sanitizeLargeFolders(pages, folders, rows) {
   Object.keys(folders).forEach(function(fid) {
@@ -1192,6 +1261,54 @@ var actions = {
     context.commit('SET_GRID_ROWS', clones);
     try { localStorage.setItem('gridRows', String(rows)); } catch (e) {}
     context.dispatch('saveDesktopLayout');
+    return moved;
+  },
+  // 按屏幕可视行数把放不下的图标顺延到下一页（必要时新建页）。
+  // capacityRows：当前屏幕能完整显示的行数（≤ layout.rows）。
+  // 只调整内存布局、不自动下发保存，避免把某一台设备的屏幕尺寸固化进跨设备布局；
+  // 后续任何桌面操作保存时会一并落盘。返回迁移数量。
+  reflowOverflow: function(context, capacityRows) {
+    var layout = context.state.layout;
+    if (!layout) return 0;
+    var baseRows = layoutRows(layout);
+    var rows = parseInt(capacityRows, 10);
+    if (!(rows >= 1)) rows = baseRows;
+    if (rows > baseRows) rows = baseRows;
+    var clones = cloneLayout(layout);
+    var capacity = GRID_COLS * rows;
+    var moved = 0;
+    for (var pi = 0; pi < clones.pages.length; pi++) {
+      var page = clones.pages[pi];
+      if (!page || !Array.isArray(page.slots)) continue;
+      var widgets = (clones.widgets && clones.widgets[page.id]) || [];
+      var used = 0;
+      for (var wi = 0; wi < widgets.length; wi++) {
+        used += Math.max(1, (widgets[wi].w || 2) * (widgets[wi].h || 2));
+      }
+      for (var si = 0; si < page.slots.length; si++) {
+        var slot = page.slots[si];
+        if (!slot) continue;
+        var cost = slotCellCost(slot, clones.folders);
+        var span = slot.type === 'folder'
+          ? folderSpanWH(clones.folders && clones.folders[slot.id] && clones.folders[slot.id].size)
+          : { w: 1, h: 1 };
+        var row = Math.floor(si / GRID_COLS);
+        var overflow = si >= capacity || used + cost > capacity ||
+          row + span.h > rows || (si % GRID_COLS) + span.w > GRID_COLS;
+        if (!overflow) {
+          used += cost;
+          continue;
+        }
+        page.slots[si] = null;
+        if (placeOverflowOnLaterPages(clones, slot, pi + 1, rows)) {
+          moved++;
+        } else {
+          // 页数已达上限：留在原位，渲染端按可视行数兜底隐藏
+          page.slots[si] = slot;
+        }
+      }
+    }
+    if (moved > 0) context.commit('SET_LAYOUT', clones);
     return moved;
   },
   // 删除页面并保存

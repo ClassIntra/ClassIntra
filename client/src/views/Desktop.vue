@@ -486,6 +486,8 @@ export default {
   data: function() {
     return {
       entered: false,
+      // 屏幕实测能完整显示的网格行数（0=未测量）：短屏收窄可视行数，溢出图标顺延到下一页
+      viewRows: 0,
       launchingApp: '',
       // 公告浮窗横滑关闭的跟手位移（0 = 未拖动；负左正右）
       announceSwipeX: 0,
@@ -632,9 +634,15 @@ export default {
     gridRows: function() {
       return this.$store.getters['desktop/gridRows'];
     },
-    // 保留用户行数和图标尺寸；短屏通过页面滚动访问所有槽位，不把内容压进 Dock。
-    gridPresentationStyle: function() {
+    // 实际渲染行数：屏幕实测行数不够时收窄网格，放不下的图标交给 reflowOverflow 顺延到下一页
+    renderRows: function() {
       var rows = this.gridRows || 4;
+      var view = this.viewRows || 0;
+      return (view > 0 && view < rows) ? view : rows;
+    },
+    // 保留用户行数和图标尺寸；短屏通过可视行数收窄（溢出分页），不压进 Dock、也不靠滚动找图标。
+    gridPresentationStyle: function() {
+      var rows = this.renderRows || 4;
       return {
         gridTemplateRows: 'repeat(' + rows + ', minmax(calc(var(--app-icon-size, 60px) + 24px), 1fr))',
         minHeight: 'calc(' + rows + ' * (var(--app-icon-size, 60px) + 24px) + ' + (rows - 1) + ' * var(--desktop-grid-gap, 12px))'
@@ -660,17 +668,11 @@ export default {
     // 收敛成 computed 后由 Vue 缓存，仅在 pages / 权限变化时重算。
     pagesView: function() {
       var self = this;
-      var rows = this.gridRows;
+      var rows = this.renderRows;
       var slotCount = 6 * rows;
       return (this.pages || []).map(function(page, pageIndex) {
         var widgets = self.visibleWidgetsByPage(page.id);
-        var widgetCells = 0;
-        for (var i = 0; i < widgets.length; i++) {
-          var w = widgets[i];
-          widgetCells += ((w.w || 2) * (w.h || 2));
-        }
-        var maxSlots = slotCount - widgetCells;
-        if (maxSlots < 0) maxSlots = 0;
+        // 可视行数以外的槽位不渲染；小组件占格造成的溢出已由 reflowOverflow 顺延到下一页。
         // 大文件夹：跨度与覆盖格（covered 索引跳过渲染，span 由 slot div 承载）
         var layoutFolders = (self.$store.state.desktop.layout || {}).folders || {};
         var covered = {};
@@ -694,7 +696,7 @@ export default {
             }
           }
         }
-        return { widgets: widgets, slots: (page.slots || []).slice(0, maxSlots), covered: covered, spans: spans };
+        return { widgets: widgets, slots: (page.slots || []).slice(0, slotCount), covered: covered, spans: spans };
       });
     },
     // 应用可见性查找表：把「注册表元数据 + 角色过滤 + 管控过滤」一次性归并。
@@ -814,6 +816,11 @@ export default {
     var self = this;
     // PC 键盘：方向键翻页 / Esc 分层收起（组件级监听随路由自动隔离在桌面页）
     document.addEventListener('keydown', this._onPcKeyDown);
+    // 屏幕尺寸 / 横竖屏变化：重算可视行数，放不下的图标顺延到下一页
+    self._onViewportResize = function() { self._scheduleCapacitySync(); };
+    window.addEventListener('resize', self._onViewportResize);
+    window.addEventListener('orientationchange', self._onViewportResize);
+    self._scheduleCapacitySync(0);
     // 悬空引用守卫：打开中的文件夹被解散（拖出最后一个应用/管控清空）时自动收起，
     // 避免 folder=null 渲染崩溃（拖出定住/禁用后打开报错的共同根因）
     self._unwatchFolderGone = self.$store.watch(
@@ -891,6 +898,15 @@ export default {
   },
   beforeDestroy: function() {
     document.removeEventListener('keydown', this._onPcKeyDown);
+    if (this._onViewportResize) {
+      window.removeEventListener('resize', this._onViewportResize);
+      window.removeEventListener('orientationchange', this._onViewportResize);
+      this._onViewportResize = null;
+    }
+    if (this._capacityTimer) {
+      clearTimeout(this._capacityTimer);
+      this._capacityTimer = null;
+    }
     if (this._unwatchFolderGone) {
       this._unwatchFolderGone();
       this._unwatchFolderGone = null;
@@ -971,6 +987,12 @@ export default {
       },
       immediate: true
     },
+    // 以下变化都会影响「一屏能放几行」或布局内容，统一重算可视行数并顺延溢出图标
+    isLoaded: function(val) { if (val) this._scheduleCapacitySync(0); },
+    gridRows: function() { this._scheduleCapacitySync(0); },
+    iconSize: function() { this._scheduleCapacitySync(0); },
+    isGridLayout: function() { this._scheduleCapacitySync(0); },
+    pages: function() { this._scheduleCapacitySync(0); },
     videoWallpaperSrc: function() {
       var self = this;
       // 换壁纸：重置降级状态——此前源的视频播放失败不代表新源也会失败，
@@ -1035,8 +1057,12 @@ export default {
         gridRow: 'span ' + rowSpan
       };
       if (w && w.col && w.row) {
-        style.gridColumn = w.col + ' / span ' + colSpan;
-        style.gridRow = w.row + ' / span ' + rowSpan;
+        // 短屏可视行数变少时夹住显式坐标，避免 widget 越出可视行、重新撑出隐式行
+        var maxRow = Math.max(1, this.renderRows - rowSpan + 1);
+        var col = Math.max(1, Math.min(w.col, 7 - colSpan));
+        var row = Math.max(1, Math.min(w.row, maxRow));
+        style.gridColumn = col + ' / span ' + colSpan;
+        style.gridRow = row + ' / span ' + rowSpan;
       }
       return style;
     },
@@ -1111,6 +1137,50 @@ export default {
     // 刷新所有 widget
     refreshAllWidgets: function() {
       this.$store.dispatch('desktop/refreshAllWidgets');
+    },
+    // ===== 短屏溢出分页 =====
+    // 用桌面可视区高度反推能完整显示几行（行高基线 = 图标 + 24px，间距取 CSS 变量），
+    // 行数不足时收窄网格，放不下的图标由 desktop/reflowOverflow 顺延到下一页。
+    _scheduleCapacitySync: function(delayMs) {
+      var self = this;
+      if (self._capacityTimer) clearTimeout(self._capacityTimer);
+      var delay = typeof delayMs === 'number' ? delayMs : 200;
+      self._capacityTimer = setTimeout(function() {
+        self._capacityTimer = null;
+        self.$nextTick(function() {
+          if (!self._isDestroyed) self._syncCapacity();
+        });
+      }, delay);
+    },
+    _syncCapacity: function() {
+      var self = this;
+      if (self._isDestroyed || !self.isGridLayout || !self.isLoaded) return;
+      var pagesEl = self.$refs.pagesEl;
+      if (!pagesEl) return;
+      var available = pagesEl.clientHeight || 0;
+      if (available <= 0) return;
+      var iconSize = 60;
+      var gap = 12;
+      var padTop = 8;
+      try {
+        var elStyle = window.getComputedStyle(self.$el);
+        iconSize = parseFloat(elStyle.getPropertyValue('--app-icon-size')) || iconSize;
+        gap = parseFloat(elStyle.getPropertyValue('--desktop-grid-gap')) || gap;
+        var pageEl = pagesEl.querySelector('.desktop-page');
+        if (pageEl) {
+          padTop = parseFloat(window.getComputedStyle(pageEl).paddingTop) || 0;
+        }
+      } catch (e) {}
+      var contentH = Math.max(0, available - padTop);
+      var rowMin = iconSize + 24;  // 与 gridTemplateRows 的 minmax 基线一致
+      var rows = Math.floor((contentH + gap) / (rowMin + gap));
+      var configured = self.gridRows || 4;
+      if (rows > configured) rows = configured;
+      if (rows < 1) rows = 1;
+      // 亚像素保护：刚好差一点点时不硬撑一行，否则又会挤出可滚动内容
+      if (rows > 1 && rows * rowMin + (rows - 1) * gap > contentH + 0.5) rows--;
+      if (rows !== self.viewRows) self.viewRows = rows;
+      self.$store.dispatch('desktop/reflowOverflow', rows);
     },
     detectPerformanceLevel: function() {
       var self = this;

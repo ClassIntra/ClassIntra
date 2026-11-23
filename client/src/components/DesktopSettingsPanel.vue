@@ -26,7 +26,7 @@
                     </div>
                   </div>
                 </div>
-                <p class="settings-section-tip">固定 6 列，选择行数。较高密度可搭配小图标；收缩时放不下的图标会自动移往其他位置。</p>
+                <p class="settings-section-tip">固定 6 列，选择行数。较高密度可搭配小图标；当前屏幕一页放不下的图标会自动顺延到下一页。</p>
               </section>
 
               <section class="settings-section" aria-labelledby="desktop-appearance-title">
