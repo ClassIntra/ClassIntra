@@ -20,6 +20,8 @@ var apps = {
 var iconSource = readFileSync(new URL('../src/utils/icon-resolver.js', import.meta.url), 'utf8');
 var iconModule = Function(iconSource.replace(/^import .*;\s*$/gm, '').replace(/^export /gm, '') + '; return { resolveAppIcon: resolveAppIcon, preloadIconUrls: preloadIconUrls };')();
 var resolveAppIcon = iconModule.resolveAppIcon;
+var wallpaperSource = readFileSync(new URL('../src/utils/wallpaper-bg.js', import.meta.url), 'utf8');
+var wallpaperModule = Function(wallpaperSource.replace(/^export default[\s\S]*$/m, '').replace(/^export /gm, '') + '; return { isVideoWallpaper: isVideoWallpaper, resolveVideoWallpaperUrl: resolveVideoWallpaperUrl };')();
 var dependencies = {
   resolveAppIcon: resolveAppIcon, api: {}, readState: {}, updateChecker: {},
   AppIcon: {}, DesktopFolderTile: {}, DesktopFolderExpanded: {}, DesktopPageIndicator: {},
@@ -29,6 +31,7 @@ var dependencies = {
   getWidget: function() { return { component: { name: 'CalendarWidget' }, configSchema: { fields: [{ key: 'title', type: 'text', label: '标题' }] } }; },
   appOpenTransition: {}, prefetchRoutes: function() {}, ROUTE_APP_MAP: {},
   isVideoWallpaper: function(value) { return /\.mp4$/.test(value); },
+  resolveVideoWallpaperUrl: wallpaperModule.resolveVideoWallpaperUrl,
   resolveStaticWallpaper: function(value) { return { backgroundImage: 'url(' + value + ')' }; },
   focusDialog: function() { return function() {}; }
 };
@@ -117,6 +120,15 @@ test('六个真实 Vue2 模板、脚本与 scoped CSS 编译，并保持 Chrome8
     [entry.descriptor.script.content, entry.compiled.code].forEach(function(code) { assert.doesNotThrow(function() { esbuild.transformSync(code, { target: 'chrome80', loader: 'js' }); }); });
     assert.doesNotMatch(entry.descriptor.styles[0].content, /:has\(|(?:^|[;{\s])(?:inset|aspect-ratio)\s*:|\d+dvh\b/);
   });
+});
+
+test('动态壁纸地址解析支持文件名、绝对地址与 ?v= 版本参数', function() {
+  assert.equal(wallpaperModule.isVideoWallpaper('爱丽丝.mp4'), true);
+  assert.equal(wallpaperModule.isVideoWallpaper('/resources/public/wallpaper/a.mp4?v=123'), true);
+  assert.equal(wallpaperModule.isVideoWallpaper('ocean'), false);
+  assert.equal(wallpaperModule.resolveVideoWallpaperUrl('爱丽丝.mp4'), '/resources/public/wallpaper/爱丽丝.mp4');
+  assert.equal(wallpaperModule.resolveVideoWallpaperUrl('/x/a.webm?v=1'), '/x/a.webm?v=1');
+  assert.equal(wallpaperModule.resolveVideoWallpaperUrl('ocean'), '');
 });
 
 test('图标预加载限并发、同 URL 去重，失败静默不阻塞', async function() {

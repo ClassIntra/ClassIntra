@@ -104,6 +104,8 @@ export default {
       // 悬浮层门禁：登录/注册/封禁页、未登录、账号被封 —— 必须整体隐藏。
       // 放在动画分支之前：后面有 early return，漏在这里就会「登录页上还蹲着桌宠」。
       this.syncOverlayGate(to);
+      // 离开桌面（去应用/设置）后空闲预热动态壁纸：限制并发，也不与当前页面抢首屏
+      if (from && from.path === '/' && to && to.path !== '/') scheduleDesktopWarmup(null, 1500);
       this.cancelRouteMotion();
       var fromDesktop = !!from && (from.name === 'Desktop' || from.path === '/');
       var toDesktop = !to || to.name === 'Desktop' || to.path === '/';
@@ -130,8 +132,12 @@ export default {
     // 登录 / 登出 / 被封禁（WS 推送改 user.status）时也要立即生效，不必等路由跳转
     '$store.state.auth.token': function() { this.syncOverlayGate(); },
     '$store.state.auth.user': function() { this.syncOverlayGate(); },
-    // 壁纸变更（设置页切换 / 服务端水合）后立刻预热：用户还在其它页面时图片已进缓存
-    '$store.state.settings.wallpaper': function(wp) { warmWallpaper(wp); }
+    // 壁纸变更（设置页切换 / 服务端水合）后立刻预热静态图；
+    // 动态壁纸不在这里预热 —— 设置页的「自动轮换」每 30s 换一张，逐张拉视频会白耗流量，
+    // 视频改由启动期/离开桌面后的空闲预热负责。
+    '$store.state.settings.wallpaper': function(wp) {
+      if (!isVideoWallpaper(wp)) warmWallpaper(wp);
+    }
   },
   computed: {
     // 共享视觉契约只作用于宿主应用，不重绘市场游戏、用户桌面或认证页。

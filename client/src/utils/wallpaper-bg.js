@@ -30,11 +30,20 @@ export var WALLPAPER_MAP = {
   'arctic': 'radial-gradient(90% 70% at 82% 10%, rgba(255,255,255,0.8) 0%, rgba(255,255,255,0) 55%), linear-gradient(135deg, #90CAF9 0%, #BBDEFB 50%, #E3F2FD 100%)'
 };
 
-var VIDEO_RE = /\.(mp4|webm|mov)$/i;
-var IMAGE_RE = /\.(png|jpe?g|webp|gif|bmp)$/i;
+// 允许 URL 携带 ?v=mtime / #hash（壁纸列表给静态图加了版本参数）
+var VIDEO_RE = /\.(mp4|webm|mov)(?:[?#].*)?$/i;
+var IMAGE_RE = /\.(png|jpe?g|webp|gif|bmp)(?:[?#].*)?$/i;
 
 export function isVideoWallpaper(wp) {
   return !!wp && VIDEO_RE.test(wp);
+}
+
+// 视频壁纸的最终播放地址（含用户选择的绝对 URL / ?v= 版本参数）
+export function resolveVideoWallpaperUrl(wp) {
+  var value = wp || '';
+  if (!isVideoWallpaper(value)) return '';
+  if (value.indexOf('/') === 0 || value.indexOf('http') === 0) return value;
+  return '/resources/public/wallpaper/' + value;
 }
 
 export function isImageWallpaper(wp) {
@@ -117,6 +126,7 @@ export default {
   WALLPAPER_MAP: WALLPAPER_MAP,
   isVideoWallpaper: isVideoWallpaper,
   isImageWallpaper: isImageWallpaper,
+  resolveVideoWallpaperUrl: resolveVideoWallpaperUrl,
   resolveStaticWallpaper: resolveStaticWallpaper,
   preloadWallpaper: preloadWallpaper
 };

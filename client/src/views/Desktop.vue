@@ -442,7 +442,7 @@ import appOpenTransition from '@/core/app-open-transition';
 import { resolveAppIcon } from '@/utils/icon-resolver.js';
 import { prefetchRoutes } from '@/core/route-prefetch';
 import { ROUTE_APP_MAP } from '@/core/router-aggregator';
-import { isVideoWallpaper, resolveStaticWallpaper } from '@/utils/wallpaper-bg';
+import { isVideoWallpaper, resolveStaticWallpaper, resolveVideoWallpaperUrl } from '@/utils/wallpaper-bg';
 
 // 壁纸解析统一走 utils/wallpaper-bg（应用打开/返回转场要在页面背后露出同一套壁纸）
 
@@ -545,13 +545,7 @@ export default {
       return this.$store.state.settings.wallpaper;
     },
     videoWallpaperSrc: function() {
-      var wp = this.wallpaper;
-      if (!wp) return '';
-      if (isVideoWallpaper(wp)) {
-        if (wp.startsWith('/') || wp.startsWith('http')) return wp;
-        return '/resources/public/wallpaper/' + wp;
-      }
-      return '';
+      return resolveVideoWallpaperUrl(this.wallpaper);
     },
     staticWallpaperStyle: function() {
       // 视频壁纸：优先用首帧快照 —— 从应用返回时立刻有画面，

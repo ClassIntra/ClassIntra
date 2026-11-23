@@ -8,9 +8,17 @@
 
 import { APP_REGISTRY } from '@/core/app-registry';
 import { preloadIconUrls, resolveAppIcon } from './icon-resolver';
-import { preloadWallpaper } from './wallpaper-bg';
+import {
+  isVideoWallpaper,
+  preloadWallpaper,
+  resolveVideoWallpaperUrl,
+  videoPosterKey
+} from './wallpaper-bg';
 
 var _lastWallpaper = '';
+var _videoWarmSrc = '';
+var _videoWarmEl = null;
+var _videoWarmTimer = null;
 
 function idle(fn, timeout) {
   if (typeof window === 'undefined') { fn(); return; }
@@ -32,7 +40,99 @@ function allowPrefetch() {
   return true;
 }
 
-// 预热壁纸（渐变壁纸零请求；视频由 index.html 的 preload 负责）
+// 桌面路由是否正在显示（此时桌面自己会加载视频，预热层不重复拉一份）
+function desktopOwnsWallpaper() {
+  if (typeof document === 'undefined') return false;
+  try {
+    if (window.location.pathname === '/' && localStorage.getItem('token')) return true;
+    return !!document.querySelector('.desktop-video-wallpaper');
+  } catch (e) { return false; }
+}
+
+function clearVideoWarm() {
+  if (_videoWarmTimer) { clearTimeout(_videoWarmTimer); _videoWarmTimer = null; }
+  var video = _videoWarmEl;
+  _videoWarmEl = null;
+  if (!video) return;
+  // 只做过 preload/seek，没 play 过；仍按媒体元素规范释放解码与连接
+  try { video.pause(); } catch (e) {}
+  try { video.removeAttribute('src'); video.load(); } catch (e) {}
+  if (video.parentNode) video.parentNode.removeChild(video);
+}
+
+// 从预热视频抽首帧写成 poster：只 seek，不播放 —— 一旦 play 会触发全局媒体互斥，
+// 把用户正在听的音乐/语音暂停掉（必须避免）。抓帧失败不清理预热元素，缓冲继续。
+function captureVideoPoster(video, wallpaper) {
+  var key;
+  try {
+    key = videoPosterKey(wallpaper);
+    if (localStorage.getItem(key)) return;  // 已有首帧：直接继续预缓冲
+  } catch (e) { return; }
+  var finished = false;
+  function finish(seeked) {
+    if (finished) return;
+    finished = true;
+    if (!seeked) return;
+    try {
+      if (video.readyState >= 2 && video.videoWidth && video.videoHeight) {
+        var width = 1280;
+        var height = Math.max(1, Math.round(width * video.videoHeight / video.videoWidth));
+        var canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        var ctx = canvas.getContext('2d');
+        if (ctx) {
+          ctx.drawImage(video, 0, 0, width, height);
+          var data = canvas.toDataURL('image/jpeg', 0.82);
+          if (data && data.length > 1024) localStorage.setItem(key, data);
+        }
+      }
+    } catch (e) { /* 跨域帧/配额不足：保留桌面首次播放后再抓帧 */ }
+  }
+  video.addEventListener('seeked', function() { finish(true); }, { once: true });
+  // seek 迟迟不完成就不写 poster（宁可用渐变兜底，也不存黑帧）
+  setTimeout(function() { finish(false); }, 1800);
+  try {
+    if (isFinite(video.duration) && video.duration > 0) {
+      video.currentTime = Math.min(0.25, video.duration * 0.1);
+    } else {
+      finish(false);
+    }
+  } catch (e) { finish(false); }
+}
+
+// 预热动态壁纸：隐藏 video 只做 preload，把媒体数据先拉进缓存；
+// 就绪后顺手抓一张真实首帧，下次进桌面第一眼就是壁纸本身。
+function preloadVideoWallpaper(wp) {
+  if (typeof document === 'undefined' || !document.body) return;
+  var src = resolveVideoWallpaperUrl(wp);
+  if (!src || _videoWarmSrc === wp) return;
+  _videoWarmSrc = wp;
+  clearVideoWarm();
+  var video = document.createElement('video');
+  video.preload = 'auto';
+  video.muted = true;
+  video.defaultMuted = true;
+  video.playsInline = true;
+  video.setAttribute('playsinline', '');
+  video.setAttribute('aria-hidden', 'true');
+  video.style.cssText = 'position:fixed;left:-9999px;top:0;width:1px;height:1px;opacity:0;pointer-events:none;';
+  video.src = src;
+  _videoWarmEl = video;
+  document.body.appendChild(video);
+  video.addEventListener('loadeddata', function() {
+    captureVideoPoster(video, wp);
+  }, { once: true });
+  // 缓冲到「可持续播放」后再多留 3s：给首帧 seek/绘制留时间，也让媒体缓存写稳
+  video.addEventListener('canplaythrough', function() {
+    setTimeout(clearVideoWarm, 3000);
+  }, { once: true });
+  video.addEventListener('error', clearVideoWarm, { once: true });
+  _videoWarmTimer = setTimeout(clearVideoWarm, 15000);
+  try { video.load(); } catch (e) { clearVideoWarm(); }
+}
+
+// 预热壁纸：静态图直接进图片缓存；动态壁纸用隐藏 video 预缓冲（桌面正在用时不重复拉）
 export function warmWallpaper(wallpaper) {
   if (typeof window === 'undefined' || !allowPrefetch()) return Promise.resolve();
   var wp = wallpaper;
@@ -41,6 +141,13 @@ export function warmWallpaper(wallpaper) {
   }
   wp = wp || 'default';
   if (wp === _lastWallpaper) return Promise.resolve();
+  if (isVideoWallpaper(wp)) {
+    // 桌面自己会加载视频：不记账，等离开桌面后由 App.vue 再补预热
+    if (desktopOwnsWallpaper()) return Promise.resolve();
+    _lastWallpaper = wp;
+    preloadVideoWallpaper(wp);
+    return Promise.resolve();
+  }
   _lastWallpaper = wp;
   return preloadWallpaper(wp);
 }
