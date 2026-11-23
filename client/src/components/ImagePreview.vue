@@ -1,105 +1,55 @@
 <template>
-  <transition name="fade">
-    <div
-      v-if="visible"
-      class="image-preview-overlay"
-      :class="{ 'preview-dragging': swiping || isDragging || isPinching }"
-      @click="onOverlayClick"
-      @contextmenu.prevent
-    >
-      <!-- 图片：双指缩放 / 双击放大 / 单指平移 / 左右切换 / 下滑关闭 -->
+  <transition name="media-preview">
+    <div v-if="visible" ref="previewDialog" class="image-preview-overlay" role="dialog" aria-modal="true" :aria-label="currentName" tabindex="-1" :class="{ 'preview-dragging': swiping || isDragging || isPinching }" @click="onOverlayClick" @contextmenu.prevent>
+      <header class="preview-toolbar" @click.stop>
+        <div class="preview-caption">
+          <span class="preview-filename" :title="currentName">{{ currentName }}</span>
+          <span v-if="canSwitch" class="preview-counter" aria-live="polite">{{ index + 1 }} / {{ items.length }}</span>
+        </div>
+        <div v-optical-glass="{ variant: 'clear' }" class="preview-tools" role="group" aria-label="预览操作">
+          <button v-if="showSave" type="button" class="preview-control" title="转存到云盘" aria-label="转存到云盘" @click="saveToCloud"><i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i></button>
+          <button v-if="showDownload" type="button" class="preview-control" title="下载" aria-label="下载" @click="downloadMedia"><i class="fa-solid fa-download" aria-hidden="true"></i></button>
+          <button type="button" class="preview-control" title="关闭" aria-label="关闭预览" @click="$emit('close')"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+        </div>
+      </header>
+
       <div v-if="currentType === 'image'" class="image-preview-content" @click.stop>
-        <div
-          class="preview-image-wrap"
-          :style="swipeStyle"
-          @touchstart="onTouchStart"
-          @touchmove="onTouchMove"
-          @touchend="onTouchEnd"
-          @touchcancel="onTouchEnd"
-          @wheel="onWheel"
-        >
-          <img
-            :key="currentUrl"
-            ref="imageEl"
-            :src="resolvedImageUrl"
-            class="preview-image"
-            :class="{ 'is-loading': imageLoading }"
-            :style="{ transform: 'translate(' + x + 'px,' + y + 'px) scale(' + scale + ')', transition: (isPinching || isDragging) ? 'none' : 'transform var(--duration-normal) var(--ease-decelerate)' }"
-            @load="onImageLoad"
-            @error="onImageError"
-            draggable="false"
-          />
-          <!-- 打开预览到图片解码完成之间不再是一片黑：给一个确定的加载指示 -->
-          <div v-if="imageLoading && !imageFailed" class="preview-loading">
-            <div class="preview-spinner"></div>
-            <span>加载中…</span>
-          </div>
-          <div v-if="imageFailed" class="preview-image-failed">
-            <i class="fa-regular fa-image"></i>
-            <span>图片加载失败</span>
-            <button type="button" @click.stop="retryImage">点一下重试</button>
-          </div>
+        <div ref="imageStage" class="preview-image-wrap" :style="swipeStyle" @touchstart="onTouchStart" @touchmove="onTouchMove" @touchend="onTouchEnd" @touchcancel="onTouchEnd" @wheel="onWheel" @dblclick="toggleZoom">
+          <img :key="currentUrl + '_' + imageRetryKey" ref="imageEl" :src="resolvedImageUrl" class="preview-image" :alt="currentName" :class="{ 'is-loading': imageLoading || imageFailed, 'is-quarter-turned': rotation % 180 !== 0 }" :style="{ transform: 'translate(' + x + 'px,' + y + 'px) scale(' + scale + ') rotate(' + rotation + 'deg)', transition: (isPinching || isDragging) ? 'none' : 'transform var(--duration-normal) var(--ease-decelerate)' }" @load="onImageLoad" @error="onImageError" draggable="false" />
+          <div v-if="imageLoading && !imageFailed" class="preview-loading" role="status"><div class="preview-spinner"></div><span>图片加载中…</span></div>
+          <div v-if="imageFailed" class="preview-image-failed" role="alert"><i class="fa-regular fa-image" aria-hidden="true"></i><span>图片加载失败</span><button type="button" aria-label="重试图片" @click.stop="retryImage">重试</button></div>
         </div>
       </div>
 
-      <!-- 视频：原生 video 全屏播放（Chrome 80 兼容） -->
       <div v-else-if="currentType === 'video'" class="media-preview-content video-preview-wrap" @click.stop>
-        <video
-          :key="currentUrl + '_' + videoRetryKey"
-          ref="videoPlayer"
-          class="preview-video-player"
-          controls
-          autoplay
-          playsinline
-          webkit-playsinline
-          preload="auto"
-          :src="currentUrl"
-          @loadeddata="videoLoading = false"
-          @canplay="videoLoading = false"
-          @waiting="videoLoading = true"
-          @playing="videoLoading = false"
-          @error="onVideoError"
-        ></video>
-        <div v-if="videoLoading && !videoFailed" class="preview-loading preview-loading--video">
-          <div class="preview-spinner"></div>
-          <span>视频加载中…</span>
-        </div>
-        <div v-if="videoFailed" class="preview-image-failed preview-video-failed">
-          <i class="fa-solid fa-film"></i>
-          <span>视频加载失败</span>
-          <button type="button" @click.stop="retryVideo">点一下重试</button>
-        </div>
+        <video :key="currentUrl + '_' + videoRetryKey" ref="videoPlayer" class="preview-video-player" controls autoplay playsinline webkit-playsinline preload="auto" :src="currentUrl" @loadeddata="videoLoading = false" @canplay="videoLoading = false" @waiting="videoLoading = true" @playing="videoLoading = false" @error="onVideoError"></video>
+        <div v-if="videoLoading && !videoFailed" class="preview-loading" role="status"><div class="preview-spinner"></div><span>视频加载中…</span></div>
+        <div v-if="videoFailed" class="preview-image-failed" role="alert"><i class="fa-solid fa-film" aria-hidden="true"></i><span>视频加载失败</span><button type="button" aria-label="重试视频" @click.stop="retryVideo">重试</button></div>
       </div>
 
-      <!-- 音频 -->
       <div v-else-if="currentType === 'audio'" class="media-preview-content audio-preview-wrap" @click.stop>
         <div class="audio-preview-card">
-          <div class="audio-preview-icon"><i class="fa-solid fa-music"></i></div>
-          <audio :key="currentUrl" ref="audioPlayer" class="preview-audio-player" controls autoplay :src="currentUrl"></audio>
+          <div class="audio-preview-icon"><i class="fa-solid fa-music" aria-hidden="true"></i></div>
+          <p class="audio-preview-name">{{ currentName }}</p>
+          <audio :key="currentUrl + '_' + audioRetryKey" ref="audioPlayer" class="preview-audio-player" controls autoplay preload="metadata" :src="currentUrl" @loadeddata="audioLoading = false" @canplay="audioLoading = false" @waiting="audioLoading = true" @playing="audioLoading = false" @error="onAudioError"></audio>
+          <p v-if="audioLoading && !audioFailed" class="audio-status" role="status">音频加载中…</p>
+          <div v-if="audioFailed" class="preview-image-failed audio-failed" role="alert"><span>音频加载失败</span><button type="button" aria-label="重试音频" @click.stop="retryAudio">重试</button></div>
         </div>
       </div>
 
-      <!-- 多图/多媒体：左右切换 + 位置指示（按钮常驻，触摸也支持滑动） -->
       <template v-if="canSwitch">
-        <button class="preview-nav preview-nav--prev" type="button" aria-label="上一个" @click.stop="prev">
-          <i class="fa-solid fa-chevron-left"></i>
-        </button>
-        <button class="preview-nav preview-nav--next" type="button" aria-label="下一个" @click.stop="next">
-          <i class="fa-solid fa-chevron-right"></i>
-        </button>
-        <div class="preview-counter">{{ index + 1 }} / {{ items.length }}</div>
+        <button class="preview-nav preview-nav--prev" type="button" aria-label="上一个" @click.stop="prev"><i class="fa-solid fa-chevron-left" aria-hidden="true"></i></button>
+        <button class="preview-nav preview-nav--next" type="button" aria-label="下一个" @click.stop="next"><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button>
       </template>
-
-      <!-- 操作按钮 -->
-      <button v-if="showSave" class="preview-action-btn preview-save-btn" type="button" title="转存到云盘" @click.stop="saveToCloud">
-        <i class="fa-solid fa-cloud-arrow-up"></i>
-      </button>
-      <button class="preview-action-btn preview-close-btn" type="button" title="关闭" @click.stop="$emit('close')">
-        <i class="fa-solid fa-xmark"></i>
-      </button>
-
-      <div class="preview-hint" v-if="currentType === 'image' && scale === 1">
-        {{ canSwitch ? '左右滑动切换 · 下滑关闭 · 双击放大' : '双指缩放 · 双击放大 · 点击关闭' }}
+      <div v-if="currentType === 'image'" class="preview-image-toolbar" @click.stop>
+        <div v-optical-glass="{ variant: 'clear' }" class="preview-tools" role="group" aria-label="图片操作">
+          <button type="button" class="preview-control" aria-label="缩小" title="缩小" :disabled="scale <= 1" @click="zoomOut"><i class="fa-solid fa-magnifying-glass-minus" aria-hidden="true"></i></button>
+          <span class="preview-scale" aria-live="polite">{{ Math.round(scale * 100) }}%</span>
+          <button type="button" class="preview-control" aria-label="放大" title="放大" :disabled="scale >= 8" @click="zoomIn"><i class="fa-solid fa-magnifying-glass-plus" aria-hidden="true"></i></button>
+          <span class="preview-tool-divider" aria-hidden="true"></span>
+          <button type="button" class="preview-control" aria-label="旋转" title="旋转" @click="rotateImage"><i class="fa-solid fa-rotate-right" aria-hidden="true"></i></button>
+          <button type="button" class="preview-control" aria-label="复位" title="复位" @click="resetTransform"><i class="fa-solid fa-expand" aria-hidden="true"></i></button>
+        </div>
       </div>
     </div>
   </transition>
@@ -107,6 +57,7 @@
 
 <script>
 import api from '@/utils/api';
+import { bindControlledDialog, releaseControlledDialogs } from '@/utils/dialog-focus';
 
 var VIDEO_EXT_MAP = {
   '.mp4': 'video/mp4', '.mov': 'video/mp4', '.webm': 'video/webm',
@@ -131,6 +82,8 @@ export default {
     visible: { type: Boolean, default: false },
     imageUrl: { type: String, default: '' },
     mediaType: { type: String, default: 'image' },
+    fileName: { type: String, default: '' },
+    showDownload: { type: Boolean, default: true },
     showSave: { type: Boolean, default: true },
     // 同一次浏览里的全部媒体（聊天里连着发的图/视频）。
     // 不传就退化成单张，行为与旧版完全一致（社区页仍走单张）。
@@ -138,7 +91,7 @@ export default {
   },
   data: function() {
     return {
-      scale: 1, x: 0, y: 0,
+      scale: 1, x: 0, y: 0, rotation: 0,
       isPinching: false, isDragging: false,
       pinchStartDist: 0, pinchStartScale: 1,
       dragStartX: 0, dragStartY: 0,
@@ -149,6 +102,7 @@ export default {
       videoLoading: true,
       videoFailed: false,
       videoRetryKey: 0,
+      audioLoading: true, audioFailed: false, audioRetryKey: 0,
       index: 0,
       // 滑动切图 / 下滑关闭
       swiping: false,
@@ -170,7 +124,7 @@ export default {
           if (!it) continue;
           var url = typeof it === 'string' ? it : it.url;
           if (!url) continue;
-          out.push({ url: url, type: (typeof it === 'string' ? 'image' : (it.type || 'image')) });
+          out.push({ url: url, type: (typeof it === 'string' ? 'image' : (it.type || 'image')), name: typeof it === 'string' ? '' : (it.name || it.display_name || '') });
         }
         if (out.length) return out;
       }
@@ -190,11 +144,14 @@ export default {
     currentType: function() {
       return this.current.type || 'image';
     },
+    currentName: function() {
+      return this.current.name || this.fileName || (this.currentType === 'video' ? '视频预览' : (this.currentType === 'audio' ? '音频预览' : '图片预览'));
+    },
     // 重试时换 src 才会真正重新发起请求（原实现只有 @load，失败是白屏）
     resolvedImageUrl: function() {
       var url = this.currentUrl;
       if (!url) return '';
-      if (!this.imageRetryKey) return url;
+      if (!this.imageRetryKey || /^(data:|blob:)/.test(url)) return url;
       var sep = url.indexOf('?') >= 0 ? '&' : '?';
       return url + sep + '_retry=' + this.imageRetryKey;
     },
@@ -212,6 +169,7 @@ export default {
   },
   watch: {
     visible: function(val) {
+      bindControlledDialog(this, 'preview', val, 'previewDialog', function() { this.$emit('close'); });
       if (val) {
         this.resetView();
         this.syncIndexFromUrl();
@@ -227,25 +185,38 @@ export default {
       this.resetView();
     },
     currentUrl: function() {
+      this.pausePlayers();
       this.resetView();
       this.preloadNeighbours();
-    }
+    },
+    currentType: function() { this.pausePlayers(); this.resetView(); }
   },
   mounted: function() {
-    if (this.visible) this.bindKeys();
+    if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('resize', this.updateImageFrame, { passive: true });
+    if (this.visible) {
+      this.resetView();
+      this.syncIndexFromUrl();
+      this.bindKeys();
+      bindControlledDialog(this, 'preview', true, 'previewDialog', function() { this.$emit('close'); });
+    }
   },
   beforeDestroy: function() {
+    if (typeof window !== 'undefined' && window.removeEventListener) window.removeEventListener('resize', this.updateImageFrame);
     this.pausePlayers();
     this.unbindKeys();
+    releaseControlledDialogs(this);
+    if (this._swipeTimer) clearTimeout(this._swipeTimer);
   },
   methods: {
     resetView: function() {
-      this.scale = 1; this.x = 0; this.y = 0;
+      this.resetTransform();
       this.isPinching = false; this.isDragging = false;
       this.lastTapTime = 0;
       this.imageFailed = false; this.imageRetryKey = 0;
       this.imageLoading = true;
       this.videoLoading = true; this.videoFailed = false; this.videoRetryKey = 0;
+      this.audioLoading = true; this.audioFailed = false; this.audioRetryKey = 0;
+      this.suppressClick = false;
       this.swipeX = 0; this.swipeY = 0; this.swipeAxis = ''; this.swiping = false; this.swipeAnim = false;
     },
     syncIndexFromUrl: function() {
@@ -257,8 +228,12 @@ export default {
       this.index = 0;
     },
     pausePlayers: function() {
-      if (this.$refs.videoPlayer) { try { this.$refs.videoPlayer.pause(); } catch (e) {} }
-      if (this.$refs.audioPlayer) { try { this.$refs.audioPlayer.pause(); } catch (e) {} }
+      var refs = [this.$refs.videoPlayer, this.$refs.audioPlayer];
+      for (var i = 0; i < refs.length; i++) {
+        var player = refs[i];
+        if (!player) continue;
+        try { player.pause(); player.removeAttribute('src'); player.load(); } catch (e) {}
+      }
     },
     // ---- 键盘：Esc 关闭、左右切换（桌面端）----
     bindKeys: function() {
@@ -266,14 +241,18 @@ export default {
       this._keysBound = true;
       var self = this;
       this._onKey = function(e) {
-        if (!self.visible) return;
-        if (e.key === 'Escape' || e.keyCode === 27) {
-          e.preventDefault();
-          self.$emit('close');
-        } else if (e.key === 'ArrowLeft' || e.keyCode === 37) {
+        if (!self.visible || e.defaultPrevented) return;
+        var target = e.target;
+        // 原生媒体控件保留音量、进度和播放快捷键，Escape 交给受控弹层处理。
+        if (target && /^(VIDEO|AUDIO|INPUT|TEXTAREA|SELECT)$/.test(target.tagName)) return;
+        if (e.key === 'ArrowLeft' || e.keyCode === 37) {
           if (self.canSwitch) { e.preventDefault(); self.prev(); }
         } else if (e.key === 'ArrowRight' || e.keyCode === 39) {
           if (self.canSwitch) { e.preventDefault(); self.next(); }
+        } else if (self.currentType === 'image') {
+          if (e.key === '+' || e.key === '=') { e.preventDefault(); self.zoomIn(); }
+          else if (e.key === '-') { e.preventDefault(); self.zoomOut(); }
+          else if (e.key === '0') { e.preventDefault(); self.resetTransform(); }
         }
       };
       document.addEventListener('keydown', this._onKey);
@@ -286,10 +265,12 @@ export default {
     // ---- 切换 ----
     prev: function() {
       if (!this.canSwitch) return;
+      this.pausePlayers();
       this.index = (this.index - 1 + this.items.length) % this.items.length;
     },
     next: function() {
       if (!this.canSwitch) return;
+      this.pausePlayers();
       this.index = (this.index + 1) % this.items.length;
     },
     // 提前把相邻的图片下好，切过去就不用等
@@ -304,7 +285,8 @@ export default {
       }
     },
     // ---- 加载 / 失败 ----
-    onImageError: function() {
+    onImageError: function(e) {
+      if (e && this.$refs.imageEl && e.target !== this.$refs.imageEl) return;
       this.imageFailed = true;
       this.imageLoading = false;
     },
@@ -323,27 +305,50 @@ export default {
       // 换 key 强制重建 video 元素，重新发起请求
       this.videoRetryKey += 1;
       var self = this;
+      var url = self.currentUrl;
       this.$nextTick(function() {
+        if (!self.visible || self.currentType !== 'video' || self.currentUrl !== url) return;
         var v = self.$refs.videoPlayer;
-        if (v) { try { v.load(); v.play(); } catch (e) {} }
+        if (v) { try { v.load(); var play = v.play(); if (play && play.catch) play.catch(function() {}); } catch (e) {} }
       });
     },
+    onAudioError: function() { this.audioLoading = false; this.audioFailed = true; },
+    retryAudio: function() {
+      this.audioFailed = false; this.audioLoading = true; this.audioRetryKey++;
+    },
     onImageLoad: function(e) {
+      if (e && this.$refs.imageEl && e.target !== this.$refs.imageEl) return;
       this.imageLoading = false;
-      var img = e.target; var nw = img.naturalWidth; var nh = img.naturalHeight;
-      if (!nw || !nh) return;
-      var screenW = window.innerWidth, screenH = window.innerHeight;
-      var maxW = screenW * 0.95, maxH = screenH * 0.95;
-      var imgRatio = nw / nh;
-      var containW, containH;
-      if (maxW / maxH > imgRatio) { containH = maxH; containW = maxH * imgRatio; }
-      else { containW = maxW; containH = maxW / imgRatio; }
-      if (containW < screenW * 0.6) {
-        var targetScale = Math.max(1, Math.min(8, maxW / containW));
-        this.scale = targetScale;
-        var scaledH = containH * targetScale;
-        if (scaledH > screenH) { this.y = (scaledH - screenH) / 2; }
-      }
+      this.imageFailed = false;
+      this.updateImageFrame();
+      // 初次完整展示图片，竖图不再自动放大到裁掉上下文。
+    },
+    zoomIn: function() { this.scale = Math.min(8, this.scale + .25); this.clampPan(); },
+    zoomOut: function() { this.scale = Math.max(1, this.scale - .25); this.clampPan(); },
+    updateImageFrame: function() {
+      var stage = this.$refs.imageStage;
+      if (!stage) return;
+      stage.style.setProperty('--preview-frame-width', Math.max(1, stage.clientWidth - 32) + 'px');
+      stage.style.setProperty('--preview-frame-height', Math.max(1, stage.clientHeight) + 'px');
+      this.clampPan();
+    },
+    rotateImage: function() {
+      this.updateImageFrame();
+      this.rotation = (this.rotation + 90) % 360;
+      var self = this;
+      this.$nextTick(function() { if (!self._isDestroyed) self.clampPan(); });
+    },
+    resetTransform: function() { this.scale = 1; this.rotation = 0; this.x = 0; this.y = 0; },
+    toggleZoom: function() { if (this.scale > 1) this.resetTransform(); else this.scale = 3; },
+    downloadMedia: function() {
+      if (typeof this.currentUrl !== 'string') return;
+      var url = this.currentUrl.trim();
+      // 预览来源可能来自帖子内容；下载入口不能将不可执行的图片src变成脚本导航。
+      if (/[\u0000-\u001f\u007f]/.test(url) || !(/^(?:https?:\/\/|blob:https?:\/\/|\/(?!\/))/i.test(url) || /^data:image\/(?:png|jpe?g|gif|webp);base64,[a-z0-9+/=]+$/i.test(url))) return;
+      var link = document.createElement('a');
+      link.href = url; link.download = this.currentName;
+      link.target = '_blank'; link.rel = 'noopener noreferrer';
+      document.body.appendChild(link); link.click(); document.body.removeChild(link);
     },
     onOverlayClick: function() {
       if (this.suppressClick) return;
@@ -447,7 +452,7 @@ export default {
         this.swipeY = 0;
         this.swipeAxis = '';
         var self = this;
-        setTimeout(function() {
+        this._swipeTimer = setTimeout(function() {
           self.swipeAnim = false;
           self.suppressClick = false;
         }, 320);
@@ -457,10 +462,12 @@ export default {
     clampPan: function() {
       var img = this.$refs.imageEl;
       if (!img) return;
-      var dispW = img.clientWidth * this.scale;
-      var dispH = img.clientHeight * this.scale;
-      var maxX = Math.max(0, (dispW - window.innerWidth) / 2);
-      var maxY = Math.max(0, (dispH - window.innerHeight) / 2);
+      var rotated = this.rotation % 180 !== 0;
+      var dispW = (rotated ? img.clientHeight : img.clientWidth) * this.scale;
+      var dispH = (rotated ? img.clientWidth : img.clientHeight) * this.scale;
+      var stage = this.$refs.imageStage;
+      var maxX = Math.max(0, (dispW - (stage ? stage.clientWidth : window.innerWidth)) / 2);
+      var maxY = Math.max(0, (dispH - (stage ? stage.clientHeight : window.innerHeight)) / 2);
       if (this.x > maxX) this.x = maxX;
       if (this.x < -maxX) this.x = -maxX;
       if (this.y > maxY) this.y = maxY;
@@ -494,119 +501,49 @@ export default {
 </script>
 
 <style scoped>
-.image-preview-overlay {
-  position: fixed; top: 0; left: 0; right: 0; bottom: 0;
-  background: rgba(0, 0, 0, 0.92);
-  display: flex; align-items: center; justify-content: center;
-  z-index: 10002;
-  touch-action: none;
-}
-.image-preview-overlay.preview-dragging { cursor: grabbing; }
-.image-preview-content {
-  position: relative; width: 100vw; height: 100vh;
-  display: flex; align-items: center; justify-content: center;
-  overflow: hidden;
-}
-.preview-image-wrap {
-  position: relative;
-  display: flex; align-items: center; justify-content: center;
-  width: 100%; height: 100%;
-  -webkit-user-select: none; user-select: none;
-  -webkit-tap-highlight-color: transparent;
-}
-.preview-image {
-  max-width: 95vw; max-height: 95vh;
-  object-fit: contain; transform-origin: center center;
-  pointer-events: none;
-  -webkit-user-select: none; user-select: none;
-  -webkit-tap-highlight-color: transparent;
-  opacity: 1;
-  transition: opacity var(--duration-fast) var(--ease-standard);
-}
-/* 解码完成前先隐身，避免「半张图」闪一下 */
+/* 媒体独立使用深色舞台，不能继承浅色页面的图标和玻璃填色。 */
+.image-preview-overlay { --text-primary: #fff; --ci-secondary-text: #c7c7cc; --bg-secondary: #1c1c1e; --ci-glass-fill: rgba(28, 28, 30, var(--ci-panel-tint, .6)); position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 10002; display: flex; flex-direction: column; overflow: hidden; background: #000; color: #fff; font-size: 15px; line-height: 24px; }
+.image-preview-overlay button { min-width: 44px; min-height: 44px; font: inherit; cursor: pointer; box-sizing: border-box; }
+.image-preview-overlay button:focus { outline: 2px solid #fff; outline-offset: -2px; }
+.image-preview-overlay button:disabled { opacity: .4; cursor: default; }
+.preview-toolbar { position: relative; z-index: 4; display: flex; align-items: center; flex-shrink: 0; min-height: 64px; padding: 8px 16px; box-sizing: border-box; }
+.preview-caption { display: flex; align-items: center; flex: 1; min-width: 0; margin-right: 16px; }
+.preview-filename { min-width: 0; overflow: hidden; color: #fff; font-size: 15px; line-height: 24px; text-overflow: ellipsis; white-space: nowrap; }
+.preview-counter { flex-shrink: 0; margin-left: 12px; color: #c7c7cc; font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.preview-tools { display: flex; align-items: center; flex-shrink: 0; padding: 2px; border: .5px solid var(--ci-glass-border); border-radius: var(--ci-radius-control); background: var(--ci-glass-fill); color: #fff; }
+.preview-control { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: var(--ci-radius-control); background: transparent; color: #fff; }
+.preview-control:hover { background: rgba(255, 255, 255, .12); }
+.preview-control i { font-size: 18px; }
+.preview-scale { min-width: 48px; color: #fff; font-size: 13px; text-align: center; font-variant-numeric: tabular-nums; }
+.preview-tool-divider { width: 1px; height: 20px; margin: 0 6px; background: rgba(255, 255, 255, .22); }
+.image-preview-content, .media-preview-content { position: relative; display: flex; align-items: center; justify-content: center; flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
+.image-preview-content { margin-bottom: 76px; touch-action: none; }
+.preview-image-wrap { position: relative; display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; -webkit-user-select: none; user-select: none; }
+.preview-image { display: block; max-width: calc(100% - 32px); max-height: 100%; object-fit: contain; transform-origin: center center; pointer-events: none; -webkit-user-select: none; user-select: none; }
+.preview-image.is-quarter-turned { max-width: var(--preview-frame-height); max-height: var(--preview-frame-width); }
 .preview-image.is-loading { opacity: 0; }
-
-/* 加载指示：图片/视频共用 */
-.preview-loading {
-  position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
-  display: flex; flex-direction: column; align-items: center;
-  color: rgba(255, 255, 255, 0.72); font-size: 13px;
-  pointer-events: none;
-}
-.preview-loading span { margin-top: 10px; }
-.preview-loading--video { z-index: 3; }
-.preview-spinner {
-  width: 28px; height: 28px; border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.22);
-  border-top-color: rgba(255, 255, 255, 0.85);
-  animation: preview-spin 0.8s linear infinite;
-}
+.preview-image-toolbar { position: absolute; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); left: 50%; z-index: 4; transform: translateX(-50%); }
+.preview-loading { position: absolute; top: 50%; left: 50%; z-index: 2; display: flex; flex-direction: column; align-items: center; transform: translate(-50%, -50%); color: #c7c7cc; font-size: 13px; line-height: 20px; pointer-events: none; }
+.preview-loading span { margin-top: 12px; }
+.preview-spinner { width: 28px; height: 28px; border: 2px solid rgba(255, 255, 255, .22); border-top-color: #fff; border-radius: 50%; animation: preview-spin .8s linear infinite; }
+.preview-image-failed { position: absolute; top: 50%; left: 50%; z-index: 3; display: flex; flex-direction: column; align-items: center; width: calc(100% - 32px); max-width: 400px; padding: 20px; border-radius: var(--ci-radius-group); background: #000; color: #fff; transform: translate(-50%, -50%); text-align: center; box-sizing: border-box; }
+.preview-image-failed > i { margin-bottom: 16px; color: #c7c7cc; font-size: 36px; }
+.preview-image-failed button { min-height: 44px; margin-top: 16px; padding: 8px 20px; border: 0; border-radius: var(--ci-radius-control); background: #2c2c2e; color: #fff; }
+.preview-video-player { display: block; width: 100%; height: 100%; object-fit: contain; background: #000; }
+.audio-preview-card { width: 500px; max-width: calc(100% - 48px); color: #fff; text-align: center; }
+.audio-preview-icon { margin-bottom: 24px; color: #c7c7cc; font-size: 56px; line-height: 64px; }
+.audio-preview-name { margin: 0 0 24px; font-size: 20px; line-height: 28px; font-weight: 600; overflow-wrap: anywhere; }
+.preview-audio-player { width: 100%; min-height: 44px; }
+.audio-status { color: #c7c7cc; font-size: 13px; }
+.audio-failed { position: static; width: 100%; margin-top: 16px; transform: none; }
+.preview-nav { position: absolute; top: 50%; z-index: 3; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: var(--ci-radius-control); background: rgba(28, 28, 30, .85); color: #fff; transform: translateY(-50%); }
+.preview-nav--prev { left: 12px; }
+.preview-nav--next { right: 12px; }
+.preview-dragging { cursor: grabbing; }
+.media-preview-enter-active, .media-preview-leave-active { transition: transform var(--duration-fast) var(--ease-standard); }
+.media-preview-enter, .media-preview-leave-to { transform: translateY(12px); }
 @keyframes preview-spin { to { transform: rotate(360deg); } }
-
-.preview-hint {
-  position: absolute; bottom: calc(24px + env(safe-area-inset-bottom, 0px)); left: 50%; transform: translateX(-50%);
-  color: rgba(255,255,255,0.55); font-size: 12px;
-  pointer-events: none; white-space: nowrap;
-  -webkit-user-select: none; user-select: none;
-}
-.media-preview-content {
-  width: 100vw; height: 100vh;
-  display: flex; align-items: center; justify-content: center;
-}
-.video-preview-wrap { max-width: 100vw; max-height: 100vh; position: relative; }
-.preview-video-player { width: 100%; height: 100%; object-fit: contain; background: #000; }
-.audio-preview-wrap { width: 100%; display: flex; align-items: center; justify-content: center; }
-.audio-preview-card { text-align: center; width: 300px; max-width: 90vw; }
-.audio-preview-icon { font-size: 48px; color: rgba(255,255,255,0.6); margin-bottom: 20px; }
-.preview-audio-player { width: 100% !important; }
-
-/* 左右切换 */
-.preview-nav {
-  position: absolute; top: 50%; transform: translateY(-50%);
-  width: 44px; height: 44px; border-radius: 50%;
-  border: none; cursor: pointer;
-  background: rgba(255, 255, 255, 0.16); color: #fff;
-  display: flex; align-items: center; justify-content: center;
-  font-size: 16px; z-index: 12;
-  -webkit-tap-highlight-color: transparent;
-  transition: background var(--duration-fast) var(--ease-standard);
-}
-.preview-nav:hover { background: rgba(255, 255, 255, 0.28); }
-.preview-nav:active { background: rgba(255, 255, 255, 0.4); }
-.preview-nav--prev { left: 14px; }
-.preview-nav--next { right: 14px; }
-.preview-counter {
-  position: absolute; left: 50%; transform: translateX(-50%);
-  top: 18px; z-index: 12;
-  padding: 3px 10px; border-radius: var(--radius-pill);
-  background: rgba(0, 0, 0, 0.45);
-  color: rgba(255, 255, 255, 0.9); font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  pointer-events: none;
-}
-
-.preview-action-btn {
-  position: absolute; top: calc(16px + env(safe-area-inset-top, 0px)); width: 40px; height: 40px;
-  border: none; border-radius: 50%; background: rgba(255,255,255,0.2); color: #fff;
-  display: flex; align-items: center; justify-content: center;
-  cursor: pointer; transition: background var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard);
-  z-index: 14; -webkit-tap-highlight-color: transparent;
-}
-.preview-action-btn:active { background: rgba(255,255,255,0.35); transform: scale(0.94); }
-.preview-close-btn { right: 16px; }
-.preview-save-btn { right: 64px; }
-
-/* 图片加载失败不再是一片白屏：给明确原因 + 一键重试 */
-.preview-image-failed {
-  position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
-  display: flex; flex-direction: column; align-items: center;
-  color: rgba(255,255,255,.85); font-size: 14px; text-align: center;
-  pointer-events: auto; z-index: 3;
-}
-.preview-image-failed i { font-size: 40px; margin-bottom: 12px; opacity: .6; }
-.preview-image-failed button {
-  margin-top: 14px; min-height: 44px; padding: 0 18px;
-  border: none; border-radius: 10px; cursor: pointer;
-  background: rgba(255,255,255,.2); color: #fff; font-size: 14px;
-}
+@media (max-width: 480px) { .preview-toolbar { padding: 8px 12px; } .preview-caption { flex-direction: column; align-items: flex-start; margin-right: 8px; } .preview-counter { margin-left: 0; } .preview-filename { max-width: 100%; } .preview-nav--prev { left: 8px; } .preview-nav--next { right: 8px; } }
+@media (max-height: 420px) { .preview-toolbar { min-height: 56px; padding-top: 4px; padding-bottom: 4px; } .image-preview-content { margin-bottom: 60px; } .preview-image-toolbar { bottom: 8px; } .audio-preview-icon { display: none; } .audio-preview-name { margin-bottom: 12px; } }
+@media (prefers-reduced-motion: reduce) { .image-preview-overlay *, .media-preview-enter-active, .media-preview-leave-active { animation: none; transition: none; } }
 </style>

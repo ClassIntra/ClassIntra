@@ -2,14 +2,15 @@
   <div class="wallet-page">
     <AppNavBar title="学元钱包">
       <template slot="actions">
-        <button class="nav-btn" title="刷新" @click="reloadAll">
+        <button class="nav-btn" title="刷新" aria-label="刷新钱包" :disabled="loading" @click="reloadAll">
           <i class="fa-solid fa-rotate" :class="{ spinning: loading }"></i>
         </button>
       </template>
     </AppNavBar>
 
-    <div class="wallet-scroll">
+    <div ref="walletScroll" class="wallet-scroll">
       <div class="wallet-inner">
+        <section class="wallet-overview" aria-label="资产总览">
         <!-- 余额卡：充值学元与赠送学元分开记账 -->
         <div class="bal-card">
           <div class="bal-glow"></div>
@@ -40,10 +41,10 @@
             </div>
           </div>
 
-          <div class="bal-withdraw" @click="switchTab('withdraw')">
+          <button class="bal-withdraw" @click="switchTab('withdraw')">
             <span>可提现 <b>{{ money(withdrawable) }}</b> 学元 <em class="bw-cny">{{ yuanOf(withdrawable) }}</em></span>
             <span class="bw-link">去提现<i class="fa-solid fa-chevron-right"></i></span>
-          </div>
+          </button>
 
           <div class="bal-foot">
             <button class="daily-btn" :class="{ done: daily.claimed }" :disabled="daily.claimed || claiming" @click="claimDaily">
@@ -52,32 +53,40 @@
               <span v-else-if="daily.claimed">今日已领 · 连签 {{ daily.streak }} 天</span>
               <span v-else>领今日津贴 +{{ money(daily.amount) }}</span>
             </button>
-            <div class="bal-week">
-              本周 <b class="in">+{{ money(week.in) }}</b> / <b class="out">-{{ money(week.out) }}</b>
-            </div>
           </div>
         </div>
 
         <!-- 快捷操作 -->
         <div class="quick-row">
           <button class="quick" @click="openTransfer">
-            <span class="q-ico blue"><i class="fa-solid fa-money-bill-transfer"></i></span>
+            <span class="q-ico blue"><SystemSymbol name="right-left" :size="22" /></span>
             <span class="q-txt">转账</span>
           </button>
           <button class="quick" @click="openPacket">
-            <span class="q-ico red"><i class="fa-solid fa-envelope-open-text"></i></span>
+            <span class="q-ico red"><SystemSymbol name="envelope-open-text" :size="22" /></span>
             <span class="q-txt">发红包</span>
           </button>
           <button class="quick" @click="switchTab('withdraw')">
-            <span class="q-ico purple"><i class="fa-solid fa-money-bill-wave"></i></span>
+            <span class="q-ico purple"><SystemSymbol name="arrow-up-right" :size="22" /></span>
             <span class="q-txt">提现</span>
           </button>
           <button class="quick" @click="openRecharge">
-            <span class="q-ico teal"><i class="fa-solid fa-circle-plus"></i></span>
+            <span class="q-ico teal"><SystemSymbol name="plus-circle" :size="22" /></span>
             <span class="q-txt">充值</span>
           </button>
         </div>
 
+        <button type="button" class="pay-set-row" @click="openPinSet">
+          <span class="psr-ico"><i class="fa-solid fa-shield-halved"></i></span>
+          <span class="psr-main">
+            <span class="psr-title">支付密码</span>
+            <span class="psr-sub">{{ payPinSet.set ? '已设置 · 修改或重设' : '转账或发红包前请先设置' }}</span>
+          </span>
+          <span class="psr-act"><i class="fa-solid fa-chevron-right"></i></span>
+        </button>
+        </section>
+
+        <section class="wallet-workspace" aria-label="账本与服务">
         <!-- 分段 -->
         <div class="seg">
           <button
@@ -85,6 +94,7 @@
             :key="t.key"
             class="seg-btn"
             :class="{ active: tab === t.key }"
+            :aria-pressed="tab === t.key"
             @click="switchTab(t.key)"
           >{{ t.label }}</button>
         </div>
@@ -98,7 +108,7 @@
               class="filter"
               :class="{ active: direction === f.key }"
               @click="setDirection(f.key)"
-            >{{ f.label }}</button>
+             :aria-pressed="direction === f.key">{{ f.label }}</button>
             <span class="filter-sum">
               本月 <b class="sum-in">+{{ money(month.in) }}</b> / <b class="sum-out">-{{ money(month.out) }}</b> · {{ month.count }} 笔
             </span>
@@ -111,7 +121,7 @@
               class="kind-chip"
               :class="{ active: ledgerKind === k.key }"
               @click="setLedgerKind(k.key)"
-            >{{ k.label }}</button>
+             :aria-pressed="ledgerKind === k.key">{{ k.label }}</button>
           </div>
 
           <div v-if="ledgerLoading && !rows.length" class="hint">加载中…</div>
@@ -181,7 +191,7 @@
             <p>还没发过红包</p>
           </div>
           <div v-else class="pkt-list">
-            <div v-for="p in packets.mine" :key="'m' + p.id" class="pkt-card mine" @click="openPktDetail(p)">
+            <div v-for="p in packets.mine" :key="'m' + p.id" class="pkt-card mine" @click="openPktDetail(p)" role="button" tabindex="0" :aria-label="(p.note || '红包') + '领取记录'" @keydown.enter="openPktDetail(p)" @keydown.space.prevent="openPktDetail(p)">
               <span class="pkt-face gold pkt-face-seal">学</span>
               <span class="pkt-main">
                 <span class="pkt-title">{{ p.note || '红包' }} · {{ money(p.total) }} 学元</span>
@@ -265,11 +275,11 @@
           <div class="wd-form">
             <div class="pay-row">
               <span>提现金额</span>
-              <input v-model="withdraw.amount" type="number" inputmode="decimal" :placeholder="'最低 ' + limitText(limits.withdraw_min)" />
+              <input v-model="withdraw.amount" type="number" inputmode="decimal" :placeholder="'最低 ' + limitText(limits.withdraw_min)" aria-label="提现金额（学元）" />
             </div>
             <div class="pay-row">
               <span>备注</span>
-              <input v-model="withdraw.memo" maxlength="30" placeholder="选填，给班管看" />
+              <input v-model="withdraw.memo" maxlength="30" placeholder="选填，给班管看" aria-label="提现备注（选填）" />
             </div>
             <div class="wd-hint">
               1 元 = {{ money(yuanRate) }} 学元 · 单笔 {{ limitText(limits.withdraw_min) }}–{{ limitText(limits.withdraw) }} 学元。
@@ -319,9 +329,9 @@
         <!-- ============ 集市（小铺已搬去社区，这里只留指路牌） ============ -->
         <div v-else-if="tab === 'shop'" class="panel">
           <div class="shop-moved">
-            <div class="sm-lamps"><span>🏮</span><span>🏮</span></div>
+            <div class="sm-lamps" aria-hidden="true"><i class="fa-solid fa-store"></i></div>
             <h3>小铺搬到社区集市啦</h3>
-            <p class="sm-desc">官铺、同学摊位、我的摊位，都搬进了社区那条街。灯笼一亮就能逛。</p>
+            <p class="sm-desc">官铺、同学摊位、我的摊位，都可以在社区集市中找到。</p>
             <button class="sm-go" type="button" @click="goMarket">去社区集市 →</button>
             <p class="sm-note">还是只能用自己充值的学元买东西；赠送学元可以转账、发红包。</p>
           </div>
@@ -428,7 +438,7 @@
           </div>
 
           <div class="inv-form">
-            <input v-model="investAmount" class="inv-input" type="number" min="0" placeholder="金额（学元）" />
+            <input v-model="investAmount" class="inv-input" type="number" min="0" placeholder="金额（学元）" aria-label="金额（学元）" />
             <button class="inv-go primary" :disabled="investBusy" @click="submitInvest('in')">
               {{ investBusy ? '处理中…' : '转入投资' }}
             </button>
@@ -439,7 +449,7 @@
             1:1 不收手续费，钱始终在你自己名下。<b>充值的真钱不参与</b>：进不了股市，股市里也变不出现金。
             撤出的钱仍是赠金：可以转账、发红包、送同学，但买不了小铺的东西，也不能提现。
           </p>
-          <div class="credit-moved" @click="goStockCredit">
+          <div class="credit-moved" @click="goStockCredit" role="button" tabindex="0" @keydown.enter="goStockCredit" @keydown.space.prevent="goStockCredit">
             <i class="fa-solid fa-hand-holding-dollar"></i>
             <span class="cm-main">
               <b>信用 / 借款</b>
@@ -449,18 +459,9 @@
           </div>
         </div>
 
-        <!-- 支付密码（没有入口的话，转账/红包会被拦住却无处设置） -->
-        <div class="pay-set-row" @click="openPinSet">
-          <span class="psr-ico"><i class="fa-solid fa-shield-halved"></i></span>
-          <span class="psr-main">
-            <span class="psr-title">支付密码</span>
-            <span class="psr-sub">{{ payPinSet.set ? '已设置 · 修改或重设' : '还没设置，转账/发红包前需要设置' }}</span>
-          </span>
-          <span class="psr-act">{{ payPinSet.set ? '修改' : '去设置' }}<i class="fa-solid fa-chevron-right"></i></span>
-        </div>
-
         <!-- 学元来源 -->
         <div class="sources">
+          <div class="bal-week">本周 <b class="in">+{{ money(week.in) }}</b> / <b class="out">-{{ money(week.out) }}</b></div>
           <div class="src-head">
             <span>学元从哪来</span>
             <span class="src-note">赠送学元不可提现 · 充值请找班管</span>
@@ -475,10 +476,11 @@
             </div>
           </div>
         </div>
+        </section>
       </div>
     </div>
 
-    <!-- ============ 转账（全屏，微信式）============ -->
+    <!-- 转账：沿用系统支付页与原有支付流程。 -->
     <PayPage
       :visible="transfer.open"
       :title="transfer.step === 'pin' ? '转账' : '转账给同学'"
@@ -487,11 +489,11 @@
       <div v-if="transfer.step === 'form'" class="pay-form">
         <div class="pay-amount">
           <span class="pay-currency">¥</span>
-          <input v-model="transfer.amount" type="number" inputmode="decimal" class="pay-amount-input" placeholder="0.00" />
+          <input v-model="transfer.amount" type="number" inputmode="decimal" class="pay-amount-input" placeholder="0.00" aria-label="转账金额（学元）" />
         </div>
         <div class="quick-row">
           <button v-for="q in quickAmounts" :key="q" class="quick-chip" :class="{ active: Number(transfer.amount) === q }"
-            @click="transfer.amount = String(q)">{{ q }}</button>
+            @click="transfer.amount = String(q)" :aria-pressed="Number(transfer.amount) === q">{{ q }}</button>
         </div>
         <div v-if="transfer.peerName" class="peer-picked">
           <i class="fa-solid fa-circle-check"></i>
@@ -502,7 +504,7 @@
         </div>
         <div v-else class="pay-row">
           <span>收款人</span>
-          <input v-model.trim="peopleQ" type="text" placeholder="输入名字筛选，或直接点下面" @input="onSearchPeer" />
+          <input v-model.trim="peopleQ" type="text" placeholder="输入名字筛选，或直接点下面" @input="onSearchPeer" aria-label="筛选同学名字或学号" />
         </div>
         <div v-if="!transfer.peerName && recentPeers.length" class="recent-peers">
           <span class="rp-label">最近</span>
@@ -519,7 +521,7 @@
         </div>
         <div class="pay-row">
           <span>备注</span>
-          <input v-model="transfer.memo" maxlength="30" placeholder="选填，对方能看到" />
+          <input v-model="transfer.memo" maxlength="30" placeholder="选填，对方能看到" aria-label="选填，对方能看到" />
         </div>
         <div class="pay-hint">
           可用学元 {{ money(account.available) }}（充值 {{ money(account.available_cash) }} + 赠送 {{ money(account.available_grant) }}） · 单笔最多 {{ limitText(limits.transfer) }} 学元 · 今日还可转出 {{ limitText(limits.daily_left) }} 学元。
@@ -551,21 +553,21 @@
       <div v-if="packet.step === 'form'" class="pay-form">
         <div class="pay-amount pay-amount--packet">
           <span class="pay-currency">¥</span>
-          <input v-model="packet.total" type="number" inputmode="decimal" class="pay-amount-input" placeholder="0.00" />
+          <input v-model="packet.total" type="number" inputmode="decimal" class="pay-amount-input" placeholder="0.00" aria-label="红包总金额（学元）" />
         </div>
         <div class="pay-row">
           <span>玩法</span>
           <div class="scope-seg">
-            <button :class="{ active: packet.kind === 'normal' }" @click="packet.kind = 'normal'">拼手气</button>
-            <button :class="{ active: packet.kind === 'designated' }" @click="packet.kind = 'designated'">指定</button>
-            <button :class="{ active: packet.kind === 'phrase' }" @click="packet.kind = 'phrase'">口令</button>
+            <button :class="{ active: packet.kind === 'normal' }" @click="packet.kind = 'normal'" :aria-pressed="packet.kind === 'normal'">拼手气</button>
+            <button :class="{ active: packet.kind === 'designated' }" @click="packet.kind = 'designated'" :aria-pressed="packet.kind === 'designated'">指定</button>
+            <button :class="{ active: packet.kind === 'phrase' }" @click="packet.kind = 'phrase'" :aria-pressed="packet.kind === 'phrase'">口令</button>
           </div>
         </div>
         <div class="pay-row" v-if="packet.kind !== 'designated'">
           <span>发给谁</span>
           <div class="scope-seg">
-            <button :class="{ active: packet.scope === 'local' }" @click="packet.scope = 'local'">本班</button>
-            <button :class="{ active: packet.scope === 'cross' }" @click="packet.scope = 'cross'">跨班</button>
+            <button :class="{ active: packet.scope === 'local' }" @click="packet.scope = 'local'" :aria-pressed="packet.scope === 'local'">本班</button>
+            <button :class="{ active: packet.scope === 'cross' }" @click="packet.scope = 'cross'" :aria-pressed="packet.scope === 'cross'">跨班</button>
           </div>
         </div>
 
@@ -575,7 +577,7 @@
           </div>
           <div class="pay-row" style="border-bottom:none;padding-bottom:6px">
             <span>筛选</span>
-            <input v-model.trim="peopleQ" type="text" placeholder="名字 / 学号" />
+            <input v-model.trim="peopleQ" type="text" placeholder="名字 / 学号" aria-label="筛选同学名字或学号" />
           </div>
           <div class="people-list pick">
             <button v-for="p in filteredPeople" :key="'pk' + p.user_id" class="people-item"
@@ -592,12 +594,12 @@
 
         <div class="pay-row" v-if="packet.kind !== 'designated'">
           <span>个数</span>
-          <input v-model="packet.count" type="tel" placeholder="1–20" />
+          <input v-model="packet.count" type="tel" placeholder="1–20" aria-label="红包个数" />
         </div>
         <div class="pay-row">
           <span>{{ packet.kind === 'phrase' ? '口令' : '祝福语' }}</span>
           <input v-model="packet.note" :maxlength="packet.kind === 'phrase' ? 12 : 20"
-            :placeholder="packet.kind === 'phrase' ? '领红包要输这句口令' : '恭喜发财'" />
+            :placeholder="packet.kind === 'phrase' ? '领红包要输这句口令' : '恭喜发财'" aria-label="祝福语或口令" />
         </div>
         <div class="pay-hint">
           <template v-if="packet.kind === 'designated'">
@@ -637,15 +639,15 @@
       <div class="pay-form">
         <div class="pay-row">
           <span>事由</span>
-          <input v-model.trim="collectForm.title" maxlength="40" placeholder="如：运动会买水" />
+          <input v-model.trim="collectForm.title" maxlength="40" placeholder="如：运动会买水" aria-label="如：运动会买水" />
         </div>
         <div class="pay-row">
           <span>每人</span>
-          <input v-model="collectForm.per" type="number" inputmode="decimal" placeholder="每人金额（学元）" />
+          <input v-model="collectForm.per" type="number" inputmode="decimal" placeholder="每人金额（学元）" aria-label="每人金额（学元）" />
         </div>
         <div class="pay-row" style="border-bottom:none">
           <span>筛选</span>
-          <input v-model.trim="peopleQ" type="text" placeholder="名字 / 学号" />
+          <input v-model.trim="peopleQ" type="text" placeholder="名字 / 学号" aria-label="筛选同学名字或学号" />
         </div>
         <div class="people-list pick">
           <button v-for="p in filteredPeople" :key="'ct' + p.user_id" class="people-item"
@@ -718,7 +720,7 @@
             class="claim-code-input"
             :class="{ 'phrase': claimCode.mode === 'phrase' }"
             :placeholder="claimCode.mode === 'phrase' ? '输入口令' : '6 位红包码'"
-            @input="claimCode.error = ''"
+            @input="claimCode.error = ''" aria-label="红包码或口令"
           />
         </div>
 
@@ -788,15 +790,15 @@
         <div class="pay-hint" style="margin-top:0">{{ pinSet.tip }}</div>
         <div class="pay-row" v-if="pinSet.mode === 'change'">
           <span>旧密码</span>
-          <input v-model="pinSet.oldPin" type="password" inputmode="numeric" maxlength="6" placeholder="当前支付密码" />
+          <input v-model="pinSet.oldPin" type="password" inputmode="numeric" maxlength="6" placeholder="当前支付密码" aria-label="当前支付密码" />
         </div>
         <div class="pay-row">
           <span>{{ pinSet.mode === 'change' ? '新密码' : '支付密码' }}</span>
-          <input v-model="pinSet.pin" type="password" inputmode="numeric" maxlength="6" placeholder="6 位数字" />
+          <input v-model="pinSet.pin" type="password" inputmode="numeric" maxlength="6" placeholder="6 位数字" aria-label="六位数字支付密码" />
         </div>
         <div class="pay-row" v-if="pinSet.mode !== 'change'">
           <span>登录密码</span>
-          <input v-model="pinSet.password" type="password" maxlength="64" placeholder="验证身份" />
+          <input v-model="pinSet.password" type="password" maxlength="64" placeholder="验证身份" aria-label="登录密码" />
         </div>
         <div class="pay-hint" :style="pinSet.error ? 'color:#E4574F' : ''">
           {{ pinSet.error || '支付密码只用于花钱（转账/红包），和登录密码分开。连错 5 次锁 15 分钟。' }}
@@ -857,6 +859,7 @@
 import api from '@/utils/api';
 import wsManager from '@/utils/websocket';
 import AppNavBar from '@/components/AppNavBar.vue';
+import SystemSymbol from '@/components/SystemSymbol.vue';
 import PayPage from '@/components/pay/PayPage.vue';
 import PayPinPad from '@/components/pay/PayPinPad.vue';
 import { packetSkinStyle } from '@/utils/packet-skins';
@@ -896,7 +899,7 @@ function toNum(v) {
 
 export default {
   name: 'Wallet',
-  components: { AppNavBar: AppNavBar, PayPage: PayPage, PayPinPad: PayPinPad },
+  components: { AppNavBar: AppNavBar, PayPage: PayPage, PayPinPad: PayPinPad, SystemSymbol: SystemSymbol },
 
   data: function () {
     return {
@@ -1390,6 +1393,11 @@ export default {
 
     switchTab: function (key) {
       this.tab = key;
+      // 固定资产栏可在长账本任意位置切换服务，切换后必须让表单重新可见。
+      var self = this;
+      this.$nextTick(function() {
+        if (self.$refs.walletScroll) self.$refs.walletScroll.scrollTop = 0;
+      });
       if (key === 'packets') this.loadPackets();
       if (key === 'collect') this.loadCollects();
       if (key === 'withdraw') this.loadWithdrawals();
@@ -2258,22 +2266,31 @@ export default {
 
 <style scoped>
 .wallet-page {
+  position: relative;
   display: flex;
   flex-direction: column;
   height: 100%;
   background: var(--bg-color);
   color: var(--text-primary);
+  min-height: 0;
+  overflow: hidden;
+  font-size: 15px;
+  line-height: 24px;
+  letter-spacing: 0;
+  --wallet-income: #b9342b;
+  --wallet-outgoing: #207048;
+  --wallet-warning: #8c5b0a;
 }
 
 .nav-btn {
-  width: 34px;
-  height: 34px;
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 10px;
-  color: var(--text-secondary);
   background: transparent;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--ci-radius-control);
+  color: var(--ci-link-text);
 }
 .nav-btn:hover { background: rgba(var(--primary-rgb, 0, 122, 255), 0.08); }
 .spinning { animation: spin 0.9s linear infinite; }
@@ -2286,28 +2303,22 @@ export default {
   -webkit-overflow-scrolling: touch;
 }
 .wallet-inner {
-  max-width: 880px;
   margin: 0 auto;
-  padding: 16px 18px 28px;
   box-sizing: border-box;
+  max-width: 1040px;
+  padding: 16px 20px 32px;
 }
 
-/* ---------- 余额卡 ----------
-   一张墨褐色的卡。大面积渐变金是廉价感的根源，改掉：
-   卡是深色的、几乎单色的，白字大数字靠对比站立；
-   金只出现在两个地方——右上那枚小印、和领津贴的按钮。
-   固定色卡不随主题变（就像银行卡不管 app 什么主题都是那张卡）。 */
+/* 余额：总额、资产来源、可提现口径分层呈现。 */
 .bal-card {
   position: relative;
   overflow: hidden;
-  padding: 18px 20px 16px;
-  border-radius: 18px;
-  color: #fff;
-  background:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='0.4'/%3E%3C/svg%3E"),
-    linear-gradient(168deg, #2E2519 0%, #1D160D 100%);
-  border: 1px solid rgba(255, 236, 190, 0.09);
-  box-shadow: 0 14px 34px rgba(24, 18, 10, 0.35);
+  padding: 20px;
+  border-radius: var(--ci-radius-panel);
+  color: var(--text-primary);
+  background: var(--card-bg);
+  border: 1px solid var(--ci-divider);
+  box-shadow: 0 3px 12px rgba(20, 28, 48, .06);
 }
 /* 只留一层极淡的顶光，让卡有一点弧面 */
 .bal-glow {
@@ -2318,6 +2329,7 @@ export default {
   height: 200px;
   border-radius: 50%;
   background: radial-gradient(circle, rgba(255, 240, 200, 0.06), rgba(255, 240, 200, 0) 70%);
+  display: none;
 }
 .bal-head {
   display: flex;
@@ -2325,118 +2337,135 @@ export default {
   justify-content: space-between;
   position: relative;
 }
-.bal-label { font-size: var(--font-size-footnote); color: rgba(255, 244, 214, 0.62); letter-spacing: 0.4px; }
+.bal-label { font-size: 15px; line-height: 24px; color: var(--ci-secondary-text); letter-spacing: 0; }
 /* 金印：整张卡唯一的金饰，26px，小而精 */
 .bal-seal {
-  width: 26px;
-  height: 26px;
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 50%;
-  font-size: 13px;
   font-weight: 700;
-  color: #6B3508;
-  background: radial-gradient(circle at 34% 28%, #FFF2C8 0%, #FFD876 40%, #F0B23E 72%, #D0961F 100%);
-  box-shadow: inset 0 0 0 1.5px rgba(166, 106, 14, 0.4);
+  width: 32px;
+  height: 32px;
+  border-radius: var(--ci-radius-row);
+  color: var(--ci-link-text);
+  background: var(--ci-sidebar-selected);
+  box-shadow: none;
+  font-size: 16px;
 }
 .bal-amount {
   position: relative;
   margin: 8px 0 2px;
-  font-size: 42px;
   font-weight: 700;
-  letter-spacing: -0.5px;
-  line-height: 1.1;
-  color: #FFFDF6;
   font-variant-numeric: tabular-nums;
+  font-size: 40px;
+  line-height: 48px;
+  letter-spacing: 0;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
 }
 /* ≈¥ 参考角标：纯展示，不参与任何账目换算 */
 .bal-cny {
   position: relative;
   margin-bottom: 12px;
-  font-size: 12px;
-  letter-spacing: 0.2px;
-  color: rgba(255, 244, 214, 0.5);
+  letter-spacing: 0;
   font-variant-numeric: tabular-nums;
+  margin: 2px 0 12px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--ci-secondary-text);
 }
 .bp-cny {
-  margin-left: 6px;
-  font-size: 11px;
   font-style: normal;
   font-weight: 500;
-  opacity: 0.6;
+  font-size: 13px;
+  opacity: 1;
+  color: var(--ci-secondary-text);
+  display: block;
+  margin-left: 0;
 }
 .bw-cny {
-  font-size: 11px;
   font-style: normal;
   font-weight: 500;
-  opacity: 0.72;
+  font-size: 13px;
+  opacity: 1;
+  color: var(--ci-secondary-text);
 }
 /* ======== AA 收款 ======== */
 .ct-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
   margin-bottom: 12px;
 }
-.ct-desc { margin-top: 3px; font-size: 12px; opacity: 0.6; }
+.ct-head > :not(:last-child) {
+  margin-right: 12px;
+}
+.ct-desc { margin-top: 3px; font-size: 13px; line-height: 20px; opacity: 1; color: var(--ci-secondary-text); }
 .ct-btn {
   flex: 0 0 auto;
   padding: 6px 14px;
-  border-radius: var(--radius-pill);
   border: 0.5px solid var(--color-border-secondary, rgba(0, 0, 0, 0.2));
   background: transparent;
-  color: inherit;
-  font-size: 13px;
   cursor: pointer;
+  min-height: 44px;
+  font-size: 15px;
+  border-color: var(--ci-divider);
+  color: var(--ci-link-text);
+  border-radius: var(--ci-radius-control);
 }
 .ct-btn:active { opacity: 0.7; }
-.ct-btn.ghost { opacity: 0.7; }
+.ct-btn.ghost {
+  opacity: 1; }
 .ct-group { margin-bottom: 16px; }
 .ct-group-title {
   margin-bottom: 8px;
-  font-size: 12px;
-  letter-spacing: 0.4px;
-  opacity: 0.6;
+  letter-spacing: 0;
+  font-size: 13px;
+  opacity: 1;
+  color: var(--ci-secondary-text);
 }
 .ct-item {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 12px 14px;
   margin-bottom: 8px;
-  border-radius: var(--radius-md);
-  background: var(--color-background-secondary, rgba(0, 0, 0, 0.03));
+  padding: 16px;
+  background: var(--card-bg);
+  border: 1px solid var(--ci-divider);
+  border-radius: var(--ci-radius-group);
+}
+.ct-item > :not(:last-child) {
+  margin-right: 12px;
 }
 .ct-main { flex: 1; min-width: 0; }
 .ct-name {
-  font-size: 14px;
   font-weight: 500;
-  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  font-size: 16px;
+  line-height: 24px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
-.ct-sub { margin-top: 3px; font-size: 12px; opacity: 0.6; }
+.ct-sub { margin-top: 3px; font-size: 13px; line-height: 20px; opacity: 1; color: var(--ci-secondary-text); }
 .ct-tag {
   margin-left: 6px;
   padding: 1px 6px;
-  border-radius: 6px;
-  font-size: 11px;
+  border-radius: var(--ci-radius-row);
+  font-size: 13px;
   font-style: normal;
   font-weight: 400;
 }
-.ct-tag.on { background: rgba(46, 158, 91, 0.14); color: #2e9e5b; }
-.ct-tag.warn { background: rgba(208, 138, 23, 0.16); color: #d08a17; }
-.ct-tag.off { background: rgba(0, 0, 0, 0.08); opacity: 0.7; }
+.ct-tag.on { background: rgba(46, 158, 91, 0.14); color: var(--wallet-outgoing); }
+.ct-tag.warn { background: rgba(208, 138, 23, 0.16); color: var(--wallet-warning); }
+.ct-tag.off { opacity: 1; color: var(--ci-secondary-text); background: var(--bg-color); }
 .ct-summary {
   margin-bottom: 18px;
   padding: 14px;
-  border-radius: var(--radius-md);
-  background: var(--color-background-secondary, rgba(0, 0, 0, 0.03));
+  background: var(--bg-color);
+  border-radius: var(--ci-radius-group);
 }
 .ct-summary-title { font-size: 15px; font-weight: 500; }
-.ct-summary-sub { margin-top: 4px; font-size: 12px; opacity: 0.6; }
+.ct-summary-sub { margin-top: 4px; opacity: 1; color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; }
 .ct-amount {
   font-size: 34px;
   font-weight: 700;
@@ -2446,7 +2475,7 @@ export default {
   position: relative;
   display: flex;
   align-items: center;
-  font-size: var(--font-size-caption);
+  font-size: 13px;
   opacity: 0.92;
 }
 .bal-split b { font-weight: 600; }
@@ -2462,74 +2491,84 @@ export default {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-top: 14px;
+  flex-wrap: wrap;
+  margin-top: 12px;
 }
-/* 领津贴：整张卡允许出现的第二处金 —— 一枚金钮，墨褐字 */
+/* 津贴沿用真实领取与连签状态。 */
 .daily-btn {
   display: flex;
   align-items: center;
-  height: 34px;
-  padding: 0 14px;
-  border-radius: 17px;
-  background: linear-gradient(165deg, #F5BE4E 0%, #E8A82B 60%, #D0961F 100%);
-  color: #5C2E06;
-  font-size: var(--font-size-footnote);
   font-weight: 600;
-  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.35), 0 3px 10px rgba(208, 150, 31, 0.3);
+  height: 44px;
+  padding: 8px 16px;
+  border-radius: var(--ci-radius-control);
+  background: var(--ci-action-fill);
+  color: #fff;
+  font-size: 15px;
+  box-shadow: none;
+  border: 0;
 }
 .daily-btn i { margin-right: 6px; }
 .daily-btn:active { transform: scale(0.97); }
 .daily-btn.done {
-  background: rgba(255, 236, 190, 0.1);
-  color: rgba(255, 236, 190, 0.7);
-  font-weight: 500;
   box-shadow: none;
+  background: var(--ci-sidebar-selected);
+  color: var(--text-primary);
+  font-weight: 500;
 }
-.bal-week { font-size: var(--font-size-caption); color: rgba(255, 244, 214, 0.6); }
-.bal-week b { font-weight: 600; color: rgba(255, 244, 214, 0.92); }
-.bal-week .in { color: #FFE9B0; }
-.bal-week .out { color: rgba(255, 244, 214, 0.75); }
+.bal-week { font-size: 13px; line-height: 20px; color: var(--ci-secondary-text); }
+.bal-week b { font-weight: 600; color: var(--text-primary); }
+.bal-week .in {
+  color: var(--wallet-income); }
+.bal-week .out {
+  color: var(--wallet-outgoing); }
 
-/* 双钱包：充值/赠送分栏。深卡上的玻璃条要更淡（0.14 太亮），加 hairline */
+/* 充值与赠送分栏，资金池口径保持不变。 */
 .bp-row {
   position: relative;
   display: flex;
-  margin-top: 10px;
+  margin-top: 16px;
 }
 .bp-item {
   flex: 1;
   min-width: 0;
-  padding: 9px 11px;
-  border-radius: var(--radius-md);
-  background: rgba(255, 255, 255, 0.05);
-  border: 1px solid rgba(255, 236, 190, 0.07);
   display: flex;
   flex-direction: column;
+  padding: 12px 16px;
+  border-radius: var(--ci-radius-group);
+  background: var(--bg-color);
+  border: 1px solid var(--ci-divider);
 }
-.bp-item + .bp-item { margin-left: 10px; }
+.bp-item + .bp-item {
+  margin-left: 12px; }
 .bp-name {
   display: flex;
   align-items: center;
-  font-size: 10px;
-  color: rgba(255, 244, 214, 0.6);
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--ci-secondary-text);
 }
 .bp-name i { margin-right: 5px; }
 .bp-num {
   margin-top: 3px;
-  font-size: 17px;
   font-weight: 700;
   font-variant-numeric: tabular-nums;
+  font-size: 22px;
+  line-height: 28px;
+  color: var(--text-primary);
+  overflow-wrap: anywhere;
 }
-.bp-sub { font-size: 10px; color: rgba(255, 244, 214, 0.55); }
+.bp-sub { font-size: 13px; line-height: 20px; color: var(--ci-secondary-text); }
 .bp-sub em { font-style: normal; }
 .bp-tag {
   align-self: flex-start;
   margin-top: 4px;
   padding: 1px 6px;
-  border-radius: 7px;
-  background: rgba(255, 236, 190, 0.1);
-  color: rgba(255, 236, 190, 0.75);
-  font-size: 9px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--ci-secondary-text);
+  background: var(--ci-sidebar-selected);
+  border-radius: var(--ci-radius-control);
 }
 .bal-withdraw {
   position: relative;
@@ -2537,17 +2576,23 @@ export default {
   align-items: center;
   justify-content: space-between;
   margin-top: 10px;
-  padding: 8px 11px;
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.04);
-  border: 1px solid rgba(255, 236, 190, 0.06);
-  font-size: 11px;
-  color: rgba(255, 244, 214, 0.85);
   cursor: pointer;
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 0;
+  border-radius: 0;
+  background: transparent;
+  border: 0;
+  border-bottom: 1px solid var(--ci-divider);
+  font-size: 15px;
+  line-height: 24px;
+  color: var(--text-primary);
+  text-align: left;
+  flex-wrap: wrap;
 }
 .bal-withdraw b { font-weight: 700; }
-.bw-link { display: flex; align-items: center; font-size: 10px; color: rgba(255, 236, 190, 0.75); }
-.bw-link i { margin-left: 3px; font-size: 9px; }
+.bw-link { display: flex; align-items: center; font-size: 15px; color: var(--ci-link-text); white-space: nowrap; }
+.bw-link i { margin-left: 3px; font-size: 13px; }
 .bal-withdraw:active { opacity: 0.75; }
 
 /* 流水资金池标签：pill 化，描边代替色块 —— 信息件要安静 */
@@ -2555,16 +2600,16 @@ export default {
   display: inline-block;
   margin-right: 4px;
   padding: 0 6px;
-  border-radius: var(--radius-pill);
   border: 1px solid currentColor;
-  opacity: 0.82;
   font-style: normal;
-  font-size: 9px;
-  line-height: 13px;
   box-sizing: border-box;
+  opacity: 1;
+  font-size: 13px;
+  line-height: 20px;
+  border-radius: var(--ci-radius-control);
 }
-.lr-pool.cash { color: #2F7CF6; background: rgba(47, 124, 246, 0.07); }
-.lr-pool.grant { color: #D08A17; background: rgba(208, 138, 23, 0.08); }
+.lr-pool.cash { background: rgba(47, 124, 246, 0.07); color: var(--ci-link-text); }
+.lr-pool.grant { background: rgba(208, 138, 23, 0.08); color: var(--wallet-warning); }
 
 /* ---------- 快捷 ---------- */
 .quick-row {
@@ -2578,34 +2623,33 @@ export default {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  height: 62px;
-  margin: 0 6px;
-  border-radius: 14px;
   background: var(--card-bg);
-  border: 1px solid var(--border-color);
   color: var(--text-primary);
-  font-size: 11px;
   line-height: 1;
+  height: 68px;
+  margin: 0;
+  border: 1px solid var(--ci-divider);
+  border-radius: var(--ci-radius-group);
+  font-size: 15px;
 }
 .quick:active { transform: scale(0.985); }
 .q-ico {
-  width: 26px;
-  height: 26px;
   display: flex;
   align-items: center;
   justify-content: center;
   margin-bottom: 5px;
-  border-radius: 9px;
-  font-size: 12px;
+  width: 30px;
+  height: 30px;
+  font-size: 17px;
+  border-radius: var(--ci-radius-row);
 }
-.q-txt { font-size: 11px; color: var(--text-secondary); }
-/* 快捷四格收进品牌色相：金（转账）/红（发红包）/金褐（提现）/深金（充值）
-   —— 以前蓝紫青各来一份，页面像调色盘；现在只有「金 = 钱」和「红 = 红包」两个语义 */
-.q-ico.blue { color: #C9922E; background: rgba(201, 146, 46, 0.14); }
-.q-ico.red { color: #E4574F; background: rgba(228, 87, 79, 0.12); }
-.q-ico.gold { color: #D08A17; background: rgba(208, 138, 23, 0.14); }
-.q-ico.purple { color: #A66A0E; background: rgba(166, 106, 14, 0.12); }
-.q-ico.teal { color: #B4791B; background: rgba(180, 121, 27, 0.13); }
+.q-txt { font-size: 15px; line-height: 20px; color: var(--text-primary); }
+/* 快捷操作与分段导航使用统一系统控件。 */
+.q-ico.blue { color: var(--ci-link-text); background: var(--ci-sidebar-selected); }
+.q-ico.red { color: var(--wallet-income); background: rgba(185, 52, 43, .1); }
+.q-ico.gold { color: var(--wallet-warning); background: rgba(208, 138, 23, 0.14); }
+.q-ico.purple { color: var(--ci-link-text); background: var(--ci-sidebar-selected); }
+.q-ico.teal { color: var(--ci-link-text); background: var(--ci-sidebar-selected); }
 .q-badge {
   position: absolute;
   top: 4px;
@@ -2613,10 +2657,10 @@ export default {
   min-width: 16px;
   height: 16px;
   padding: 0 4px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--ci-radius-row);
   background: #E4574F;
   color: #fff;
-  font-size: 10px;
+  font-size: 13px;
   line-height: 16px;
   text-align: center;
 }
@@ -2624,18 +2668,24 @@ export default {
 /* ---------- 分段 ---------- */
 .seg {
   display: flex;
-  margin: 14px 0 10px;
-  padding: 3px;
-  border-radius: var(--radius-md);
-  background: rgba(var(--primary-rgb, 0, 122, 255), 0.06);
+  margin: 16px 0;
+  padding: 4px;
+  border-radius: var(--ci-radius-control);
+  background: var(--ci-sidebar-selected);
+  overflow-x: auto;
+  flex-shrink: 0;
 }
 .seg-btn {
   position: relative;
   flex: 1;
-  height: 32px;
-  border-radius: 9px;
-  font-size: var(--font-size-footnote);
-  color: var(--text-secondary);
+  color: var(--ci-secondary-text);
+  height: 44px;
+  min-width: 64px;
+  flex-shrink: 0;
+  border-radius: var(--ci-radius-control);
+  font-size: 15px;
+  white-space: nowrap;
+  padding: 8px 12px;
 }
 .seg-btn.active {
   background: var(--card-bg);
@@ -2645,37 +2695,43 @@ export default {
 }
 
 /* ---------- 明细 ---------- */
-.panel { min-height: 120px; }
+.panel { min-width: 0; min-height: 120px; }
 .filters {
   display: flex;
   align-items: center;
-  margin-bottom: 8px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
 }
 .filter {
-  height: 28px;
   padding: 0 12px;
   margin-right: 8px;
-  border-radius: 14px;
   background: var(--card-bg);
-  border: 1px solid var(--border-color);
-  color: var(--text-secondary);
-  font-size: var(--font-size-caption);
+  border: 1px solid var(--ci-divider);
+  color: var(--ci-secondary-text);
+  height: 44px;
+  font-size: 15px;
+  border-radius: var(--ci-radius-control);
+  margin-bottom: 8px;
 }
 .filter.active {
   border-color: transparent;
   background: rgba(var(--primary-rgb, 0, 122, 255), 0.12);
-  color: var(--primary-color);
+  color: var(--ci-link-text);
   font-weight: 600;
 }
 .filter-sum {
   margin-left: auto;
-  font-size: var(--font-size-caption);
-  color: var(--text-tertiary);
+  color: var(--ci-secondary-text);
   font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  line-height: 20px;
+  margin-bottom: 8px;
 }
 .filter-sum b { font-weight: 600; }
-.sum-in { color: #E4574F; }
-.sum-out { color: #2E9E5B; }
+.sum-in {
+  color: var(--wallet-income); }
+.sum-out {
+  color: var(--wallet-outgoing); }
 
 /* ---------- 个性化装扮 ---------- */
 .dress-sec { margin-bottom: 18px; }
@@ -2683,9 +2739,10 @@ export default {
   display: flex;
   align-items: baseline;
   padding: 2px 2px 10px;
+  flex-wrap: wrap;
 }
-.dress-sec-title { font-size: 15px; font-weight: 700; color: var(--text-primary); }
-.dress-sec-sub { margin-left: 10px; font-size: 11px; color: var(--text-tertiary); }
+.dress-sec-title { font-weight: 700; color: var(--text-primary); font-size: 17px; line-height: 24px; }
+.dress-sec-sub { margin-left: 10px; color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; }
 .dress-grid {
   display: flex;
   flex-wrap: wrap;
@@ -2694,21 +2751,22 @@ export default {
 .dress-card {
   width: calc(50% - 5px);
   margin: 0 10px 10px 0;
-  padding: 10px;
-  border-radius: 14px;
   background: var(--card-bg);
-  border: 1px solid var(--border-color);
+  border: 1px solid var(--ci-divider);
   display: flex;
   flex-direction: column;
   box-sizing: border-box;
+  padding: 16px;
+  border-radius: var(--ci-radius-group);
 }
 .dress-card:nth-child(2n) { margin-right: 0; }
-.dress-card.equipped { border-color: rgba(240, 178, 62, 0.6); }
+.dress-card.equipped {
+  border-color: var(--primary-color); }
 /* 红包封预览：小封套 + 金印（与真实红包卡同构） */
 .dress-preview {
   position: relative;
   height: 64px;
-  border-radius: 10px;
+  border-radius: var(--ci-radius-row);
   margin-bottom: 8px;
   overflow: hidden;
   background:
@@ -2731,41 +2789,44 @@ export default {
   background: radial-gradient(circle at 34% 28%, #FFF2C8 0%, #FFD876 42%, #F0B23E 100%);
   box-shadow: inset 0 0 0 1px rgba(166, 106, 14, 0.4);
 }
-.dress-name { font-size: 13px; font-weight: 700; color: var(--text-primary); }
+.dress-name { font-weight: 700; color: var(--text-primary); font-size: 16px; line-height: 24px; }
 .dress-desc {
   margin: 2px 0 8px;
-  font-size: 10px;
-  color: var(--text-tertiary);
+  color: var(--ci-secondary-text);
   overflow: hidden;
   text-overflow: ellipsis;
-  white-space: nowrap;
+  font-size: 13px;
+  line-height: 20px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .dress-btn {
-  height: 30px;
-  border-radius: 15px;
   background: var(--bg-color);
-  border: 1px solid var(--border-color);
-  color: var(--text-secondary);
-  font-size: 12px;
+  border: 1px solid var(--ci-divider);
+  color: var(--ci-secondary-text);
+  height: 44px;
+  font-size: 15px;
+  border-radius: var(--ci-radius-control);
+  margin-top: auto;
 }
 .dress-btn:active { transform: scale(0.97); }
 .dress-btn--on {
-  background: rgba(240, 178, 62, 0.12);
-  border-color: rgba(240, 178, 62, 0.55);
-  color: #C9922E;
   font-weight: 600;
+  background: var(--ci-sidebar-selected);
+  border-color: transparent;
+  color: var(--ci-link-text);
 }
 .dress-btn--buy {
-  background: linear-gradient(165deg, #F5BE4E 0%, #E8A82B 60%, #D0961F 100%);
   border: none;
-  color: #5C2E06;
   font-weight: 600;
+  background: var(--ci-action-fill);
+  color: #fff;
 }
 .dress-note {
   margin-top: 4px;
-  font-size: 11px;
-  line-height: 1.7;
-  color: var(--text-tertiary);
+  color: var(--ci-secondary-text);
+  font-size: 13px;
+  line-height: 20px;
 }
 .dress-buy { padding: 8px 0; }
 
@@ -2774,34 +2835,37 @@ export default {
   display: flex;
   align-items: center;
   margin: 8px 0 2px;
+  flex-wrap: wrap;
 }
 .kind-chip {
   margin-right: 6px;
   padding: 3px 12px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--separator-color);
+  border: 1px solid var(--ci-divider);
   background: transparent;
-  color: var(--text-secondary);
-  font-size: 11px;
+  color: var(--ci-secondary-text);
+  min-height: 44px;
+  font-size: 15px;
+  border-radius: var(--ci-radius-control);
+  margin-bottom: 8px;
 }
 .kind-chip.active {
-  border-color: rgba(240, 178, 62, 0.65);
-  background: rgba(240, 178, 62, 0.1);
-  color: #C9922E;
   font-weight: 600;
+  border-color: var(--primary-color);
+  background: var(--ci-sidebar-selected);
+  color: var(--ci-link-text);
 }
 .ledger {
-  border-radius: 14px;
   background: var(--card-bg);
-  border: 1px solid var(--border-color);
   overflow: hidden;
+  border-radius: var(--ci-radius-group);
+  border: 1px solid var(--ci-divider);
 }
 .ledger-row {
   display: flex;
   align-items: center;
-  padding: 11px 14px;
+  padding: 16px;
 }
-.ledger-row + .ledger-row { border-top: 1px solid var(--separator-color, var(--border-color)); }
+.ledger-row + .ledger-row { border-top: 1px solid var(--ci-divider); }
 .lr-ico {
   flex: 0 0 32px;
   width: 32px;
@@ -2810,11 +2874,11 @@ export default {
   align-items: center;
   justify-content: center;
   margin-right: 10px;
-  border-radius: 10px;
-  font-size: 12px;
+  border-radius: var(--ci-radius-row);
+  font-size: 13px;
 }
-.lr-ico.in { color: #D9534F; background: rgba(217, 83, 79, 0.1); }
-.lr-ico.out { color: #2E9E5B; background: rgba(46, 158, 91, 0.1); }
+.lr-ico.in { background: rgba(217, 83, 79, 0.1); color: var(--wallet-income); }
+.lr-ico.out { background: rgba(46, 158, 91, 0.1); color: var(--wallet-outgoing); }
 .lr-main {
   flex: 1;
   min-width: 0;
@@ -2822,16 +2886,19 @@ export default {
   flex-direction: column;
 }
 .lr-title {
-  font-size: var(--font-size-subheadline);
   color: var(--text-primary);
   overflow: hidden;
-  white-space: nowrap;
   text-overflow: ellipsis;
+  font-size: 16px;
+  line-height: 24px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .lr-sub {
   margin-top: 2px;
-  font-size: 11px;
-  color: var(--text-tertiary);
+  color: var(--ci-secondary-text);
+  font-size: 13px;
+  line-height: 20px;
 }
 .lr-right {
   flex: 0 0 auto;
@@ -2841,36 +2908,41 @@ export default {
   margin-left: 10px;
 }
 .lr-amount {
-  font-size: var(--font-size-subheadline);
   font-weight: 600;
   font-variant-numeric: tabular-nums;
+  font-size: 18px;
+  line-height: 24px;
 }
-.lr-amount.in { color: #D9534F; }
-.lr-amount.out { color: #2E9E5B; }
+.lr-amount.in {
+  color: var(--wallet-income); }
+.lr-amount.out {
+  color: var(--wallet-outgoing); }
 .lr-bal {
   margin-top: 2px;
-  font-size: 10px;
-  color: var(--text-tertiary);
+  color: var(--ci-secondary-text);
   font-variant-numeric: tabular-nums;
+  font-size: 13px;
+  line-height: 20px;
 }
 .more-btn {
   width: 100%;
   height: 42px;
-  border-top: 1px solid var(--border-color);
-  color: var(--primary-color);
-  font-size: var(--font-size-footnote);
+  border-top: 1px solid var(--ci-divider);
+  color: var(--ci-link-text);
   background: transparent;
+  min-height: 44px;
+  font-size: 15px;
 }
-.hint { padding: 22px; text-align: center; color: var(--text-tertiary); font-size: var(--font-size-footnote); }
+.hint { padding: 22px; text-align: center; color: var(--ci-secondary-text); font-size: 13px; }
 
 .empty {
-  padding: 34px 18px;
   text-align: center;
-  color: var(--text-tertiary);
+  color: var(--ci-secondary-text);
+  padding: 32px 20px;
 }
-.empty i { font-size: 26px; opacity: 0.5; }
-.empty p { margin: 8px 0 0; font-size: var(--font-size-footnote); }
-.empty-sub { font-size: var(--font-size-caption); opacity: 0.8; }
+.empty i { font-size: 26px; opacity: 1; color: var(--ci-secondary-text); }
+.empty p { margin: 8px 0 0; font-size: 15px; line-height: 24px; }
+.empty-sub { font-size: 13px; opacity: 1; }
 .empty.small { padding: 18px; }
 .empty.small i { font-size: 20px; }
 
@@ -2879,110 +2951,118 @@ export default {
   display: flex;
   align-items: center;
   margin-bottom: 12px;
+  flex-wrap: wrap;
 }
 .pkt-send {
   height: 36px;
   padding: 0 16px;
-  border-radius: 18px;
-  background: #E4574F;
   color: #fff;
-  font-size: var(--font-size-footnote);
   font-weight: 600;
+  min-height: 44px;
+  font-size: 15px;
+  border-radius: var(--ci-radius-control);
+  background: var(--ci-action-fill);
 }
 .pkt-send i { margin-right: 6px; }
 .pkt-code-btn {
   height: 36px;
   margin-left: 10px;
   padding: 0 14px;
-  border-radius: 18px;
   background: transparent;
-  border: 1px solid var(--border-color);
+  border: 1px solid var(--ci-divider);
   color: var(--text-primary);
-  font-size: var(--font-size-footnote);
+  min-height: 44px;
+  font-size: 15px;
+  border-radius: var(--ci-radius-control);
 }
-.pkt-code-btn i { margin-right: 6px; color: var(--text-secondary); }
+.pkt-code-btn i { margin-right: 6px; color: var(--ci-secondary-text); }
 .pkt-tip {
   margin: 0 0 12px;
-  font-size: 11px;
-  line-height: 1.7;
-  color: var(--text-tertiary);
+  color: var(--ci-secondary-text);
+  font-size: 13px;
+  line-height: 20px;
 }
 /* 我的跨班红包码 */
 .pkt-codes {
   margin-bottom: 14px;
   padding: 10px 12px;
-  border-radius: var(--radius-md);
   background: rgba(228, 87, 79, 0.06);
   border: 1px solid rgba(228, 87, 79, 0.18);
+  border-radius: var(--ci-radius-group);
 }
 .pkt-codes-head {
   margin-bottom: 8px;
-  font-size: 11px;
-  color: var(--text-secondary);
+  font-size: 13px;
+  color: var(--ci-secondary-text);
 }
 .pkt-code-row {
   display: flex;
   align-items: center;
-  padding: 6px 0;
+  flex-wrap: wrap;
+  padding: 12px 16px;
 }
-.pkt-code-row + .pkt-code-row { border-top: 1px solid var(--separator-color); }
+.pkt-code-row + .pkt-code-row { border-top: 1px solid var(--ci-divider); }
 .pcr-code {
   flex: 0 0 auto;
   margin-right: 10px;
   padding: 3px 8px;
-  border-radius: 6px;
+  border-radius: var(--ci-radius-row);
   background: rgba(228, 87, 79, 0.14);
-  color: #FF8B80;
+  color: var(--wallet-income);
   font-size: 13px;
   font-weight: 700;
   font-family: 'SF Mono', Menlo, Consolas, monospace;
-  letter-spacing: 1px;
+  letter-spacing: 0;
 }
 .pcr-main {
   flex: 1 1 auto;
   min-width: 0;
-  font-size: 11px;
-  color: var(--text-secondary);
+  color: var(--ci-secondary-text);
   overflow: hidden;
-  white-space: nowrap;
   text-overflow: ellipsis;
+  font-size: 15px;
+  line-height: 24px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
-.pcr-left { flex: 0 0 auto; margin: 0 8px; font-size: 11px; color: var(--text-tertiary); }
+.pcr-left { flex: 0 0 auto; margin: 0 8px; font-size: 13px; color: var(--ci-secondary-text); }
 .pcr-copy {
   flex: 0 0 auto;
   padding: 4px 10px;
-  border-radius: 10px;
   background: rgba(228, 87, 79, 0.16);
-  color: #FF8B80;
-  font-size: 11px;
+  color: var(--wallet-income);
+  min-height: 44px;
+  font-size: 15px;
+  border-radius: var(--ci-radius-control);
 }
 .sec-title {
   display: flex;
   align-items: center;
-  margin: 14px 2px 8px;
-  font-size: var(--font-size-footnote);
   font-weight: 600;
-  color: var(--text-secondary);
+  color: var(--ci-secondary-text);
+  font-size: 17px;
+  line-height: 24px;
+  margin: 20px 0 12px;
 }
 .sec-count {
   margin-left: 6px;
   padding: 0 6px;
   height: 16px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--ci-radius-row);
   background: #E4574F;
   color: #fff;
-  font-size: 10px;
+  font-size: 13px;
   line-height: 16px;
 }
 .pkt-list { display: flex; flex-direction: column; }
 .pkt-card {
   display: flex;
   align-items: center;
-  padding: 12px 14px;
   margin-bottom: 8px;
-  border-radius: 14px;
   background: var(--card-bg);
-  border: 1px solid var(--border-color);
+  border: 1px solid var(--ci-divider);
+  padding: 16px;
+  border-radius: var(--ci-radius-group);
 }
 .pkt-face {
   flex: 0 0 34px;
@@ -2992,11 +3072,11 @@ export default {
   align-items: center;
   justify-content: center;
   margin-right: 10px;
-  border-radius: 10px;
+  border-radius: var(--ci-radius-row);
   background: rgba(228, 87, 79, 0.1);
-  color: #E4574F;
+  color: var(--wallet-income);
 }
-.pkt-face.gold { background: rgba(208, 138, 23, 0.12); color: #D08A17; }
+.pkt-face.gold { background: rgba(208, 138, 23, 0.12); color: var(--wallet-warning); }
 /* 我发出的红包：头像位就是那枚「学」字金印 —— 和聊天红包卡、拆红包页同源 */
 .pkt-face-seal {
   border-radius: 50%;
@@ -3010,26 +3090,28 @@ export default {
     0 2px 5px rgba(208, 150, 31, 0.28);
 }
 .pkt-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.pkt-title { font-size: var(--font-size-subheadline); color: var(--text-primary); }
-.pkt-sub { margin-top: 2px; font-size: 11px; color: var(--text-tertiary); }
+.pkt-title { color: var(--text-primary); font-size: 16px; line-height: 24px; overflow-wrap: anywhere; }
+.pkt-sub { margin-top: 2px; color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; }
 .pkt-claim {
   height: 30px;
   padding: 0 14px;
-  border-radius: 15px;
+  border-radius: var(--ci-radius-row);
   background: #E4574F;
   color: #fff;
-  font-size: var(--font-size-caption);
+  font-size: 13px;
   font-weight: 600;
 }
-.pkt-state { font-size: var(--font-size-caption); color: var(--text-tertiary); }
-.pkt-state.done { color: #2E9E5B; }
-.pkt-state.expired { color: var(--text-tertiary); }
-.pkt-amount { font-size: var(--font-size-subheadline); font-weight: 600; }
-.pkt-amount.in { color: #D9534F; }
+.pkt-state { font-size: 13px; color: var(--ci-secondary-text); }
+.pkt-state.done {
+  color: var(--wallet-outgoing); }
+.pkt-state.expired { color: var(--ci-secondary-text); }
+.pkt-amount { font-size: 15px; font-weight: 600; }
+.pkt-amount.in {
+  color: var(--wallet-income); }
 /* 我发出的红包可点开看领取记录 */
-.pkt-card.mine { cursor: pointer; }
+.pkt-card.mine { cursor: pointer; min-height: 68px; box-sizing: border-box; }
 .pkt-card.mine:active { background: var(--bg-color); }
-.pkt-more { flex: 0 0 auto; margin-left: 6px; font-size: 11px; color: var(--text-tertiary); }
+.pkt-more { flex: 0 0 auto; margin-left: 6px; font-size: 13px; color: var(--ci-secondary-text); }
 
 /* ---------- 红包领取记录（点开我发出的） ---------- */
 .pk-detail {
@@ -3042,17 +3124,17 @@ export default {
 .pk-detail-head {
   text-align: center;
   padding: 10px 0 18px;
-  border-bottom: 1px solid var(--separator-color);
+  border-bottom: 1px solid var(--ci-divider);
 }
-.pk-detail-note { font-size: 18px; font-weight: 600; color: var(--text-primary); }
-.pk-detail-sub { margin-top: 6px; font-size: var(--font-size-footnote); color: var(--text-secondary); }
-.pk-detail-total { margin-top: 4px; font-size: var(--font-size-footnote); color: #E4574F; }
+.pk-detail-note { font-weight: 600; color: var(--text-primary); font-size: 22px; line-height: 28px; overflow-wrap: anywhere; }
+.pk-detail-sub { margin-top: 6px; font-size: 13px; color: var(--ci-secondary-text); }
+.pk-detail-total { margin-top: 4px; font-size: 13px; color: var(--wallet-income); }
 .pk-detail-list { flex: 1; padding-top: 6px; }
 .pk-detail-row {
   display: flex;
   align-items: center;
   padding: 12px 2px;
-  border-bottom: 1px solid var(--separator-color);
+  border-bottom: 1px solid var(--ci-divider);
 }
 .pk-detail-avatar {
   width: 34px;
@@ -3071,7 +3153,7 @@ export default {
   flex: 1;
   min-width: 0;
   margin-left: 10px;
-  font-size: var(--font-size-subheadline);
+  font-size: 15px;
   color: var(--text-primary);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -3080,13 +3162,13 @@ export default {
 .pk-detail-name em {
   margin-left: 6px;
   padding: 1px 5px;
-  border-radius: var(--radius-xs);
-  font-size: 11px;
+  border-radius: var(--ci-radius-row);
+  font-size: 13px;
   font-style: normal;
 }
 .pk-detail-name em:not(.pk-best) {
   background: rgba(47, 124, 246, 0.12);
-  color: #2F7CF6;
+  color: var(--ci-link-text);
 }
 /* 手气最佳：领完揭晓。金渐变 pill + 皇冠，最佳者头像圈换金描边 */
 .pk-best {
@@ -3096,7 +3178,7 @@ export default {
   padding: 1px 7px;
   box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 1px 3px rgba(208, 150, 31, 0.3);
 }
-.pk-best i { margin-right: 3px; font-size: 10px; }
+.pk-best i { margin-right: 3px; font-size: 13px; }
 .pk-detail-row.pk-best-row .pk-detail-avatar {
   background: radial-gradient(circle at 34% 28%, #FFF2C8 0%, #FFD876 40%, #F0B23E 75%, #D0961F 100%);
   color: #6B3508;
@@ -3109,10 +3191,10 @@ export default {
   flex-direction: column;
   align-items: flex-end;
 }
-.pk-detail-amount { font-size: var(--font-size-subheadline); font-weight: 600; color: #E4574F; }
-.pk-detail-time { margin-top: 2px; font-size: 10px; color: var(--text-tertiary); }
-.pk-detail-empty { padding: 46px 0; text-align: center; color: var(--text-tertiary); font-size: 14px; }
-.pk-detail-foot { padding-top: 14px; text-align: center; color: var(--text-tertiary); font-size: 12px; }
+.pk-detail-amount { font-size: 15px; font-weight: 600; color: var(--wallet-income); }
+.pk-detail-time { margin-top: 2px; color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; }
+.pk-detail-empty { padding: 46px 0; text-align: center; color: var(--ci-secondary-text); font-size: 14px; }
+.pk-detail-foot { padding-top: 14px; text-align: center; color: var(--ci-secondary-text); font-size: 13px; }
 
 /* ---------- 排行 ---------- */
 .rank-head {
@@ -3120,69 +3202,71 @@ export default {
   align-items: baseline;
   justify-content: space-between;
   margin-bottom: 10px;
-  font-size: var(--font-size-footnote);
   font-weight: 600;
+  flex-wrap: wrap;
+  font-size: 20px;
+  line-height: 28px;
 }
-.rank-mine { font-size: var(--font-size-caption); font-weight: 400; color: var(--text-secondary); }
-.rank-mine b { color: var(--primary-color); }
+.rank-mine { font-weight: 400; color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; }
+.rank-mine b { color: var(--ci-link-text); }
 .rank-list {
-  border-radius: 14px;
   background: var(--card-bg);
-  border: 1px solid var(--border-color);
+  border: 1px solid var(--ci-divider);
   overflow: hidden;
+  border-radius: var(--ci-radius-group);
 }
 .rank-row {
   display: flex;
   align-items: center;
-  padding: 10px 14px;
+  padding: 14px 16px;
 }
-.rank-row + .rank-row { border-top: 1px solid var(--separator-color, var(--border-color)); }
+.rank-row + .rank-row { border-top: 1px solid var(--ci-divider); }
 .rank-row.me { background: rgba(var(--primary-rgb, 0, 122, 255), 0.06); }
 .rank-no {
   flex: 0 0 26px;
-  font-size: var(--font-size-footnote);
+  font-size: 13px;
   font-weight: 600;
-  color: var(--text-tertiary);
+  color: var(--ci-secondary-text);
   font-variant-numeric: tabular-nums;
 }
-.rank-no.top1 { color: #E0A020; }
+.rank-no.top1 { color: var(--wallet-warning); }
 .rank-no.top2 { color: #9AA4AE; }
-.rank-no.top3 { color: #C08457; }
-.rank-name { flex: 1; font-size: var(--font-size-subheadline); }
+.rank-no.top3 { color: var(--wallet-warning); }
+.rank-name { flex: 1; font-size: 16px; min-width: 0; overflow-wrap: anywhere; }
 .rank-name em {
   margin-left: 6px;
   padding: 1px 5px;
-  border-radius: 6px;
+  border-radius: var(--ci-radius-row);
   background: rgba(var(--primary-rgb, 0, 122, 255), 0.12);
-  color: var(--primary-color);
-  font-size: 10px;
+  color: var(--ci-link-text);
+  font-size: 13px;
   font-style: normal;
 }
-.rank-bal { font-size: var(--font-size-subheadline); font-weight: 600; font-variant-numeric: tabular-nums; }
+.rank-bal { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .rank-tip {
   margin: 10px 2px 0;
-  font-size: 11px;
-  line-height: 1.6;
-  color: var(--text-tertiary);
+  color: var(--ci-secondary-text);
+  font-size: 13px;
+  line-height: 20px;
 }
 
 /* ---------- 来源 ---------- */
 .sources {
   margin-top: 18px;
   padding: 14px 16px;
-  border-radius: var(--radius-lg);
+  border-radius: var(--ci-radius-group);
   background: var(--card-bg);
-  border: 1px solid var(--border-color);
+  border: 1px solid var(--ci-divider);
 }
 .src-head {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   margin-bottom: 10px;
-  font-size: var(--font-size-footnote);
+  font-size: 13px;
   font-weight: 600;
 }
-.src-note { font-size: 11px; font-weight: 400; color: var(--text-tertiary); }
+.src-note { font-size: 13px; font-weight: 400; color: var(--ci-secondary-text); }
 .src-grid { display: flex; flex-wrap: wrap; margin: 0 -6px; }
 .src-item {
   display: flex;
@@ -3190,7 +3274,7 @@ export default {
   margin: 5px 6px;
   padding: 8px 10px;
   box-sizing: border-box;
-  border-radius: 11px;
+  border-radius: var(--ci-radius-row);
   background: var(--bg-color);
 }
 .src-ico {
@@ -3200,20 +3284,20 @@ export default {
   align-items: center;
   justify-content: center;
   margin-right: 8px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--ci-radius-row);
   background: rgba(208, 138, 23, 0.12);
-  color: #D08A17;
-  font-size: 10px;
+  color: var(--wallet-warning);
+  font-size: 13px;
 }
 .src-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.src-name { font-size: var(--font-size-caption); color: var(--text-primary); }
+.src-name { font-size: 13px; color: var(--text-primary); }
 .src-name em {
   margin-left: 6px;
   font-style: normal;
-  color: #D08A17;
+  color: var(--wallet-warning);
   font-weight: 600;
 }
-.src-desc { margin-top: 2px; font-size: 10px; color: var(--text-tertiary); line-height: 1.5; }
+.src-desc { margin-top: 2px; font-size: 13px; color: var(--ci-secondary-text); line-height: 1.5; }
 
 /* ---------- 弹窗 ---------- */
 .mask {
@@ -3222,34 +3306,39 @@ export default {
   right: 0;
   bottom: 0;
   left: 0;
-  z-index: 80;
   display: flex;
   align-items: center;
   justify-content: center;
   background: rgba(0, 0, 0, 0.38);
+  padding: 16px;
+  box-sizing: border-box;
+  z-index: var(--z-modal, 10001);
 }
 .modal {
   width: 360px;
-  max-width: 88vw;
-  border-radius: 18px;
   background: var(--card-bg);
   box-shadow: 0 22px 60px rgba(0, 0, 0, 0.28);
   overflow: hidden;
+  max-height: 100%;
+  overflow-y: auto;
+  border-radius: var(--ci-radius-panel);
+  max-width: 100%;
 }
 .modal-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   padding: 14px 16px;
-  border-bottom: 1px solid var(--border-color);
-  font-size: var(--font-size-headline, 15px);
+  border-bottom: 1px solid var(--ci-divider);
   font-weight: 600;
+  font-size: 22px;
+  line-height: 28px;
 }
 .modal-x {
-  width: 30px;
-  height: 30px;
-  border-radius: var(--radius-sm);
-  color: var(--text-secondary);
+  color: var(--ci-secondary-text);
+  width: 44px;
+  height: 44px;
+  border-radius: var(--ci-radius-control);
 }
 .modal-x:hover { background: var(--bg-color); }
 .modal-body { padding: 14px 16px 16px; }
@@ -3260,8 +3349,8 @@ export default {
 }
 .fld > span {
   flex: 0 0 60px;
-  font-size: var(--font-size-footnote);
-  color: var(--text-secondary);
+  font-size: 13px;
+  color: var(--ci-secondary-text);
 }
 .fld input {
   flex: 1;
@@ -3269,24 +3358,24 @@ export default {
   height: 38px;
   padding: 0 10px;
   box-sizing: border-box;
-  border-radius: 9px;
-  border: 1px solid var(--border-color);
+  border-radius: var(--ci-radius-row);
+  border: 1px solid var(--ci-divider);
   background: var(--bg-color);
   color: var(--text-primary);
-  font-size: var(--font-size-subheadline);
+  font-size: 15px;
   outline: none;
 }
 .fld input:focus { border-color: var(--primary-color); }
 .fld-tip {
   margin: 2px 0 12px;
-  font-size: 11px;
+  font-size: 13px;
   line-height: 1.6;
-  color: var(--text-tertiary);
+  color: var(--ci-secondary-text);
 }
 .peer-hits {
   margin: -4px 0 10px 60px;
-  border-radius: 10px;
-  border: 1px solid var(--border-color);
+  border-radius: var(--ci-radius-row);
+  border: 1px solid var(--ci-divider);
   overflow: hidden;
 }
 .peer-hit {
@@ -3294,20 +3383,20 @@ export default {
   align-items: center;
   width: 100%;
   padding: 7px 10px;
-  font-size: var(--font-size-caption);
+  font-size: 13px;
   color: var(--text-primary);
   text-align: left;
   background: var(--bg-color);
 }
-.peer-hit + .peer-hit { border-top: 1px solid var(--border-color); }
-.peer-hit em { margin-left: auto; font-style: normal; color: var(--text-tertiary); }
+.peer-hit + .peer-hit { border-top: 1px solid var(--ci-divider); }
+.peer-hit em { margin-left: auto; font-style: normal; color: var(--ci-secondary-text); }
 .submit {
   width: 100%;
   height: 42px;
-  border-radius: 11px;
-  background: var(--primary-color);
+  border-radius: var(--ci-radius-row);
+  background: var(--ci-action-fill);
   color: #fff;
-  font-size: var(--font-size-subheadline);
+  font-size: 15px;
   font-weight: 600;
 }
 .submit:disabled { opacity: 0.6; }
@@ -3326,68 +3415,69 @@ export default {
   justify-content: center;
   border-radius: 50%;
   background: rgba(228, 87, 79, 0.1);
-  color: #E4574F;
+  color: var(--wallet-income);
   font-size: 22px;
 }
 .result-amount {
   font-size: 30px;
   font-weight: 700;
-  color: #D9534F;
+  color: var(--wallet-income);
   font-variant-numeric: tabular-nums;
 }
 .result-text {
   margin: 6px 0 16px;
-  font-size: var(--font-size-footnote);
-  color: var(--text-secondary);
+  font-size: 13px;
+  color: var(--ci-secondary-text);
 }
 
 /* ---------- 提现 ---------- */
 .wd-hero {
-  padding: 16px;
-  border-radius: 14px;
-  background: linear-gradient(135deg, rgba(123, 92, 214, 0.16), rgba(47, 124, 246, 0.1));
-  border: 1px solid rgba(123, 92, 214, 0.2);
+  padding: 20px;
+  border-radius: var(--ci-radius-group);
+  background: var(--card-bg);
+  border: 1px solid var(--ci-divider);
 }
-.wd-hero-label { display: block; font-size: 11px; color: var(--text-secondary); }
+.wd-hero-label { display: block; color: var(--ci-secondary-text); font-size: 15px; line-height: 24px; }
 .wd-hero-num {
   display: block;
   margin: 4px 0 6px;
-  font-size: 28px;
   font-weight: 700;
-  color: var(--text-primary);
   font-variant-numeric: tabular-nums;
+  font-size: 34px;
+  line-height: 42px;
+  color: var(--text-primary);
 }
 .wd-hero-tip {
   display: block;
-  font-size: 10px;
-  line-height: 1.7;
-  color: var(--text-tertiary);
+  color: var(--ci-secondary-text);
+  font-size: 13px;
+  line-height: 20px;
 }
 .wd-form {
   margin-top: 12px;
-  padding: 0 14px 14px;
-  border-radius: 14px;
   background: var(--card-bg);
-  border: 1px solid var(--border-color);
+  border: 1px solid var(--ci-divider);
+  padding: 16px;
+  border-radius: var(--ci-radius-group);
 }
 .wd-hint {
   margin: 10px 0 12px;
-  font-size: 10px;
-  line-height: 1.7;
-  color: var(--text-tertiary);
+  color: var(--ci-secondary-text);
+  font-size: 13px;
+  line-height: 20px;
 }
 .wd-list {
-  border-radius: 14px;
   background: var(--card-bg);
-  border: 1px solid var(--border-color);
+  border: 1px solid var(--ci-divider);
   overflow: hidden;
+  border-radius: var(--ci-radius-group);
 }
 .wd-row {
   display: flex;
   align-items: center;
   padding: 11px 14px;
 }
-.wd-row + .wd-row { border-top: 1px solid var(--separator-color, var(--border-color)); }
+.wd-row + .wd-row { border-top: 1px solid var(--ci-divider); }
 .wd-ico {
   flex: 0 0 30px;
   width: 30px;
@@ -3396,50 +3486,55 @@ export default {
   align-items: center;
   justify-content: center;
   margin-right: 10px;
-  border-radius: 9px;
-  font-size: 11px;
+  border-radius: var(--ci-radius-row);
+  font-size: 13px;
 }
-.wd-ico.pending { color: #D08A17; background: rgba(208, 138, 23, 0.12); }
-.wd-ico.paid { color: #2E9E5B; background: rgba(46, 158, 91, 0.12); }
-.wd-ico.rejected { color: #E4574F; background: rgba(228, 87, 79, 0.12); }
-.wd-ico.cancelled { color: var(--text-tertiary); background: rgba(127, 127, 127, 0.12); }
+.wd-ico.pending { color: var(--wallet-warning); background: rgba(208, 138, 23, 0.12); }
+.wd-ico.paid { color: var(--wallet-outgoing); background: rgba(46, 158, 91, 0.12); }
+.wd-ico.rejected { color: var(--wallet-income); background: rgba(228, 87, 79, 0.12); }
+.wd-ico.cancelled { color: var(--ci-secondary-text); background: rgba(127, 127, 127, 0.12); }
 .wd-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
 .wd-title {
   display: flex;
   align-items: center;
-  font-size: var(--font-size-subheadline);
   color: var(--text-primary);
   font-variant-numeric: tabular-nums;
+  font-size: 16px;
+  line-height: 24px;
+  flex-wrap: wrap;
 }
 .wd-status {
   margin-left: 8px;
   padding: 1px 6px;
-  border-radius: 7px;
+  border-radius: var(--ci-radius-row);
   font-style: normal;
-  font-size: 9px;
+  font-size: 13px;
   line-height: 14px;
 }
-.wd-status.pending { color: #D08A17; background: rgba(208, 138, 23, 0.12); }
-.wd-status.paid { color: #2E9E5B; background: rgba(46, 158, 91, 0.12); }
-.wd-status.rejected { color: #E4574F; background: rgba(228, 87, 79, 0.12); }
-.wd-status.cancelled { color: var(--text-tertiary); background: rgba(127, 127, 127, 0.12); }
+.wd-status.pending { color: var(--wallet-warning); background: rgba(208, 138, 23, 0.12); }
+.wd-status.paid { color: var(--wallet-outgoing); background: rgba(46, 158, 91, 0.12); }
+.wd-status.rejected { color: var(--wallet-income); background: rgba(228, 87, 79, 0.12); }
+.wd-status.cancelled { color: var(--ci-secondary-text); background: rgba(127, 127, 127, 0.12); }
 .wd-sub {
   margin-top: 2px;
-  font-size: 10px;
-  color: var(--text-tertiary);
+  color: var(--ci-secondary-text);
   overflow: hidden;
-  white-space: nowrap;
   text-overflow: ellipsis;
+  font-size: 13px;
+  line-height: 20px;
+  white-space: normal;
+  overflow-wrap: anywhere;
 }
 .wd-cancel {
   flex: 0 0 auto;
   height: 26px;
   margin-left: 8px;
   padding: 0 10px;
-  border-radius: 13px;
-  border: 1px solid var(--border-color);
-  color: var(--text-secondary);
-  font-size: 11px;
+  border: 1px solid var(--ci-divider);
+  color: var(--ci-secondary-text);
+  min-height: 44px;
+  font-size: 15px;
+  border-radius: var(--ci-radius-control);
 }
 .wd-cancel:active { opacity: 0.7; }
 
@@ -3448,21 +3543,22 @@ export default {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 14px 16px;
-  border-radius: 14px;
   background: linear-gradient(135deg, rgba(208, 138, 23, 0.18), rgba(242, 169, 59, 0.08));
   border: 1px solid rgba(208, 138, 23, 0.22);
+  padding: 16px;
+  border-radius: var(--ci-radius-group);
+  flex-wrap: wrap;
 }
-.rc-rate-label { font-size: 12px; color: var(--text-secondary); }
-.rc-rate-num { font-size: 20px; font-weight: 700; color: #D08A17; }
+.rc-rate-label { color: var(--ci-secondary-text); font-size: 13px; }
+.rc-rate-num { font-weight: 700; font-size: 22px; color: var(--ci-link-text); }
 .rc-steps { margin: 14px 0; }
 .rc-step {
   display: flex;
   align-items: flex-start;
   padding: 7px 0;
-  font-size: 12px;
-  line-height: 1.6;
-  color: var(--text-secondary);
+  color: var(--ci-secondary-text);
+  font-size: 15px;
+  line-height: 24px;
 }
 .rc-step em {
   flex: 0 0 20px;
@@ -3471,9 +3567,9 @@ export default {
   margin-right: 9px;
   border-radius: 50%;
   background: rgba(var(--primary-rgb, 0, 122, 255), 0.12);
-  color: var(--primary-color);
+  color: var(--ci-link-text);
   font-style: normal;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 600;
   line-height: 20px;
   text-align: center;
@@ -3484,39 +3580,34 @@ export default {
   display: flex;
   flex-direction: column;
   padding: 10px 12px;
-  border-radius: var(--radius-md);
   line-height: 1.5;
+  min-width: 0;
+  border-radius: var(--ci-radius-group);
 }
 .rc-split-item + .rc-split-item { margin-left: 10px; }
 .rc-split-item i { font-size: 13px; margin-bottom: 3px; }
-.rc-split-item b { font-size: 12px; }
-.rc-split-item span { margin-top: 2px; font-size: 10px; opacity: 0.86; }
-.rc-split-item.cash { color: #2F7CF6; background: rgba(47, 124, 246, 0.1); }
-.rc-split-item.grant { color: #D08A17; background: rgba(208, 138, 23, 0.12); }
+.rc-split-item b {
+  font-size: 15px; }
+.rc-split-item span { margin-top: 2px; font-size: 13px; line-height: 20px; opacity: 1; }
+.rc-split-item.cash { background: rgba(47, 124, 246, 0.1); color: var(--ci-link-text); }
+.rc-split-item.grant { background: rgba(208, 138, 23, 0.12); color: var(--wallet-warning); }
 
 /* ---------- 窄屏 ---------- */
-@media (max-width: 620px) {
-  .wallet-inner { padding: 12px 12px 22px; }
-  .bal-amount { font-size: 30px; }
-  .src-item { width: calc(100% - 12px); }
-  .q-txt { font-size: 10px; }
-  .q-ico { margin-bottom: 4px; }
-  .bal-week { font-size: 10px; }
-}
 
 /* ---------- 全屏支付页内容 ---------- */
-.q-ico.green { color: #1F9D55; background: rgba(31, 157, 85, 0.12); }
+.q-ico.green { color: var(--wallet-outgoing); background: rgba(31, 157, 85, 0.12); }
 
 .pay-form {
-  max-width: 560px;
   margin: 0 auto;
-  padding: 18px 22px 26px;
+  max-width: 600px;
+  padding: 20px 24px 28px;
+  box-sizing: border-box;
 }
 .pay-amount {
   display: flex;
-  align-items: flex-end;
-  padding: 16px 0 12px;
-  border-bottom: 1px solid var(--border-color);
+  border-bottom: 1px solid var(--ci-divider);
+  padding: 12px 0;
+  align-items: baseline;
 }
 .pay-currency {
   margin-right: 8px;
@@ -3530,23 +3621,28 @@ export default {
   border: none;
   outline: none;
   background: transparent;
-  font-size: 40px;
   font-weight: 700;
   color: var(--text-primary);
   font-variant-numeric: tabular-nums;
+  font-size: 36px;
+  line-height: 44px;
 }
 .pay-amount--packet .pay-currency,
-.pay-amount--packet .pay-amount-input { color: #D93B32; }
+.pay-amount--packet .pay-amount-input { color: var(--wallet-income); }
 .pay-row {
   display: flex;
   align-items: center;
-  padding: 13px 0;
-  border-bottom: 1px solid var(--border-color);
+  border-bottom: 1px solid var(--ci-divider);
+  padding: 8px 0;
+  min-height: 60px;
+  box-sizing: border-box;
 }
 .pay-row > span {
   flex: 0 0 64px;
-  font-size: var(--font-size-subheadline);
-  color: var(--text-secondary);
+  color: var(--ci-secondary-text);
+  font-size: 15px;
+  line-height: 24px;
+  flex-basis: 80px;
 }
 .pay-row input {
   flex: 1;
@@ -3554,29 +3650,34 @@ export default {
   border: none;
   outline: none;
   background: transparent;
-  font-size: var(--font-size-subheadline);
   color: var(--text-primary);
   text-align: right;
+  min-height: 44px;
+  font-size: 16px;
+  line-height: 24px;
+  padding: 8px;
+  box-sizing: border-box;
 }
 .pay-hint {
-  margin: 14px 0 18px;
-  font-size: 11px;
-  line-height: 1.7;
-  color: var(--text-tertiary);
+  color: var(--ci-secondary-text);
+  font-size: 13px;
+  line-height: 20px;
+  margin: 16px 0 20px;
 }
 .pay-primary {
   width: 100%;
-  height: 46px;
-  border-radius: var(--radius-md);
-  background: #07C160;
   color: #fff;
-  font-size: 16px;
   font-weight: 600;
+  height: 48px;
+  border-radius: var(--ci-radius-control);
+  background: var(--ci-action-fill);
+  font-size: 16px;
 }
 .pay-primary:disabled { opacity: 0.6; }
-.pay-primary--packet { background: #E4574F; }
+.pay-primary--packet {
+  background: var(--ci-action-fill); }
 
-.pay-result { padding: 52px 26px 26px; text-align: center; }
+.pay-result { text-align: center; padding: 32px 24px; max-width: 600px; margin: 0 auto; }
 .pay-result-icon {
   width: 64px;
   height: 64px;
@@ -3586,7 +3687,7 @@ export default {
   justify-content: center;
   border-radius: 50%;
   background: rgba(7, 193, 96, 0.12);
-  color: #07C160;
+  color: var(--wallet-outgoing);
   font-size: 26px;
   /* 完成的确认感：图标从 0 弹到位，比一直摆在那更有「成了」的味道 */
   animation: result-pop 0.38s cubic-bezier(0.2, 0.9, 0.3, 1.35) both;
@@ -3606,9 +3707,10 @@ export default {
 }
 .pay-result-text {
   margin: 10px 0 28px;
-  font-size: var(--font-size-footnote);
-  line-height: 1.7;
-  color: var(--text-secondary);
+  color: var(--ci-secondary-text);
+  font-size: 15px;
+  line-height: 24px;
+  overflow-wrap: anywhere;
 }
 
 /* ---------- 收付款 ---------- */
@@ -3620,7 +3722,7 @@ export default {
 }
 .code-card {
   padding: 26px 20px 22px;
-  border-radius: 18px;
+  border-radius: var(--ci-radius-group);
   background: linear-gradient(150deg, #FFF9EC 0%, #FFEFD2 100%);
   border: 1px solid rgba(208, 138, 23, 0.22);
   color: #8A5A10;
@@ -3632,32 +3734,32 @@ export default {
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 18px;
+  border-radius: var(--ci-radius-group);
   background: rgba(208, 138, 23, 0.14);
-  color: #C8731A;
+  color: var(--wallet-warning);
   font-size: 28px;
 }
 .code-name {
-  font-size: var(--font-size-subheadline);
+  font-size: 15px;
   font-weight: 600;
 }
 .code-num {
   margin: 14px 0 8px;
   font-size: 34px;
   font-weight: 700;
-  letter-spacing: 4px;
+  letter-spacing: 0;
   font-variant-numeric: tabular-nums;
   font-family: 'SF Mono', Menlo, Consolas, monospace;
 }
 .code-tip {
-  font-size: 11px;
+  font-size: 13px;
   opacity: 0.8;
 }
 .code-note {
   margin: 14px 0 0;
-  font-size: 11px;
+  font-size: 13px;
   line-height: 1.7;
-  color: var(--text-tertiary);
+  color: var(--ci-secondary-text);
 }
 
 .pay-set-row {
@@ -3665,9 +3767,9 @@ export default {
   align-items: center;
   margin-top: 14px;
   padding: 13px 16px;
-  border-radius: 14px;
+  border-radius: var(--ci-radius-row);
   background: var(--card-bg);
-  border: 1px solid var(--border-color);
+  border: 1px solid var(--ci-divider);
   cursor: pointer;
 }
 .psr-ico {
@@ -3677,42 +3779,47 @@ export default {
   align-items: center;
   justify-content: center;
   margin-right: 10px;
-  border-radius: 9px;
+  border-radius: var(--ci-radius-row);
   background: rgba(31, 157, 85, 0.12);
-  color: #1F9D55;
-  font-size: 12px;
+  color: var(--wallet-outgoing);
+  font-size: 13px;
 }
 .psr-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
-.psr-title { font-size: var(--font-size-subheadline); color: var(--text-primary); }
-.psr-sub { margin-top: 2px; font-size: 11px; color: var(--text-tertiary); }
-.psr-act { font-size: var(--font-size-caption); color: var(--text-tertiary); }
-.psr-act i { margin-left: 4px; font-size: 10px; }
+.psr-title { font-size: 15px; color: var(--text-primary); }
+.psr-sub { margin-top: 2px; font-size: 13px; color: var(--ci-secondary-text); }
+.psr-act { font-size: 13px; color: var(--ci-secondary-text); }
+.psr-act i { margin-left: 4px; font-size: 13px; }
 .pin-mode-link {
   width: 100%;
   margin-top: 12px;
-  font-size: var(--font-size-caption);
-  color: var(--primary-color);
+  min-height: 44px;
+  font-size: 15px;
+  line-height: 24px;
+  color: var(--ci-link-text);
 }
 
 /* ---------- 跨班红包 / 收付款增强（Chrome 80：不用 gap） ---------- */
 .scope-seg {
   display: flex;
   margin-left: auto;
-  padding: 2px;
-  border-radius: 9px;
   /* 中性灰底：以前是 rgba(255,255,255,.06)，浅色主题下整个分段控件隐形 */
-  background: rgba(127, 127, 127, 0.14);
+  flex-wrap: wrap;
+  border-radius: var(--ci-radius-control);
+  padding: 3px;
+  background: var(--ci-sidebar-selected);
 }
 .scope-seg button {
-  padding: 5px 14px;
-  border-radius: 7px;
-  font-size: 12px;
-  color: var(--text-secondary);
+  color: var(--ci-secondary-text);
+  min-height: 44px;
+  border-radius: var(--ci-radius-control);
+  font-size: 15px;
+  padding: 8px 12px;
 }
 .scope-seg button.active {
-  background: #E4574F;
-  color: #fff;
   font-weight: 600;
+  background: var(--card-bg);
+  color: var(--text-primary);
+  box-shadow: 0 1px 4px rgba(20, 28, 48, .08);
 }
 
 .quick-row {
@@ -3721,28 +3828,31 @@ export default {
   margin: 10px -4px 4px;
 }
 .quick-chip {
-  margin: 0 4px;
   padding: 5px 14px;
-  border-radius: 14px;
   background: rgba(127, 127, 127, 0.14);
   border: 1px solid transparent;
-  color: var(--text-secondary);
-  font-size: 12px;
+  color: var(--ci-secondary-text);
+  min-height: 44px;
+  font-size: 15px;
+  border-radius: var(--ci-radius-control);
+  margin: 0 4px 8px;
 }
 .quick-chip.active {
-  border-color: rgba(7, 193, 96, 0.5);
-  background: rgba(7, 193, 96, 0.12);
-  color: #07C160;
+  border-color: var(--primary-color);
+  background: var(--ci-sidebar-selected);
+  color: var(--ci-link-text);
 }
 
 .peer-picked {
   display: flex;
   align-items: center;
   margin: 2px 0 6px;
-  font-size: 12px;
-  color: var(--text-secondary);
+  color: var(--ci-secondary-text);
+  flex-wrap: wrap;
+  font-size: 15px;
+  line-height: 24px;
 }
-.peer-picked i { margin-right: 6px; color: #07C160; }
+.peer-picked i { margin-right: 6px; color: var(--wallet-outgoing); }
 .peer-picked b { color: var(--text-primary); font-weight: 600; }
 
 .recent-peers {
@@ -3751,14 +3861,15 @@ export default {
   flex-wrap: wrap;
   margin: 4px 0 8px;
 }
-.rp-label { margin-right: 8px; font-size: 11px; color: var(--text-tertiary); }
+.rp-label { margin-right: 8px; font-size: 13px; color: var(--ci-secondary-text); }
 .rp-chip {
   margin: 0 6px 6px 0;
   padding: 4px 12px;
-  border-radius: var(--radius-md);
   background: rgba(127, 127, 127, 0.14);
-  color: var(--text-secondary);
-  font-size: 12px;
+  color: var(--ci-secondary-text);
+  min-height: 44px;
+  font-size: 15px;
+  border-radius: var(--ci-radius-control);
 }
 
 /* 结果页的红包码 */
@@ -3768,31 +3879,34 @@ export default {
   justify-content: center;
   margin: 4px 0 20px;
   padding: 12px 14px;
-  border-radius: var(--radius-md);
+  border-radius: var(--ci-radius-row);
   background: rgba(228, 87, 79, 0.08);
   border: 1px solid rgba(228, 87, 79, 0.2);
+  flex-wrap: wrap;
 }
-.rc-label { margin-right: 10px; font-size: 11px; color: var(--text-tertiary); }
+.rc-label { margin-right: 10px; font-size: 13px; color: var(--ci-secondary-text); }
 .rc-num {
   font-size: 24px;
   font-weight: 700;
-  letter-spacing: 4px;
-  color: #FF8B80;
+  letter-spacing: 0;
   font-family: 'SF Mono', Menlo, Consolas, monospace;
+  color: var(--wallet-income);
+  overflow-wrap: anywhere;
 }
 .rc-copy {
   margin-left: 12px;
   padding: 5px 12px;
-  border-radius: 10px;
   background: rgba(228, 87, 79, 0.16);
-  color: #FF8B80;
-  font-size: 11px;
+  min-height: 44px;
+  color: var(--ci-link-text);
+  font-size: 15px;
+  border-radius: var(--ci-radius-control);
 }
 
 /* 输入红包码 */
 .claim-input {
   padding: 18px 0 8px;
-  border-bottom: 1px solid var(--border-color);
+  border-bottom: 1px solid var(--ci-divider);
   text-align: center;
 }
 .claim-code-input {
@@ -3801,19 +3915,20 @@ export default {
   outline: none;
   background: transparent;
   text-align: center;
-  font-size: 32px;
   font-weight: 700;
-  letter-spacing: 10px;
+  letter-spacing: 0;
   text-transform: uppercase;
-  color: var(--text-primary);
   font-family: 'SF Mono', Menlo, Consolas, monospace;
+  min-height: 52px;
+  font-size: 26px;
+  color: var(--text-primary);
 }
 .claim-preview {
   display: flex;
   align-items: center;
   margin: 8px 0 4px;
   padding: 14px;
-  border-radius: var(--radius-md);
+  border-radius: var(--ci-radius-row);
   background: linear-gradient(135deg, rgba(228, 87, 79, 0.16), rgba(217, 59, 50, 0.12));
   border: 1px solid rgba(228, 87, 79, 0.24);
 }
@@ -3830,24 +3945,24 @@ export default {
   font-size: 16px;
 }
 .cp-main { flex: 1; min-width: 0; }
-.cp-title { font-size: 14px; font-weight: 600; color: var(--text-primary); }
-.cp-sub { margin-top: 3px; font-size: 11px; color: var(--text-secondary); }
+.cp-title { font-weight: 600; color: var(--text-primary); font-size: 16px; line-height: 24px; }
+.cp-sub { margin-top: 3px; color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; }
 .cp-cross {
   margin-left: 6px;
   padding: 1px 6px;
-  border-radius: 5px;
+  border-radius: var(--ci-radius-row);
   background: rgba(228, 87, 79, 0.2);
-  color: #FF8B80;
-  font-size: 10px;
+  color: var(--wallet-income);
+  font-size: 13px;
 }
 
 .cp-admin {
   margin-left: 6px;
   padding: 1px 6px;
-  border-radius: 5px;
+  border-radius: var(--ci-radius-row);
   background: rgba(240, 181, 76, 0.2);
   color: #F0B54C;
-  font-size: 10px;
+  font-size: 13px;
 }
 
 /* 收付款页 */
@@ -3859,9 +3974,9 @@ export default {
   flex: 1;
   padding: 12px 8px;
   margin: 0 5px;
-  border-radius: var(--radius-md);
+  border-radius: var(--ci-radius-row);
   background: var(--card-bg);
-  border: 1px solid var(--border-color);
+  border: 1px solid var(--ci-divider);
   text-align: center;
 }
 .cs-num {
@@ -3871,165 +3986,176 @@ export default {
   color: var(--text-primary);
   font-variant-numeric: tabular-nums;
 }
-.cs-label { display: block; margin-top: 3px; font-size: 11px; color: var(--text-tertiary); }
+.cs-label { display: block; margin-top: 3px; font-size: 13px; color: var(--ci-secondary-text); }
 
 .code-actions { display: flex; margin: 14px -5px 0; }
 .code-btn {
   flex: 1;
   height: 44px;
   margin: 0 5px;
-  border-radius: 11px;
+  border-radius: var(--ci-radius-control);
   background: transparent;
-  border: 1px solid var(--border-color);
+  border: 1px solid var(--ci-divider);
   color: var(--text-primary);
   font-size: 14px;
 }
-.code-btn i { margin-right: 6px; color: var(--text-secondary); }
+.code-btn i { margin-right: 6px; color: var(--ci-secondary-text); }
 .code-btn.primary { background: #07C160; color: #fff; border-color: transparent; }
 .code-btn.primary i { color: #fff; }
 
 .code-recent { margin-top: 18px; text-align: left; }
-.cr-head { margin-bottom: 6px; font-size: 11px; color: var(--text-tertiary); }
+.cr-head { margin-bottom: 6px; font-size: 13px; color: var(--ci-secondary-text); }
 .cr-row {
   display: flex;
   align-items: center;
   padding: 8px 0;
-  border-bottom: 1px solid var(--separator-color);
+  border-bottom: 1px solid var(--ci-divider);
 }
 .cr-main {
   flex: 1;
   min-width: 0;
-  font-size: 12px;
-  color: var(--text-secondary);
+  font-size: 13px;
+  color: var(--ci-secondary-text);
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
 }
-.cr-time { margin: 0 10px; font-size: 11px; color: var(--text-tertiary); }
-.cr-amt { font-size: 13px; font-weight: 600; color: #FF8B80; }
+.cr-time { margin: 0 10px; font-size: 13px; color: var(--ci-secondary-text); }
+.cr-amt { font-size: 13px; font-weight: 600; color: var(--wallet-income); }
 
 /* ---------- 选人 / 红包玩法 ---------- */
 .people-list {
-  max-height: 208px;
   overflow-y: auto;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
+  border: 1px solid var(--ci-divider);
   margin: 8px 0 4px;
+  max-height: 240px;
+  border-radius: var(--ci-radius-group);
 }
 .people-item {
   display: flex;
   align-items: center;
   width: 100%;
-  padding: 10px 12px;
-  border-bottom: 1px solid var(--separator-color);
+  border-bottom: 1px solid var(--ci-divider);
   text-align: left;
+  min-height: 56px;
+  padding: 10px 12px;
 }
 .people-item:last-child { border-bottom: none; }
 .people-item:active { background: rgba(127, 127, 127, 0.1); }
 .pi-name {
-  font-size: var(--font-size-subheadline);
   color: var(--text-primary);
   margin-right: 8px;
+  font-size: 16px;
+  line-height: 24px;
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 .pi-id {
   flex: 1;
-  font-size: 11px;
-  color: var(--text-tertiary);
+  color: var(--ci-secondary-text);
   font-family: 'SF Mono', Menlo, Consolas, monospace;
+  font-size: 13px;
 }
-.pi-check { color: #07C160; font-size: 13px; visibility: hidden; }
-.people-item.picked { background: rgba(7, 193, 96, 0.1); }
+.pi-check { font-size: 13px; visibility: hidden; color: var(--ci-link-text); }
+.people-item.picked {
+  background: var(--ci-sidebar-selected); }
 .people-item.picked .pi-check { visibility: visible; }
-.people-item.picked .pi-name { color: #07C160; }
+.people-item.picked .pi-name {
+  color: var(--ci-link-text); }
 .people-empty {
   padding: 16px 12px;
-  font-size: 12px;
-  color: var(--text-tertiary);
+  font-size: 13px;
+  color: var(--ci-secondary-text);
   text-align: center;
 }
 .pp-id {
   margin: 0 8px;
-  font-size: 11px;
-  color: var(--text-tertiary);
+  font-size: 13px;
+  color: var(--ci-secondary-text);
   font-family: 'SF Mono', Menlo, Consolas, monospace;
 }
 .pp-change {
   margin-left: auto;
   padding: 4px 10px;
-  border-radius: 10px;
+  border-radius: var(--ci-radius-row);
   background: rgba(127, 127, 127, 0.14);
-  color: var(--text-secondary);
-  font-size: 11px;
+  min-height: 44px;
+  font-size: 15px;
+  color: var(--ci-link-text);
 }
 .pkt-pick {
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
+  border: 1px solid var(--ci-divider);
+  border-radius: var(--ci-radius-row);
   padding: 10px 12px;
   margin-bottom: 10px;
 }
-.pp-head { margin-bottom: 4px; font-size: 12px; color: var(--text-secondary); }
+.pp-head { margin-bottom: 4px; font-size: 13px; color: var(--ci-secondary-text); }
 .pkt-face.phrase { background: rgba(240, 173, 78, 0.16); color: #E0A23C; }
-.pkt-face.designated { background: rgba(31, 157, 85, 0.16); color: #1F9D55; }
+.pkt-face.designated { background: rgba(31, 157, 85, 0.16); color: var(--wallet-outgoing); }
 .pkt-me-tag {
   font-style: normal;
   margin-left: 6px;
   padding: 1px 6px;
-  border-radius: 5px;
+  border-radius: var(--ci-radius-row);
   background: rgba(7, 193, 96, 0.16);
-  color: #07C160;
-  font-size: 10px;
+  color: var(--wallet-outgoing);
+  font-size: 13px;
 }
 .q-badge.warn { background: #E4574F; color: #fff; }
-.claim-input--phrase .claim-code-input { letter-spacing: 4px; font-size: 24px; }
+.claim-input--phrase .claim-code-input { letter-spacing: 0; font-size: 24px; }
 
 /* ============ 小铺 ============ */
 .shop-head {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 10px;
   margin-bottom: 10px;
-  font-size: var(--font-size-footnote);
+  font-size: 13px;
   font-weight: 600;
 }
+.shop-head > :not(:last-child) {
+  margin-right: 10px;
+}
 .shop-note {
-  font-size: var(--font-size-caption);
+  font-size: 13px;
   font-weight: 400;
-  color: var(--text-tertiary);
+  color: var(--ci-secondary-text);
   text-align: right;
 }
 .shop-grid {
   display: grid;
   grid-template-columns: repeat(auto-fill, minmax(150px, 1fr));
-  gap: 10px;
+  grid-gap: 10px;
 }
 .shop-card {
   position: relative;
   padding: 12px 14px 14px;
-  border-radius: 14px;
+  border-radius: var(--ci-radius-row);
   background: var(--card-bg);
-  border: 1px solid var(--border-color);
+  border: 1px solid var(--ci-divider);
   display: flex;
   flex-direction: column;
-  gap: 4px;
+}
+.shop-card > :not(:last-child) {
+  margin-bottom: 4px;
 }
 .sc-kind {
   align-self: flex-start;
   padding: 1px 7px;
-  border-radius: 7px;
-  font-size: 10px;
-  color: var(--text-tertiary);
+  border-radius: var(--ci-radius-row);
+  font-size: 13px;
+  color: var(--ci-secondary-text);
   background: rgba(120, 140, 170, 0.14);
 }
-.sc-name { font-size: var(--font-size-footnote); font-weight: 600; line-height: 1.35; }
-.sc-price { font-size: var(--font-size-caption); color: var(--text-secondary); }
-.sc-price b { font-size: var(--font-size-body, 16px); color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.sc-name { font-size: 13px; font-weight: 600; line-height: 1.35; }
+.sc-price { font-size: 13px; color: var(--ci-secondary-text); }
+.sc-price b { font-size: 16px; color: var(--text-primary); font-variant-numeric: tabular-nums; }
 .sc-buy {
   margin-top: 8px;
   padding: 6px 0;
   border: 0;
-  border-radius: 9px;
-  font-size: var(--font-size-caption);
+  border-radius: var(--ci-radius-row);
+  font-size: 13px;
   font-weight: 600;
   color: #fff;
   background: var(--primary-color, #0A84FF);
@@ -4039,35 +4165,38 @@ export default {
 .shop-quote {
   margin-top: 12px;
   padding: 12px 14px;
-  border-radius: 14px;
+  border-radius: var(--ci-radius-row);
   background: var(--card-bg);
   border: 1px solid var(--primary-color, #0A84FF);
 }
 .sq-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
-.sq-x { color: var(--text-tertiary); padding: 0 4px; }
+.sq-x { color: var(--ci-secondary-text); padding: 0 4px; }
 .sq-row {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
   padding: 3px 0;
-  font-size: var(--font-size-caption);
-  color: var(--text-secondary);
+  font-size: 13px;
+  color: var(--ci-secondary-text);
 }
 .sq-row b { color: var(--text-primary); font-variant-numeric: tabular-nums; }
-.sq-row b.ok { color: #34A853; }
-.sq-row b.no { color: #E5484D; }
-.sq-tip { margin: 8px 0 0; font-size: 11px; line-height: 1.6; color: var(--text-tertiary); }
-.sq-tip.no { color: #E5484D; }
-.sq-actions { display: flex; gap: 10px; margin-top: 12px; }
+.sq-row b.ok { color: var(--wallet-outgoing); }
+.sq-row b.no { color: var(--wallet-income); }
+.sq-tip { margin: 8px 0 0; font-size: 13px; line-height: 1.6; color: var(--ci-secondary-text); }
+.sq-tip.no { color: var(--wallet-income); }
+.sq-actions { display: flex; margin-top: 12px; }
+.sq-actions > :not(:last-child) {
+  margin-right: 10px;
+}
 .sq-cancel, .sq-ok {
   flex: 1;
   padding: 9px 0;
-  border-radius: 10px;
-  font-size: var(--font-size-caption);
+  border-radius: var(--ci-radius-row);
+  font-size: 13px;
   font-weight: 600;
-  border: 1px solid var(--border-color);
+  border: 1px solid var(--ci-divider);
   background: transparent;
-  color: var(--text-secondary);
+  color: var(--ci-secondary-text);
 }
 .sq-ok {
   border: 0;
@@ -4078,111 +4207,129 @@ export default {
 
 .shop-sec {
   margin: 18px 0 8px;
-  font-size: var(--font-size-footnote);
+  font-size: 13px;
   font-weight: 600;
 }
 .order-list {
-  border-radius: 14px;
+  border-radius: var(--ci-radius-row);
   background: var(--card-bg);
-  border: 1px solid var(--border-color);
+  border: 1px solid var(--ci-divider);
   overflow: hidden;
 }
 .order-row {
   display: flex;
   align-items: center;
-  gap: 10px;
   padding: 10px 14px;
 }
-.order-row + .order-row { border-top: 1px solid var(--separator-color, var(--border-color)); }
+.order-row > :not(:last-child) {
+  margin-right: 10px;
+}
+.order-row + .order-row { border-top: 1px solid var(--ci-divider); }
 .or-main { flex: 1; min-width: 0; }
 .or-name {
-  font-size: var(--font-size-caption);
+  font-size: 13px;
   font-weight: 600;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-.or-sub { margin-top: 2px; font-size: 11px; color: var(--text-tertiary); }
+.or-sub { margin-top: 2px; font-size: 13px; color: var(--ci-secondary-text); }
 .or-right { text-align: right; }
-.or-amt { font-size: var(--font-size-caption); font-variant-numeric: tabular-nums; }
+.or-amt { font-size: 13px; font-variant-numeric: tabular-nums; }
 .or-act {
   margin-top: 4px;
   padding: 3px 9px;
-  border-radius: var(--radius-sm);
-  font-size: 11px;
-  color: var(--primary-color, #0A84FF);
+  border-radius: var(--ci-radius-row);
+  font-size: 13px;
+  color: var(--ci-link-text);
   border: 1px solid currentColor;
   background: transparent;
 }
 
 /* 投资进出：与余额卡同色系，弱化卡片避免盖过主余额 */
-.inv-head { display: flex; gap: 12px; align-items: center; margin-bottom: 14px; }
+.inv-head { display: flex; align-items: center; margin-bottom: 14px; }
+.inv-head > :not(:last-child) {
+  margin-right: 12px;
+}
 .inv-ico {
   flex: 0 0 38px; height: 38px; display: flex; align-items: center; justify-content: center;
-  border-radius: var(--radius-md); font-size: 17px;
-  color: var(--primary-color, #0A84FF);
+  border-radius: var(--ci-radius-row); font-size: 17px;
+  color: var(--ci-link-text);
   background: rgba(10, 132, 255, 0.10);
 }
 .inv-title { font-size: 15px; font-weight: 600; }
-.inv-sub { margin-top: 3px; font-size: 11px; line-height: 1.6; opacity: 0.65; }
-.inv-grid { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 14px; }
-.inv-cell {
-  flex: 1 1 150px; display: flex; flex-direction: column; gap: 5px;
-  padding: 12px 14px; border-radius: 12px;
-  background: rgba(120, 140, 170, 0.08);
-  border: 1px solid rgba(120, 140, 170, 0.18);
+.inv-sub { margin-top: 3px; font-size: 13px; line-height: 20px; opacity: 1; color: var(--ci-secondary-text); }
+.inv-grid { display: flex; flex-wrap: wrap; margin-bottom: 14px; }
+.inv-grid > :not(:last-child) {
+  margin-right: 10px;
 }
-.inv-cell > span { font-size: 11px; opacity: 0.66; }
+.inv-cell {
+  flex: 1 1 150px; display: flex; flex-direction: column;
+  padding: 12px 14px;
+  border-radius: var(--ci-radius-group);
+  background: var(--card-bg);
+  border: 1px solid var(--ci-divider);
+}
+.inv-cell > :not(:last-child) {
+  margin-bottom: 5px;
+}
+.inv-cell > span { font-size: 13px; opacity: 1; color: var(--ci-secondary-text); }
 .inv-cell > b { font-size: 20px; font-variant-numeric: tabular-nums; }
-.inv-cell > em { font-size: 10px; font-style: normal; opacity: 0.55; line-height: 1.5; }
-.inv-form { display: flex; gap: 8px; flex-wrap: wrap; }
+.inv-cell > em { font-style: normal; font-size: 13px; line-height: 20px; opacity: 1; color: var(--ci-secondary-text); }
+.inv-form { display: flex; flex-wrap: wrap; }
+.inv-form > :not(:last-child) {
+  margin-right: 8px;
+}
 .inv-input {
-  flex: 1 1 120px; min-width: 0; padding: 9px 12px; border-radius: 10px;
+  flex: 1 1 120px; min-width: 0; padding: 9px 12px;
   border: 1px solid rgba(120, 140, 170, 0.35);
   background: rgba(120, 140, 170, 0.06);
-  color: inherit; font-size: 14px; font-variant-numeric: tabular-nums;
+  color: inherit; font-variant-numeric: tabular-nums; min-height: 44px; font-size: 16px; border-radius: var(--ci-radius-row); box-sizing: border-box;
 }
 .inv-go {
-  padding: 9px 14px; border-radius: 10px; font-size: 12px; cursor: pointer;
-  border: 1px solid rgba(120, 140, 170, 0.35); background: transparent; color: inherit;
+  padding: 9px 14px; cursor: pointer;
+  border: 1px solid rgba(120, 140, 170, 0.35); background: transparent; color: inherit; min-height: 44px; font-size: 15px; border-radius: var(--ci-radius-control);
 }
 .inv-go.primary {
   border-color: var(--primary-color, #0A84FF);
-  color: var(--primary-color, #0A84FF);
+  color: var(--ci-link-text);
   background: rgba(10, 132, 255, 0.08);
 }
 .inv-go:disabled { opacity: 0.5; cursor: not-allowed; }
-.inv-err { margin: 10px 0 0; font-size: 12px; color: #E5533D; }
-.inv-tip { margin: 12px 0 0; font-size: 11px; line-height: 1.7; opacity: 0.66; }
+.inv-err { margin: 10px 0 0; font-size: 13px; color: var(--wallet-income); }
+.inv-tip { margin: 12px 0 0; font-size: 13px; line-height: 20px; opacity: 1; color: var(--ci-secondary-text); }
 .credit-moved {
   display: flex; align-items: center; margin-top: 12px; padding: 11px 12px;
-  border-radius: var(--radius-md, 12px);
-  border: 1px solid rgba(var(--primary-rgb, 0, 122, 255), 0.22);
-  background: rgba(var(--primary-rgb, 0, 122, 255), 0.06);
   cursor: pointer;
+  min-height: 64px;
+  border-radius: var(--ci-radius-group);
+  border: 1px solid var(--ci-divider);
+  background: var(--card-bg);
 }
-.credit-moved > i { flex: 0 0 auto; margin-right: 10px; font-size: 18px; color: var(--primary-color, #0A84FF); }
-.cm-main { flex: 1; display: flex; flex-direction: column; }
-.cm-main b { font-size: 13px; }
-.cm-main em { margin-top: 3px; font-style: normal; font-size: 10px; line-height: 1.5; opacity: 0.6; }
-.cm-go { flex: 0 0 auto; margin-left: 8px; font-size: 11px; font-weight: 600; color: var(--primary-color, #0A84FF); }
+.credit-moved > i { flex: 0 0 auto; margin-right: 10px; font-size: 18px; color: var(--ci-link-text); }
+.cm-main { flex: 1; display: flex; flex-direction: column; min-width: 0; }
+.cm-main b {
+  font-size: 16px;
+  line-height: 24px; }
+.cm-main em { margin-top: 3px; font-style: normal; font-size: 13px; line-height: 20px; opacity: 1; color: var(--ci-secondary-text); }
+.cm-go { flex: 0 0 auto; margin-left: 8px; font-weight: 600; font-size: 15px; color: var(--ci-link-text); }
 
 /* ============ 集市指路牌（小铺已搬去社区） ============ */
 .shop-moved {
-  margin: 12px 0; padding: 34px 20px 28px; text-align: center;
-  border-radius: var(--radius-lg);
-  background: linear-gradient(135deg, rgba(196, 76, 48, 0.9), rgba(214, 138, 48, 0.85), rgba(168, 62, 42, 0.9));
-  color: #fff8ea;
+  margin: 12px 0; text-align: center;
+  padding: 24px 20px;
+  border-radius: var(--ci-radius-group);
+  background: var(--card-bg);
+  border: 1px solid var(--ci-divider);
+  color: var(--text-primary);
 }
 .sm-lamps span { font-size: 24px; margin: 0 14px; }
-.shop-moved h3 { margin: 10px 0 8px; font-size: 20px; letter-spacing: 3px; }
-.sm-desc { margin: 0 0 18px; font-size: 12px; opacity: 0.94; }
+.shop-moved h3 { margin: 10px 0 8px; font-size: 24px; line-height: 32px; letter-spacing: 0; }
+.sm-desc { margin: 0 0 18px; font-size: 15px; line-height: 24px; color: var(--ci-secondary-text); opacity: 1; }
 .sm-go {
-  padding: 10px 26px; border-radius: 999px; cursor: pointer;
-  border: 1px solid rgba(255,255,255,0.7); background: rgba(255,255,255,0.16);
-  color: #fff8ea; font-size: 13px; font-weight: 600;
+  padding: 10px 26px; border-radius: var(--ci-radius-panel); cursor: pointer; font-weight: 600; min-height: 44px; background: var(--ci-action-fill); color: #fff; border: 0; font-size: 15px;
 }
-.sm-note { margin: 18px 0 0; font-size: 11px; opacity: 0.8; line-height: 1.6; }
+.sm-note { margin: 18px 0 0; font-size: 13px; line-height: 20px; color: var(--ci-secondary-text); opacity: 1; }
 
 /* ============ 转账资产池（选择器已统一上支付页 PayPinPad） ============ */
 
@@ -4190,21 +4337,21 @@ export default {
 .shop-sec em {
   margin-left: 8px;
   font-style: normal;
-  font-size: 11px;
+  font-size: 13px;
   opacity: 0.6;
 }
 .sc-seller {
   margin-left: 6px;
   padding: 1px 6px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--ci-radius-row);
   font-style: normal;
-  font-size: 10px;
+  font-size: 13px;
   background: rgba(90, 200, 250, 0.16);
   color: #5AC8FA;
 }
 .sc-seller.official {
   background: rgba(208, 138, 23, 0.16);
-  color: #D08A17;
+  color: var(--wallet-warning);
 }
 .shop-sell-form { display: flex; flex-wrap: wrap; margin-bottom: 10px; }
 .shop-sell-form .inv-input { flex: 1 1 140px; min-width: 120px; margin: 0 8px 8px 0; }
@@ -4216,15 +4363,115 @@ export default {
   align-items: center;
   padding: 3px 10px;
   margin: 0 8px 8px 0;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--border-color);
-  font-size: 11px;
+  border-radius: var(--ci-radius-control);
+  border: 1px solid var(--ci-divider);
+  font-size: 13px;
 }
 .my-goods-chip em { margin-left: 6px; font-style: normal; opacity: 0.55; }
 .my-goods-chip i { margin-left: 8px; cursor: pointer; opacity: 0.66; }
-.hint.mini { font-size: 11px; margin: 0 0 10px; }
+.hint.mini { font-size: 13px; margin: 0 0 10px; }
 .or-act.warn {
   background: rgba(255, 159, 10, 0.16);
   color: #FFB340;
 }
+/* 资产展示与支付操作共用系统字号与触控尺寸，不改变账本口径。 */
+.wallet-page button { min-width: 44px; min-height: 44px; font-family: inherit; cursor: pointer; box-sizing: border-box; transition: transform .18s ease, opacity .18s ease; }
+.wallet-page button:disabled { opacity: .55; cursor: default; }
+.wallet-page button:focus, .wallet-page [tabindex='0']:focus, .wallet-page input:focus { outline: 2px solid var(--primary-color); outline-offset: -2px; }
+.wallet-page input { font-family: inherit; }
+.wallet-page input::placeholder { color: var(--ci-secondary-text); opacity: 1; }
+.wallet-overview > .quick-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-gap: 4px; margin: 14px 0; padding: 4px; border-radius: var(--ci-radius-group); background: var(--card-bg); }
+.bal-foot > * { margin-top: 4px; margin-bottom: 4px; }
+.bal-week { margin-left: 12px; }
+.bal-withdraw > span:first-child { margin-right: 12px; }
+.lr-main { min-width: 0; }
+.lr-right { margin-left: 12px; flex-shrink: 0; }
+.lr-amount, .lr-bal { white-space: nowrap; }
+.pkt-send, .pkt-code-btn { margin-bottom: 8px; }
+.pay-secondary { display: block; width: 100%; min-height: 48px; margin: 12px 0; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-control); background: var(--card-bg); color: var(--ci-link-text); font-size: 16px; }
+.scope-seg { min-width: 0; }
+.inv-grid { margin-right: -10px; }
+.inv-grid > :not(:last-child) { margin-right: 10px; }
+.inv-cell { margin-bottom: 10px; min-width: 0; }
+.inv-form > * { margin-bottom: 8px; }
+.sm-lamps { color: var(--ci-link-text); font-size: 28px; line-height: 36px; }
+[data-theme='dark'] .wallet-page { --wallet-income: #ff9b91; --wallet-outgoing: #81d6aa; --wallet-warning: #f2c779; }
+@media (min-width: 760px) {
+  .wallet-inner { display: grid; grid-template-columns: minmax(280px, .9fr) minmax(0, 1.6fr); grid-gap: 28px; max-width: 1240px; padding: 12px 24px 32px; align-items: start; }
+  .wallet-overview { position: sticky; top: 12px; }
+  .bal-card { padding: 20px 20px 16px; }
+  .bal-head { min-height: 24px; }
+  .bal-seal { width: 26px; height: 26px; font-size: 14px; }
+  .bal-amount { margin-top: 8px; font-size: 38px; line-height: 46px; letter-spacing: -1.2px; }
+  .bal-cny { margin-bottom: 0; }
+  .bp-row { margin-top: 14px; }
+  .bp-item { padding: 0; border: none; border-radius: 0; background: transparent; box-shadow: none; }
+  .bp-item + .bp-item { padding-left: 16px; border-left: 1px solid var(--ci-divider); }
+  .bp-num { font-size: 21px; line-height: 28px; }
+  .bal-withdraw { margin-top: 14px; font-size: 13px; }
+  .bw-link { font-size: 13px; }
+  .bal-foot { margin-top: 8px; }
+}
+.wallet-overview, .wallet-workspace { min-width: 0; }
+.wallet-workspace > .seg { margin-top: 0; margin-bottom: 20px; }
+.wallet-workspace .ledger-list { border-color: transparent; box-shadow: none; }
+.wallet-overview .quick { height: 72px; background: transparent; border: none; border-radius: var(--ci-radius-row); }
+.wallet-overview .quick:hover { background: var(--ci-sidebar-selected); }
+.wallet-overview .q-ico { width: 28px; height: 28px; margin-bottom: 6px; background: transparent; font-size: 21px; }
+.wallet-overview .q-txt { font-size: 13px; }
+.wallet-overview .pay-set-row { width: 100%; margin-top: 0; text-align: left; }
+.wallet-workspace .sources { margin-top: 28px; border: none; background: transparent; box-shadow: none; }
+.wallet-workspace .bal-week { margin: 0 0 16px; }
+@media (max-width: 620px) {
+  .wallet-inner { padding: 12px 12px 24px; }
+  .bal-card { padding: 16px; }
+  .bal-amount { font-size: 36px; line-height: 44px; }
+  .bp-item { padding: 12px; }
+  .bp-num { font-size: 20px; }
+  .bp-item + .bp-item { margin-left: 8px; }
+  .wallet-overview > .quick-row { grid-gap: 4px; }
+  .q-txt { font-size: 15px; }
+  .bal-week { font-size: 13px; margin: 8px 0 0; width: 100%; }
+  .filter-sum { flex-basis: 100%; margin-left: 0; }
+  .seg { border-radius: var(--ci-radius-group); }
+  .seg-btn { flex: 0 0 auto; }
+  .pay-form { padding: 16px; }
+  .pay-row > span { flex-basis: 64px; margin-right: 8px; }
+  .pay-row input { padding: 8px 4px; }
+  .pay-row .scope-seg { flex: 1; }
+  .scope-seg button { flex: 1; padding: 8px 10px; }
+  .pay-row > .scope-seg { margin-left: 0; }
+  .ledger-row { padding: 14px 12px; }
+  .lr-ico { width: 32px; height: 32px; margin-right: 10px; }
+  .lr-amount { font-size: 16px; }
+  .dress-sec-sub { margin: 4px 0 0; flex-basis: 100%; }
+  .dress-card { padding: 12px; }
+  .pkt-code-row { padding: 12px; }
+  .pcr-main { flex-basis: calc(100% - 112px); }
+  .rc-split { flex-direction: column; }
+  .rc-split-item + .rc-split-item { margin: 10px 0 0; }
+  .credit-moved { flex-wrap: wrap; }
+  .cm-go { margin: 8px 0 0 auto; }
+  .people-item { flex-wrap: wrap; }
+  .pi-name { min-width: 80px; }
+  .pi-id { overflow-wrap: anywhere; }
+}
+@media (max-height: 450px) {
+  .wallet-inner { padding-top: 8px; }
+  .wallet-overview { position: static; }
+  .pay-form { padding-top: 12px; }
+  .pay-amount { padding-top: 4px; padding-bottom: 8px; }
+  .people-list { max-height: 150px; }
+  .pay-result { padding-top: 20px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wallet-page *, .wallet-page *::before, .wallet-page *::after { animation: none; transition: none; scroll-behavior: auto; }
+}
+
+/* 资产画面到顶，仅卡片标题局部避让左侧返回。 */
+.wallet-inner { padding-top: 0; }
+.bal-head { min-height: 44px; padding-left: 52px; box-sizing: border-box; }
+@media (min-width: 801px) { .wallet-workspace > .seg { margin-right: 56px; } }
+@media (max-width: 800px) { .bal-head { padding-right: 52px; } }
+
 </style>

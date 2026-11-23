@@ -1,18 +1,18 @@
 <template>
   <div class="cloud-picker-overlay" @click.self="$emit('close')">
-    <div class="cloud-picker-sheet">
+    <div class="cloud-picker-sheet" role="dialog" aria-modal="true" aria-label="选择云盘文件">
       <div class="picker-header">
         <span>{{ mediaType === 'image' ? '选择云盘图片' : '选择云盘文件' }}</span>
         <div class="picker-header-actions">
-          <button v-if="mediaType === 'all'" class="picker-fullscreen-btn" @click="openFullscreen" title="全屏浏览">
+          <button v-if="mediaType === 'all'" class="picker-fullscreen-btn" aria-label="全屏浏览云盘" @click="openFullscreen" title="全屏浏览">
             <i class="fa-solid fa-expand"></i>
           </button>
-          <button class="picker-close" @click="$emit('close')"><i class="fa-solid fa-xmark"></i></button>
+          <button class="picker-close" aria-label="关闭云盘选择器" @click="$emit('close')"><i class="fa-solid fa-xmark"></i></button>
         </div>
       </div>
       <div class="picker-search">
         <i class="fa-solid fa-magnifying-glass picker-search-icon"></i>
-        <input v-model="searchQuery" class="picker-search-input" placeholder="搜索文件..." />
+        <input v-model="searchQuery" class="picker-search-input" aria-label="搜索云盘文件" placeholder="搜索文件..." />
       </div>
       <div v-if="mediaType === 'all'" class="picker-tabs">
         <button class="picker-tab" :class="{ active: mediaFilter === 'all' }" @click="mediaFilter = 'all'">全部</button>
@@ -46,7 +46,8 @@
           <div
             v-for="file in filteredFiles"
             :key="file.hash || file.name"
-            class="picker-item"
+            class="picker-item" role="button" tabindex="0" :aria-label="file.display_name || file.name"
+            @keydown.enter="selectFile(file)" @keydown.space.prevent="selectFile(file)"
             @click="selectFile(file)"
           >
             <img v-if="getFileType(file) === 'image'" :src="file.url + '?w=300'" :alt="file.name" loading="lazy" class="picker-img" />
@@ -223,18 +224,28 @@ export default {
   background: rgba(0, 0, 0, 0.4);
   z-index: 10002;
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: center;
+  padding: 12px;
+  box-sizing: border-box;
 }
 
 .cloud-picker-sheet {
   background: var(--card-bg);
   width: 100%;
-  max-height: 85vh;
-  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  max-height: 100%;
+  border-radius: var(--ci-radius-panel);
   display: flex;
   flex-direction: column;
   animation: slideUp 0.3s ease;
+  max-width: 800px;
+  min-height: 0;
+  border: 1px solid var(--ci-divider);
+  box-shadow: var(--ci-content-shadow);
+  overflow: hidden;
+  font-size: 16px;
+  line-height: 24px;
+  color: var(--text-primary);
 }
 
 @keyframes slideUp {
@@ -252,64 +263,83 @@ export default {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 16px 20px;
+  padding: 12px 16px;
   border-bottom: 1px solid var(--border-color);
-  font-size: 17px;
+  font-size: 22px;
   font-weight: 600;
   color: var(--text-primary);
+  line-height: 28px;
+  flex-shrink: 0;
+  border-color: var(--ci-divider);
 }
 
 .picker-header-actions {
   display: flex;
   align-items: center;
-  gap: 12px;
+}
+
+.picker-header-actions > * + * {
+  margin-left: 12px;
 }
 .picker-fullscreen-btn {
-  background: none;
+  background: var(--ci-sidebar-bg);
   border: none;
-  color: var(--text-secondary);
-  font-size: 18px;
-  padding: 4px;
+  color: var(--ci-secondary-text);
+  font-size: 16px;
+  padding: 0;
   cursor: pointer;
   transition: color var(--duration-fast) var(--ease-standard);
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  border-radius: var(--ci-radius-control);
 }
 .picker-fullscreen-btn:hover { color: var(--primary-color); }
 .picker-close {
-  background: none;
+  background: var(--ci-sidebar-bg);
   border: none;
-  color: var(--text-secondary);
-  font-size: 20px;
-  padding: 4px;
+  color: var(--ci-secondary-text);
+  font-size: 16px;
+  padding: 0;
   cursor: pointer;
   transition: color var(--duration-fast) var(--ease-standard);
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  border-radius: var(--ci-radius-control);
 }
 .picker-close:hover {
   color: var(--text-primary);
 }
 
 .picker-search {
-  padding: 12px 20px;
+  padding: 12px 16px;
   position: relative;
+  flex-shrink: 0;
 }
 
 .picker-search-icon {
   position: absolute;
-  left: 32px;
+  left: 30px;
   top: 50%;
   transform: translateY(-50%);
-  color: var(--text-tertiary);
+  color: var(--ci-secondary-text);
   font-size: 14px;
 }
 
 .picker-search-input {
   width: 100%;
-  padding: 10px 12px 10px 36px;
+  padding: 9px 12px 9px 38px;
   border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
+  border-radius: var(--ci-radius-control);
   background: var(--bg-color);
   color: var(--text-primary);
-  font-size: 14px;
+  font-size: 16px;
   transition: border-color var(--duration-fast) var(--ease-standard);
+  min-height: 44px;
+  line-height: 24px;
+  box-sizing: border-box;
+  border-color: var(--ci-divider);
 }
 
 .picker-search-input:focus {
@@ -319,41 +349,70 @@ export default {
 
 /* 类型筛选标签 */
 .picker-tabs {
-  display: flex; gap: 6px; padding: 8px 20px;
+  display: flex;
+  padding: 4px 16px;
   border-bottom: 1px solid var(--border-color);
   flex-shrink: 0;
+  border-color: var(--ci-divider);
+  overflow-x: auto;
+}
+.picker-tabs > * + * {
+  margin-left: 6px;
 }
 .picker-tab {
-  padding: 6px 12px; border-radius: var(--radius-pill);
-  font-size: 12px; color: var(--text-secondary);
-  background: var(--bg-color); border: none; cursor: pointer;
+  padding: 8px 12px;
+  border-radius: var(--radius-pill);
+  font-size: 15px;
+  color: var(--ci-secondary-text);
+  background: var(--bg-color);
+  border: none;
+  cursor: pointer;
   transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
+  min-height: 44px;
+  line-height: 24px;
+  flex-shrink: 0;
 }
 .picker-tab.active {
-  background: var(--primary-color); color: #fff;
+  background: var(--ci-action-fill);
+  color: #fff;
 }
 .picker-tab i { margin-right: 3px; }
 
 /* 分组标签 */
 .picker-folder-tabs {
-  display: flex; gap: 4px; padding: 6px 20px;
-  overflow-x: auto; white-space: nowrap;
+  display: flex;
+  padding: 8px 16px;
+  overflow-x: auto;
+  white-space: nowrap;
   -webkit-overflow-scrolling: touch;
-  flex-shrink: 0; min-height: 32px; align-items: center;
+  flex-shrink: 0;
+  min-height: 44px;
+  align-items: center;
+}
+.picker-folder-tabs > * + * {
+  margin-left: 4px;
 }
 /* 美化分组标签滚动条 */
 .picker-folder-tabs::-webkit-scrollbar { height: 3px; }
 .picker-folder-tabs::-webkit-scrollbar-thumb { background: var(--border-color); border-radius: var(--radius-pill); }
 .picker-folder-tabs::-webkit-scrollbar-track { background: transparent; }
 .picker-folder-tab {
-  padding: 4px 10px; border-radius: var(--radius-pill);
-  font-size: 11px; color: var(--text-tertiary);
-  background: transparent; border: 1px solid var(--border-color);
-  cursor: pointer; flex-shrink: 0;
+  padding: 8px 12px;
+  border-radius: var(--radius-pill);
+  font-size: 13px;
+  color: var(--ci-secondary-text);
+  background: transparent;
+  border: 1px solid var(--border-color);
+  cursor: pointer;
+  flex-shrink: 0;
   transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard);
+  min-height: 44px;
+  line-height: 20px;
+  border-color: var(--ci-divider);
 }
 .picker-folder-tab.active {
-  background: var(--primary-color); color: #fff;
+  background: var(--ci-action-fill);
+  color: #fff;
   border-color: var(--primary-color);
 }
 
@@ -363,20 +422,31 @@ export default {
 .picker-icon-card {
   position: relative;
   width: 100%;
-  padding-top: 100%;
-  border-radius: var(--radius-sm); background: var(--bg-color);
+  padding-top: 0;
+  border-radius: 0;
+  background: var(--bg-color);
+  height: 100px;
+  flex-shrink: 0;
 }
 .picker-icon-card-inner {
-  position: absolute; top: 0; left: 0; right: 0; bottom: 0;
-  display: flex; align-items: center; justify-content: center;
-  font-size: 28px; color: var(--text-secondary);
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 28px;
+  color: var(--text-secondary);
 }
 .picker-audio-card { background: linear-gradient(135deg, rgba(var(--primary-rgb),0.08), rgba(var(--primary-rgb),0.02)); }
 
 .picker-content {
   flex: 1;
   overflow-y: auto;
-  padding: 16px 20px;
+  padding: 12px 16px 20px;
+  min-height: 0;
 }
 
 .picker-loading,
@@ -385,10 +455,16 @@ export default {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 12px;
   padding: 40px 20px;
-  color: var(--text-tertiary);
-  font-size: 14px;
+  color: var(--ci-secondary-text);
+  font-size: 15px;
+  line-height: 24px;
+  text-align: center;
+}
+
+.picker-loading > * + *,
+.picker-empty > * + * {
+  margin-top: 12px;
 }
 
 .picker-loading i,
@@ -398,8 +474,8 @@ export default {
 
 .picker-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 10px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-gap: 10px;
 }
 
 @media (min-width: 600px) {
@@ -413,45 +489,66 @@ export default {
   position: relative;   /* 「当前」角标的定位基准 */
   display: flex;
   flex-direction: column;
-  border-radius: var(--radius-md);
+  border-radius: var(--ci-radius-row);
   background: var(--bg-color);
   overflow: hidden;
   cursor: pointer;
   transition: transform var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard);
+  min-width: 0;
+  border: 1px solid var(--ci-divider);
 }
 
 .picker-item:hover {
-  transform: scale(1.02);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.1);
+  transform: none;
+  box-shadow: var(--ci-content-shadow);
 }
 
 .picker-img {
   width: 100%;
-  height: 80px;
+  height: 100px;
   object-fit: cover;
   background: var(--border-color);
+  flex-shrink: 0;
 }
 
 .picker-current {
   position: absolute;
   top: 6px;
   left: 6px;
-  padding: 1px 7px;
+  padding: 2px 8px;
   border-radius: var(--radius-pill);
-  background: var(--primary-color);
+  background: var(--ci-action-fill);
   color: #fff;
-  font-size: 10px;
+  font-size: 13px;
   font-weight: var(--font-weight-medium);
   pointer-events: none;
+  line-height: 20px;
 }
 
 .picker-name {
   padding: 8px;
-  font-size: 12px;
-  color: var(--text-secondary);
+  font-size: 13px;
+  color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   text-align: center;
+  line-height: 20px;
 }
+
+@media (min-width: 600px) { .picker-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); } }
+
+@media (max-width: 480px) { .picker-header { font-size: 22px; padding-left: 16px; padding-right: 12px; } .picker-header-actions > * + * { margin-left: 4px; } }
+
+@media (max-height: 420px) { .picker-header { padding-top: 8px; padding-bottom: 8px; } .picker-search { padding-top: 8px; padding-bottom: 8px; } .picker-tabs, .picker-folder-tabs { padding-top: 4px; padding-bottom: 4px; } }
+
+[data-perf="low"] .cloud-picker-sheet, [data-no-motion="true"] .cloud-picker-sheet { animation: none; }
+
+@media (prefers-reduced-motion: reduce) { .cloud-picker-sheet { animation: none; } }
+
+.cloud-picker-sheet button:focus, .cloud-picker-sheet [role="button"]:focus, .cloud-picker-sheet input:focus, .cloud-picker-sheet textarea:focus, .cloud-picker-sheet a:focus { outline: 2px solid var(--ci-link-text, #0057b8); outline-offset: 2px; }
+
+[data-perf="low"] .cloud-picker-sheet, [data-no-motion="true"] .cloud-picker-sheet { --duration-fast: 0s; --duration-normal: 0s; }
+
+@media (prefers-reduced-motion: reduce) { .cloud-picker-sheet { --duration-fast: 0s; --duration-normal: 0s; }  }
 </style>

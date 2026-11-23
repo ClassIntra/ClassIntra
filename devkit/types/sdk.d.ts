@@ -85,6 +85,13 @@ export interface AppManifest {
   order?: number;
   defaultEnabled?: boolean;
   canDisable?: boolean;
+  /**
+   * 合规版（ClassIntra Atrium）市场准入标记。选入制：缺省 false = 未过审，
+   * 合规版（EDITION=edu）目录不显示、不可安装（任何角色都拦）；主版行为不变。
+   */
+  eduVisible?: boolean;
+  /** 合规说明（≤100 字）：主仓审核参考 + 合规版老师端「合规」列展示 */
+  eduNote?: string;
   /** 能力披露清单（安装前告知用户） */
   capabilities?: string[];
   /**
@@ -211,6 +218,56 @@ export interface AppCardInput {
 
 export interface UiNavbarOptions { title?: string; subtitle?: string; back?: UiAction; actions?: UiAction[]; }
 export interface UiSheetOptions { title?: string; message?: string; content?: Node | string; actions?: Array<{ label: string; variant?: 'destructive' | 'plain'; onClick?: () => boolean | void }>; onClose?: () => void; }
+/** 文本输入（1.8.0）：返回值比 UiFragment 多 value()/focus() */
+export interface UiInputFragment extends UiFragment {
+  /** 当前输入值 */
+  value(): string;
+  /** 聚焦输入框 */
+  focus(): void;
+}
+export interface UiInputOptions {
+  label?: string;
+  value?: string | number;
+  placeholder?: string;
+  type?: 'text' | 'password' | 'number' | 'email' | 'tel';
+  /** 多行（textarea） */
+  multiline?: boolean;
+  rows?: number;
+  maxLength?: number;
+  disabled?: boolean;
+  readonly?: boolean;
+  autofocus?: boolean;
+  onChange?: (value: string) => void;
+  onInput?: (value: string) => void;
+  /** 单行时按 Enter 触发 */
+  onEnter?: (value: string, event: KeyboardEvent) => void;
+}
+export interface UiProgressOptions {
+  /** 0-100；缺省或 NaN 为不确定动画 */
+  value?: number;
+  label?: string;
+  showValue?: boolean;
+}
+export interface UiSkeletonOptions { lines?: number; avatar?: boolean; title?: boolean; }
+export interface UiAvatarOptions {
+  /** 首字（src 缺失或加载失败时的回退） */
+  name?: string;
+  src?: string;
+  /** 像素，默认 40 */
+  size?: number;
+  shape?: 'circle' | 'rounded' | 'square';
+  /** 右下角数字角标 */
+  badge?: string | number;
+}
+export interface UiBannerOptions {
+  title?: string;
+  message?: string;
+  /** Font Awesome 类名 */
+  icon?: string;
+  variant?: 'default' | 'info' | 'success' | 'warning' | 'danger';
+  actionLabel?: string;
+  onAction?: (event: MouseEvent) => void;
+}
 
 /** 应用内上下文（mount 的第二个参数） */
 export interface MarketContext {
@@ -233,6 +290,16 @@ export interface MarketContext {
     toast(options?: { text?: string; variant?: 'default' | 'success' | 'warning' | 'danger' }): UiFragment;
     sectionTitle(options?: { text?: string }): UiFragment;
     toolbar(options?: { items?: Array<UiAction & { active?: boolean }> }): UiFragment;
+    /** 文本输入（1.8.0）：fragment.value() 读值 */
+    input(options?: UiInputOptions): UiInputFragment;
+    /** 进度条（1.8.0）：value 缺省为不确定动画 */
+    progress(options?: UiProgressOptions): UiFragment;
+    /** 骨架屏（1.8.0）：加载占位 */
+    skeleton(options?: UiSkeletonOptions): UiFragment;
+    /** 头像（1.8.0）：首字色块回退 */
+    avatar(options?: UiAvatarOptions): UiFragment;
+    /** 通知横幅（1.8.0） */
+    banner(options?: UiBannerOptions): UiFragment;
     /** 应用自己页面里的顶部导航栏 */
     navbar(options?: UiNavbarOptions): { root: HTMLElement; destroy(): void; update(fn: (value: { title: string; subtitle: string }) => { title?: string; subtitle?: string }): void };
     /** 底部抽屉（对标 UIBottomSheet） */
@@ -395,6 +462,18 @@ export interface MarketContext {
     goDesktop(): void;
     /** 跳转路由（等价 router.push，router 缺失时安全 no-op） */
     navigate(location: RouteLocation): Promise<void>;
+    /**
+     * 全屏（1.8.0）：游戏 / 沉浸场景。enter 需用户手势；
+     * enter/exit 一律 resolve 布尔（不支持 / 被拒绝时为 false），不会 reject。
+     */
+    fullscreen: {
+      isSupported(): boolean;
+      isFullscreen(): boolean;
+      /** 进入全屏（整个宿主页面）；返回是否成功 */
+      enter(): Promise<boolean>;
+      /** 退出全屏；返回是否成功 */
+      exit(): Promise<boolean>;
+    };
   };
 
   // ---- context.device：设备能力 ----
@@ -427,6 +506,24 @@ export interface MarketContext {
     };
     /** 屏幕信息 */
     screen(): { width: number; height: number; dpr: number; orientation: 'portrait' | 'landscape' | 'unknown' };
+    /**
+     * 图片压缩（1.8.0）：canvas 等比缩放并重编码，永不放大。
+     * options.quality 0.1-1（缺省 0.82）；mimeType 缺省 'auto'（PNG 源保 PNG，其余 JPEG）。
+     * 解码失败 reject；环境不支持时原样返回原文件。
+     */
+    compressImage(file: Blob | File, options?: { maxWidth?: number; maxHeight?: number; quality?: number; mimeType?: 'auto' | 'image/jpeg' | 'image/webp' | 'image/png' }): Promise<Blob>;
+    /** 图片信息（1.8.0）：上传前预检尺寸/体积 */
+    imageInfo(file: Blob | File): Promise<{ width: number; height: number; type: string; size: number; name: string }>;
+    /** 视口变化订阅（1.8.0）：回调收到 { width, height }；返回退订函数，销毁时自动退订 */
+    onResize(handler: (viewport: { width: number; height: number }) => void): () => void;
+    /** 网络变化订阅（1.8.0）：回调收到与 network() 相同的快照；返回退订函数 */
+    onNetworkChange(handler: (state: { online: boolean; type: string; downlinkMbps: number | null; rttMs: number | null; saveData: boolean }) => void): () => void;
+    /**
+     * 屏幕常亮（1.8.0，Screen Wake Lock）：返回 { release() }；
+     * 浏览器不支持时 resolve null（不是失败）。context 销毁时自动释放；
+     * 页面切后台浏览器会自行释放，回前台后需要应用重新申请。
+     */
+    keepAwake(): Promise<{ release(): void } | null>;
   };
 
   // ---- context.theme：主题便捷层 ----

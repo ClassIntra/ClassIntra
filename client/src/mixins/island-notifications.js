@@ -380,6 +380,18 @@ export default {
       }
       if (!notification.category) notification.category = 'system';
       if (!notification.priority) notification.priority = 'normal';
+      // 应用内保持内容区完整；通知使用已有可点击 toast，免打扰检查仍在前面。
+      if (!this.isOnDesktop) {
+        var route = notification.route || '';
+        if (route && notification.chatId) route += (route.indexOf('?') === -1 ? '?' : '&') + 'chat=' + encodeURIComponent(notification.chatId);
+        this.$store.commit('toast/SHOW_TOAST', {
+          message: [notification.title, notification.text || notification.content].filter(Boolean).join('：').slice(0, 180),
+          type: 'info',
+          duration: notification.priority === 'urgent' ? 5000 : 3500,
+          link: route ? { route: route, label: '查看' } : null
+        });
+        return;
+      }
       if (this.islandMode === 'notification' && this.notification) {
         this.notificationQueue.push(notification);
       } else {

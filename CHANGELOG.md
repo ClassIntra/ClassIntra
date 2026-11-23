@@ -4,8 +4,14 @@
 
 第三方开发者体验与 SDK v1 完善（本地完成，待发布）：
 
+- **SDK 表单与反馈组件（`ui.input / ui.progress / ui.skeleton / ui.avatar / ui.banner`，宿主 1.8.0）**：第三方应用获得与宿主同款视觉的输入框（取值/聚焦/update 联动、密码/多行/限长）、进度条（不确定态自动来回扫）、骨架屏、头像（名字首字+稳定配色兜底、可选图片与角标）、横幅（四档语义色+动作按钮）；全部为 UiFragment 契约（root/update/destroy），样式走 `--ci-*` 变量自动跟随主题，零 CSS 依赖。
+- **SDK 图像处理（`device.compressImage / device.imageInfo`，宿主 1.8.0）**：上传前先查尺寸（imageInfo），再按 `maxWidth/maxHeight/quality` 压缩（PNG 进 PNG 出、其余转 JPEG）；不放大尺寸、重编码反而变大或 toBlob 不可用时自动退回原文件，坏图/非图片明确 reject——修掉「上传原图超时、服务端拒收才发现」的一类问题。
+- **SDK 视口与网络订阅（`device.onResize / device.onNetworkChange`，宿主 1.8.0）**：rAF 去抖的视口尺寸变化、online/offline + `navigator.connection` 的网络变化；返回幂等 `stop()`，应用销毁时宿主自动退订。
+- **SDK 屏幕常亮（`device.keepAwake`，宿主 1.8.0）**：Screen Wake Lock 封装，不支持/被拒时返回 `null` 不抛错；切换后台自动释放，`release()` 幂等，销毁时自动释放。
+- **SDK 全屏（`system.fullscreen`，宿主 1.8.0）**：`isSupported / enter / exit / isFullscreen`；enter/exit 恒为 `Promise<boolean>` 不 reject（用户拒绝即 `false`），webkit 前缀自动兜底。
 - **通用应用卡片（SDK `system.shareCard`，宿主 1.8.0）**：第三方应用一条调用即可把邀请/分享卡片发进聊天（`app_card` 消息）或社区（`[ci-card:]` 标记），宿主统一渲染并校验（action 限定本应用站内路由、未安装卡片不可点、文案纯文本转义、字段限长）；聊天/社区移除全部按应用硬编码，旧 `gomoku_invite` / `chess_invite` / `weiqi_invite` 与 `[gomoku:CODE]` 等旧标记由只读兼容适配器继续支持；三个棋类应用改为特性探测 + 旧链路兜底。
 - 独立 devkit 分发 SDK 类型、完整指南、可运行示例；支持 `sdk types` 与 `sdk docs` 离线导出，并保护已有作者文件。
+- **未登录深链修复**：市场应用路由要登录同步后才注册，此前 `/gomoku?room=A12` 在未登录时会被兜底到桌面并只记住 `/?room=A12`；现在兜底路由会把完整原目标交给登录页，登录后直接回到该应用与参数（外站地址仍被拦截）。
 - 新增可选的 `data.request<T>()`：统一业务错误、超时、取消及账号切换处理；保留原有 HTTP 方法返回值。
 - 修复事件与主题订阅清理、媒体/文件选择器销毁、分享归属和本地存储值类型；补齐类型及浏览器回归。
 - 检查入口文件与安装载荷，打包前校验；损坏索引保留原文，索引写入使用临时文件替换，支持机器可读输出。

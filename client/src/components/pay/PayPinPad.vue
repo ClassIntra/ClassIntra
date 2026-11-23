@@ -8,8 +8,8 @@
       <div v-if="amountParts" class="pin-amount">
         {{ amountParts.num }}<span class="pin-amount-unit">{{ amountParts.unit }}</span>
       </div>
-      <div class="pin-dots">
-        <span v-for="i in 6" :key="i" class="pin-dot" :class="{ filled: pin.length >= i }"></span>
+      <div class="pin-dots" role="status" aria-live="polite" :aria-label="'已输入 ' + pin.length + ' 位，共 6 位'">
+        <span v-for="i in 6" :key="i" class="pin-dot" :class="{ filled: pin.length >= i }" aria-hidden="true"></span>
       </div>
       <div class="pin-msg" :class="{ error: !!error }">{{ error || hint }}</div>
     </div>
@@ -21,10 +21,10 @@
     <div v-if="showPool" class="pin-pool">
       <div class="pool-label">用哪种学元</div>
       <div class="pool-seg">
-        <button type="button" class="pool-opt" :class="{ active: poolValue === 'cash' }" @click="pickPool('cash')">
+        <button type="button" class="pool-opt" :class="{ active: poolValue === 'cash' }" :aria-pressed="poolValue === 'cash'" @click="pickPool('cash')">
           <b>充值学元</b><em>可提现真金</em>
         </button>
-        <button type="button" class="pool-opt" :class="{ active: poolValue === 'grant' }" @click="pickPool('grant')">
+        <button type="button" class="pool-opt" :class="{ active: poolValue === 'grant' }" :aria-pressed="poolValue === 'grant'" @click="pickPool('grant')">
           <b>赠送学元</b><em>不可提现</em>
         </button>
       </div>
@@ -38,6 +38,7 @@
         class="pin-key"
         :class="{ 'pin-key--fn': k.fn, 'pin-key--blank': k.blank }"
         :disabled="disabled || k.blank"
+        :aria-label="k.fn ? '删除一位' : k.label"
         @click="press(k.v)"
       >{{ k.label }}</button>
     </div>
@@ -182,12 +183,12 @@ export default {
   background: var(--card-bg);
   border: 1px solid var(--border-color);
   position: relative;
-  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+  transition: border-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard);
 }
-/* 正在填的格子亮起金描边——键盘在跟着输入走 */
+/* 明确反馈已输入的位置，密码不以可读文本暴露。 */
 .pin-dot.filled {
-  border-color: rgba(240, 178, 62, 0.55);
-  box-shadow: 0 1px 4px rgba(208, 150, 31, 0.18);
+  border-color: var(--ci-link-text);
+  box-shadow: 0 1px 4px rgba(0, 80, 160, .1);
 }
 .pin-dot.filled::after {
   content: '';
@@ -198,26 +199,23 @@ export default {
   height: 10px;
   margin: -5px 0 0 -5px;
   border-radius: 50%;
-  /* 金印同源的金点：这枚密码是学元的，不是随便哪个系统的 */
-  background: radial-gradient(circle at 34% 28%, #FFF2C8 0%, #FFD876 40%, #F0B23E 100%);
-  box-shadow: inset 0 0 0 1px rgba(166, 106, 14, 0.45);
+  background: var(--text-primary);
   /* 每敲一位弹一下：确认感来自反馈，不只是格子被填上 */
-  animation: pin-pop 0.16s ease-out;
+  animation: pin-pop var(--duration-fast) var(--ease-standard);
 }
 @keyframes pin-pop {
-  0% { transform: scale(0); }
-  65% { transform: scale(1.3); }
-  100% { transform: scale(1); }
+  0% { transform: scale(.92); opacity: 0; }
+  100% { transform: scale(1); opacity: 1; }
 }
 @media (prefers-reduced-motion: reduce) {
   .pin-dot.filled::after { animation: none; }
 }
 .pin-msg {
   min-height: 18px;
-  font-size: var(--font-size-caption);
-  color: var(--text-tertiary);
+  font-size: 13px;
+  color: var(--ci-secondary-text);
 }
-.pin-msg.error { color: #E4574F; }
+.pin-msg.error { color: var(--ci-danger-text); }
 
 /* 资产池选择区（可选） */
 .pin-pool {
@@ -236,22 +234,22 @@ export default {
   flex: 1;
   margin: 0 4px;
   padding: 8px 2px;
-  border-radius: 10px;
+  min-height: 56px;
+  border-radius: var(--ci-radius-row);
   border: 1px solid var(--border-color);
   background: var(--bg-color);
   text-align: center;
   cursor: pointer;
 }
-.pool-opt b { display: block; font-size: var(--font-size-caption); font-weight: 500; color: var(--text-primary); }
-.pool-opt em { display: block; margin-top: 2px; font-style: normal; font-size: 10px; color: var(--text-tertiary); }
-/* 选中态用印金：这是「选哪种钱」的瞬间，跟主题色（蓝）划清界限 */
-.pool-opt.active { border-color: rgba(240, 178, 62, 0.6); background: rgba(240, 178, 62, 0.1); }
-.pool-opt.active b { color: #C9922E; }
+.pool-opt b { display: block; font-size: 15px; font-weight: 600; color: var(--text-primary); }
+.pool-opt em { display: block; margin-top: 2px; font-style: normal; font-size: 13px; color: var(--ci-secondary-text); }
+.pool-opt.active { border-color: var(--ci-link-text); background: var(--ci-sidebar-selected); }
+.pool-opt.active b { color: var(--ci-link-text); }
 .pool-note {
   margin-top: 8px;
-  font-size: 10px;
+  font-size: 13px;
   line-height: 1.5;
-  color: var(--text-tertiary);
+  color: var(--ci-secondary-text);
 }
 
 .pin-keys {
@@ -266,15 +264,15 @@ export default {
   width: calc(33.333% - 8px);
   height: 52px;
   margin: 4px;
-  border-radius: 10px;
+  border-radius: var(--ci-radius-row);
   background: var(--bg-color);
   color: var(--text-primary);
   font-size: 22px;
   font-weight: 500;
   box-shadow: 0 1px 0 rgba(0, 0, 0, 0.05), inset 0 -1px 0 rgba(0, 0, 0, 0.03);
-  transition: transform 0.08s ease;
+  transition: transform var(--duration-fast) var(--ease-standard);
 }
-.pin-key:active { background: rgba(240, 178, 62, 0.14); transform: scale(0.96); }
+.pin-key:active { background: var(--ci-sidebar-selected); transform: scale(0.97); }
 .pin-key--fn { font-size: 18px; }
 .pin-key--blank { background: transparent; }
 .pin-key:disabled { opacity: 0.35; }
@@ -287,8 +285,10 @@ export default {
   background: var(--card-bg);
 }
 .pin-link {
-  font-size: var(--font-size-caption);
-  color: var(--text-secondary);
+  min-height: 44px;
+  font-size: 13px;
+  color: var(--ci-link-text);
   padding: 6px 4px;
 }
+@media (prefers-reduced-motion: reduce) { .pin-key:active { transform: none; } }
 </style>

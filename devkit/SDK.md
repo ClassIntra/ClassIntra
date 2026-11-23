@@ -66,10 +66,10 @@ manifest 的 `name`、目录名和 `define().name` 必须一致。页面、桌�
 
 | 入口 | 用途 | 约定 |
 | --- | --- | --- |
-| `ui` | 按钮、列表、搜索、空态、抽屉、导航栏 | 通过片段 `.root` 挂载、`.destroy()` 释放；抽屉另有 `open/close` |
+| `ui` | 按钮、列表、搜索、输入框、进度、骨架屏、头像、横幅、抽屉、导航栏 | 通过片段 `.root` 挂载、`.destroy()` 释放；抽屉另有 `open/close` |
 | `data` | HTTP、存储、实时事件、房间 | HTTP 返回 axios 响应，`store` 返回业务值 |
 | `system` | 用户、角色、跳转、分享、应用卡片、通知、剪贴板、搜索 | 前端角色控制展示，后端负责鉴权 |
-| `device` | 文件、拍照、录音录像、网络、屏幕 | 依赖浏览器与用户授权；关闭应用释放采集 |
+| `device` | 文件、拍照、录音录像、图片压缩、网络、屏幕、视口订阅、常亮 | 依赖浏览器与用户授权；关闭应用释放采集 |
 | `theme` | 当前主题、令牌、主题订阅 | 支持 `getToken('--ci-color-primary')` 和短名 `getToken('color-primary')` |
 | `app` | manifest、配置、资源、日志、生命周期 | `onDestroy/onPause/onResume/onShare` 返回注销函数 |
 | `compat` | 浏览器与特性探测 | 用 `has()` 做降级，真实平板仍需验收 |
@@ -184,18 +184,64 @@ function loadItems(context) {
 
 文件选择取消或应用销毁时 resolve 空数组；拍照返回 Blob，录音录像返回 `{ blob, duration, mimeType }`（`duration` 为毫秒，录像另有 `hasAudio`）。浏览器不支持、用户拒绝或应用销毁时，媒体 Promise 会 reject，界面应保留可恢复状态。
 
+## 表单、反馈与图像（宿主 1.8.0）
+
+`ui.input / ui.progress / ui.skeleton / ui.avatar / ui.banner` 补齐了「能写完整应用」缺的那几块：
+
+```js
+/**
+ * @param {HTMLElement} container
+ * @param {import('classintra-devkit/sdk').MarketContext} context
+ */
+function buildForm(container, context) {
+  var name = context.ui.input({
+    label: '昵称', placeholder: '不超过 12 字', maxLength: 12,
+    onChange: function (value) { nameBadge.update(function (root) { root.textContent = value || '?'; }); }
+  });
+  var nameBadge = context.ui.avatar({ name: '', size: 44 });
+  var bar = context.ui.progress({ value: 30, label: '上传中', showValue: true });
+  var loading = context.ui.skeleton({ lines: 3, title: true });
+  var tip = context.ui.banner({
+    title: '草稿已保存', message: '换设备登录后可继续编辑。',
+    variant: 'success', icon: 'fa-solid fa-check',
+    actionLabel: '撤销', onAction: function () {}
+  });
+  container.appendChild(name.root);
+  container.appendChild(nameBadge.root);
+  container.appendChild(bar.root);
+  container.appendChild(tip.root);
+  // 读值：name.value()；聚焦：name.focus()
+  bar.update(function () { return { value: 66 }; });
+}
+```
+
+- `ui.input` 片段额外提供 `value()` / `focus()`；`type` 支持 text/password/number/email/tel，`multiline` 切 textarea。
+- `ui.progress` 不传 `value`（或 NaN）为不确定动画；`update` 传 `{ value }` 即可推进。
+- `ui.avatar` 无 `src` 或加载失败时回退为首字色块（按名字稳定取色）。
+- `ui.banner` 变体 `info / success / warning / danger`，可带一个动作按钮。
+
+图片上传的标准链路：`device.imageInfo(file)` 预检 → `device.compressImage(file, { maxWidth: 1280, quality: 0.8 })` 压缩 → `data.store.uploadBlob(key, blob)` 上传。`compressImage` 永不放大；PNG 源缺省保持 PNG（透明），其余缺省 JPEG，也可用 `mimeType: 'image/webp'`；解码失败 reject，环境不支持时原样返回原文件。
+
+`device.onResize(handler)` / `device.onNetworkChange(handler)` 返回退订函数，context 销毁时自动退订；回调分别收到 `{ width, height }` 与 `network()` 同构快照。`device.keepAwake()` 申请屏幕常亮（读题、看视频、对局），返回 `{ release() }`；浏览器不支持时 resolve `null`，切后台后需回前台重新申请。`system.fullscreen.enter()` 必须在用户手势里调用（返回 `Promise<boolean>`，被拒绝时为 `false`，不会 reject），适合游戏沉浸模式。
+
 ## 应用卡片（聊天 / 社区）
 
 房间邀请、内容摘要这类结构化分享统一用 `context.system.shareCard()`：宿主按应用名取图标/名称/路由并渲染，不需要为每个应用改聊天或社区。
 
 ```js
-context.system.shareCard({
-  title: '房间码 ' + roomCode,        // 必填，≤80 字
-  subtitle: '林晞 邀请你加入对局',     // 可选，≤120 字
-  badge: '对局邀请',                  // 可选角标，≤24 字
-  actionLabel: '加入对局',            // 可选动作文案，≤16 字
-  params: { roomCode: roomCode }      // 点击时拼到应用路由：/my-app?roomCode=...
-});
+/**
+ * @param {import('classintra-devkit/sdk').MarketContext} context
+ * @param {string} roomCode
+ */
+function shareRoom(context, roomCode) {
+  return context.system.shareCard({
+    title: '房间码 ' + roomCode,        // 必填，≤80 字
+    subtitle: '林晞 邀请你加入对局',     // 可选，≤120 字
+    badge: '对局邀请',                  // 可选角标，≤24 字
+    actionLabel: '加入对局',            // 可选动作文案，≤16 字
+    params: { roomCode: roomCode }      // 点击时拼到应用路由：/my-app?roomCode=...
+  });
+}
 ```
 
 - 默认打开聊天的转发弹窗（`target: 'chat'`）：用户选会话后发出卡片，接收方点卡片直达本应用。

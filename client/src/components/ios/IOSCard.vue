@@ -19,13 +19,13 @@ export default {
 <style scoped>
 .ios-card {
   background: var(--card-bg);
-  border-radius: var(--radius-lg);
+  border-radius: var(--ci-radius-group, 20px);
   overflow: hidden;
 }
 
 .ios-card-inset {
   margin: 0 var(--spacing-md);
-  border-radius: var(--radius-xl);
-  box-shadow: var(--shadow-sm);
+  border-radius: var(--ci-radius-group, 20px);
+  box-shadow: var(--ci-content-shadow, var(--shadow-sm));
 }
 </style>

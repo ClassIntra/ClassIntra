@@ -117,6 +117,10 @@ import { globalErrorHandler } from '@shared/errors';
 import { getServiceRegistry } from '@/core/service-registry';
 import { getEventBus } from '@/core/event-bus';
 import { getThemeEngine, loadThemeExtensions } from '@/core/theme-engine';
+import { installSystemSymbols } from '@/utils/system-symbols';
+import { opticalGlassDirective } from '@/utils/optical-glass';
+import { floatingControlsDirective } from '@/utils/floating-controls';
+import { installFocusModality } from '@/utils/focus-modality';
 import profileSkin from '@/core/profile-skin';
 import { installSearchSources } from '@/core/search-sources';
 import { getHotkeyManager } from '@/core/hotkey-manager';
@@ -136,7 +140,37 @@ import { syncMarketThemes } from '@/core/theme-market';
 import { ROUTE_APP_MAP } from '@/core/router-aggregator';
 import '@fortawesome/fontawesome-free/css/all.min.css';
 import './styles/global.scss';
+// iOS 27 组件库 vendored CSS(唯一样式来源,顺序即级联;见 styles/ios27-lib/)
+import './styles/ios27-lib/tokens.css';
+import './styles/ios27-lib/typography.css';
+import './styles/ios27-lib/materials.css';
+import './styles/ios27-lib/ios27.css';
+import './styles/ios27-lib/animations.css';
+import './styles/ios27-lib/components/Button.css';
+import './styles/ios27-lib/components/ListRow.css';
+import './styles/ios27-lib/components/ListSection.css';
+import './styles/ios27-lib/components/SearchBar.css';
+import './styles/ios27-lib/components/SegmentedControl.css';
+import './styles/ios27-lib/components/Toolbar.css';
+import './styles/ios27-lib/components/TabBar.css';
+import './styles/ios27-lib/components/Alert.css';
+import './styles/ios27-lib/components/Sheet.css';
+import './styles/ios27-lib/components/Slider.css';
+import './styles/ios27-lib/components/TextField.css';
+import './styles/ios27-lib/components/Toggle.css';
+import './styles/ios27-lib/components/ContextMenu.css';
+import './styles/ios27-lib/components/Page.css';
+// 集成层必须在库 CSS 之后(级联:滑块/降级/几何覆盖)
+import './styles/ios27-integration.scss';
+import './styles/_tablet-ui.scss';
+import './styles/_system-ui.scss';
+import './styles/_market-apps-ui.scss';
 
+// 系统控件统一为同一套自绘线性符号；保留应用图片、品牌和内容素材。
+installSystemSymbols();
+installFocusModality(document);
+Vue.directive('optical-glass', opticalGlassDirective);
+Vue.directive('floating-controls', floatingControlsDirective);
 Vue.config.productionTip = false;
 Vue.config.errorHandler = function(err, vm, info) {
   console.error('[Vue Error]', info, err);

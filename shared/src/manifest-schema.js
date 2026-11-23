@@ -18,6 +18,12 @@
 //   不经过本文件。给市场 manifest 加新字段必须同步改 _validateMarketManifest()，
 //   否则字段会被静默丢弃。
 
+// ⚠️ 注意（重要，易踩坑）：
+//   market-apps/ 下的包在服务端安装/扫描链路还要过 server/src/core/market-service.js
+//   的 _validateMarketManifest()（市场专属约束：路由前缀、入口文件、SDK 版本等）。
+//   该函数只做约束校验、不裁剪字段；通用字段的类型与缺省归一化仍由本文件 +
+//   server/src/core/manifest-schema.js 的 validateManifest() 负责（两份必须同步）。
+
 // ========== 字段定义 ==========
 var FIELD_DEFS = {
   name: { type: 'string', required: true, description: '应用唯一标识（kebab-case）' },
@@ -40,6 +46,8 @@ var FIELD_DEFS = {
   capabilities: { type: 'array', required: false, default: [], description: '能力披露清单（仅展示，不拦截）' },
   layout: { type: 'object', required: false, description: '布局偏好：mode(fullscreen/sheet/window) / navbar(provided/custom/none) / resizable / minWidth / minHeight' },
   visibleRoles: { type: 'array', required: false, default: [], description: '可见角色白名单（空数组=所有角色可见）：classAdmin / admin / officer / student' },
+  eduVisible: { type: 'boolean', required: false, default: false, description: '是否可在 ClassIntra Atrium 合规版（EDITION=edu）的市场目录显示与安装。选入制：缺省 false=未过审，合规版不显示不可装；仅影响合规版，主版行为不变' },
+  eduNote: { type: 'string', required: false, description: '合规说明（≤100 字）：一句话说明为什么适合校园，主仓审核参考 + 合规版老师端「合规」列展示' },
   config: { type: 'array', required: false, default: [], description: '配置项声明 [{key,label,type,required,default,description}]：安装时引导管理员填写，值存数据库 app_config 表（读取回退：DB → process.env → default）' }
 ,
   shareTarget: { type: 'object', required: false, description: '接收分享声明 { title, accept: ["text","url"] }：让本应用出现在宿主的分享面板里' }
@@ -50,7 +58,8 @@ var CONFIG_TYPES = ['string', 'number', 'boolean', 'secret'];
 
 // 合法角色枚举（与认证系统的 role 字段对齐）
 // classAdmin = 班管（user_id 末尾 00，is_class_admin），区别于 officer（班干）
-var KNOWN_ROLES = ['classAdmin', 'admin', 'officer', 'student'];
+// teacher = 合规版老师身份（users.role 新枚举值，迁移 v52；Desktop 令牌映射 = teacher 或班管）
+var KNOWN_ROLES = ['classAdmin', 'admin', 'officer', 'student', 'teacher'];
 
 // 当前 SDK 主版本。第三方 `sdk` 字段与此比较主版本号：
 //   相等  -> 正常
@@ -255,6 +264,14 @@ function validateManifest(m) {
     }
   }
 
+  // ---- eduVisible/eduNote：合规版（Atrium）市场准入（选入制，缺省 false）----
+  if (m.eduVisible !== undefined && typeof m.eduVisible !== 'boolean') {
+    warnings.push('eduVisible 应为布尔类型，已按 false 处理');
+  }
+  if (m.eduNote !== undefined && typeof m.eduNote !== 'string') {
+    warnings.push('eduNote 应为字符串类型，已忽略');
+  }
+
   // 可选字段类型检查
   if (m.order !== undefined && typeof m.order !== 'number') {
     warnings.push('order 应为数字类型，已忽略');
@@ -362,8 +379,13 @@ function validateManifest(m) {
     sdk: sdk,
     capabilities: capabilities,
     visibleRoles: visibleRoles,
-    config: config
+    config: config,
+    // 合规版（Atrium）市场准入标记：显式归一化，缺省 false（选入制，manifest 未声明 = 未过审）
+    eduVisible: m.eduVisible === true
   });
+  if (typeof m.eduNote === 'string' && m.eduNote) {
+    normalized.eduNote = m.eduNote;
+  }
   if (layout) {
     normalized.layout = layout;
   } else if (layoutWasInvalid) {

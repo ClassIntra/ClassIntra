@@ -132,6 +132,15 @@ function cleanLayoutApps(layout, enabledAppNames) {
     folder.apps = (folder.apps || []).filter(function(name) { return enabled[name]; });
     if (!folder.apps.length) delete layout.folders[folderId];
   });
+  // 悬空文件夹槽位清理：管控清空文件夹后 folders 里已无对象，pages 里的 {type:'folder'}
+  // 引用必须一并置空，否则桌面渲染出永远解散不掉的「空文件夹」tile（DELETE_FOLDER
+  // 查不到 folders[id] 会整段跳过）。此 sweep 兜掉历史遗留的悬空引用（含旧版本持久化的）。
+  layout.pages.forEach(function(page) {
+    page.slots = page.slots.map(function(slot) {
+      if (slot && slot.type === 'folder' && !layout.folders[slot.id]) return null;
+      return slot;
+    });
+  });
   Object.keys(layout.widgets).forEach(function(pageId) {
     layout.widgets[pageId] = (layout.widgets[pageId] || []).filter(function(widget) {
       return !widget.appName || enabled[widget.appName];
@@ -658,27 +667,32 @@ var mutations = {
   },
 
   // 解散文件夹（应用放回当前页；当前页满则尝试其他页或新增页）
+  // 槽位清理/收起展开层不依赖 folders[id] 存在：悬空引用（管控清空后残留的空文件夹
+  // tile）也要能解散，否则查不到对象整段跳过、空文件夹永远删不掉。
   DELETE_FOLDER: function(state, payload) {
     if (!state.layout) return;
     var layout = cloneLayout(state.layout);
     var f = layout.folders[payload.folderId];
+    var removed = false;
     if (f) {
       // 应用放回任意空槽位（优先当前页）
       for (var i = 0; i < f.apps.length; i++) {
         placeAppAnywhere(layout, f.apps[i], state.currentPage);
       }
       delete layout.folders[payload.folderId];
-      // 清理 pages 中对该文件夹的引用
-      layout.pages.forEach(function(p) {
-        p.slots.forEach(function(s, si) {
-          if (s && s.type === 'folder' && s.id === payload.folderId) {
-            p.slots[si] = null;
-          }
-        });
-      });
-      if (state.openFolderId === payload.folderId) state.openFolderId = null;
-      state.layout = layout;
+      removed = true;
     }
+    // 清理 pages 中对该文件夹的引用
+    layout.pages.forEach(function(p) {
+      p.slots.forEach(function(s, si) {
+        if (s && s.type === 'folder' && s.id === payload.folderId) {
+          p.slots[si] = null;
+          removed = true;
+        }
+      });
+    });
+    if (state.openFolderId === payload.folderId) state.openFolderId = null;
+    if (removed) state.layout = layout;
   },
 
   // 同页内交换两个槽位

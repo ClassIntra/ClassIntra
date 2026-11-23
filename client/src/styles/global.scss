@@ -8,7 +8,6 @@
 //   3. 动画开关：[data-no-motion="true"] 全局禁用（见 _motion.scss）
 // ============================================================
 @use './motion';
-@use './ios27';
 
 // 个人主页 / 装扮令牌：输入层 → 消费别名的映射（见下方 :root 处的长注释）
 // 抽成 mixin 是因为要在两个地方求值：:root（全局默认）与 .ci-skin-scope（元素级覆盖）。
@@ -448,7 +447,8 @@ input, textarea, select {
   transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
 }
 
-input:focus, textarea:focus, select:focus {
+/* 复选/单选接入输入方式追踪后不使用文字编辑光晕；编辑框和未追踪区域原样保留。 */
+input:focus:not([data-ci-focus]), textarea:focus, select:focus {
   border-color: var(--primary-color);
   box-shadow: 0 0 0 3px var(--primary-light);
 }
@@ -473,7 +473,7 @@ textarea::-moz-placeholder {
 }
 
 /* 全局 :focus-visible 焦点环 - 键盘无障碍 + 视觉反馈（不触发鼠标点击） */
-*:focus-visible {
+*:focus-visible:not([data-ci-focus]) {
   outline: 2px solid var(--primary-color);
   outline-offset: 2px;
   border-radius: var(--radius-xs);
@@ -484,11 +484,11 @@ textarea::-moz-placeholder {
   outline: none;
 }
 
-button:focus-visible,
-.btn-primary:focus-visible,
-.btn-secondary:focus-visible,
-.btn-danger:focus-visible,
-a:focus-visible {
+button:focus-visible:not([data-ci-focus]),
+.btn-primary:focus-visible:not([data-ci-focus]),
+.btn-secondary:focus-visible:not([data-ci-focus]),
+.btn-danger:focus-visible:not([data-ci-focus]),
+a:focus-visible:not([data-ci-focus]) {
   outline: 2px solid var(--primary-color);
   outline-offset: 2px;
   box-shadow: 0 0 0 3px var(--primary-light);

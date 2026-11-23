@@ -1,105 +1,111 @@
 <template>
   <div class="weather-page" :style="pageBackground">
-    <!-- 背景氛围层：光晕/地平线雾带/晨昏色调/暗角/噪点，全部静态绘制零动画开销 -->
-    <div class="bg-layers" :class="{ night: isNight }" aria-hidden="true">
-      <div class="bg-glow"></div>
-      <div class="bg-horizon"></div>
-      <div class="bg-phase-tint" :class="'phase-' + dayPhase"></div>
-      <div class="bg-vignette"></div>
-      <div class="bg-grain"></div>
+    <!-- 天空铺满页面，装饰动画只挂一次；遮罩在动画上方统一保证文字对比。 -->
+    <div class="weather-sky-scene" aria-hidden="true">
+      <WeatherAnimation :category="weatherCategory" :weather-code="current ? current.icon : ''" :is-night="isNight" :paused="isScrolling || reduceMotion" />
     </div>
-    <WeatherAnimation :category="weatherCategory" :weather-code="current ? current.icon : ''" :is-night="isNight" :paused="isScrolling" />
+    <div class="weather-sky-scrim" aria-hidden="true"></div>
     <AppNavBar title="天气">
       <template slot="actions">
-        <button class="nav-btn" @click="refreshAll" :disabled="loading">
-          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" :class="{ 'spin': loading }"><polyline points="23 4 23 10 17 10"></polyline><path d="M20.49 15a9 9 0 1 1-2.12-9.36L23 10"></path></svg>
+        <button type="button" class="nav-btn" @click="refreshAll" :disabled="loading" :aria-label="loading ? '正在刷新天气' : '刷新天气'">
+          <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" :class="{ spin: loading }"><path d="M20 7v5h-5"></path><path d="M19.4 7A8 8 0 1 0 20 16"></path></svg>
         </button>
       </template>
     </AppNavBar>
 
-    <div v-if="loading && !current" class="loading-state">
-      <div class="skeleton-pulse"></div>
+    <div v-if="loading && !current && !hourly.length && !daily.length" class="loading-state" role="status">
+      <div class="weather-skeleton" aria-hidden="true"></div>
+      <p>正在获取天气</p>
     </div>
-
-    <div v-else-if="error && !current" class="error-state">
-      <i class="fa-solid fa-cloud-bolt"></i>
+    <div v-else-if="error && !current && !hourly.length && !daily.length" class="error-state" role="alert">
+      <h1>暂时无法获取天气</h1>
       <p>{{ error }}</p>
-      <button class="btn-retry" @click="refreshAll">重试</button>
+      <button type="button" class="btn-retry" @click="refreshAll">重新加载</button>
     </div>
 
-    <div v-else class="weather-main" :class="{ 'show': contentVisible }">
-      <div class="scroll-all" @scroll="onScroll">
-        <div class="hero">
-          <div class="hero-location">{{ cityName }}</div>
-          <div class="hero-temp">{{ current ? parseInt(current.temp, 10) : '--' }}°</div>
-          <div class="hero-range" v-if="daily.length">
-            最高 {{ parseInt(daily[0].tempMax, 10) }}° &nbsp;&nbsp; 最低 {{ parseInt(daily[0].tempMin, 10) }}°
-          </div>
-          <div class="hero-condition">
-            <WeatherIcon v-if="current" :code="current.icon" :size="30" :isNight="isNight" />
-            <span>{{ current ? current.text : '--' }}</span>
-          </div>
-          <div class="hero-stats" v-if="current">
-            <div class="hero-stat">
-              <span class="hs-label">体感</span>
-              <span class="hs-value">{{ feelsLikeText }}</span>
-            </div>
-            <div class="hero-stat">
-              <span class="hs-label">湿度</span>
-              <span class="hs-value">{{ humidityText }}</span>
-            </div>
-            <div class="hero-stat">
-              <span class="hs-label">{{ windLabel }}</span>
-              <span class="hs-value">{{ windText }}</span>
-            </div>
-          </div>
-        </div>
-
-        <RainAlert :data="minutelyData" :current-code="current ? current.icon : ''" />
-
-        <div class="cards-grid">
-          <div class="left-col">
-            <div class="card daily-card">
-              <div class="card-label">7日天气预报</div>
-              <div class="daily-item" v-for="(d, i) in daily" :key="i">
-                <span class="d-day">{{ formatDailyDate(d.fxDate, i) }}</span>
-                <WeatherIcon :code="d.iconDay" :size="20" />
-                <span class="d-lo">{{ parseInt(d.tempMin, 10) }}°</span>
-                <span class="d-bar"><span class="d-bar-fill" :style="tempBarStyle(d)"></span></span>
-                <span class="d-hi">{{ parseInt(d.tempMax, 10) }}°</span>
+    <main v-else class="weather-main">
+      <div class="scroll-all" @scroll="onScroll" :aria-busy="loading ? 'true' : 'false'">
+        <div class="weather-document">
+          <!-- 所有宽度都先居中读地点、温度与现况，再读逐小时和下方真实信息分组。 -->
+          <div class="weather-overview">
+            <section class="hero" aria-label="当前天气">
+              <h1 class="hero-location">{{ cityName }}</h1>
+              <div class="hero-temp">{{ temperatureText(current && current.temp) }}</div>
+              <div class="hero-condition">
+                <WeatherIcon v-if="current" :code="current.icon" :size="24" :isNight="isNight" aria-hidden="true" />
+                <span>{{ current ? current.text : '实况暂不可用' }}</span>
               </div>
-            </div>
+              <p v-if="daily.length" class="hero-range">最高 {{ temperatureText(daily[0].tempMax) }} · 最低 {{ temperatureText(daily[0].tempMin) }}</p>
+            </section>
+            <RainAlert :data="minutelyData" :current-code="current ? current.icon : ''" />
 
-            <div class="card warning-card-wrap" :class="{ 'no-warning': !warningData.alerts || !warningData.alerts.length }">
-              <div class="card-label">天气预警</div>
-              <WarningCard :alerts="warningData.alerts || []" />
-            </div>
-          </div>
-
-          <div class="right-col">
-            <div class="card hourly-card">
-              <div class="card-label">每小时天气预报</div>
-              <div class="hourly-scroll">
-                <div class="hourly-item" v-for="(h, i) in hourly" :key="i" :class="{ now: i === 0 }">
-                  <span class="h-time">{{ formatHourTime(h.fxTime, i) }}</span>
-                  <WeatherIcon :code="h.icon" :size="26" :isNight="isHourNight(h.fxTime)" />
-                  <span class="h-temp">{{ parseInt(h.temp, 10) }}°</span>
+            <div class="weather-forecast">
+              <section class="weather-section hourly-section" aria-labelledby="weather-hourly-heading">
+                <h2 id="weather-hourly-heading" class="section-title">逐小时预报</h2>
+                <p v-if="!hourly.length" class="forecast-empty">暂无逐小时预报</p>
+                <div v-else class="hourly-scroll" tabindex="0" role="region" aria-label="逐小时天气，可横向滚动">
+                  <div v-for="(h, i) in hourly" :key="h.fxTime || i" class="hourly-item">
+                    <span class="h-time">{{ formatHourTime(h.fxTime, i) }}</span>
+                    <WeatherIcon :code="h.icon" :size="30" :isNight="isHourNight(h.fxTime)" />
+                    <span class="h-temp">{{ temperatureText(h.temp) }}</span>
+                  </div>
+                </div>
+              </section>
+              <div class="weather-forecast-columns">
+                <section class="weather-section daily-section" aria-labelledby="weather-daily-heading">
+                  <h2 id="weather-daily-heading" class="section-title">未来天气</h2>
+                  <p v-if="!daily.length" class="forecast-empty">暂无每日预报</p>
+                  <div v-for="(d, i) in daily" :key="d.fxDate || i" class="daily-item">
+                    <span class="d-day">{{ formatDailyDate(d.fxDate, i) }}</span>
+                    <WeatherIcon :code="d.iconDay" :size="24" />
+                    <span class="d-condition">{{ d.textDay }}</span>
+                    <span class="d-lo">{{ temperatureText(d.tempMin) }}</span>
+                    <span class="d-bar" aria-hidden="true"><span class="d-bar-fill" :style="tempBarStyle(d)"></span></span>
+                    <span class="d-hi">{{ temperatureText(d.tempMax) }}</span>
+                  </div>
+                </section>
+                <div class="weather-supporting">
+                  <section class="weather-section air-section" aria-labelledby="weather-air-heading">
+                    <h2 id="weather-air-heading" class="section-title">空气质量</h2>
+                    <AirQuality :data="airData" />
+                  </section>
+                  <section class="weather-section conditions-section" aria-labelledby="weather-conditions-heading">
+                    <h2 id="weather-conditions-heading" class="section-title">天气详情</h2>
+                    <dl v-if="current" class="hero-stats">
+                      <div class="hero-stat"><dt>体感</dt><dd>{{ feelsLikeText }}</dd></div>
+                      <div class="hero-stat"><dt>湿度</dt><dd>{{ humidityText }}</dd></div>
+                      <div class="hero-stat"><dt>{{ windLabel }}</dt><dd>{{ windText }}</dd></div>
+                    </dl>
+                    <dl class="daylight-details" aria-label="日出与日落">
+                      <div><dt>日出</dt><dd>{{ sunrise || '--' }}</dd></div>
+                      <div><dt>日落</dt><dd>{{ sunset || '--' }}</dd></div>
+                    </dl>
+                  </section>
                 </div>
               </div>
             </div>
+          </div>
 
-            <AirQuality :data="airData" class="card air-card" />
-            <LifeIndex :data="indicesData" class="card life-card" />
+          <div class="weather-details">
+            <section class="weather-section warning-section" aria-labelledby="weather-warning-heading">
+              <h2 id="weather-warning-heading" class="section-title">天气预警</h2>
+              <WarningCard :alerts="warningData.alerts || []" />
+            </section>
+            <section class="weather-section life-section" aria-labelledby="weather-life-heading">
+              <h2 id="weather-life-heading" class="section-title">生活指数</h2>
+              <LifeIndex :data="indicesData" />
+            </section>
+          </div>
+          <p v-if="observationTime" class="weather-updated">实况于 {{ observationTime }} 更新</p>
+          <div v-if="failedApis.length" class="partial-errors" role="status">
+            <p>部分天气信息暂不可用，已获取的内容仍可查看。</p>
+            <button v-for="key in failedApis" :key="key" type="button" class="weather-retry-part" @click="retrySingle(key)">
+              重试{{ apiDisplayName(key) }}
+            </button>
           </div>
         </div>
-
-        <div class="partial-errors" v-if="failedApis.length">
-          <span v-for="key in failedApis" :key="key" class="err-tag">
-            <i class="fa-solid fa-circle-exclamation"></i> {{ apiDisplayName(key) }}加载失败
-          </span>
-        </div>
       </div>
-    </div>
+    </main>
   </div>
 </template>
 
@@ -122,8 +128,7 @@ var CACHE_INDICES = 6 * 60 * 60 * 1000;
 var CACHE_WARNING = 10 * 60 * 1000;
 var CACHE_MINUTELY = 5 * 60 * 1000;
 
-// 背景=「渐变 + 氛围层」组合：渐变给主色调，氛围层（光晕/地平线/暗角/噪点）
-// 在 bg-layers 里统一叠加，模拟大气纵深；调色板对齐 iOS 天气的饱和度与明度节奏
+// 全天空沿用实际天气与晨昏调色，一次背景动画和一次遮罩，不额外叠装饰光晕。
 var DAY_GRADIENTS = {
   sunny: 'linear-gradient(172deg, #1d6fc0 0%, #3f8ecf 32%, #74b3e2 62%, #aed8f2 100%)',
   cloudy: 'linear-gradient(172deg, #5b7a94 0%, #7f9cb3 34%, #a6bdce 66%, #cbdde8 100%)',
@@ -203,17 +208,25 @@ export default {
       contentVisible: false,
       failedApis: [],
       retryTimers: [],
-      isScrolling: false
+      isScrolling: false,
+      reduceMotion: false
     };
   },
   computed: {
+    observationTime: function() {
+      var value = this.current && this.current.obsTime;
+      if (!value) return '';
+      var time = new Date(value);
+      if (isNaN(time.getTime())) return '';
+      return String(time.getHours()).padStart(2, '0') + ':' + String(time.getMinutes()).padStart(2, '0');
+    },
     isNight: function() {
       if (this.current) {
         var code = parseInt(this.current.icon, 10);
         if (code >= 150 && code < 200) return true;
       }
       if (this.sunrise && this.sunset) {
-        var now = new Date();
+        var now = this.currentTime;
         var cur = now.getHours() * 60 + now.getMinutes();
         var sr = this.sunrise.split(':');
         var ss = this.sunset.split(':');
@@ -221,7 +234,7 @@ export default {
         var ssMin = parseInt(ss[0], 10) * 60 + parseInt(ss[1], 10);
         return cur < srMin || cur >= ssMin;
       }
-      var h = new Date().getHours();
+      var h = this.currentTime.getHours();
       return h < 6 || h >= 18;
     },
     sunrise: function() {
@@ -234,11 +247,11 @@ export default {
       if (!this.current) return 'cloudy';
       return getWeatherCategory(this.current.icon);
     },
-    // 晨昏相位：日出/日落前后 60 分钟内叠加暖色调（dayPhase 驱动 bg-phase-tint）
+    // 现有时钟每 30 秒更新，跨越晨昏与昼夜时同步重算天空。
     dayPhase: function() {
       if (this.isNight) return 'night';
       if (this.sunrise && this.sunset) {
-        var now = new Date();
+        var now = this.currentTime;
         var cur = now.getHours() * 60 + now.getMinutes();
         var sr = this.sunrise.split(':');
         var ss = this.sunset.split(':');
@@ -252,7 +265,7 @@ export default {
     },
     feelsLikeText: function() {
       if (!this.current || this.current.feelsLike === undefined || this.current.feelsLike === '') return '--';
-      return Math.round(parseFloat(this.current.feelsLike)) + '°';
+      return this.temperatureText(this.current.feelsLike);
     },
     humidityText: function() {
       if (!this.current || this.current.humidity === undefined || this.current.humidity === '') return '--';
@@ -282,6 +295,13 @@ export default {
     }
   },
   mounted: function() {
+    // 减弱动态效果时同时暂停原有天气引擎，保留天气素材与静态氛围。
+    if (typeof window.matchMedia === 'function') {
+      this._motionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+      this._motionHandler = function(event) { this.reduceMotion = event.matches; }.bind(this);
+      this.reduceMotion = this._motionQuery.matches;
+      this._motionQuery.addListener(this._motionHandler);
+    }
     this.loadAll();
     this.startAutoRefresh();
     this._clock = setInterval(function() { this.currentTime = new Date(); }.bind(this), 30000);
@@ -297,6 +317,9 @@ export default {
     document.addEventListener('visibilitychange', this._visibilityHandler);
   },
   beforeDestroy: function() {
+    if (this._motionQuery && this._motionHandler) {
+      this._motionQuery.removeListener(this._motionHandler);
+    }
     this.stopAutoRefresh();
     clearInterval(this._clock);
     this.clearRetryTimers();
@@ -306,6 +329,11 @@ export default {
     }
   },
   methods: {
+    // 缺测不是零度，逐时与每日预报也不能显示 NaN。
+    temperatureText: function(value) {
+      var number = parseFloat(value);
+      return isFinite(number) ? Math.round(number) + '°' : '--';
+    },
     apiDisplayName: function(key) { return API_NAMES[key] || key; },
     // 滚动减载：滚动期间冻结装饰动画（低端机上 blur+动画+滚动同帧合成会卡），
     // 停止滚动 160ms 后恢复
@@ -444,9 +472,11 @@ export default {
       this.refreshTimers = [];
     },
     formatHourTime: function(fxTime, idx) {
-      if (idx === 0) return '现在';
-      if (!fxTime) return '';
-      return (new Date(fxTime).getHours() < 10 ? '0' : '') + new Date(fxTime).getHours() + ':00';
+      // 首个预报点也可能是未来一小时，不能拿数组位置冒充实况时间。
+      if (!fxTime) return '--';
+      var time = new Date(fxTime);
+      if (isNaN(time.getTime())) return '--';
+      return String(time.getHours()).padStart(2, '0') + ':00';
     },
     isHourNight: function(fxTime) {
       if (!fxTime) return false;
@@ -488,452 +518,222 @@ export default {
 
 <style scoped>
 .weather-page {
+  /* 应用自己的天空始终配白字，深浅系统主题不再把辅助字切成黑灰。 */
+  --text-primary: #fff;
+  --ci-secondary-text: rgba(255, 255, 255, 0.9);
+  --ci-divider: rgba(255, 255, 255, 0.18);
+  --ci-sidebar-bg: rgba(4, 18, 36, 0.22);
+  --ios27-label-primary: #fff;
+  --label-primary: #fff;
+  --ios27-focus-ring-color: #fff;
   width: 100%;
   height: 100%;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  /* motion:scene 天气卡片背景慢切换（2s 氛围节奏，非全局档位语义） */
-  transition: background 2s var(--ease-standard);
-  color: #fff;
   position: relative;
   isolation: isolate;
+  color: #fff;
+  background: #243e5a;
+  font-size: 16px;
+  line-height: 24px;
 }
-
-/* ===== 背景氛围层（全部静态，零动画开销） =====
-   叠加顺序（自下而上）：基础渐变(:style) → 动画层(z:-1) → 光晕/雾带/晨昏/暗角/噪点(z:0) → 内容(z:1) */
-.bg-layers {
+.weather-sky-scene, .weather-sky-scrim {
   position: absolute;
   top: 0;
-  left: 0;
   right: 0;
   bottom: 0;
-  z-index: 0;
-  pointer-events: none;
+  left: 0;
   overflow: hidden;
+  pointer-events: none;
 }
-.bg-layers > div {
-  position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
-  bottom: 0;
-}
-/* 日光/月光光晕：右上角柔光源，给渐变一个"光源方向" */
-.bg-glow {
-  background: radial-gradient(120% 85% at 78% -8%,
-    rgba(255, 255, 255, 0.26) 0%,
-    rgba(255, 255, 255, 0.10) 32%,
-    transparent 62%);
-}
-.bg-layers.night .bg-glow {
-  background: radial-gradient(110% 75% at 70% -6%,
-    rgba(168, 196, 255, 0.16) 0%,
-    rgba(140, 170, 240, 0.06) 34%,
-    transparent 60%);
-}
-/* 地平线雾带：底部渐亮的空气感 */
-.bg-horizon {
-  top: auto;
-  height: 46%;
-  background: linear-gradient(180deg,
-    transparent 0%,
-    rgba(255, 255, 255, 0.05) 55%,
-    rgba(255, 255, 255, 0.11) 100%);
-}
-.bg-layers.night .bg-horizon {
-  background: linear-gradient(180deg,
-    transparent 0%,
-    rgba(130, 160, 230, 0.04) 55%,
-    rgba(130, 160, 230, 0.09) 100%);
-}
-/* 晨昏暖色调：日出/日落前后 60 分钟叠加，2s 过渡与背景切换同节奏 */
-.bg-phase-tint {
-  opacity: 0;
-  transition: opacity 2s var(--ease-standard);
-}
-.bg-phase-tint.phase-dawn {
-  opacity: 1;
-  background: linear-gradient(180deg,
-    rgba(255, 196, 140, 0.16) 0%,
-    rgba(255, 168, 120, 0.07) 42%,
-    transparent 78%);
-}
-.bg-phase-tint.phase-dusk {
-  opacity: 1;
-  background: linear-gradient(180deg,
-    rgba(255, 158, 96, 0.18) 0%,
-    rgba(230, 120, 92, 0.08) 42%,
-    transparent 78%);
-}
-/* 暗角：边缘压暗聚拢视线 */
-.bg-vignette {
-  background: radial-gradient(145% 125% at 50% 38%,
-    transparent 55%,
-    rgba(4, 10, 26, 0.16) 88%,
-    rgba(4, 10, 26, 0.26) 100%);
-}
-/* 噪点抖动：消除渐变色带（banding 是"廉价感"主因之一） */
-.bg-grain {
-  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='240' height='240'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='240' height='240' filter='url(%23n)'/%3E%3C/svg%3E");
-  opacity: 0.045;
-}
-
-.app-nav-bar-wrapper,
-.loading-state,
-.error-state,
-.weather-main {
-  position: relative;
-  z-index: 1;
-}
-
+.weather-sky-scene { z-index: 0; }
+.weather-sky-scene > .weather-animation { z-index: 0; }
+.weather-sky-scrim { z-index: 1; background: rgba(4, 16, 32, 0.62); }
+.weather-page > .anb-root { position: relative; z-index: 3; }
+.weather-main, .loading-state, .error-state { position: relative; z-index: 2; }
+/* 导航沿用一层光学工具底，白色符号在深浅主题都落在同一个深色采样面上。 */
+#app .weather-page ::v-deep .anb-back,
+#app .weather-page ::v-deep .anb-title,
+#app .weather-page ::v-deep .anb-actions-float .ci-floating-control { color: #fff; }
+#app .weather-page ::v-deep .anb-back > .ci-optical-backdrop,
+#app .weather-page ::v-deep .anb-actions-float .ci-floating-control > .ci-optical-backdrop { background: rgba(4, 18, 36, 0.4); }
 .nav-btn {
   display: flex;
   align-items: center;
   justify-content: center;
   width: 44px;
   height: 44px;
+  padding: 0;
+  border: 0;
   border-radius: 50%;
-  color: rgba(255,255,255,0.8);
-  transition: background var(--duration-normal) var(--ease-standard), transform var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
+  color: #fff;
+  background: transparent;
+  cursor: pointer;
+  transition: transform var(--duration-fast) var(--ease-standard);
 }
-.nav-btn:hover { background: rgba(255,255,255,0.15); }
-.nav-btn:disabled { opacity: 0.4; }
-.nav-btn:active { transform: scale(0.94); opacity: 0.7; }
-.spin { animation: spin 0.8s var(--ease-standard) infinite; }
+.nav-btn:disabled { opacity: 0.5; cursor: default; }
+.nav-btn:active { transform: scale(0.94); }
+.spin { animation: spin 0.8s ease-in-out infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
-
-.loading-state {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.skeleton-pulse {
-  width: 60px;
-  height: 60px;
-  border-radius: 50%;
-  background: rgba(255,255,255,0.08);
-  animation: pulse 1.5s ease-in-out infinite;
-}
-@keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.3; } }
-
-.error-state {
+.loading-state, .error-state {
   flex: 1;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 12px;
-  opacity: 0.7;
+  padding: 24px;
+  text-align: center;
+  color: var(--ci-secondary-text);
 }
-.error-state i { font-size: 40px; }
-.btn-retry {
-  padding: 6px 16px;
+.error-state h1 { font-size: 22px; line-height: 30px; color: var(--text-primary); }
+.weather-skeleton {
+  width: 160px;
+  height: 80px;
+  border-radius: var(--radius-lg);
+  background: var(--ci-sidebar-bg);
+}
+.btn-retry, .weather-retry-part {
   min-height: 44px;
-  background: rgba(255,255,255,0.15);
-  border: 1px solid rgba(255,255,255,0.25);
-  border-radius: var(--radius-xl);
-  color: #fff;
-  font-size: var(--font-size-sm);
-  transition: background var(--duration-normal) var(--ease-standard), transform var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
+  padding: 10px 18px;
+  border: 0;
+  border-radius: var(--radius-pill);
+  font: inherit;
+  cursor: pointer;
+  transition: transform var(--duration-fast) var(--ease-standard);
 }
-.btn-retry:hover { background: rgba(255,255,255,0.25); }
-.btn-retry:active { transform: scale(0.94); opacity: 0.7; }
-
-.weather-main {
-  flex: 1;
-  overflow: hidden;
-  opacity: 0;
-  transition: opacity 0.6s var(--ease-standard);
-}
-.weather-main.show { opacity: 1; }
-
+.btn-retry { background: var(--ci-action-fill); color: var(--ci-action-text, #fff); }
+.weather-retry-part { color: var(--text-primary); background: var(--ci-sidebar-bg); margin: 4px 8px 0 0; }
+.btn-retry:active, .weather-retry-part:active { transform: scale(0.97); }
+.weather-main { flex: 1; min-height: 0; overflow: hidden; }
 .scroll-all {
   height: 100%;
+  box-sizing: border-box;
   overflow-y: auto;
+  overflow-x: hidden;
   -webkit-overflow-scrolling: touch;
-  overscroll-behavior: contain;
-  padding: 0 14px 8px;
+  overscroll-behavior-y: contain;
+  padding: 12px 32px 32px;
 }
-.scroll-all::-webkit-scrollbar { width: 3px; }
-.scroll-all::-webkit-scrollbar-track { background: transparent; }
-.scroll-all::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.18); border-radius: var(--radius-pill); }
-
-.hero {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 28px 0 22px;
-  min-height: 42vh;
+.weather-document { max-width: 1000px; margin: 0 auto; }
+.weather-overview {
+  display: block;
 }
-
-.hero-location {
-  font-size: var(--font-size-subheadline);
-  font-weight: 300;
-  letter-spacing: 5px;
-  margin-bottom: 12px;
-  opacity: 0.8;
-}
-
-.hero-temp {
-  font-size: 108px;
-  font-weight: 100;
-  line-height: 1;
-  letter-spacing: -6px;
-}
-
-.hero-range {
-  font-size: var(--font-size-sm);
-  font-weight: 300;
-  opacity: 0.45;
-  margin-top: 8px;
-  letter-spacing: 2px;
-}
-
-.hero-location,
-.hero-temp,
-.hero-range,
-.hero-condition {
-  text-shadow: 0 1px 12px rgba(0, 0, 0, 0.18);
-}
-
-.hero-condition {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  font-size: var(--font-size-subheadline);
-  font-weight: 400;
-  margin-top: 10px;
-  opacity: 0.92;
-}
-
-.hero-stats {
-  display: flex;
-  align-items: stretch;
-  justify-content: center;
-  margin-top: 18px;
-  background: rgba(255, 255, 255, 0.08);
-  border: 0.5px solid rgba(255, 255, 255, 0.14);
-  border-radius: var(--radius-lg);
-  padding: 10px 4px;
-  max-width: 340px;
-  width: 100%;
-  margin-left: auto;
-  margin-right: auto;
-  backdrop-filter: blur(10px) saturate(140%);
-  -webkit-backdrop-filter: blur(10px) saturate(140%);
-}
-.hero-stat {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 3px;
+.hero { min-width: 0; padding: 0 0 20px; text-align: center; }
+.hero-location, .hero-temp, .hero-condition, .hero-range, .weather-updated,
+.hero-stats, .daylight-details { text-shadow: 0 1px 3px rgba(0, 0, 0, 0.28); }
+.hero-location { margin: 0; font-size: 24px; line-height: 30px; font-weight: 500; overflow-wrap: break-word; }
+.hero-temp { font-size: 88px; line-height: 96px; font-weight: 300; letter-spacing: -3px; font-variant-numeric: tabular-nums; }
+.hero-condition { display: flex; align-items: center; justify-content: center; font-size: 17px; line-height: 24px; }
+.hero-condition > * + * { margin-left: 6px; }
+.hero-range { margin: 4px 0 0; font-size: 15px; line-height: 22px; }
+.weather-updated { margin: 16px 0 0; text-align: center; font-size: 13px; line-height: 20px; color: var(--ci-secondary-text); font-variant-numeric: tabular-nums; }
+.hero-stats { display: flex; margin: 0; }
+.hero-stat { flex: 1; min-width: 0; padding-right: 8px; }
+.hero-stat dt { color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; }
+.hero-stat dd { margin: 4px 0 0; font-size: 17px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.daylight-details { display: flex; margin: 12px 0 0; padding-top: 12px; border-top: 1px solid var(--ci-divider); }
+.daylight-details > div { flex: 1; min-width: 0; }
+.daylight-details dt { color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; }
+.daylight-details dd { margin: 4px 0 0; font-size: 17px; line-height: 24px; font-variant-numeric: tabular-nums; }
+.weather-forecast { min-width: 0; background: transparent; }
+.weather-forecast-columns { display: grid; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr); grid-column-gap: 16px; align-items: start; margin-top: 16px; }
+.weather-supporting { min-width: 0; }
+.weather-supporting > * + * { margin-top: 16px; }
+.weather-section {
   min-width: 0;
-  position: relative;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  box-shadow: none;
+  padding: 0;
 }
-.hero-stat + .hero-stat::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 15%;
-  bottom: 15%;
-  width: 0.5px;
-  background: rgba(255, 255, 255, 0.18);
+.section-title { margin: 0 0 8px; font-size: 17px; line-height: 24px; font-weight: 600; color: var(--text-primary); }
+.hourly-section { padding: 12px 16px; }
+.forecast-empty { margin: 16px 0; font-size: 15px; line-height: 24px; color: var(--ci-secondary-text); }
+.hourly-scroll { display: flex; overflow-x: auto; padding: 0 0 4px; -webkit-overflow-scrolling: touch; overscroll-behavior-x: contain; }
+.hourly-item { flex: 1 0 64px; display: flex; flex-direction: column; align-items: center; padding: 4px 0; }
+.hourly-item > * + * { margin-top: 8px; }
+.h-time { font-size: 13px; line-height: 20px; color: var(--ci-secondary-text); white-space: nowrap; }
+.h-temp { font-size: 17px; line-height: 24px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.daily-section { padding: 16px; }
+.daily-item { display: flex; align-items: center; min-height: 44px; border-bottom: 1px solid var(--ci-divider); font-size: 15px; font-variant-numeric: tabular-nums; }
+.daily-item:last-child { border-bottom: 0; }
+.daily-item > * + * { margin-left: 10px; }
+.d-day { width: 38px; flex-shrink: 0; }
+.d-condition { width: 56px; color: var(--ci-secondary-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.d-lo, .d-hi { width: 32px; flex-shrink: 0; text-align: right; }
+.d-lo { color: var(--ci-secondary-text); }
+.d-hi { font-weight: 500; }
+.d-bar { flex: 1; min-width: 16px; height: 4px; position: relative; overflow: hidden; border-radius: var(--radius-pill); background: var(--ci-divider); }
+.d-bar-fill { position: absolute; top: 0; height: 100%; border-radius: inherit; background: linear-gradient(90deg, var(--accent-weather), var(--warning-color)); }
+.weather-details { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-column-gap: 16px; align-items: start; margin-top: 16px; }
+.warning-section, .air-section, .life-section, .conditions-section { padding: 16px; }
+/* 信息分组仅着色，不对正文或其祖先加 backdrop，保留完整天空的空间感。 */
+.hourly-section, .daily-section, .conditions-section, .warning-section, .air-section, .life-section {
+  background: rgba(4, 18, 36, 0.2);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: var(--radius-2xl);
+  box-sizing: border-box;
 }
-.hs-label {
-  font-size: var(--font-size-caption2);
-  font-weight: 400;
-  opacity: 0.55;
-  letter-spacing: 1px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  max-width: 100%;
-}
-.hs-value {
-  font-size: var(--font-size-body);
-  font-weight: 500;
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.cards-grid {
-  display: grid;
-  grid-template-columns: 0.7fr 1.3fr;
-  gap: 8px;
-  overflow: hidden;
-}
-
-.left-col {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-  overflow: hidden;
-}
-
-.right-col {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-width: 0;
-  overflow: hidden;
-}
-
-.card {
-  background: rgba(255,255,255,0.09);
-  backdrop-filter: blur(14px) saturate(150%);
-  -webkit-backdrop-filter: blur(14px) saturate(150%);
-  border: 0.5px solid rgba(255,255,255,0.18);
-  border-radius: var(--radius-lg);
-  padding: 12px 14px;
-  min-width: 0;
-  overflow: hidden;
-  box-shadow: inset 0 1px 0 rgba(255,255,255,0.12), 0 2px 10px rgba(0,0,0,0.14);
-}
-
-.card-label {
-  font-size: var(--font-size-caption2);
-  font-weight: 400;
-  opacity: 0.3;
-  margin-bottom: 3px;
-  letter-spacing: 0.5px;
-}
-
-.hourly-scroll {
-  display: flex;
-  gap: 0;
-  overflow-x: auto;
-  padding-bottom: 2px;
-  -webkit-overflow-scrolling: touch;
-  overscroll-behavior-x: contain;
-}
-.hourly-scroll::-webkit-scrollbar { height: 2px; }
-.hourly-scroll::-webkit-scrollbar-thumb { background: rgba(255,255,255,0.08); border-radius: var(--radius-pill); }
-
-.hourly-item {
-  flex-shrink: 0;
-  width: 54px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 3px;
-  padding: 8px 2px;
-  border-radius: var(--radius-md);
-  transition: background var(--duration-normal) var(--ease-standard);
-}
-.hourly-item.now {
-  background: rgba(255,255,255,0.12);
-  box-shadow: inset 0 0 0 0.5px rgba(255,255,255,0.18);
-}
-.h-time { font-size: var(--font-size-caption2); opacity: 0.45; white-space: nowrap; }
-.h-icon {
-  width: 26px;
-  height: 26px;
-  flex-shrink: 0;
-}
-.h-temp { font-size: var(--font-size-caption); font-weight: 600; font-variant-numeric: tabular-nums; }
-
-.daily-item {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 0;
-  border-bottom: 0.5px solid rgba(255,255,255,0.07);
-  font-variant-numeric: tabular-nums;
-}
-.daily-item:last-child { border-bottom: none; }
-.d-day { width: 34px; font-size: var(--font-size-caption); font-weight: 400; flex-shrink: 0; }
-.d-lo { width: 24px; font-size: var(--font-size-caption); flex-shrink: 0; text-align: right; opacity: 0.45; }
-.d-bar {
-  flex: 1;
-  height: 3px;
-  background: rgba(255,255,255,0.1);
-  border-radius: var(--radius-pill);
-  position: relative;
-  overflow: hidden;
-  min-width: 12px;
-}
-.d-bar-fill {
-  position: absolute;
-  top: 0;
-  height: 100%;
-  background: linear-gradient(90deg, var(--accent-weather), var(--warning-color));
-  border-radius: var(--radius-pill);
-}
-.d-hi { width: 22px; font-size: var(--font-size-caption2); font-weight: 500; flex-shrink: 0; }
-
-.daily-card {
-  padding: 6px 8px;
-  flex-shrink: 0;
-}
-
-.air-card, .life-card {
-  background: rgba(255,255,255,0.09);
-  border: 0.5px solid rgba(255,255,255,0.18);
-}
-
-.warning-card-wrap {
-  background: rgba(var(--danger-rgb), 0.12);
-  border: 0.5px solid rgba(var(--danger-rgb), 0.2);
-}
-.warning-card-wrap.no-warning {
-  background: rgba(255,255,255,0.1);
-  border: 0.5px solid rgba(255,255,255,0.12);
-  flex: 1;
-}
-
-.partial-errors {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  padding: 6px 0 4px;
-}
-.err-tag {
-  font-size: var(--font-size-caption2);
-  color: rgba(255,200,100,0.8);
-  display: flex;
-  align-items: center;
-  gap: 3px;
-  background: rgba(255,200,100,0.05);
-  padding: 3px 8px;
-  border-radius: var(--radius-sm);
-}
-.err-tag i { font-size: var(--font-size-caption2); }
-
-@media (max-height: 640px) {
-  .scroll-all { padding: 0 10px 4px; }
-  .hero { padding: 16px 0 12px; min-height: 36vh; }
-  .hero-location { font-size: var(--font-size-body); margin-bottom: 8px; letter-spacing: 3px; }
-  .hero-temp { font-size: 80px; letter-spacing: -4px; }
-  .hero-range { font-size: var(--font-size-caption); margin-top: 5px; }
-  .hero-condition { font-size: var(--font-size-sm); margin-top: 6px; gap: 7px; }
-  .hero-stats { margin-top: 12px; padding: 8px 4px; }
-  .hs-value { font-size: var(--font-size-caption); }
-  .card { padding: 8px 10px; border-radius: var(--radius-md); min-width: 0; overflow: hidden; }
-  .card-label { font-size: var(--font-size-caption2); margin-bottom: 2px; }
-  .cards-grid { gap: 6px; }
-  .left-col { gap: 6px; min-width: 0; overflow: hidden; }
-  .right-col { gap: 6px; min-width: 0; overflow: hidden; }
-  .hourly-item { width: 38px; padding: 2px 1px; gap: 1px; }
-  .h-time { font-size: var(--font-size-caption2); }
-  .h-temp { font-size: var(--font-size-caption2); }
-  .daily-item { padding: 2px 0; gap: 3px; }
-  .d-day { width: 20px; font-size: var(--font-size-caption2); }
-  .d-lo { width: 15px; font-size: var(--font-size-caption2); }
-  .d-hi { width: 17px; font-size: var(--font-size-caption2); }
-  .daily-card { padding: 4px 6px; }
-  .air-card, .life-card { padding: 8px 10px; border-radius: var(--radius-md); min-width: 0; overflow: hidden; }
-}
-
+.partial-errors { margin-top: 24px; font-size: 13px; line-height: 20px; color: var(--ci-secondary-text); }
+.partial-errors p { margin: 0 0 8px; }
+/* 共享业务组件保持原始数据与素材，正文在本页统一使用稳定的主题内容色。 */
+.weather-page ::v-deep .air-quality, .weather-page ::v-deep .life-index, .weather-page ::v-deep .warning-card { color: var(--text-primary); }
+.weather-page ::v-deep .aqi-val { font-size: 32px; line-height: 40px; font-weight: 500; letter-spacing: 0; }
+.weather-page ::v-deep .aqi-badge { background-image: linear-gradient(rgba(255, 255, 255, 0.72), rgba(255, 255, 255, 0.72)); color: #15202e; font-size: 13px; line-height: 20px; margin-left: 8px; }
+.weather-page ::v-deep .p-row { min-height: 30px; }
+.weather-page ::v-deep .p-name, .weather-page ::v-deep .p-val, .weather-page ::v-deep .health-tip,
+.weather-page ::v-deep .life-name, .weather-page ::v-deep .no-warning-text,
+.weather-page ::v-deep .w-time, .weather-page ::v-deep .w-desc { font-size: 13px; line-height: 20px; opacity: 1; color: var(--ci-secondary-text); }
+.weather-page ::v-deep .p-val { color: var(--text-primary); }
+.weather-page ::v-deep .health-tip { padding-top: 12px; border-top-color: var(--ci-divider); }
+.weather-page ::v-deep .life-grid { grid-gap: 12px 16px; }
+.weather-page ::v-deep .life-item { min-height: 44px; padding: 4px 0; }
+.weather-page ::v-deep .life-icon { color: var(--text-primary); opacity: 1; font-size: 18px; width: 22px; margin-right: 8px; }
+.weather-page ::v-deep .life-cat { font-size: 15px; line-height: 22px; white-space: normal; }
+.weather-page ::v-deep .no-warning { justify-content: flex-start; min-height: 32px; }
+.weather-page ::v-deep .no-warning-text { margin-left: 8px; }
+.weather-page ::v-deep .w-header { flex-wrap: wrap; }
+.weather-page ::v-deep .w-type { font-size: 15px; line-height: 22px; }
+.weather-page ::v-deep .w-level { font-size: 13px; }
+.weather-page ::v-deep .w-headline { font-size: 15px; line-height: 24px; opacity: 1; margin-top: 6px; }
+.weather-page ::v-deep .warning-item { padding: 8px 0; border-bottom-color: var(--ci-divider); }
+.weather-page ::v-deep .rain-alert { margin: 0 0 16px; padding: 10px 0; background: transparent; border: 0; border-radius: 0; }
+.weather-page ::v-deep .rain-text { margin-left: 8px; }
+.weather-page ::v-deep .rain-summary { color: var(--text-primary); font-size: 15px; line-height: 24px; white-space: normal; }
+.weather-page button:focus, .hourly-scroll:focus { outline: 2px solid var(--ios27-focus-ring-color, var(--ci-link-text)); outline-offset: -3px; }
+@supports selector(:focus-visible) { .weather-page button:focus:not(:focus-visible) { outline: none; } }
 @media (max-width: 700px) {
-  .scroll-all { padding: 0 12px 12px; }
-  .hero { padding: 24px 0 18px; min-height: 40vh; }
-  .hero-temp { font-size: 96px; }
-  .cards-grid { grid-template-columns: 1fr; }
+  .scroll-all { padding: 8px 20px 24px; }
+  .hero { padding-bottom: 16px; }
+  .weather-forecast-columns { grid-template-columns: minmax(0, 1fr); grid-row-gap: 16px; }
+  .weather-details { grid-template-columns: minmax(0, 1fr); grid-row-gap: 16px; }
+  .d-condition { width: 48px; }
 }
+@media (max-height: 420px) and (min-width: 701px) {
+  .scroll-all { padding-top: 4px; }
+  .hero { padding-bottom: 12px; }
+  .hero-temp { font-size: 64px; line-height: 76px; }
+}
+[data-perf="low"] .weather-page .spin, [data-no-motion="true"] .weather-page .spin { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .spin { animation: none; }
+  .nav-btn, .btn-retry, .weather-retry-part { transition: none; }
+}
+[data-glass="flat"] #app .weather-page ::v-deep .anb-back > .ci-optical-backdrop,
+[data-glass="flat"] #app .weather-page ::v-deep .anb-actions-float .ci-floating-control > .ci-optical-backdrop,
+[data-perf="low"] #app .weather-page ::v-deep .anb-back > .ci-optical-backdrop,
+[data-perf="low"] #app .weather-page ::v-deep .anb-actions-float .ci-floating-control > .ci-optical-backdrop,
+[data-glass-transparency="fully-tinted"] #app .weather-page ::v-deep .anb-back > .ci-optical-backdrop,
+[data-glass-transparency="fully-tinted"] #app .weather-page ::v-deep .anb-actions-float .ci-floating-control > .ci-optical-backdrop { background: #132a42; }
+@media (prefers-reduced-transparency: reduce) {
+  #app .weather-page ::v-deep .anb-back > .ci-optical-backdrop,
+  #app .weather-page ::v-deep .anb-actions-float .ci-floating-control > .ci-optical-backdrop { background: #132a42; }
+}
+
+/* 天空与正文从顶边铺开，浮动控件不再切走52px。 */
+.weather-page > .anb-root.anb-floating { position: absolute; }
+
 </style>

@@ -1,54 +1,53 @@
 <template>
   <div class="banned-page" :class="{ 'page-enter': entered }">
-    <!-- 装饰光晕：与 Login 一致的视觉语言，但用警告色调（红/橙）传达"封禁"状态 -->
-    <div class="banned-aurora" aria-hidden="true">
-      <div class="aurora-blob aurora-blob-1"></div>
-      <div class="aurora-blob aurora-blob-2"></div>
-      <div class="aurora-blob aurora-blob-3"></div>
-    </div>
-
-    <div class="banned-card">
-      <!-- 顶部图标：带 subtle pulse 提醒状态 -->
-      <div class="banned-icon-wrap" aria-hidden="true">
-        <div class="banned-icon-glow"></div>
-        <div class="banned-icon">
-          <i class="fa-solid fa-lock"></i>
+    <main class="banned-document" aria-labelledby="banned-title">
+      <header class="banned-summary">
+        <div class="banned-icon" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="10" width="14" height="11" rx="3"></rect><path d="M8 10V7a4 4 0 0 1 8 0v3M12 14v3"></path></svg>
         </div>
-      </div>
-
-      <h1 class="banned-title">账号已被封禁</h1>
-      <p class="banned-desc">您的账号已被管理员封禁，暂时无法使用系统功能。</p>
-
-      <!-- 封禁详情：iPadOS 风格 inset list（圆角分组 + 分隔线） -->
-      <div v-if="banInfo" class="ban-details">
-        <div v-if="banInfo.ban_reason" class="ban-row">
-          <span class="ban-row-label">封禁原因</span>
-          <span class="ban-row-value">{{ banInfo.ban_reason }}</span>
+        <div>
+          <p class="banned-eyebrow">账号状态</p>
+          <h1 id="banned-title" class="banned-title">账号已被封禁</h1>
+          <p class="banned-desc">您的账号已被管理员封禁，暂时无法使用系统功能。</p>
         </div>
-        <div v-if="banInfo.ban_expires_at" class="ban-row ban-row-with-countdown">
-          <div class="ban-row-main">
-            <span class="ban-row-label">解封时间</span>
-            <span class="ban-row-value">{{ formatBanTime(banInfo.ban_expires_at) }}</span>
+      </header>
+
+      <div class="banned-layout">
+        <section class="banned-explanation" aria-labelledby="ban-detail-heading">
+          <h2 id="ban-detail-heading" class="banned-section-title">封禁详情</h2>
+          <dl v-if="banInfo" class="ban-details">
+            <div v-if="banInfo.ban_reason" class="ban-row">
+              <dt class="ban-row-label">封禁原因</dt>
+              <dd class="ban-row-value">{{ banInfo.ban_reason }}</dd>
+            </div>
+            <div v-if="banInfo.ban_expires_at" class="ban-row">
+              <dt class="ban-row-label">解封时间</dt>
+              <dd class="ban-row-value">
+                <time :datetime="banInfo.ban_expires_at">{{ formatBanTime(banInfo.ban_expires_at) }}</time>
+                <span v-if="remainingTime" class="ban-countdown">剩余 <span class="countdown-text">{{ remainingTime }}</span></span>
+              </dd>
+            </div>
+            <div v-else class="ban-row">
+              <dt class="ban-row-label">封禁类型</dt>
+              <dd class="ban-row-value ban-row-value-danger">永久封禁</dd>
+            </div>
+          </dl>
+          <p v-else class="ban-pending" role="status">正在核实封禁详情，请稍候。</p>
+        </section>
+
+        <section class="banned-recovery" aria-labelledby="ban-recovery-heading">
+          <h2 id="ban-recovery-heading" class="banned-section-title">接下来可以做什么</h2>
+          <p>如对封禁有疑问，请联系管理员核实原因与处理方式。</p>
+          <p>页面每 5 秒自动检查账号状态。管理员解除封禁后，将自动返回桌面。</p>
+          <div class="banned-actions">
+            <button type="button" class="btn-check" @click="checkBanStatus" :disabled="checking" :aria-label="checking ? '正在检查封禁状态' : '检查封禁状态'">
+              <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" :class="{ 'check-spin': checking }"><path d="M20 7v5h-5"></path><path d="M19.4 7A8 8 0 1 0 20 16"></path></svg>
+              <span>{{ checking ? '检查中' : '重新检查' }}</span>
+            </button>
           </div>
-          <div v-if="remainingTime" class="ban-countdown">
-            <i class="fa-solid fa-hourglass-half countdown-icon" aria-hidden="true"></i>
-            <span class="countdown-text">{{ remainingTime }}</span>
-          </div>
-        </div>
-        <div v-else class="ban-row">
-          <span class="ban-row-label">封禁类型</span>
-          <span class="ban-row-value ban-row-value-danger">永久封禁</span>
-        </div>
+        </section>
       </div>
-
-      <!-- 操作区：iPadOS 风格按钮（44x44 触摸目标） -->
-      <div class="banned-actions">
-        <button class="btn-check" @click="checkBanStatus" :disabled="checking" :aria-label="checking ? '正在检查封禁状态' : '检查封禁状态'">
-          <i class="fa-solid fa-arrows-rotate" :class="{ 'fa-spin': checking }" aria-hidden="true"></i>
-          <span class="btn-check-text">{{ checking ? '检查中' : '重新检查' }}</span>
-        </button>
-      </div>
-    </div>
+    </main>
   </div>
 </template>
 
@@ -215,327 +214,75 @@ export default {
 </script>
 
 <style scoped>
-/* ========== 页面容器：与 Login 一致的多层背景，但用封禁色调 ========== */
 .banned-page {
-  position: relative;
   width: 100%;
   height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  overflow: hidden;
-  /* 警告色渐变：深红 → 橙 → 暖黄，传达"封禁"状态 */
-  background: linear-gradient(135deg, #2a0808 0%, #8B1A1A 45%, #C2410C 100%);
-  isolation: isolate;
-}
-
-/* 装饰光晕 */
-.banned-aurora {
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  z-index: 0;
-  pointer-events: none;
-  overflow: hidden;
-}
-.aurora-blob {
-  position: absolute;
-  border-radius: 50%;
-  filter: blur(80px);
-  opacity: 0.5;
-  will-change: transform;
-}
-.aurora-blob-1 {
-  width: 520px;
-  height: 520px;
-  left: -120px;
-  top: -140px;
-  background: radial-gradient(circle, rgba(255, 69, 58, 0.6), transparent 70%);
-  animation: aurora-drift-1 20s ease-in-out infinite alternate;
-}
-.aurora-blob-2 {
-  width: 460px;
-  height: 460px;
-  right: -100px;
-  bottom: -120px;
-  background: radial-gradient(circle, rgba(255, 159, 10, 0.45), transparent 70%);
-  animation: aurora-drift-2 24s ease-in-out infinite alternate;
-}
-.aurora-blob-3 {
-  width: 380px;
-  height: 380px;
-  left: 40%;
-  bottom: 10%;
-  background: radial-gradient(circle, rgba(88, 86, 214, 0.35), transparent 70%);
-  animation: aurora-drift-3 28s ease-in-out infinite alternate;
-}
-
-@keyframes aurora-drift-1 {
-  from { transform: translate(0, 0) scale(1); }
-  to   { transform: translate(60px, 80px) scale(1.1); }
-}
-@keyframes aurora-drift-2 {
-  from { transform: translate(0, 0) scale(1); }
-  to   { transform: translate(-80px, -60px) scale(1.05); }
-}
-@keyframes aurora-drift-3 {
-  from { transform: translate(0, 0) scale(0.95); }
-  to   { transform: translate(-40px, 50px) scale(1.1); }
-}
-
-/* ========== 卡片：与 Login 一致的真毛玻璃 ========== */
-.banned-card {
-  position: relative;
-  z-index: 1;
-  width: 460px;
-  max-width: calc(100vw - 32px);
-  background: var(--surface-elevated);
-  -webkit-backdrop-filter: var(--glass-blur-thick);
-  backdrop-filter: var(--glass-blur-thick);
-  border: 0.5px solid var(--glass-border);
-  border-radius: var(--radius-3xl);
-  padding: 40px 36px 32px;
-  box-shadow: var(--shadow-xl), inset 0 0 0 0.5px rgba(255, 255, 255, 0.18);
-  text-align: center;
-  /* 入场动画 */
-  opacity: 0;
-  transform: scale(0.95) translateY(12px);
-  transition: opacity var(--duration-normal) var(--ease-decelerate),
-              transform 0.6s var(--ease-spring);
-}
-
-.banned-page.page-enter .banned-card {
-  opacity: 1;
-  transform: scale(1) translateY(0);
-}
-
-/* ========== 顶部图标：iPadOS 风格大圆图标 ========== */
-.banned-icon-wrap {
-  position: relative;
-  width: 96px;
-  height: 96px;
-  margin: 0 auto 24px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-
-.banned-icon-glow {
-  position: absolute;
-  top: -8px;
-  right: -8px;
-  bottom: -8px;
-  left: -8px;
-  border-radius: 50%;
-  background: radial-gradient(circle, rgba(255, 69, 58, 0.35), transparent 70%);
-  filter: blur(12px);
-  /* subtle pulse：呼吸般提醒状态 */
-  animation: icon-pulse 2.4s ease-in-out infinite;
-}
-
-@keyframes icon-pulse {
-  0%, 100% { opacity: 0.4; transform: scale(0.92); }
-  50%      { opacity: 0.8; transform: scale(1.08); }
-}
-
-.banned-icon {
-  position: relative;
-  width: 80px;
-  height: 80px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: linear-gradient(135deg, #FF453A 0%, #FF6961 100%);
-  border-radius: 50%;
-  font-size: 32px;
-  color: #fff;
-  box-shadow: 0 12px 28px rgba(255, 69, 58, 0.4),
-              inset 0 1px 0 rgba(255, 255, 255, 0.3);
-}
-
-.banned-title {
-  font-size: var(--font-size-title1);
-  font-weight: var(--font-weight-bold);
+  min-height: 0;
+  box-sizing: border-box;
+  overflow-x: hidden;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  background: var(--bg-color);
   color: var(--text-primary);
-  margin: 0 0 8px;
-  letter-spacing: -0.5px;
+  padding: 48px 32px 32px;
+  font-size: 16px;
+  line-height: 26px;
 }
-
-.banned-desc {
-  font-size: var(--font-size-body);
-  color: var(--text-secondary);
-  margin: 0 0 28px;
-  line-height: var(--line-height-relaxed);
-}
-
-/* ========== 封禁详情：iPadOS 风格 inset list ========== */
-.ban-details {
-  background: rgba(120, 120, 128, 0.08);
-  border-radius: var(--radius-xl);
-  padding: 4px 16px;
-  margin-bottom: 24px;
-  text-align: left;
-}
-
-[data-theme="dark"] .ban-details {
-  background: rgba(120, 120, 128, 0.16);
-}
-
-.ban-row {
-  padding: 14px 0;
-  border-bottom: 0.5px solid var(--separator-color);
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-.ban-row:last-child {
-  border-bottom: none;
-}
-
-.ban-row-with-countdown {
-  flex-direction: column;
-  align-items: stretch;
-  gap: 8px;
-}
-
-.ban-row-main {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-}
-
-.ban-row-label {
-  font-size: var(--font-size-subheadline);
-  color: var(--text-secondary);
-  font-weight: var(--font-weight-medium);
-  flex-shrink: 0;
-}
-
-.ban-row-value {
-  font-size: var(--font-size-subheadline);
-  color: var(--text-primary);
-  font-weight: var(--font-weight-semibold);
-  text-align: right;
-  word-break: break-word;
-}
-
-.ban-row-value-danger {
-  color: var(--danger-color, #FF3B30);
-}
-
-/* 倒计时：iPadOS 风格 inline chip + tabular numbers */
-.ban-countdown {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  align-self: flex-end;
-  padding: 4px 10px;
-  background: rgba(var(--warning-rgb, 255, 149, 10), 0.14);
-  border: 0.5px solid rgba(var(--warning-rgb, 255, 149, 10), 0.25);
-  border-radius: var(--radius-pill);
-  color: var(--warning-color, #FF9500);
-  font-size: var(--font-size-footnote);
-  font-weight: var(--font-weight-semibold);
-}
-
-.countdown-icon {
-  font-size: 11px;
-}
-
-/* tabular numbers：避免数字宽度变化造成抖动 */
-.countdown-text {
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.5px;
-}
-
-/* ========== 操作区按钮：iPadOS 风格 ========== */
-.banned-actions {
-  display: flex;
-  justify-content: center;
-}
-
+.banned-document { width: 100%; max-width: 840px; margin: 0 auto; }
+.banned-summary { display: flex; align-items: flex-start; padding-bottom: 28px; border-bottom: 1px solid var(--ci-divider); }
+.banned-summary > div:last-child { min-width: 0; }
+.banned-icon { flex: 0 0 52px; height: 52px; display: flex; align-items: center; justify-content: center; margin: 6px 20px 0 0; border-radius: var(--radius-lg); color: var(--ci-danger-text); background: var(--card-bg); }
+.banned-eyebrow { margin: 0 0 4px; font-size: 13px; line-height: 20px; color: var(--ci-secondary-text); }
+.banned-title { margin: 0; font-size: 28px; line-height: 36px; font-weight: 600; letter-spacing: 0; overflow-wrap: break-word; }
+.banned-desc { margin: 12px 0 0; color: var(--ci-secondary-text); max-width: 38em; }
+.banned-layout { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); grid-column-gap: 48px; padding-top: 28px; }
+.banned-section-title { margin: 0 0 16px; font-size: 17px; line-height: 24px; font-weight: 600; }
+.ban-details { margin: 0; }
+.ban-row { margin: 0; padding: 0 0 20px; }
+.ban-row + .ban-row { padding-top: 16px; border-top: 1px solid var(--ci-divider); }
+.ban-row-label { font-size: 13px; line-height: 20px; color: var(--ci-secondary-text); }
+.ban-row-value { margin: 6px 0 0; color: var(--text-primary); font-size: 16px; line-height: 26px; white-space: pre-wrap; overflow-wrap: break-word; font-variant-numeric: tabular-nums; }
+.ban-row-value-danger { color: var(--ci-danger-text); }
+.ban-countdown { display: block; margin-top: 8px; font-size: 15px; line-height: 24px; color: var(--ci-secondary-text); }
+.countdown-text { color: var(--text-primary); font-weight: 500; font-variant-numeric: tabular-nums; }
+.ban-pending { margin: 0; color: var(--ci-secondary-text); }
+.banned-recovery p { margin: 0 0 12px; color: var(--ci-secondary-text); }
+.banned-actions { margin-top: 24px; }
 .btn-check {
-  min-height: 44px;
-  padding: var(--spacing-sm) var(--spacing-lg);
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  background: rgba(120, 120, 128, 0.08);
-  color: var(--text-primary);
-  border: 0.5px solid var(--separator-color);
+  min-width: 132px;
+  min-height: 44px;
+  padding: 10px 20px;
+  box-sizing: border-box;
+  border: 0;
   border-radius: var(--radius-pill);
-  font-size: var(--font-size-subheadline);
-  font-weight: var(--font-weight-semibold);
+  background: var(--ci-action-fill);
+  color: var(--ci-action-text, #fff);
+  font: inherit;
+  font-weight: 600;
+  line-height: 24px;
   cursor: pointer;
-  transition: background-color var(--duration-fast) var(--ease-standard),
-              transform var(--duration-fast) var(--ease-standard),
-              border-color var(--duration-fast) var(--ease-standard);
+  transition: transform var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
 }
-
-[data-theme="dark"] .btn-check {
-  background: rgba(120, 120, 128, 0.16);
+.btn-check > * + * { margin-left: 8px; }
+.btn-check:active { transform: scale(0.97); }
+.btn-check:disabled { opacity: 0.55; cursor: default; transform: none; }
+.btn-check:focus { outline: 2px solid var(--ios27-focus-ring-color, var(--ci-link-text)); outline-offset: 3px; }
+@supports selector(:focus-visible) { .btn-check:focus:not(:focus-visible) { outline: none; } }
+.check-spin { animation: checkSpin 1s ease-in-out infinite; }
+@keyframes checkSpin { to { transform: rotate(360deg); } }
+@media (hover: hover) and (pointer: fine) { .btn-check:hover:not(:disabled) { opacity: 0.9; } }
+@media (max-width: 620px) {
+  .banned-page { padding: 28px 20px; }
+  .banned-summary { padding-bottom: 24px; }
+  .banned-icon { flex-basis: 44px; height: 44px; margin-right: 12px; }
+  .banned-title { font-size: 24px; line-height: 32px; }
+  .banned-layout { grid-template-columns: minmax(0, 1fr); padding-top: 24px; }
+  .banned-recovery { margin-top: 8px; padding-top: 20px; border-top: 1px solid var(--ci-divider); }
 }
-
-.btn-check:hover {
-  background: rgba(120, 120, 128, 0.16);
-  border-color: var(--separator-color);
-}
-
-[data-theme="dark"] .btn-check:hover {
-  background: rgba(120, 120, 128, 0.24);
-}
-
-.btn-check:active {
-  transform: scale(0.97);
-  background: rgba(120, 120, 128, 0.22);
-}
-
-.btn-check:disabled {
-  opacity: 0.45;
-  cursor: not-allowed;
-  transform: none;
-}
-
-.btn-check-text {
-  font-variant-numeric: tabular-nums;
-}
-
-/* ========== Reduced motion ========== */
-@media (prefers-reduced-motion: reduce) {
-  .aurora-blob,
-  .banned-icon-glow {
-    animation: none;
-  }
-  .banned-card {
-    transition: opacity var(--duration-fast) var(--ease-standard);
-    transform: none;
-  }
-  .banned-page.page-enter .banned-card {
-    transform: none;
-  }
-  .btn-check:active {
-    transform: none;
-  }
-}
-
-/* ========== 响应式：窄屏适配 ========== */
-@media (max-width: 480px) {
-  .banned-card {
-    padding: var(--spacing-xl) var(--spacing-lg) var(--spacing-lg);
-  }
-  .banned-icon-wrap {
-    width: 80px;
-    height: 80px;
-  }
-  .banned-icon {
-    width: 68px;
-    height: 68px;
-    font-size: 28px;
-  }
-}
+@media (max-height: 420px) { .banned-page { padding-top: 20px; } .banned-summary { padding-bottom: 20px; } .banned-layout { padding-top: 20px; } }
+[data-perf="low"] .check-spin, [data-no-motion="true"] .check-spin { animation: none; }
+@media (prefers-reduced-motion: reduce) { .check-spin { animation: none; } .btn-check { transition: none; } }
 </style>

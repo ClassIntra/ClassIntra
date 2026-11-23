@@ -124,7 +124,7 @@ export default {
   justify-content: center;
   padding: 48px 24px;
   text-align: center;
-  color: var(--ci-text-secondary, rgba(0, 0, 0, 0.5));
+  color: var(--ci-secondary-text, var(--text-secondary));
   -webkit-user-select: none;
   user-select: none;
 }
@@ -135,7 +135,7 @@ export default {
 
 .empty-state__icon {
   font-size: 32px;
-  color: var(--ci-text-tertiary, rgba(0, 0, 0, 0.24));
+  color: var(--ci-secondary-text, var(--text-secondary));
   margin-bottom: 12px;
 }
 
@@ -145,14 +145,14 @@ export default {
 }
 
 .empty-state__title {
-  font-size: 15px;
+  font-size: 17px;
   font-weight: 600;
   margin: 0 0 4px;
-  color: var(--ci-text-primary, rgba(0, 0, 0, 0.86));
+  color: var(--text-primary);
 }
 
 .empty-state--compact .empty-state__title {
-  font-size: 13px;
+  font-size: 15px;
 }
 
 .empty-state__desc {
@@ -160,11 +160,11 @@ export default {
   line-height: 1.5;
   margin: 0;
   max-width: 320px;
-  color: var(--ci-text-secondary, rgba(0, 0, 0, 0.5));
+  color: var(--ci-secondary-text, var(--text-secondary));
 }
 
 .empty-state--compact .empty-state__desc {
-  font-size: 12px;
+  font-size: 13px;
 }
 
 /* 错误态用警示色，让它和「空」在视觉上就不是一回事 */
@@ -174,25 +174,24 @@ export default {
 }
 
 .empty-state--forbidden .empty-state__icon {
-  color: var(--ci-text-tertiary, rgba(0, 0, 0, 0.3));
+  color: var(--ci-secondary-text, var(--text-secondary));
 }
 
 .empty-state__actions {
   display: flex;
-  /* gap 可用：本仓 build.target='80' 只约束 JS 语法（esbuild 不做 CSS 特性降级），
-     而真机内核实际是 Chromium 89，flex gap 自 84 起支持。
-     全仓 68 个文件都用 gap，这里保持一致，不要为「保险」改成 margin —— 那只会让样式风格分裂。 */
-  gap: 8px;
+  flex-wrap: wrap;
   margin-top: 16px;
 }
+.empty-state__actions > * + * { margin-left: 8px; }
 
 .empty-state__action {
+  min-height: 44px;
   font: inherit;
   font-size: 13px;
   font-weight: 500;
   padding: 8px 18px;
   border: 0;
-  border-radius: var(--radius-sm);
+  border-radius: var(--radius-pill);
   background: var(--ci-accent, #007aff);
   color: #fff;
   cursor: pointer;
@@ -206,7 +205,7 @@ export default {
 
 .empty-state__action--ghost {
   background: transparent;
-  color: var(--ci-accent, #007aff);
+  color: var(--ci-link-text, var(--primary-color));
   border: 1px solid var(--ci-hairline, rgba(0, 0, 0, 0.08));
 }
 </style>

@@ -898,30 +898,196 @@ function pushAnnouncementsChanged(action, id) {
   }
 }
 
+// ── 快页注册表（2026-11-23 改动态发现）──
+// 页面实体 = Resources/quickpages/ 下的子文件夹（含 HTML 即为页面），
+// 班管在资源管控放文件即出现在选择列表，零配置；共享实现见
+// server/src/utils/quickpage-registry.js。公告存引用：
+// quickpages JSON 数组（新，支持一公告多活动）+ quickpage 首个 name 镜像（兼容旧客户端）。
+var quickpageRegistry = require('../utils/quickpage-registry');
+
+// 兼容两种入参：quickpages 数组（新版多活动）与 quickpage 单名（旧客户端）。
+// 任何未知 name → null（调用方返回 400）；返回去重后的数组（可为空 = 不关联）。
+function normalizeQuickpageRefs(req) {
+  var raw = req.body.quickpages;
+  var list = [];
+  if (Array.isArray(raw)) {
+    for (var i = 0; i < raw.length; i++) {
+      var n = typeof raw[i] === 'string' ? raw[i].trim() : '';
+      if (n && list.indexOf(n) === -1) list.push(n);
+    }
+  } else {
+    var single = typeof req.body.quickpage === 'string' ? req.body.quickpage.trim() : '';
+    if (single) list.push(single);
+  }
+  for (var j = 0; j < list.length; j++) {
+    if (!quickpageRegistry.quickpageExists(list[j])) return null;
+  }
+  return list;
+}
+
+// ── 跨班同步（2026-11-24）──
+// 把公告转发给 xy_peer 登记表里的对端班：POST 对端 /api/interclass/announcements/ingest。
+// 鉴权走班际通道的 HMAC 载荷签名（canonical = ts|ref|from_server，RELAY_SECRET 做密钥），
+// 与 cross-pay 同款——裸密钥头会被 Cluss（独立项目、持有同款 RELAY_SECRET）伪造公告。
+// v1 一律全班广播；对端按自己的注册表过滤快页引用。
+// 返回逐班投递报告 [{server_id, ok, error}]，每个对端 6s 超时。
+function relayAnnouncementToPeers(payload) {
+  var peersSvc = require('../services/peers');
+  var cfg = require('../config');
+  var secret = (cfg.relay && cfg.relay.secret) || '';
+  var peerList = peersSvc.list();
+  if (!peerList.length) return Promise.resolve([{ server_id: '-', ok: false, error: '没有已登记的对端班' }]);
+  if (!secret) return Promise.resolve([{ server_id: '-', ok: false, error: '未配置 RELAY_SECRET' }]);
+  var ts = Date.now();
+  var signed = {
+    ts: ts,
+    ref: payload.ref,
+    from_server: payload.from_server,
+    title: payload.title,
+    content: payload.content,
+    type: payload.type,
+    quickpages: payload.quickpages,
+    deadline: payload.deadline,
+    author_name: payload.author_name,
+    sig: require('crypto').createHmac('sha256', secret)
+      .update([String(ts), String(payload.ref || ''), String(payload.from_server || '')].join('|'))
+      .digest('hex')
+  };
+  var data = JSON.stringify(signed);
+  var calls = peerList.map(function(p) {
+    return new Promise(function(resolve) {
+      try {
+        var isHttps = p.base_url.indexOf('https:') === 0;
+        var u = new URL(p.base_url + '/api/interclass/announcements/ingest');
+        var rq = (isHttps ? require('https') : require('http')).request({
+          hostname: u.hostname,
+          port: u.port || (isHttps ? 443 : 80),
+          path: u.pathname,
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Content-Length': Buffer.byteLength(data)
+          },
+          timeout: 6000
+        }, function(rs) {
+          var buf = '';
+          rs.on('data', function(c) { buf += c; });
+          rs.on('end', function() {
+            resolve({ server_id: p.server_id, ok: rs.statusCode === 200, error: rs.statusCode === 200 ? '' : ('HTTP ' + rs.statusCode) });
+          });
+        });
+        rq.on('timeout', function() { rq.destroy(); resolve({ server_id: p.server_id, ok: false, error: '超时' }); });
+        rq.on('error', function(e) { resolve({ server_id: p.server_id, ok: false, error: e.message }); });
+        rq.write(data);
+        rq.end();
+      } catch (e) {
+        resolve({ server_id: p.server_id, ok: false, error: e.message });
+      }
+    });
+  });
+  return Promise.all(calls);
+}
+
 router.get('/announcements', function(req, res) {
   try {
-    var announcements = db.prepare('SELECT * FROM announcements ORDER BY pinned DESC, created_at DESC LIMIT 100').all();
+    // read_count 子查询：打读表计数（已读回执，2026-11-24）
+    var announcements = db.prepare("SELECT a.*, (SELECT COUNT(*) FROM announcement_reads r WHERE r.announcement_id = a.id) AS read_count FROM announcements a WHERE IFNULL(a.status, 'published') != 'x' ORDER BY a.pinned DESC, a.created_at DESC LIMIT 100").all();
+    var totalUsers = db.prepare('SELECT COUNT(*) c FROM users').get().c;
     for (var i = 0; i < announcements.length; i++) {
       if (announcements[i].created_at) announcements[i].created_at = time.toISOString(announcements[i].created_at);
     }
-    res.json({ code: 200, message: 'ok', data: announcements });
+    res.json({ code: 200, message: 'ok', data: announcements, meta: { total_users: totalUsers } });
   } catch (e) {
     res.status(500).json({ code: 500, message: '获取公告失败' });
   }
+});
+
+// ── 已读名单（2026-11-24）──
+// 定向公告按 audience_ids 名单算未读；全班公告按 users 全表（含镜像/机器人账号，
+// 总数是近似值——先按现状出数，出现明显虚高再做账号白名单）。
+router.get('/announcements/:id/reads', auth.requirePermission('manage_announcements'), function(req, res) {
+  var id = req.params.id;
+  var a = db.prepare('SELECT id, audience, audience_ids FROM announcements WHERE id = ?').get(id);
+  if (!a) return res.status(404).json({ code: 404, message: '公告不存在' });
+  var readers = db.prepare("SELECT r.user_id, r.read_at, COALESCE(NULLIF(u.net_name,''), NULLIF(u.real_name,''), u.user_id) AS name FROM announcement_reads r LEFT JOIN users u ON u.user_id = r.user_id WHERE r.announcement_id = ? ORDER BY r.read_at DESC").all(id);
+  var readMap = {};
+  for (var i = 0; i < readers.length; i++) readMap[readers[i].user_id] = true;
+  var nameOf = function(uid) {
+    var u = db.prepare("SELECT COALESCE(NULLIF(net_name,''), NULLIF(real_name,''), user_id) AS name FROM users WHERE user_id = ?").get(uid);
+    return u ? u.name : uid;
+  };
+  var total = 0;
+  var unread = [];
+  if (a.audience === 'users') {
+    var audienceIds = [];
+    try { audienceIds = JSON.parse(a.audience_ids || '[]'); } catch (e) {}
+    if (!Array.isArray(audienceIds)) audienceIds = [];
+    total = audienceIds.length;
+    for (var j = 0; j < audienceIds.length; j++) {
+      if (!readMap[audienceIds[j]]) unread.push({ user_id: audienceIds[j], name: nameOf(audienceIds[j]) });
+    }
+  } else {
+    var all = db.prepare("SELECT user_id, COALESCE(NULLIF(net_name,''), NULLIF(real_name,''), user_id) AS name FROM users").all();
+    total = all.length;
+    for (var k = 0; k < all.length; k++) {
+      if (!readMap[all[k].user_id]) unread.push({ user_id: all[k].user_id, name: all[k].name });
+    }
+  }
+  res.json({ code: 200, data: { total: total, read_count: readers.length, readers: readers, unread: unread } });
 });
 
 router.post('/announcements', auth.requirePermission('manage_announcements'), function(req, res) {
   var title = req.body.title;
   var content = req.body.content;
   var type = req.body.type || 'notice';
-  if (!title || !title.trim()) return res.status(400).json({ code: 400, message: '标题不能为空' });
-  if (!content || !content.trim()) return res.status(400).json({ code: 400, message: '内容不能为空' });
-  if (['notice', 'homework'].indexOf(type) === -1) type = 'notice';
+  if (['notice', 'homework', 'activity'].indexOf(type) === -1) type = 'notice';
+  var quickpageList = normalizeQuickpageRefs(req);
+  if (quickpageList === null) return res.status(400).json({ code: 400, message: '关联的快页不存在' });
+  // 活动类（单发活动）：必须关联至少一个页面；标题缺省用首个页面标题；正文可空（纯卡片推送）
+  if (type === 'activity' && !quickpageList.length) {
+    return res.status(400).json({ code: 400, message: '活动类公告必须关联活动页' });
+  }
+  if (!title || !title.trim()) {
+    if (type !== 'activity') return res.status(400).json({ code: 400, message: '标题不能为空' });
+    title = quickpageRegistry.quickpageRegistryTitle(quickpageList[0] || '');
+  }
+  if (type !== 'activity' && (!content || !content.trim())) {
+    return res.status(400).json({ code: 400, message: '内容不能为空' });
+  }
+  content = (content || '').trim();
+  // ── 受众与截止（2026-11-24）──
+  var audience = (req.body.audience === 'users') ? 'users' : 'all';
+  var audienceIds = [];
+  if (Array.isArray(req.body.audience_ids)) {
+    for (var ai = 0; ai < req.body.audience_ids.length; ai++) {
+      var uid = typeof req.body.audience_ids[ai] === 'string' ? req.body.audience_ids[ai].trim().slice(0, 32) : '';
+      if (uid && audienceIds.indexOf(uid) === -1) audienceIds.push(uid);
+    }
+  }
+  if (audience === 'users' && !audienceIds.length) {
+    return res.status(400).json({ code: 400, message: '指定人员发送至少选择一位同学' });
+  }
+  var deadline = typeof req.body.deadline === 'string' ? req.body.deadline.trim().slice(0, 32) : '';
+  if (deadline && isNaN(new Date(deadline).getTime())) {
+    return res.status(400).json({ code: 400, message: '截止时间格式不正确' });
+  }
+  // ── 定时发布（2026-11-24）──
+  // publish_at 填未来时间 → status='scheduled'（学生不可见，扫描器到点翻转）；
+  // 留空/过去时间 → 立即发布。
+  var publishAt = typeof req.body.publish_at === 'string' ? req.body.publish_at.trim().slice(0, 32) : '';
+  var status = 'published';
+  if (publishAt) {
+    var paTs = new Date(publishAt.replace('T', ' ')).getTime();
+    if (isNaN(paTs)) return res.status(400).json({ code: 400, message: '发布时间格式不正确' });
+    if (paTs > Date.now()) status = 'scheduled';
+    else publishAt = '';
+  }
+  var crossClass = req.body.cross_class === true ? 1 : 0;
   var authorName = req.user.net_name || req.user.real_name || '';
   try {
     var result = db.prepare(
-      "INSERT INTO announcements (title, content, type, author_id, author_name, pinned, created_at) VALUES (?, ?, ?, ?, ?, 0, datetime('now'))"
-    ).run(title.trim(), content.trim(), type, req.user.user_id, authorName);
+      "INSERT INTO announcements (title, content, type, author_id, author_name, pinned, quickpage, quickpages, audience, audience_ids, deadline, status, publish_at, cross_class, created_at) VALUES (?, ?, ?, ?, ?, 0, ?, ?, ?, ?, ?, ?, ?, ?, datetime('now'))"
+    ).run(title.trim(), content, type, req.user.user_id, authorName, quickpageList[0] || '', JSON.stringify(quickpageList), audience, JSON.stringify(audienceIds), deadline, status, publishAt, crossClass);
     logAction(req.user.user_id, 'create_announcement', String(result.lastInsertRowid), type + ': ' + title.trim());
     // 出站 Webhook：外部系统（大屏 / 班级门户）可订阅公告事件
     require('../integrations/emit').emit('announcement.published', {
@@ -930,8 +1096,28 @@ router.post('/announcements', auth.requirePermission('manage_announcements'), fu
       type: type,
       author_id: req.user.user_id || ''
     });
-    pushAnnouncementsChanged('created', result.lastInsertRowid);
-    res.json({ code: 200, message: '公告发布成功', data: { id: result.lastInsertRowid } });
+    // 跨班同步：立即发布的公告转发给 xy_peer 登记表里的对端班；
+    // 定时发布的由扫描器到点中继（cross_class 已入库）。
+    var relayReport = [];
+    if (crossClass && status === 'published') {
+      relayReport = relayAnnouncementToPeers({
+        title: title.trim(), content: content, type: type,
+        quickpages: JSON.stringify(quickpageList), deadline: deadline,
+        author_name: authorName, from_server: require('../services/peers').serverId(),
+        ref: String(result.lastInsertRowid)
+      });
+    }
+    relayReport.then(function(relay) {
+      pushAnnouncementsChanged('created', result.lastInsertRowid);
+      var failed = relay.filter(function(r) { return !r.ok; });
+      var msg = status === 'scheduled' ? '公告已定时，将于 ' + publishAt.replace('T', ' ') + ' 自动发布' : '公告发布成功';
+      if (relay.length) {
+        msg += failed.length
+          ? '；跨班同步失败：' + failed.map(function(f) { return f.server_id + '(' + f.error + ')'; }).join('、')
+          : '；已同步到 ' + relay.length + ' 个对端班';
+      }
+      res.json({ code: 200, message: msg, data: { id: result.lastInsertRowid, relay: relay } });
+    });
   } catch (e) {
     res.status(500).json({ code: 500, message: '发布公告失败' });
   }
@@ -967,16 +1153,66 @@ router.put('/announcements/:id', auth.requirePermission('manage_announcements'),
   var title = req.body.title;
   var content = req.body.content;
   var type = req.body.type;
-  if (!title || !title.trim()) return res.status(400).json({ code: 400, message: '标题不能为空' });
-  if (!content || !content.trim()) return res.status(400).json({ code: 400, message: '内容不能为空' });
-  if (type && ['notice', 'homework'].indexOf(type) === -1) type = 'notice';
+  if (type && ['notice', 'homework', 'activity'].indexOf(type) === -1) type = 'notice';
+  var quickpageList = normalizeQuickpageRefs(req);
+  if (quickpageList === null) return res.status(400).json({ code: 400, message: '关联的快页不存在' });
   try {
-    var existing = db.prepare('SELECT id FROM announcements WHERE id = ?').get(id);
+    var existing = db.prepare('SELECT id, type, audience, audience_ids, deadline, status, publish_at FROM announcements WHERE id = ?').get(id);
     if (!existing) return res.status(404).json({ code: 404, message: '公告不存在' });
-    if (type) {
-      db.prepare('UPDATE announcements SET title = ?, content = ?, type = ? WHERE id = ?').run(title.trim(), content.trim(), type, id);
+    // 最终类型：未传 type 时沿用存量类型（活动类编辑同样允许正文为空、标题兜底）
+    var finalType = type || existing.type || 'notice';
+    if (finalType === 'activity' && !quickpageList.length) {
+      return res.status(400).json({ code: 400, message: '活动类公告必须关联活动页' });
+    }
+    if (!title || !title.trim()) {
+      if (finalType !== 'activity') return res.status(400).json({ code: 400, message: '标题不能为空' });
+      title = quickpageRegistry.quickpageRegistryTitle(quickpageList[0] || '');
+    }
+    if (finalType !== 'activity' && (!content || !content.trim())) {
+      return res.status(400).json({ code: 400, message: '内容不能为空' });
+    }
+    content = (content || '').trim();
+    // 受众与截止：未传字段沿用存量（PUT 全量编辑的客户端总会传；兼容旧调用方）
+    var audience = (typeof req.body.audience === 'string') ? (req.body.audience === 'users' ? 'users' : 'all') : (existing.audience || 'all');
+    var audienceIds;
+    if (Array.isArray(req.body.audience_ids)) {
+      audienceIds = [];
+      for (var ai = 0; ai < req.body.audience_ids.length; ai++) {
+        var uid = typeof req.body.audience_ids[ai] === 'string' ? req.body.audience_ids[ai].trim().slice(0, 32) : '';
+        if (uid && audienceIds.indexOf(uid) === -1) audienceIds.push(uid);
+      }
     } else {
-      db.prepare('UPDATE announcements SET title = ?, content = ? WHERE id = ?').run(title.trim(), content.trim(), id);
+      try { audienceIds = JSON.parse(existing.audience_ids || '[]'); } catch (e) { audienceIds = []; }
+      if (!Array.isArray(audienceIds)) audienceIds = [];
+    }
+    if (audience === 'users' && !audienceIds.length) {
+      return res.status(400).json({ code: 400, message: '指定人员发送至少选择一位同学' });
+    }
+    var deadline = (typeof req.body.deadline === 'string') ? req.body.deadline.trim().slice(0, 32) : (existing.deadline || '');
+    if (deadline && isNaN(new Date(deadline).getTime())) {
+      return res.status(400).json({ code: 400, message: '截止时间格式不正确' });
+    }
+    // ── 定时发布调整（2026-11-24）──
+    // 仅定时中的公告可改发布时间：传 publish_at=新时间 → 重排；传空串 → 立即发布；
+    // 已发布公告不接受该字段（已在外的内容不因编辑回炉）。
+    var effStatus = existing.status || 'published';
+    var effPublishAt = existing.publish_at || '';
+    if (typeof req.body.publish_at === 'string' && effStatus === 'scheduled') {
+      var pa = req.body.publish_at.trim();
+      if (pa) {
+        var paTs = new Date(pa.replace('T', ' ')).getTime();
+        if (isNaN(paTs)) return res.status(400).json({ code: 400, message: '发布时间格式不正确' });
+        effPublishAt = pa;
+        if (paTs <= Date.now()) { effStatus = 'published'; effPublishAt = ''; }
+      } else {
+        effStatus = 'published';
+        effPublishAt = '';
+      }
+    }
+    if (type) {
+      db.prepare('UPDATE announcements SET title = ?, content = ?, type = ?, quickpage = ?, quickpages = ?, audience = ?, audience_ids = ?, deadline = ?, status = ?, publish_at = ? WHERE id = ?').run(title.trim(), content, type, quickpageList[0] || '', JSON.stringify(quickpageList), audience, JSON.stringify(audienceIds), deadline, effStatus, effPublishAt, id);
+    } else {
+      db.prepare('UPDATE announcements SET title = ?, content = ?, quickpage = ?, quickpages = ?, audience = ?, audience_ids = ?, deadline = ?, status = ?, publish_at = ? WHERE id = ?').run(title.trim(), content, quickpageList[0] || '', JSON.stringify(quickpageList), audience, JSON.stringify(audienceIds), deadline, effStatus, effPublishAt, id);
     }
     logAction(req.user.user_id, 'edit_announcement', String(id), title.trim());
     pushAnnouncementsChanged('updated', id);
@@ -2600,5 +2836,43 @@ router.get('/remote-response/:requestId', function(req, res) {
     res.json({ code: 202, message: '等待响应' });
   }
 });
+
+// ── 定时发布扫描器（2026-11-24）──
+// 每分钟把到点的 scheduled 公告翻转为 published 并广播；cross_class 的在此刻
+// 中继到对端班。app.js 与 app-https.js 都加载本模块 → 两个进程各有一个扫描器，
+// UPDATE 带 status='scheduled' 条件保证只有一个进程真正翻转（广播至多重复一次，
+// 各进程广播给各自的 WS 连接，无实际重复触达）。
+setInterval(function() {
+  try {
+    var rows = db.prepare("SELECT id, title, type, content, author_name, quickpages, deadline, cross_class, publish_at FROM announcements WHERE status = 'scheduled' AND publish_at != ''").all();
+    for (var i = 0; i < rows.length; i++) {
+      var r = rows[i];
+      var due = new Date(String(r.publish_at).replace('T', ' ')).getTime();
+      if (isNaN(due) || due > Date.now()) continue;
+      var upd = db.prepare("UPDATE announcements SET status = 'published', publish_at = '' WHERE id = ? AND status = 'scheduled'").run(r.id);
+      if (!upd.changes) continue; // 另一个进程已翻转
+      logAction('system', 'scheduled_announcement_published', String(r.id), r.title);
+      if (r.cross_class) {
+        relayAnnouncementToPeers({
+          title: r.title, content: r.content || '', type: r.type || 'notice',
+          quickpages: r.quickpages || '[]', deadline: r.deadline || '',
+          author_name: r.author_name || '', from_server: require('../services/peers').serverId(),
+          ref: 'sched-' + r.id
+        }).then(function(rep) {
+          var failed = rep.filter(function(x) { return !x.ok; });
+          if (failed.length) console.error('[announcements] 定时跨班同步失败:', JSON.stringify(failed));
+        });
+      }
+      try {
+        require('../ws/chat-server').broadcast({
+          type: 'announcements_changed', action: 'created',
+          id: Number(r.id), at: new Date().toISOString()
+        });
+      } catch (e) {}
+    }
+  } catch (e) {
+    console.error('[announcements] 定时发布扫描失败:', e.message);
+  }
+}, 60 * 1000);
 
 module.exports = router;

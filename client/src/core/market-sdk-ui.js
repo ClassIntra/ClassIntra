@@ -342,6 +342,248 @@ function toolbar(options) {
   return _makeFragment(wrap, cleanups);
 }
 
+// 文本输入：options = { label, value, placeholder, type: 'text'|'password'|'number'|'email'|'tel',
+//   multiline, rows, maxLength, disabled, readonly, autofocus, onChange(value), onInput(value), onEnter(value) }
+// 返回值比普通片段多一个 value() 读取方法；update 可改 value/placeholder/disabled。
+function input(options) {
+  var opts = options || {};
+  var wrap = _el('div', 'ios-input-wrap');
+  var cleanups = [];
+
+  var field = null;
+  if (opts.multiline) {
+    field = document.createElement('textarea');
+    field.className = 'ios-input ios-input-multiline';
+    field.rows = opts.rows || 3;
+  } else {
+    field = _el('input', 'ios-input', { type: opts.type || 'text' });
+  }
+  if (opts.value !== undefined && opts.value !== null) field.value = String(opts.value);
+  if (opts.placeholder) field.placeholder = String(opts.placeholder);
+  if (opts.maxLength !== undefined && opts.maxLength !== null) field.maxLength = opts.maxLength;
+  if (opts.disabled) field.disabled = true;
+  if (opts.readonly) field.readOnly = true;
+
+  function emitChange() { if (typeof opts.onChange === 'function') opts.onChange(field.value); }
+  function emitInput() { if (typeof opts.onInput === 'function') opts.onInput(field.value); }
+  var onInputH = function() { emitInput(); };
+  var onChangeH = function() { emitChange(); };
+  var onKeyH = function(e) {
+    if (e && e.key === 'Enter' && !opts.multiline) {
+      if (typeof opts.onEnter === 'function') opts.onEnter(field.value, e);
+    }
+  };
+  field.addEventListener('input', onInputH);
+  field.addEventListener('change', onChangeH);
+  field.addEventListener('keydown', onKeyH);
+  cleanups.push(function() {
+    field.removeEventListener('input', onInputH);
+    field.removeEventListener('change', onChangeH);
+    field.removeEventListener('keydown', onKeyH);
+  });
+
+  if (opts.label) {
+    wrap.appendChild(_el('label', 'ios-input-label', { text: opts.label }));
+  }
+  wrap.appendChild(field);
+  if (opts.autofocus) {
+    try { setTimeout(function() { field.focus(); }, 0); } catch (e) {}
+  }
+
+  var frag = _makeFragment(wrap, cleanups);
+  frag.value = function() { return field.value; };
+  frag.focus = function() { try { field.focus(); } catch (e) {} };
+  // update(fn)：fn({ value, placeholder, disabled }) 局部刷新
+  frag.update = function(fn) {
+    if (typeof fn !== 'function') return;
+    var next = fn({ value: field.value, placeholder: field.placeholder || '', disabled: !!field.disabled }) || {};
+    if (next.value !== undefined) field.value = String(next.value);
+    if (next.placeholder !== undefined) field.placeholder = String(next.placeholder);
+    if (next.disabled !== undefined) field.disabled = !!next.disabled;
+  };
+  return frag;
+}
+
+// 进度条：options = { value: 0-100（缺省 / NaN 为不确定动画）, max, label, showValue, variant }
+// update 可直接传 { value } 或调用 update(fn)。
+function progress(options) {
+  var opts = options || {};
+  var wrap = _el('div', 'ios-progress-wrap');
+  var cleanups = [];
+
+  var track = _el('div', 'ios-progress-track');
+  var bar = _el('div', 'ios-progress-bar' + (opts.variant === 'indeterminate' || isNaN(opts.value) ? ' is-indeterminate' : ''));
+  track.appendChild(bar);
+  wrap.appendChild(track);
+
+  var caption = null;
+  if (opts.label || opts.showValue) {
+    caption = _el('div', 'ios-progress-caption');
+    wrap.appendChild(caption);
+  }
+
+  function paint() {
+    var v = Number(opts.value);
+    if (isNaN(v)) {
+      bar.className = 'ios-progress-bar is-indeterminate';
+      if (caption) caption.textContent = opts.label || '';
+      return;
+    }
+    var pct = Math.max(0, Math.min(100, v));
+    bar.className = 'ios-progress-bar';
+    bar.style.width = pct + '%';
+    if (caption) {
+      caption.textContent = (opts.label ? opts.label + ' ' : '') + (opts.showValue ? Math.round(pct) + '%' : '');
+    }
+  }
+  paint();
+
+  var frag = _makeFragment(wrap, cleanups);
+  frag.update = function(fn) {
+    if (typeof fn !== 'function') return;
+    var next = fn({ value: opts.value, label: opts.label, showValue: opts.showValue }) || {};
+    if (next.value !== undefined) opts.value = next.value;
+    if (next.label !== undefined) opts.label = next.label;
+    if (next.showValue !== undefined) opts.showValue = next.showValue;
+    paint();
+  };
+  return frag;
+}
+
+// 骨架屏：加载占位（对标 iOS redacted / shimmer）。options = { lines, avatar, title, height }
+function skeleton(options) {
+  var opts = options || {};
+  var lines = Math.max(1, opts.lines || 3);
+  var wrap = _el('div', 'ios-skeleton');
+  if (opts.avatar) {
+    wrap.appendChild(_el('div', 'ios-skeleton-block ios-skeleton-avatar'));
+  }
+  if (opts.title) {
+    wrap.appendChild(_el('div', 'ios-skeleton-block ios-skeleton-title'));
+  }
+  for (var i = 0; i < lines; i++) {
+    var line = _el('div', 'ios-skeleton-block ios-skeleton-line');
+    line.style.width = (78 - (i % 3) * 14) + '%';
+    wrap.appendChild(line);
+  }
+  return _makeFragment(wrap, []);
+}
+
+// 头像：options = { name（取首字）, src, size（px 默认 40）, shape: 'circle'|'rounded'|'square', badge }
+// 无 src 或图片加载失败时回退为首字色块；首字颜色按名字稳定取色。
+function avatar(options) {
+  var opts = options || {};
+  var size = opts.size || 40;
+  var shape = opts.shape || 'circle';
+  var root = document.createElement('span');
+  root.className = 'ios-avatar ios-avatar-' + shape;
+  root.style.width = size + 'px';
+  root.style.height = size + 'px';
+  root.style.fontSize = Math.max(12, Math.round(size * 0.4)) + 'px';
+  root.setAttribute('role', 'img');
+
+  function initialOf(name) {
+    var s = String(name || '').trim();
+    if (!s) return '?';
+    // 按 unicode 码位取首字（兼容 emoji / 代理对）
+    var first = null;
+    for (var i = 0; i < s.length; i++) {
+      var code = s.charCodeAt(i);
+      if (code >= 0xD800 && code <= 0xDBFF && i + 1 < s.length) {
+        first = s.slice(i, i + 2); i++;
+      } else {
+        first = s.charAt(i);
+      }
+      if (first) break;
+    }
+    return first || '?';
+  }
+
+  var PALETTE = ['#0A84FF', '#34C759', '#FF9500', '#FF3B30', '#AF52DE', '#FF2D55', '#5AC8FA', '#FFCC00'];
+  function colorOf(name) {
+    var s = String(name || '');
+    var sum = 0;
+    for (var i = 0; i < s.length; i++) sum = (sum * 31 + s.charCodeAt(i)) % 997;
+    return PALETTE[sum % PALETTE.length];
+  }
+
+  var initials = initialOf(opts.name);
+  root.textContent = initials;
+  root.style.background = colorOf(opts.name);
+  root.style.color = '#fff';
+
+  if (opts.src) {
+    var img = document.createElement('img');
+    img.alt = opts.name || 'avatar';
+    img.className = 'ios-avatar-img';
+    img.src = opts.src;
+    img.style.width = '100%';
+    img.style.height = '100%';
+    var onLoad = function() {
+      root.textContent = '';
+      root.style.background = 'transparent';
+      img.style.display = 'block';
+    };
+    var onError = function() {
+      img.style.display = 'none';
+      root.textContent = initials;
+      root.style.background = colorOf(opts.name);
+    };
+    img.addEventListener('load', onLoad);
+    img.addEventListener('error', onError);
+    img.style.display = 'none';
+    root.appendChild(img);
+    var frag = {
+      root: root,
+      update: function(fn) { if (typeof fn === 'function') fn(root); },
+      destroy: function() {
+        img.removeEventListener('load', onLoad);
+        img.removeEventListener('error', onError);
+        if (root.parentNode) root.parentNode.removeChild(root);
+      }
+    };
+    return frag;
+  }
+
+  if (opts.badge) {
+    var badge = _el('span', 'ios-avatar-badge', { text: String(opts.badge) });
+    root.appendChild(badge);
+  }
+  return _makeFragment(root, []);
+}
+
+// 通知横幅：options = { title, message, icon, variant: 'default'|'info'|'success'|'warning'|'danger',
+//   actionLabel, onAction }
+function banner(options) {
+  var opts = options || {};
+  var root = _el('div', 'ios-banner ios-banner-' + (opts.variant || 'default'));
+  var cleanups = [];
+
+  if (opts.icon) {
+    root.appendChild(_el('i', opts.icon + ' ios-banner-icon'));
+  }
+  var textBox = _el('div', 'ios-banner-text');
+  if (opts.title) {
+    textBox.appendChild(_el('div', 'ios-banner-title', { text: opts.title }));
+  }
+  if (opts.message) {
+    textBox.appendChild(_el('div', 'ios-banner-message', { text: opts.message }));
+  }
+  root.appendChild(textBox);
+
+  if (opts.actionLabel && typeof opts.onAction === 'function') {
+    var btn = _el('button', 'ios-banner-action', { type: 'button', text: opts.actionLabel });
+    var h = function(e) { opts.onAction(e); };
+    btn.addEventListener('click', h);
+    cleanups.push(function() { btn.removeEventListener('click', h); });
+    root.appendChild(btn);
+  }
+
+  var frag = _makeFragment(root, cleanups);
+  frag.update = function(fn) { if (typeof fn === 'function') fn(root); };
+  return frag;
+}
+
 // ============================================================
 // 样式注入：把片段的样式以 <style> 注入到 document.head（只注入一次）
 // 说明：片段样式使用 --ci-* / 旧别名变量，因此自动跟随主题。
@@ -357,10 +599,10 @@ function ensureStyles() {
   }
   var css = [
     /* 按钮 */
-    '.ios-btn{border:0;cursor:pointer;font-family:var(--font-family);font-weight:var(--font-weight-semibold);border-radius:var(--radius-sm);transition:opacity var(--duration-fast) var(--ease-standard);-webkit-tap-highlight-color:transparent}',
-    '.ios-btn:active{opacity:.7}',
+    '.ios-btn{border:0;min-height:44px;cursor:pointer;font-family:var(--font-family);font-weight:var(--font-weight-semibold);border-radius:var(--radius-pill);transition:opacity var(--duration-fast) var(--ease-standard),transform var(--duration-fast) var(--ease-standard);-webkit-tap-highlight-color:transparent}',
+    '.ios-btn:active:not(:disabled){opacity:.8;transform:scale(.97)}',
     '.ios-btn:disabled{opacity:.4;cursor:not-allowed}',
-    '.ios-btn-sm{padding:6px 12px;font-size:var(--font-size-footnote)}',
+    '.ios-btn-sm{padding:8px 14px;font-size:var(--font-size-footnote)}',
     '.ios-btn-md{padding:10px 16px;font-size:var(--font-size-body)}',
     '.ios-btn-lg{padding:14px 22px;font-size:var(--font-size-headline)}',
     '.ios-btn-filled{background:var(--primary-color);color:#fff}',
@@ -368,13 +610,13 @@ function ensureStyles() {
     '.ios-btn-plain{background:transparent;color:var(--primary-color)}',
     '.ios-btn-destructive{background:transparent;color:#ff3b30}',
     /* 卡片 */
-    '.ios-card{background:var(--card-bg,rgba(120,120,128,0.12));border-radius:var(--radius-lg);overflow:hidden}',
+    '.ios-card{background:var(--card-bg,rgba(120,120,128,0.12));border-radius:var(--ci-radius-group,var(--radius-xl));overflow:hidden}',
     '.ios-card-padded{padding:var(--spacing-md)}',
     '.ios-card-title{font-size:var(--font-size-headline);font-weight:var(--font-weight-semibold);color:var(--text-primary)}',
     '.ios-card-subtitle{font-size:var(--font-size-footnote);color:var(--text-secondary);margin-top:2px}',
     '.ios-card-body{margin-top:var(--spacing-sm);color:var(--text-primary);font-size:var(--font-size-body)}',
     /* 列表 */
-    '.ios-list{background:var(--card-bg,rgba(120,120,128,0.12));border-radius:var(--radius-lg);overflow:hidden}',
+    '.ios-list{background:var(--card-bg,rgba(120,120,128,0.12));border-radius:var(--ci-radius-group,var(--radius-xl));overflow:hidden}',
     '.ios-list-item{display:flex;align-items:center;justify-content:space-between;padding:12px var(--spacing-md);border-bottom:.5px solid var(--separator-color);min-height:44px}',
     '.ios-list-item:last-child{border-bottom:0}',
     '.ios-list-item-tappable{cursor:pointer}',
@@ -396,7 +638,7 @@ function ensureStyles() {
     '.ios-badge-danger{background:rgba(255,59,48,.15);color:#ff3b30}',
     /* 分段控件 */
     '.ios-segmented{display:inline-flex;background:rgba(120,120,128,0.12);border-radius:var(--radius-sm);padding:2px}',
-    '.ios-segmented-item{border:0;background:transparent;padding:6px 14px;font-size:var(--font-size-footnote);font-family:var(--font-family);color:var(--text-primary);cursor:pointer;border-radius:calc(var(--radius-sm) - 2px);transition:background var(--duration-fast) var(--ease-standard)}',
+    '.ios-segmented-item{border:0;min-height:44px;background:transparent;padding:8px 14px;font-size:var(--font-size-footnote);font-family:var(--font-family);color:var(--text-primary);cursor:pointer;border-radius:calc(var(--radius-sm) - 2px);transition:background var(--duration-fast) var(--ease-standard)}',
     '.ios-segmented-item.is-active{background:var(--card-bg,#fff);font-weight:var(--font-weight-semibold);box-shadow:0 1px 3px rgba(0,0,0,.1)}',
     /* 开关 */
     '.ios-switch-wrap{display:inline-flex;align-items:center;cursor:pointer}',
@@ -435,7 +677,54 @@ function ensureStyles() {
     '.ios-toolbar>*+*{margin-left:4px}',
     '.ios-toolbar-item{flex:1;display:flex;flex-direction:column;align-items:center;border:0;background:transparent;padding:6px;cursor:pointer;color:var(--text-secondary);font-family:var(--font-family);font-size:var(--font-size-caption2)}',
     '.ios-toolbar-item>*+*{margin-top:2px}',
-    '.ios-toolbar-item.is-active{color:var(--primary-color)}'
+    '.ios-toolbar-item.is-active{color:var(--primary-color)}',
+    /* 输入框 */
+    '.ios-input-wrap{display:flex;flex-direction:column}',
+    '.ios-input-wrap>*+*{margin-top:6px}',
+    '.ios-input-label{font-size:var(--font-size-footnote);color:var(--text-secondary)}',
+    '.ios-input{box-sizing:border-box;width:100%;padding:10px 12px;border:0;border-radius:var(--radius-sm);background:var(--input-bg,rgba(120,120,128,0.12));color:var(--text-primary);font-size:var(--font-size-body);font-family:var(--font-family);outline:none;-webkit-appearance:none}',
+    '.ios-input:focus{box-shadow:0 0 0 2px var(--primary-color)}',
+    '.ios-input:disabled{opacity:.5}',
+    '.ios-input-multiline{resize:vertical;min-height:64px;line-height:1.5}',
+    /* 进度条 */
+    '.ios-progress-wrap{display:flex;flex-direction:column}',
+    '.ios-progress-wrap>*+*{margin-top:6px}',
+    '.ios-progress-track{width:100%;height:6px;border-radius:var(--radius-pill,9999px);background:var(--separator-color);overflow:hidden;position:relative}',
+    '.ios-progress-bar{height:100%;width:0;border-radius:inherit;background:var(--primary-color);transition:width var(--duration-normal) var(--ease-standard)}',
+    '.ios-progress-bar.is-indeterminate{width:36%;animation:ci-sdk-progress 1.2s ease-in-out infinite}',
+    '.ios-progress-caption{font-size:var(--font-size-caption1);color:var(--text-secondary)}',
+    '@keyframes ci-sdk-progress{0%{transform:translateX(-100%)}100%{transform:translateX(380%)}}',
+    /* 骨架屏 */
+    '.ios-skeleton{display:flex;flex-direction:column;padding:4px 0}',
+    '.ios-skeleton>*+*{margin-top:10px}',
+    '.ios-skeleton-block{background:linear-gradient(90deg,var(--separator-color) 25%,rgba(120,120,128,.08) 37%,var(--separator-color) 63%);background-size:400% 100%;border-radius:var(--radius-sm);animation:ci-sdk-shimmer 1.4s ease infinite}',
+    '.ios-skeleton-avatar{width:44px;height:44px;border-radius:50%}',
+    '.ios-skeleton-title{width:45%;height:16px}',
+    '.ios-skeleton-line{height:12px}',
+    '@keyframes ci-sdk-shimmer{0%{background-position:100% 0}100%{background-position:0 0}}',
+    /* 头像 */
+    '.ios-avatar{position:relative;display:inline-flex;align-items:center;justify-content:center;overflow:hidden;font-weight:var(--font-weight-semibold);background:rgba(120,120,128,0.12);color:#fff;flex-shrink:0;user-select:none}',
+    '.ios-avatar-circle{border-radius:50%}',
+    '.ios-avatar-rounded{border-radius:12px}',
+    '.ios-avatar-square{border-radius:3px}',
+    '.ios-avatar-img{object-fit:cover;border-radius:inherit;display:block}',
+    '.ios-avatar-badge{position:absolute;right:-4px;bottom:-4px;min-width:16px;height:16px;padding:0 4px;border-radius:var(--radius-pill,9999px);background:#ff3b30;color:#fff;font-size:10px;line-height:16px;text-align:center;box-sizing:border-box}',
+    /* 通知横幅 */
+    '.ios-banner{display:flex;align-items:flex-start;padding:12px 14px;border-radius:var(--radius-md,12px);background:var(--card-bg,rgba(120,120,128,0.12));color:var(--text-primary);font-size:var(--font-size-footnote);line-height:1.45}',
+    '.ios-banner>*+*{margin-left:10px}',
+    '.ios-banner-icon{font-size:16px;margin-top:1px;flex-shrink:0}',
+    '.ios-banner-text{flex:1;min-width:0}',
+    '.ios-banner-title{font-weight:var(--font-weight-semibold)}',
+    '.ios-banner-message{color:var(--text-secondary)}',
+    '.ios-banner-action{border:0;background:transparent;color:var(--primary-color);font-size:var(--font-size-footnote);font-weight:var(--font-weight-semibold);font-family:var(--font-family);cursor:pointer;padding:0;margin-left:auto;flex-shrink:0;white-space:nowrap}',
+    '.ios-banner-info{background:rgba(10,132,255,.12)}',
+    '.ios-banner-info .ios-banner-icon{color:#0a84ff}',
+    '.ios-banner-success{background:rgba(52,199,89,.15)}',
+    '.ios-banner-success .ios-banner-icon{color:#34c759}',
+    '.ios-banner-warning{background:rgba(255,149,0,.15)}',
+    '.ios-banner-warning .ios-banner-icon{color:#ff9500}',
+    '.ios-banner-danger{background:rgba(255,59,48,.15)}',
+    '.ios-banner-danger .ios-banner-icon{color:#ff3b30}'
   ].join('');
 
   var style = document.createElement('style');
@@ -644,6 +933,12 @@ var ui = {
   toast: toast,
   sectionTitle: sectionTitle,
   toolbar: toolbar,
+  // 表单与反馈（1.8.0）
+  input: input,
+  progress: progress,
+  skeleton: skeleton,
+  avatar: avatar,
+  banner: banner,
   // 顶部导航栏 + 底部抽屉（对标 UINavigationBar / BottomSheet）
   navbar: navbar,
   sheet: sheet,

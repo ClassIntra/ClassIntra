@@ -120,7 +120,7 @@
         :key="page.id"
         class="desktop-page"
       >
-        <div class="desktop-grid" :style="{ gridTemplateRows: 'repeat(' + gridRows + ', var(--desktop-row-h, 104px))', maxHeight: gridMaxHeight }">
+        <div class="desktop-grid" :style="gridPresentationStyle">
           <!-- 小组件（与 app 图标共用同一网格，grid-auto-flow: dense 实现环绕分布） -->
           <div
             v-for="w in ((pagesView[pageIndex] && pagesView[pageIndex].widgets) || [])"
@@ -135,41 +135,53 @@
             <component :is="resolveWidget(w.type)" :config="w.config || {}" :refresh-key="widgetRefreshKey" />
             <template v-if="isEditMode">
               <button
+                type="button"
                 class="widget-remove-btn"
                 @click.stop="removeWidgetFromPage(page.id, w.id)"
                 title="移除"
+                aria-label="移除小组件"
               >
                 <i class="fa-solid fa-xmark"></i>
               </button>
+              <div class="widget-edit-controls" role="group" aria-label="小组件操作">
               <button
+                type="button"
                 class="widget-ctrl-btn widget-resize-minus"
                 @click.stop="resizeWidget(page.id, w, -1, 0)"
                 title="缩小宽度"
+                aria-label="缩小小组件宽度"
               >
                 <i class="fa-solid fa-minus"></i>
               </button>
               <button
+                type="button"
                 class="widget-ctrl-btn widget-resize-plus"
                 @click.stop="resizeWidget(page.id, w, 1, 0)"
                 title="加宽"
+                aria-label="加宽小组件"
               >
                 <i class="fa-solid fa-plus"></i>
               </button>
               <button
                 v-if="hasWidgetConfig(w.type)"
+                type="button"
                 class="widget-ctrl-btn widget-config-btn"
                 @click.stop="openWidgetConfig(page.id, w)"
                 title="配置"
+                aria-label="配置小组件"
               >
                 <i class="fa-solid fa-gear"></i>
               </button>
               <button
+                type="button"
                 class="widget-ctrl-btn widget-refresh-btn"
                 @click.stop="refreshAllWidgets"
                 title="刷新"
+                aria-label="刷新小组件"
               >
                 <i class="fa-solid fa-rotate"></i>
               </button>
+              </div>
             </template>
           </div>
           <div
@@ -206,6 +218,7 @@
                 v-else-if="item.slot.type === 'folder'"
                 :folder="folderById(item.slot.id) || { id: item.slot.id, name: '文件夹', apps: [] }"
                 :editing="isEditMode"
+                :show-label="showIconLabels"
                 :data-src-type="'page'"
                 :data-src-page="pageIndex"
                 :data-src-idx="item.index"
@@ -243,9 +256,8 @@
     <!-- Dock 栏（transition-group 实现图标进出动画 + 自动扩展/缩减） -->
     <!-- dock-bar 本身作为 "append" 追加落点（拖到 Dock 空白处即追加到末尾） -->
     <!-- 空 Dock 在非编辑态隐藏；编辑态显示占位便于拖入图标 -->
-    <transition-group
-      name="dock-slot"
-      tag="div"
+    <div
+      v-optical-glass="{ variant: 'clear' }"
       class="dock-bar"
       :class="{
         'dock-bar--editing': isEditMode,
@@ -257,6 +269,7 @@
       :data-dst-type="isGridLayout ? 'dock' : null"
       :data-dst-dock="isGridLayout ? 'append' : null"
     >
+    <transition-group name="dock-slot" tag="div" class="dock-items">
       <div v-if="effectiveDockApps.length === 0" key="dock-empty" class="dock-empty-hint">
         拖入应用添加到 Dock
       </div>
@@ -273,22 +286,29 @@
         :data-flip-key="'dock-' + name"
         @click="onDockClick($event, name)"
       >
-        <div class="dock-icon">
-          <img :src="dockIconUrl(name)" :alt="dockAppMeta(name).label" loading="eager" decoding="async">
-        </div>
+        <button type="button" class="dock-launch" :aria-label="'打开' + dockAppMeta(name).label">
+        <span class="dock-icon">
+          <span v-if="!dockIconState(name).loaded || !dockIconUrl(name)" class="dock-icon-fallback" aria-hidden="true">{{ dockFallbackLabel(name) }}</span>
+          <img v-if="dockIconUrl(name)" :key="dockIconUrl(name)" :src="dockIconUrl(name)" alt="" :class="{ 'dock-icon-image--ready': dockIconState(name).loaded }" loading="eager" decoding="async" draggable="false" @load="onDockIconLoad(name)" @error="onDockIconError(name)">
+        </span>
+        </button>
         <span v-if="appBadges[name]" class="dock-badge" :class="{ 'dock-badge-dot': appBadges[name] === '●' }">{{ appBadges[name] === '●' ? '' : appBadges[name] }}</span>
         <!-- 编辑态删除徽章：从 Dock 移除（固定图标不可移除） -->
         <span
           v-if="isEditMode && pinnedAppNames.indexOf(name) === -1"
           class="dock-remove-btn"
           role="button"
+          tabindex="0"
           :aria-label="'从 Dock 移除' + dockAppMeta(name).label"
           @click.stop="onRemoveDockApp(i)"
+          @keydown.enter.stop.prevent="onRemoveDockApp(i)"
+          @keydown.space.stop.prevent="onRemoveDockApp(i)"
         >
           <i class="fa-solid fa-minus"></i>
         </span>
       </div>
     </transition-group>
+    </div>
 
     <!-- 文件夹展开层 -->
     <transition name="folder-expand">
@@ -336,21 +356,22 @@
 
     <!-- Widget 配置弹窗（支持多字段、select/text/bool/number 类型） -->
     <div v-if="widgetConfigEditor.open" class="widget-config-mask" @click.self="closeWidgetConfig">
-      <div class="widget-config-dialog">
+      <div v-optical-glass="{ variant: 'regular' }" class="widget-config-dialog" role="dialog" aria-modal="true" aria-label="配置小组件">
         <div class="wc-header">
           <span class="wc-title">配置 · {{ widgetConfigEditor.widgetName }}</span>
-          <button class="wc-close" @click="closeWidgetConfig"><i class="fa-solid fa-xmark"></i></button>
+          <button type="button" class="wc-close" @click="closeWidgetConfig" aria-label="关闭小组件配置"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </div>
         <div class="wc-body">
           <div v-for="f in widgetConfigEditor.fields" :key="f.key" class="wc-field">
-            <label class="wc-label">{{ f.label }}</label>
+            <label class="wc-label" :for="'widget-config-' + f.key">{{ f.label }}</label>
             <!-- select 类型 -->
-            <select v-if="f.type === 'select'" class="wc-select" v-model="widgetConfigEditor.form[f.key]">
+            <select v-if="f.type === 'select'" :id="'widget-config-' + f.key" class="wc-select" v-model="widgetConfigEditor.form[f.key]">
               <option v-for="opt in f.options" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
             </select>
             <!-- text 类型 -->
             <input
               v-else-if="f.type === 'text'"
+              :id="'widget-config-' + f.key"
               type="text"
               class="wc-input"
               v-model="widgetConfigEditor.form[f.key]"
@@ -359,6 +380,7 @@
             <!-- number 类型 -->
             <input
               v-else-if="f.type === 'number'"
+              :id="'widget-config-' + f.key"
               type="number"
               class="wc-input"
               v-model.number="widgetConfigEditor.form[f.key]"
@@ -367,6 +389,11 @@
             <!-- bool 类型（开关） -->
             <div v-else-if="f.type === 'bool'" class="wc-switch-wrap">
               <button
+                type="button"
+                role="switch"
+                :id="'widget-config-' + f.key"
+                :aria-label="f.label"
+                :aria-checked="!!widgetConfigEditor.form[f.key]"
                 class="wc-switch"
                 :class="{ on: !!widgetConfigEditor.form[f.key] }"
                 @click="widgetConfigEditor.form[f.key] = !widgetConfigEditor.form[f.key]"
@@ -378,8 +405,8 @@
           <div v-if="!widgetConfigEditor.fields.length" class="wc-empty">暂无可配置项</div>
         </div>
         <div class="wc-actions">
-          <button class="wc-btn wc-btn-cancel" @click="closeWidgetConfig">取消</button>
-          <button class="wc-btn wc-btn-save" @click="saveWidgetConfig">保存</button>
+          <button type="button" class="wc-btn wc-btn-cancel" @click="closeWidgetConfig">取消</button>
+          <button type="button" class="wc-btn wc-btn-save" @click="saveWidgetConfig">保存</button>
         </div>
       </div>
     </div>
@@ -402,6 +429,7 @@ import desktopGestures from '@/mixins/desktop-gestures.js';
 import { APP_REGISTRY } from '@/store/modules/desktop.js';
 import { mergeMarketApps } from '@/core/app-registry';
 import { marketRegistry } from '@/core/market-registry';
+import { isEdu } from '@/core/edition';
 import { getWidget } from '@/core/widget-aggregator';
 import appOpenTransition from '@/core/app-open-transition';
 import { resolveAppIcon } from '@/utils/icon-resolver.js';
@@ -485,6 +513,8 @@ export default {
       latestVersion: '',
       // 应用元数据（从 APP_REGISTRY 引用，作为降级备份）
       dockApps: APP_REGISTRY,
+      // 图标加载状态只用于当前渲染，绝不写回布局和设置。
+      dockIconStates: {},
       enabledApps: null,  // null=未加载，数组=已加载的启用应用名列表
       // 生日庆祝
       showBirthdayCelebration: false,
@@ -602,12 +632,13 @@ export default {
     gridRows: function() {
       return this.$store.getters['desktop/gridRows'];
     },
-    // 网格最大高度：随行数放宽，且不超过视口可用高度
-    gridMaxHeight: function() {
-      var rows = this.gridRows;
-      var byRows = 440 + (rows - 4) * 113;
-      var byViewport = (window.innerHeight || 787) - 245;
-      return Math.max(300, Math.min(byRows, byViewport)) + 'px';
+    // 保留用户行数和图标尺寸；短屏通过页面滚动访问所有槽位，不把内容压进 Dock。
+    gridPresentationStyle: function() {
+      var rows = this.gridRows || 4;
+      return {
+        gridTemplateRows: 'repeat(' + rows + ', minmax(calc(var(--app-icon-size, 60px) + 24px), 1fr))',
+        minHeight: 'calc(' + rows + ' * (var(--app-icon-size, 60px) + 24px) + ' + (rows - 1) + ' * var(--desktop-grid-gap, 12px))'
+      };
     },
     // 桌宠是否应让位：设置面板/文件夹展开/widget 配置/编辑态任一打开
     uiOverlayBusy: function() {
@@ -655,7 +686,7 @@ export default {
           var c0 = j % 6;
           var r0 = Math.floor(j / 6);
           if (c0 + w2 > 6 || r0 + 2 > rows) continue;
-          spans[j] = size;
+          spans[j] = { w: w2, h: 2 };
           for (var dr = 0; dr < 2; dr++) {
             for (var dc = 0; dc < w2; dc++) {
               if (dr === 0 && dc === 0) continue;
@@ -686,6 +717,7 @@ export default {
             if (role === 'classAdmin' && this.isClassAdmin) { roleOk = true; break; }
             if (role === 'admin' && this.isAdminOrOfficer) { roleOk = true; break; }
             if (role === 'officer' && this.currentUser.role === 'officer') { roleOk = true; break; }
+            if (role === 'teacher' && (this.currentUser.role === 'teacher' || this.isClassAdmin)) { roleOk = true; break; }
           }
           if (!roleOk) continue;
         }
@@ -835,12 +867,13 @@ export default {
       if (self._isDestroyed) return;
       prefetchRoutes(self.$router, self._buildPrefetchPaths());
     }, 1200);
-    mergeMarketApps(marketRegistry.getInstalledApps());
+    mergeMarketApps(self.eduFilterApps(marketRegistry.getInstalledApps()));
     self.dockApps = APP_REGISTRY.slice();
     self._marketUnsubscribe = marketRegistry.onChange(function(apps) {
-      mergeMarketApps(apps);
+      var filteredApps = self.eduFilterApps(apps);
+      mergeMarketApps(filteredApps);
       self.dockApps = APP_REGISTRY.slice();
-      if (self.$router && self.$router.registerMarketApps) self.$router.registerMarketApps(apps);
+      if (self.$router && self.$router.registerMarketApps) self.$router.registerMarketApps(filteredApps);
       self.loadEnabledApps();
     });
     // 首次加载不强制：复用路由守卫在导航阶段已发起的同一次 /system/app-control 请求
@@ -1398,7 +1431,25 @@ export default {
     },
     // Dock 图标 URL：走解析器（DPR≤2 取 120px 变体，与桌面图标同源）
     dockIconUrl: function(name) {
-      return resolveAppIcon(this.dockAppMeta(name));
+      var state = this.dockIconState(name);
+      if (state.failed) return '';
+      return state.fallback ? this.dockAppMeta(name).icon : resolveAppIcon(this.dockAppMeta(name));
+    },
+    dockIconState: function(name) {
+      return this.dockIconStates[this.dockAppMeta(name).icon] || {};
+    },
+    dockFallbackLabel: function(name) {
+      var app = this.dockAppMeta(name);
+      return Array.from(String(app.label || app.name || '应用'))[0];
+    },
+    onDockIconLoad: function(name) {
+      var key = this.dockAppMeta(name).icon;
+      this.$set(this.dockIconStates, key, Object.assign({}, this.dockIconState(name), { loaded: true }));
+    },
+    onDockIconError: function(name) {
+      var app = this.dockAppMeta(name);
+      var retry = !this.dockIconState(name).fallback && app.icon && this.dockIconUrl(name) !== app.icon;
+      this.$set(this.dockIconStates, app.icon, { loaded: false, fallback: !!retry, failed: !retry });
     },
     // 根据 id 查文件夹对象（委托 store getter，修复模板调用 folderById is not a function）
     folderById: function(fid) {
@@ -1779,6 +1830,9 @@ export default {
       var t = e.target;
       if (!t || !t.closest) return;
       if (t.closest('.dock-bar, .desktop-widget, .desktop-settings-overlay, .folder-expanded-overlay, .announcement-float, .widget-config-mask, .desktop-ctx-menu')) return;
+      // 内容因用户尺寸或行数而溢出时，纵向滚轮交还页面自身。
+      var page = t.closest('.desktop-page');
+      if (page && page.scrollHeight > page.clientHeight + 1 && Math.abs(e.deltaY) >= Math.abs(e.deltaX || 0)) return;
       if (!this.isGridLayout) return;
       if (this.$store.state.desktop.openFolderId || this.$store.state.desktop.settingsPanelOpen) return;
       var total = this.$store.getters['desktop/totalPages'];
@@ -1928,6 +1982,16 @@ export default {
     // 0. 注册表过滤：不在 APP_REGISTRY 中的应用（如 hidden category 的 integration）一律不显示
     // 1. 角色过滤：visibleRoles 声明的应用仅对指定角色显示（如 admin 仅管理员/班干可见）
     // 2. 应用管控：enabledApps 加载后过滤禁用的应用
+    // Atrium 合规版（EDITION=edu）客户端兜底（spec §5 F4）：未过审应用不并入桌面/路由。
+    // 服务端 /installed（F2）已过滤，此处只防降级/缓存路径漏出。
+    eduFilterApps: function(apps) {
+      if (!isEdu()) return apps;
+      var out = [];
+      for (var i = 0; i < (apps || []).length; i++) {
+        if (apps[i] && apps[i].eduVisible === true) out.push(apps[i]);
+      }
+      return out;
+    },
     // 实现：直接命中预计算查找表 visibleAppMap（O(1)），语义与原先的三段判定完全一致——
     // 不在表内（含未注册 / 角色不符 / 被管控禁用）即返回 false。
     isVisibleForUser: function(name) {
@@ -2164,26 +2228,18 @@ export default {
      同时关闭横向 overscroll，防止浏览器把右滑误当历史返回 */
   touch-action: pan-y;
   overscroll-behavior-x: none;
+  --app-icon-size: 60px;
+  --desktop-grid-gap: 12px;
+  --desktop-pager-bottom: 128px;
+  --desktop-content-bottom: 184px;
 }
 
 /* 图标尺寸三档（桌面设置→桌面外观）：属性选择器特异性高于 AppIcon 小屏媒体查询 */
 .desktop[data-icon-size="small"] { --app-icon-size: 52px; }
 .desktop[data-icon-size="large"] { --app-icon-size: 68px; }
 
-/* 入场：整屏一次轻淡入。
-   不再逐图标弹入（slotIn + stagger）—— 从应用返回时，容器缩放转场和 24 个图标
-   各自落位叠在同一窗口里，画面很乱；而且「图标一个个掉下来」这个动作本身不 iPadOS。 */
-.desktop-enter {
-  animation: desktopFadeIn var(--duration-fast) var(--ease-decelerate) both;
-}
-@keyframes desktopFadeIn {
-  0% { opacity: 0; }
-  100% { opacity: 1; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .desktop-enter { animation: none; }
-}
-[data-no-motion="true"] .desktop-enter { animation: none; }
+/* 桌面是稳定背景层，返回时不再淡化整屏玻璃祖先；导航已由路由层管理。 */
+.desktop-enter { animation: none; }
 
 .desktop-video-wallpaper {
   position: absolute;
@@ -2218,13 +2274,13 @@ export default {
 }
 
 /* ===== 多页面容器 ===== */
-/* bottom 需大于指示器顶边（124px+20px=144px）+ dock 顶部（124px），留充足间隙 → 170px */
+/* 图标、44px 页点与 Dock 各有独立空间，短屏内容在页面内滚动。 */
 .desktop-pages {
   position: absolute;
-  top: 60px;
+  top: 48px;
   left: 0;
   right: 0;
-  bottom: 170px;
+  bottom: calc(var(--desktop-content-bottom) + env(safe-area-inset-bottom, 0px));
   display: -webkit-flex;
   display: flex;
   z-index: 1;
@@ -2252,7 +2308,14 @@ export default {
   align-items: center;
   -webkit-justify-content: flex-start;
   justify-content: flex-start;
-  padding: 24px 32px 0;
+  height: 100%;
+  min-height: 0;
+  box-sizing: border-box;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 8px 32px 0;
 }
 
 /* 编辑态：小组件占位溢出提示（浮在页面顶部，不挡拖拽落点判定） */
@@ -2304,7 +2367,7 @@ export default {
 .desktop-widget.widget-editing {
   /* 与图标 wiggle 统一节奏（±2deg alternate）——原 ±0.5deg 对称循环与图标三重不一致 */
   animation: widgetWiggle var(--duration-normal) var(--ease-standard) infinite alternate;
-  outline: 2px dashed rgba(var(--primary-rgb), 0.5);
+  outline: 1px solid var(--ci-divider);
   outline-offset: -2px;
 }
 /* 触屏无 hover 概念：sticky hover 会让点过的 widget 悬停在高处不落回，仅精确指针生效 */
@@ -2317,17 +2380,33 @@ export default {
   0% { transform: rotate(-2deg); }
   100% { transform: rotate(2deg); }
 }
-/* widget 编辑态控制按钮：iPadOS 摇晃编辑态的统一玻璃圆钮——
-   除「移除」外一律中性深玻璃，hover 只提亮不改色相，消除四种颜色的混搭感 */
+/* 控制组只有一个实色底面，44px 按钮不会相互覆盖，也不再叠玻璃。 */
+.widget-edit-controls {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  width: max-content;
+  max-width: calc(100% - 8px);
+  max-height: calc(100% - 8px);
+  overflow-y: auto;
+  border-radius: 14px;
+  background: var(--card-bg);
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.16);
+  z-index: 10;
+}
 .widget-remove-btn {
   position: absolute;
-  top: 6px;
-  right: 6px;
-  width: 22px;
-  height: 22px;
+  top: 0;
+  left: 0;
+  width: 44px;
+  height: 44px;
+  padding: 0;
   border-radius: 50%;
-  background: rgba(28, 28, 30, 0.68);
-  color: #fff;
+  background: transparent;
+  color: var(--text-primary);
   border: none;
   font-size: 12px;
   cursor: pointer;
@@ -2342,22 +2421,32 @@ export default {
   /* 编辑态进入时随 wiggle 一起弹入（keyframe 在 global.scss） */
   animation: ctrlPopIn var(--duration-normal) var(--ease-spring);
 }
+.widget-remove-btn i {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--card-bg);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
+}
 @media (hover: hover) and (pointer: fine) {
-  .widget-remove-btn:hover { transform: scale(1.15); background: var(--danger-color); }
+  .widget-remove-btn:hover { transform: scale(1.05); }
 }
 .widget-remove-btn:active { transform: scale(0.9); }
 
 /* widget 编辑态控制按钮（resize/config/refresh） */
 .widget-ctrl-btn {
-  position: absolute;
-  bottom: 6px;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  background: rgba(28, 28, 30, 0.68);
-  color: #fff;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 12px;
+  background: transparent;
+  color: var(--text-primary);
   border: none;
-  font-size: 11px;
+  font-size: 14px;
   cursor: pointer;
   display: -webkit-flex;
   display: flex;
@@ -2372,42 +2461,35 @@ export default {
   animation: ctrlPopIn var(--duration-normal) var(--ease-spring);
 }
 @media (hover: hover) and (pointer: fine) {
-  .widget-ctrl-btn:hover { transform: scale(1.15); }
+  .widget-ctrl-btn:hover { background: var(--ci-sidebar-bg); }
 }
 .widget-ctrl-btn:active { transform: scale(0.9); }
-.widget-resize-minus { right: 6px; }
-.widget-resize-plus { right: 32px; }
-.widget-config-btn { right: 58px; }
-.widget-refresh-btn { right: 84px; }
-/* 中性按钮统一 hover：提亮而不是换色相（触屏 sticky hover 防残留，仅精确指针生效） */
-@media (hover: hover) and (pointer: fine) {
-  .widget-resize-minus:hover,
-  .widget-resize-plus:hover,
-  .widget-config-btn:hover,
-  .widget-refresh-btn:hover { background: rgba(80, 80, 84, 0.85); }
+.widget-ctrl-btn:focus, .widget-remove-btn:focus, .widget-config-dialog button:focus, .widget-config-dialog input:focus, .widget-config-dialog select:focus {
+  outline: 2px solid var(--ios27-focus-ring-color, var(--text-primary));
+  outline-offset: -3px;
 }
 
 /* ===== 4×6 网格（widget + app icon 共用） ===== */
 .desktop-grid {
   width: 100%;
+  height: 100%;
   max-width: 760px;
   -webkit-flex: 0 0 auto;
   flex: 0 0 auto;
   -webkit-align-content: start;
   align-content: start;
   display: grid;
-  grid-template-columns: repeat(6, 1fr);
-  grid-auto-rows: var(--desktop-row-h, 104px);
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-auto-rows: minmax(calc(var(--app-icon-size, 60px) + 24px), 1fr);
   /* dense 模式：app icon 自动填充 widget 旁边的空位，实现环绕分布 */
   grid-auto-flow: row dense;
-  grid-gap: 12px;
+  grid-gap: var(--desktop-grid-gap);
 }
 
 /* 横屏平板（≥900px 宽）：网格放宽填满横向空间，行距同步放大 */
 @media (min-width: 900px) and (orientation: landscape) {
   .desktop-grid {
-    max-width: 940px;
-    grid-gap: 16px;
+    max-width: 880px;
   }
 }
 
@@ -2472,7 +2554,7 @@ export default {
 /* 可滚动容器：图标少时 max-content + margin auto 居中；多时 max-width 限制 + overflow-x 滚动 */
 .dock-bar {
   position: fixed;
-  bottom: 12px;
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
   left: 16px;
   right: 16px;
   width: -webkit-max-content;
@@ -2487,11 +2569,9 @@ export default {
   -webkit-justify-content: flex-start;
   justify-content: flex-start;
   padding: 14px 28px;
-  /* Apple Dock = Liquid Glass platter:medium 材质,壁纸透过 */
-  background: rgba(var(--ios27-glass-me-rgb, 255, 255, 255), calc(var(--ios27-glass-me-alpha, 0.7) * var(--ios27-glass-opacity-scale)));
-  -webkit-backdrop-filter: blur(var(--ios27-glass-blur)) saturate(var(--ios27-glass-saturate, 1.8));
-  backdrop-filter: blur(var(--ios27-glass-blur)) saturate(var(--ios27-glass-saturate, 1.8));
-  border-radius: var(--radius-2xl);
+  /* Clear 的采样层由指令负责，壳体不再另画固定 70% 的底。 */
+  background: transparent;
+  border-radius: var(--ci-radius-dock);
   border: none;
   /* 内描边 = 玻璃边缘高光（iPadOS Dock 的关键细节）；外阴影沿用令牌。
      不挂 box-shadow transition —— 每帧重绘大模糊阴影是掉帧源（红线） */
@@ -2502,7 +2582,9 @@ export default {
   scrollbar-width: none;
 }
 /* Chrome/Safari/Edge 隐藏滚动条 */
-.dock-bar::-webkit-scrollbar {  display: none;
+.dock-items { display: flex; align-items: center; width: max-content; max-width: 100%; min-width: 0; padding: 4px; box-sizing: border-box; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.dock-bar { overflow: visible; }
+.dock-items::-webkit-scrollbar, .dock-bar::-webkit-scrollbar { display: none;
 }
 
 /* Dock 空状态提示 */
@@ -2635,7 +2717,7 @@ export default {
 @media (min-width: 900px) and (orientation: landscape) {
   .dock-bar {
     padding: 15px 30px;
-    bottom: 14px;
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
   }
   .dock-icon {
     width: 66px;
@@ -2669,6 +2751,7 @@ export default {
 }
 
 .dock-icon {
+  position: relative;
   width: 60px;
   height: 60px;
   border-radius: var(--radius-lg);
@@ -2682,34 +2765,64 @@ export default {
   /* 编辑态按压反馈作用于此子元素（wiggle 占用根元素 transform），过渡供按压缩放使用 */
   transition: transform var(--duration-fast) var(--ease-standard);
 }
+.dock-launch { display: inline-flex; min-width: 44px; min-height: 44px; padding: 0; margin: 0; border: 0; border-radius: var(--radius-lg); background: transparent; color: inherit; cursor: pointer; }
+.dock-launch:focus { outline: 2px solid var(--ios27-focus-ring-color); outline-offset: 3px; }
+@supports selector(:focus-visible) { .dock-launch:focus:not(:focus-visible) { outline: none; } }
 
 .dock-icon img {
+  position: absolute;
+  top: 0;
+  left: 0;
   width: 100%;
   height: 100%;
   display: block;
   object-fit: cover;
+  opacity: 0;
+}
+.dock-icon img.dock-icon-image--ready { opacity: 1; }
+.dock-icon-fallback {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: inherit;
+  color: var(--text-primary);
+  background: var(--card-bg);
+  font-size: 24px;
+  font-weight: 600;
 }
 
 /* Dock 编辑态删除徽章（与 AppIcon 删除徽章同语言） */
 .dock-remove-btn {
   position: absolute;
-  top: -6px;
-  left: -6px;
-  width: 22px;
-  height: 22px;
+  top: -4px;
+  left: -10px;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
-  background: rgba(28, 28, 30, 0.68);
-  color: #fff;
+  background: transparent;
+  color: var(--text-primary);
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
   font-size: 11px;
   z-index: 2;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
   -webkit-tap-highlight-color: transparent;
   /* 编辑态进入时随 wiggle 一起弹入（keyframe 在 global.scss） */
   animation: ctrlPopIn var(--duration-normal) var(--ease-spring);
 }
+.dock-remove-btn i {
+  width: 22px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--card-bg);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.22);
+}
+.dock-remove-btn:focus { outline: 2px solid var(--ios27-focus-ring-color, var(--text-primary)); outline-offset: -3px; }
 
 .dock-remove-btn:active {
   transform: scale(0.9);
@@ -2751,13 +2864,17 @@ export default {
 /* ===== 小屏适配 ===== */
 /* 小屏 dock 顶部约 84px + 指示器 92~112px，留充足间隙 → 130px */
 @media (max-height: 400px), (max-width: 520px) {
-  .desktop-pages {
-    top: 50px;
-    bottom: 130px;
+  .desktop {
+    --desktop-grid-gap: 8px;
+    --desktop-pager-bottom: 96px;
+    --desktop-content-bottom: 152px;
   }
+  .desktop-pages {
+    top: 48px;
+  }
+  .desktop-page { padding: 8px 16px 0; }
   .desktop-grid {
-    grid-gap: 8px;
-    max-height: 360px;
+    grid-gap: var(--desktop-grid-gap);
   }
   /* 小屏 widget 区域：减小行高和间距，避免占用过多空间 */
   .desktop-widgets {
@@ -2770,7 +2887,7 @@ export default {
     border-radius: var(--radius-xl);
   }
   .dock-bar {
-    bottom: 8px;
+    bottom: calc(8px + env(safe-area-inset-bottom, 0px));
     left: 8px;
     right: 8px;
     max-width: calc(100vw - 16px);
@@ -2800,10 +2917,7 @@ export default {
 /* ===== 横屏适配：避免 widget + grid 高度溢出 ===== */
 /* 横屏 dock 顶部约 84px + 指示器 92~112px，留充足间隙 → 130px */
 @media (orientation: landscape) and (max-height: 600px) {
-  .desktop-pages {
-    top: 50px;
-    bottom: 130px;
-  }
+  .desktop { --desktop-grid-gap: 8px; }
   .desktop-widgets {
     grid-auto-rows: 70px;
     grid-gap: 8px;
@@ -2813,8 +2927,7 @@ export default {
     min-height: 0;
   }
   .desktop-grid {
-    max-height: 320px;
-    grid-gap: 8px;
+    grid-gap: var(--desktop-grid-gap);
   }
 }
 
@@ -3081,48 +3194,30 @@ export default {
 
 /* Announcement Float Transition */
 .announcement-float-enter-active {
-  -webkit-transition: opacity var(--duration-normal) var(--ease-standard), -webkit-transform var(--duration-normal) var(--ease-spring);
-  transition: opacity var(--duration-normal) var(--ease-standard), transform var(--duration-normal) var(--ease-spring);
+  -webkit-transition: -webkit-transform var(--duration-normal) var(--ease-spring);
+  transition: transform var(--duration-normal) var(--ease-spring);
 }
 
 .announcement-float-leave-active {
-  -webkit-transition: opacity var(--duration-normal) var(--ease-standard), -webkit-transform var(--duration-normal) var(--ease-accelerate);
-  transition: opacity var(--duration-normal) var(--ease-standard), transform var(--duration-normal) var(--ease-accelerate);
+  -webkit-transition: -webkit-transform var(--duration-normal) var(--ease-accelerate);
+  transition: transform var(--duration-normal) var(--ease-accelerate);
 }
 
 .announcement-float-enter {
-  opacity: 0;
   -webkit-transform: translateX(60px);
   transform: translateX(60px);
 }
 
 .announcement-float-leave-to {
-  opacity: 0;
   -webkit-transform: translateX(60px);
   transform: translateX(60px);
 }
 
-/* 文件夹展开过渡：打开淡入，关闭时遮罩纯淡出、仅卡片缩回 tile 原点
-   （原实现把 scale(0.92) 施加在 overlay 根上，毛玻璃遮罩跟着一起缩，不符合果风语义） */
-.folder-expand-enter-active {
-  -webkit-transition: opacity var(--duration-normal) var(--ease-standard);
-  transition: opacity var(--duration-normal) var(--ease-standard);
-}
-.folder-expand-leave-active {
-  -webkit-transition: opacity var(--duration-fast) var(--ease-accelerate);
-  transition: opacity var(--duration-fast) var(--ease-accelerate);
-}
-.folder-expand-enter, .folder-expand-leave-to {
-  opacity: 0;
-}
-/* 收起：卡片朝 transform-origin（tile 中心，父侧 openFolder 写入）缩回并淡出 */
-.folder-expand-leave-active .folder-expanded-card {
-  animation: folderCollapse var(--duration-fast) var(--ease-accelerate) forwards;
-}
-@keyframes folderCollapse {
-  0% { opacity: 1; transform: scale(1) translateY(0); }
-  100% { opacity: 0; transform: scale(0.92) translateY(8px); }
-}
+/* 遮罩不做祖先透明度动画，保证开合过程中玻璃持续取样。 */
+.folder-expand-enter-active { transition: transform var(--duration-normal) var(--ease-standard); }
+.folder-expand-leave-active { transition: transform var(--duration-fast) var(--ease-accelerate); }
+.folder-expand-leave-active .folder-expanded-card { animation: folderCollapse var(--duration-fast) var(--ease-accelerate) forwards; }
+@keyframes folderCollapse { from { transform: scale(1) translateY(0); } to { transform: scale(.92) translateY(8px); } }
 
 /* ========== Widget 配置弹窗（支持多字段、select/text/bool/number） ========== */
 .widget-config-mask {
@@ -3133,15 +3228,14 @@ export default {
   align-items: center;
   justify-content: center;
   z-index: 9999;
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
 }
 .widget-config-dialog {
   width: 360px;
   max-width: 92vw;
   max-height: 80vh;
   background: var(--card-bg, #fff);
-  border-radius: var(--radius-xl);
+  border: 1px solid var(--ci-glass-border);
+  border-radius: var(--ci-radius-panel, 28px);
   box-shadow: var(--shadow-lg);
   display: flex;
   flex-direction: column;
@@ -3165,13 +3259,16 @@ export default {
   color: var(--text-primary);
 }
 .wc-close {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
   border: none;
   background: transparent;
   color: var(--text-secondary);
   font-size: 18px;
   cursor: pointer;
-  padding: 4px 8px;
-  border-radius: var(--radius-sm);
+  padding: 0;
+  border-radius: 50%;
   transition: background var(--duration-fast) var(--ease-standard);
 }
 .wc-close:hover {
@@ -3197,6 +3294,7 @@ export default {
 }
 .wc-select, .wc-input {
   width: 100%;
+  min-height: 44px;
   padding: 8px 12px;
   border: 1px solid var(--border-color, rgba(0,0,0,0.1));
   border-radius: var(--radius-md);
@@ -3217,22 +3315,30 @@ export default {
 }
 .wc-switch {
   width: 44px;
-  height: 26px;
+  height: 44px;
   border-radius: var(--radius-pill);
   border: none;
-  background: rgba(120, 120, 128, 0.16);
+  background: transparent;
   position: relative;
   cursor: pointer;
   transition: background var(--duration-fast) var(--ease-standard);
   padding: 0;
   flex-shrink: 0;
 }
-.wc-switch.on {
-  background: var(--success-color, #34C759);
+.wc-switch::before {
+  content: '';
+  position: absolute;
+  top: 9px;
+  left: 0;
+  width: 44px;
+  height: 26px;
+  border-radius: inherit;
+  background: var(--separator-color);
 }
+.wc-switch.on::before { background: var(--text-primary); }
 .wc-switch-knob {
   position: absolute;
-  top: 2px;
+  top: 11px;
   left: 2px;
   width: 22px;
   height: 22px;
@@ -3265,7 +3371,7 @@ export default {
   font-weight: 600;
   cursor: pointer;
   transition: transform var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
-  min-height: 38px;
+  min-height: 44px;
 }
 .wc-btn:active {
   transform: scale(0.96);
@@ -3275,10 +3381,15 @@ export default {
   color: var(--text-primary);
 }
 .wc-btn-save {
-  background: var(--primary-color);
-  color: #fff;
+  background: var(--text-primary);
+  color: var(--card-bg);
 }
 .wc-btn-save:hover {
   opacity: 0.9;
+}
+[data-perf="low"] .desktop-widget.widget-editing, [data-no-motion="true"] .desktop-widget.widget-editing { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .desktop-widget.widget-editing, .widget-remove-btn, .widget-ctrl-btn { animation: none; }
+  .widget-ctrl-btn, .widget-remove-btn, .desktop-widget { transition: none; }
 }
 </style>

@@ -9,6 +9,16 @@ import vm from 'node:vm';
 
 function loadRegistry({ api, kernel }) {
   const appended = [];
+  const storage = (() => {
+    const store = {};
+    return {
+      getItem: (k) => (k in store ? store[k] : null),
+      setItem: (k, v) => { store[k] = String(v); },
+      removeItem: (k) => { delete store[k]; },
+      key: (i) => Object.keys(store)[i] ?? null,
+      get length() { return Object.keys(store).length; }
+    };
+  })();
   const sandbox = vm.createContext({
     console, setTimeout, clearTimeout,
     document: {
@@ -16,16 +26,15 @@ function loadRegistry({ api, kernel }) {
       head: { appendChild(node) { appended.push(node); } }
     },
     window: {},
-    localStorage: (() => {
-      const store = {};
-      return {
-        getItem: (k) => (k in store ? store[k] : null),
-        setItem: (k, v) => { store[k] = String(v); },
-        removeItem: (k) => { delete store[k]; },
-        key: (i) => Object.keys(store)[i] ?? null,
-        get length() { return Object.keys(store).length; }
-      };
-    })()
+    localStorage: storage,
+    // import 行会被剥掉：按 session-role.js 的真实口径注入桩（无 user 判 true，宁可多发）
+    localSessionIsAdmin: () => {
+      try {
+        const user = JSON.parse(storage.getItem('user') || 'null');
+        if (!user) return true;
+        return user.is_admin === 1 || user.is_admin === true || user.is_class_admin === true;
+      } catch (e) { return true; }
+    }
   });
   const file = new URL('../src/core/market-registry.js', import.meta.url);
   const source = readFileSync(file, 'utf8')

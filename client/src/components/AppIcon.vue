@@ -1,11 +1,13 @@
 <template>
-  <button
+  <div
     class="app-icon"
     :class="{ 'app-icon--editing': editing, 'app-icon--pinned': pinned, 'app-icon--launching': launching }"
-    @click="onClick"
   >
+    <button type="button" class="app-icon-launch" :aria-label="'打开' + (app.label || app.name)" :title="app.label || app.name" @click="onClick">
     <div class="app-icon-img-wrap">
-      <img :src="iconSrc" :alt="app.label" loading="eager" decoding="async" draggable="false" @error="onIconError" />
+      <!-- 字标来自真实应用名称，慢网和最终失败时都不留下空白格。 -->
+      <span v-if="!iconLoaded || iconFailed || !iconSrc" class="app-icon-fallback" aria-hidden="true">{{ fallbackLabel }}</span>
+      <img v-if="iconSrc && !iconFailed" :key="iconSrc" :src="iconSrc" alt="" :class="{ 'app-icon-image--ready': iconLoaded }" loading="eager" decoding="async" draggable="false" @load="onIconLoad" @error="onIconError" />
       <span v-if="badge" class="app-icon-badge" :class="{ 'app-icon-badge--dot': badge === '●' }">
         {{ badge === '●' ? '' : badge }}
       </span>
@@ -13,19 +15,14 @@
       <span v-if="pinned" class="app-icon-pin-lock" aria-label="已固定">
         <i class="fa-solid fa-lock"></i>
       </span>
-      <!-- 编辑态删除徽章：iPadOS 左上角减号（固定图标不可移除） -->
-      <span
-        v-if="editing && !pinned"
-        class="app-icon-remove"
-        role="button"
-        :aria-label="'移除' + app.label"
-        @click.stop="onRemove"
-      >
-        <i class="fa-solid fa-minus"></i>
-      </span>
     </div>
     <span v-if="showLabel" class="app-icon-label">{{ app.label }}</span>
-  </button>
+    </button>
+    <!-- 移除与启动为兄弟按钮，保留根节点上的拖拽属性。 -->
+    <button v-if="editing && !pinned" type="button" class="app-icon-remove" :aria-label="'移除' + (app.label || app.name)" @click.stop="onRemove">
+      <i class="fa-solid fa-minus" aria-hidden="true"></i>
+    </button>
+  </div>
 </template>
 
 <script>
@@ -51,19 +48,23 @@ export default {
     return {
       // 120px 缩略图缺失时回落到 manifest 原图：宁可多下几十 KB，也不能留一个空格子。
       // （缩略图由 scripts/build-icon-thumbs.mjs 生成，新增图标忘跑脚本时靠这条兜底）
-      iconFallback: false
+      iconFallback: false,
+      iconLoaded: false,
+      iconFailed: false
     };
   },
   computed: {
     iconSrc: function() {
       if (this.iconFallback) return this.app.icon || '';
       return this.resolveIcon(this.app);
+    },
+    fallbackLabel: function() {
+      return Array.from(String(this.app.label || this.app.name || '应用'))[0];
     }
   },
   watch: {
-    'app.icon': function() {
-      this.iconFallback = false;
-    }
+    'app.icon': 'resetIcon',
+    'app.name': 'resetIcon'
   },
   methods: {
     // 通过 icon-resolver 解析图标路径（为未来主题图标切换预留接入点）
@@ -71,7 +72,17 @@ export default {
       return resolveAppIcon(app);
     },
     onIconError: function() {
-      if (!this.iconFallback) this.iconFallback = true;
+      this.iconLoaded = false;
+      if (!this.iconFallback && this.app.icon && this.iconSrc !== this.app.icon) this.iconFallback = true;
+      else this.iconFailed = true;
+    },
+    onIconLoad: function() {
+      this.iconLoaded = true;
+    },
+    resetIcon: function() {
+      this.iconFallback = false;
+      this.iconLoaded = false;
+      this.iconFailed = false;
     },
     onClick: function() {
       // 编辑态下点击图标不启动应用（仅 wiggle），符合 iPad 行为
@@ -88,21 +99,32 @@ export default {
 
 <style scoped>
 .app-icon {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 4px;
-  padding: 8px;
-  border: none;
-  background: transparent;
-  cursor: pointer;
   position: relative;
-  -webkit-tap-highlight-color: transparent;
+  width: 100%;
+  max-width: 112px;
+  min-width: 0;
   -webkit-user-select: none;
   user-select: none;
   -webkit-touch-callout: none;
-  /* 跟手曲线：按下要「立刻跟手」，松手才用弹性回收（iPadOS 手感的关键） */
   transition: transform var(--duration-fast) var(--ease-spring-interactive);
+}
+
+.app-icon-launch {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 4px;
+  border: none;
+  border-radius: 16px;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
 }
 
 /* 按压：只做形变，不叠 opacity——旧实现松手瞬间 0.7 透明度会「闪一下」 */
@@ -116,7 +138,8 @@ export default {
   position: relative;
   width: var(--app-icon-size, 60px);
   height: var(--app-icon-size, 60px);
-  border-radius: var(--radius-lg);
+  flex-shrink: 0;
+  border-radius: calc(var(--app-icon-size, 60px) * 0.24);
   overflow: visible;  /* 允许角标溢出 */
   display: flex;
   align-items: center;
@@ -125,12 +148,31 @@ export default {
 }
 
 .app-icon-img-wrap img {
+  position: absolute;
+  top: 0;
+  left: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
-  border-radius: var(--radius-lg);
+  border-radius: inherit;
   pointer-events: none;
   -webkit-user-drag: none;
+  opacity: 0;
+  transition: opacity var(--duration-fast) var(--ease-standard);
+}
+.app-icon-img-wrap img.app-icon-image--ready { opacity: 1; }
+.app-icon-fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--card-bg);
+  color: var(--text-primary);
+  font-size: calc(var(--app-icon-size, 60px) * 0.4);
+  font-weight: 600;
+  box-shadow: inset 0 0 0 1px var(--ci-divider, rgba(60, 60, 67, 0.12));
 }
 
 /* PC 悬停轻抬（触屏 sticky hover 防残留，仅精确指针生效） */
@@ -142,36 +184,60 @@ export default {
 
 /* 标签 */
 .app-icon-label {
-  font-size: var(--font-size-caption1, 12px);
+  display: block;
+  width: 100%;
+  margin-top: 6px;
+  font-size: 13px;
+  font-weight: 500;
   color: var(--text-on-wallpaper, #fff);
   text-shadow: var(--text-shadow-wallpaper, 0 1px 3px rgba(0, 0, 0, 0.6));
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 64px;
-  line-height: 1.2;
+  max-width: 104px;
+  line-height: 18px;
+  text-align: center;
   pointer-events: none;
 }
 
-/* 编辑态删除徽章：与 widget 编辑钮同一深玻璃语言 */
+/* 44px 命中区包住 22px 单色徽章，不再把交互藏在启动按钮内。 */
 .app-icon-remove {
   position: absolute;
-  top: -6px;
-  left: -6px;
-  width: 22px;
-  height: 22px;
+  top: -4px;
+  left: calc(50% - var(--app-icon-size, 60px) / 2 - 18px);
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
   border-radius: 50%;
-  background: rgba(28, 28, 30, 0.68);
-  color: #fff;
+  background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
   font-size: 11px;
   z-index: 2;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
   -webkit-tap-highlight-color: transparent;
   /* 编辑态进入时随 wiggle 一起弹入（keyframe 定义在 global.scss，scoped keyframe 不隔离） */
   animation: ctrlPopIn var(--duration-normal) var(--ease-spring);
+}
+.app-icon-remove i {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: var(--card-bg);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.22);
+}
+.app-icon-launch:focus, .app-icon-remove:focus {
+  outline: 2px solid var(--ios27-focus-ring-color, var(--text-primary));
+  outline-offset: 3px;
+}
+@supports selector(:focus-visible) {
+  .app-icon-launch:focus:not(:focus-visible), .app-icon-remove:focus:not(:focus-visible) { outline: none; }
 }
 
 .app-icon-remove:active {
@@ -261,15 +327,10 @@ export default {
   100% { transform: scale(0.7); opacity: 0.4; }
 }
 
-/* 小屏适配 */
-@media (max-width: 520px), (max-height: 400px) {
-  .app-icon-img-wrap {
-    width: 52px;
-    height: 52px;
-  }
-  .app-icon-label {
-    font-size: 11px;
-    max-width: 56px;
-  }
+/* 尺寸始终由用户设置驱动，低性能与减少动态效果时停用摇晃。 */
+[data-perf="low"] .app-icon--editing, [data-no-motion="true"] .app-icon--editing { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .app-icon--editing, .app-icon--launching .app-icon-img-wrap, .app-icon-remove { animation: none; }
+  .app-icon, .app-icon-img-wrap, .app-icon-img-wrap img { transition: none; }
 }
 </style>

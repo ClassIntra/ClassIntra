@@ -21,6 +21,7 @@ export default {
 
 <style scoped>
 .ios-chip {
+  min-height: 44px;
   display: inline-flex;
   align-items: center;
   gap: 4px;
@@ -38,7 +39,7 @@ export default {
 }
 
 .ios-chip-selected {
-  background: var(--primary-color);
+  background: var(--ci-action-fill);
   color: #FFFFFF;
 }
 
@@ -50,8 +51,8 @@ export default {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 16px;
-  height: 16px;
+  width: 32px;
+  height: 32px;
   border: none;
   border-radius: 50%;
   background: rgba(0, 0, 0, 0.15);

@@ -11,8 +11,26 @@ var state = {
   // 桌面网格图标是否显示文字标签（dock 恒无标签；默认不显示——纯图形更干净，开关在桌面设置）
   showIconLabels: localStorage.getItem('showIconLabels') === 'true',
   // 桌面图标尺寸档位：'small' | 'standard' | 'large'（dock 尺寸独立不受影响）
-  iconSize: (function() { var v = localStorage.getItem('iconSize'); return (v === 'small' || v === 'large') ? v : 'standard'; })()
+  iconSize: (function() { var v = localStorage.getItem('iconSize'); return (v === 'small' || v === 'large') ? v : 'standard'; })(),
+  // iOS 27 Liquid Glass 透明度档位（_ios27.scss 五档；default 档不写属性走 :root 0.5）
+  glassTransparency: (function() {
+    var v = localStorage.getItem('glassTransparency');
+    return ['fully-tinted', 'tinted', 'default', 'clear', 'ultra-clear'].indexOf(v) !== -1 ? v : 'default';
+  })()
 };
+
+// 启动即应用 iOS 27 透明度档位 —— state 直接从 localStorage 初始化（loadSettings 无人调用），
+// 与主题的 :data-theme 绑定不同，该属性没有响应式绑定，必须在模块加载期写入 DOM
+(function applyGlassTransparencyOnBoot() {
+  try {
+    var v = state.glassTransparency;
+    if (v && v !== 'default') {
+      document.documentElement.setAttribute('data-glass-transparency', v);
+    } else {
+      document.documentElement.removeAttribute('data-glass-transparency');
+    }
+  } catch (e) {}
+})();
 
 var getters = {
   theme: function(state) { return state.theme; },
@@ -22,7 +40,8 @@ var getters = {
   notifications: function(state) { return state.notifications; },
   desktopLayout: function(state) { return state.desktopLayout; },
   showIconLabels: function(state) { return state.showIconLabels; },
-  iconSize: function(state) { return state.iconSize; }
+  iconSize: function(state) { return state.iconSize; },
+  glassTransparency: function(state) { return state.glassTransparency; }
 };
 
 var mutations = {
@@ -37,8 +56,10 @@ var mutations = {
       // ThemeEngine 异常时回退到旧机制
       if (theme === 'light') {
         document.documentElement.removeAttribute('data-theme');
+        if (document.body) document.body.removeAttribute('data-theme');
       } else {
         document.documentElement.setAttribute('data-theme', theme);
+        if (document.body) document.body.setAttribute('data-theme', theme);
       }
     }
   },
@@ -61,6 +82,16 @@ var mutations = {
   SET_ICON_SIZE: function(state, size) {
     state.iconSize = (size === 'small' || size === 'large') ? size : 'standard';
     localStorage.setItem('iconSize', state.iconSize);
+  },
+  SET_GLASS_TRANSPARENCY: function(state, val) {
+    if (['fully-tinted', 'tinted', 'default', 'clear', 'ultra-clear'].indexOf(val) === -1) val = 'default';
+    state.glassTransparency = val;
+    localStorage.setItem('glassTransparency', val);
+    try {
+      var root = document.documentElement;
+      if (val === 'default') root.removeAttribute('data-glass-transparency');
+      else root.setAttribute('data-glass-transparency', val);
+    } catch(e) {}
   }
 };
 
@@ -74,6 +105,12 @@ var actions = {
     context.commit('SET_DESKTOP_LAYOUT', desktopLayout);
     context.commit('SET_SHOW_ICON_LABELS', localStorage.getItem('showIconLabels') === 'true');
     context.commit('SET_ICON_SIZE', localStorage.getItem('iconSize') || 'standard');
+    context.commit('SET_GLASS_TRANSPARENCY', localStorage.getItem('glassTransparency') || 'default');
+  },
+  // iOS 27 透明度档位：提交 mutation（即时生效）+ 最佳努力持久化到服务端
+  setGlassTransparency: function(context, val) {
+    context.commit('SET_GLASS_TRANSPARENCY', val);
+    api.post('/user/settings', { glass_transparency: val }).catch(function() {});
   },
   // 切换主题：提交 mutation（即时生效）+ 最佳努力持久化到服务端
   setTheme: function(context, theme) {

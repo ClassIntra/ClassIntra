@@ -222,8 +222,8 @@ export default {
 .xy-ov-card {
   background: var(--card-bg, rgba(128,128,128,.08));
   border: 1px solid var(--border-color, rgba(128,128,128,.24));
-  border-radius: 10px;
-  padding: 14px 16px;
+  border-radius: var(--ci-radius-group);
+  padding: 20px;
 }
 .xy-ov-head { display: flex; align-items: center; flex-wrap: wrap; }
 /* Chrome 80 不支持 flex gap（会静默失效），一律用 margin 控制间距 */
@@ -242,13 +242,13 @@ export default {
   color: var(--text-primary, inherit); line-height: 1.4;
 }
 .xy-ov-sub {
-  font-size: 12px; margin-top: 3px;
+  font-size: 13px; margin-top: 3px;
   color: var(--text-secondary, rgba(128,128,128,.9)); line-height: 1.4;
 }
 .xy-ov-actions { display: flex; align-items: center; margin-left: auto; }
 .xy-ov-btn {
-  border: 0; border-radius: 6px; padding: 7px 12px; margin-left: 8px;
-  font-size: 12px; cursor: pointer; background: #3b7ddd; color: #fff;
+  border: 0; border-radius: var(--radius-pill); min-height: 44px; padding: 8px 16px; margin-left: 8px;
+  font-size: 14px; cursor: pointer; background: var(--ci-action-fill); color: #fff;
 }
 .xy-ov-btn.ghost {
   background: transparent; color: var(--text-primary, inherit);

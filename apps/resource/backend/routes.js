@@ -13,33 +13,77 @@ if (!fs.existsSync(RESOURCES_DIR)) {
 
 var db = require('../../../server/src/utils/db');
 
-function getHiddenFolders(req) {
-  var hidden = ['public', 'cloud'];
-  if (req.user && req.user.is_admin) {
-    hidden = ['cloud'];
-  }
-  if (!req.user || !req.user.is_admin) {
-    try {
-      var row = db.prepare('SELECT resource_settings_json FROM user_settings WHERE user_id = ?').get('__system__');
-      if (row && row.resource_settings_json) {
-        var settings = JSON.parse(row.resource_settings_json);
-        // 兼容旧版 media_visible
-        if (typeof settings.media_visible !== 'undefined' && typeof settings.video_visible === 'undefined' && typeof settings.music_visible === 'undefined') {
-          if (settings.media_visible === false) {
-            hidden.push('videos', 'music');
-          }
-        } else {
-          if (settings.video_visible === false) {
-            hidden.push('videos');
-          }
-          if (settings.music_visible === false) {
-            hidden.push('music');
-          }
+// ── 可见性分层（2026-11-23）──
+// 用户明确：班管就是系统管理员，一档，不存在单独的"班管策划视图"。
+// 两档模型：
+//   管理员（req.user.is_admin=1 = 库标记 OR 后缀 00，auth.js 已合并）：
+//     全见——列表只藏系统条目，路径只拦 cloud，private/ 私有区可见
+//   学生/officer：内容白名单（videos/music/photos，受可见性开关约束），
+//     根下其余目录与散文件一律不可见
+var STUDENT_VISIBLE_FOLDERS = ['videos', 'music', 'photos'];
+var PRIVATE_FOLDER = 'private';
+
+function getStudentVisibleFolders() {
+  var visible = STUDENT_VISIBLE_FOLDERS.slice();
+  try {
+    var row = db.prepare('SELECT resource_settings_json FROM user_settings WHERE user_id = ?').get('__system__');
+    if (row && row.resource_settings_json) {
+      var settings = JSON.parse(row.resource_settings_json);
+      // 兼容旧版 media_visible
+      if (typeof settings.media_visible !== 'undefined' && typeof settings.video_visible === 'undefined' && typeof settings.music_visible === 'undefined') {
+        if (settings.media_visible === false) {
+          visible = visible.filter(function (n) { return n !== 'videos' && n !== 'music'; });
+        }
+      } else {
+        if (settings.video_visible === false) {
+          visible = visible.filter(function (n) { return n !== 'videos'; });
+        }
+        if (settings.music_visible === false) {
+          visible = visible.filter(function (n) { return n !== 'music'; });
         }
       }
-    } catch (e) {}
+    }
+  } catch (e) {}
+  return visible;
+}
+
+function getHiddenFolders(req) {
+  // 管理员（班管=系统管理员）：路径只拦 cloud，其余按路径直达
+  if (req.user && req.user.is_admin === 1) {
+    return ['cloud'];
   }
-  return hidden;
+  // 学生/officer：白名单取反（含根目录散文件）。readdir 失败时退回已知
+  // 杂物名单，宁可错藏不可漏出。
+  try {
+    return fs.readdirSync(RESOURCES_DIR).filter(function (name) {
+      return getStudentVisibleFolders().indexOf(name) === -1;
+    });
+  } catch (e) {
+    return ['public', 'cloud', 'app-data', 'engines', 'Pikafish', 'else', 's', 'temporary', 'private'];
+  }
+}
+
+// ── 系统条目（2026-11-22）──
+// 系统自管的内容（app-data 应用数据、public 构建期资产、cloud 云盘存储、
+// close-screen.html 平板息屏页）不该混在内容列表里。它们对谁都列表不可见，
+// 但管理员仍可按路径直达：path 级闸门（isPathVisibleTo → getHiddenFolders）
+// 只拦 cloud，下载/预览/管控 API 不受影响。
+var SYSTEM_ROOT_ENTRIES = ['app-data', 'public', 'cloud', 'close-screen.html'];
+
+function getListHiddenFolders(req) {
+  if (req.user && req.user.is_admin === 1) {
+    return SYSTEM_ROOT_ENTRIES;
+  }
+  return getHiddenFolders(req);
+}
+
+// 段级闸门：隐藏必须同时约束显式 ?path= 请求，只藏根列表等于没藏。
+// 传空串（根目录本身）视为可见。
+function isPathVisibleTo(req, userPath) {
+  var rel = normalizeRelPath(userPath);
+  if (rel === null) return false;
+  if (!rel) return true;
+  return getHiddenFolders(req).indexOf(rel.split('/')[0]) === -1;
 }
 
 // ── 路径归一化（2026-10-22 修复「管控里移动 / 重命名报错」）──
@@ -155,6 +199,70 @@ function buildBreadcrumb(dirPath) {
 
 router.use(auth.requireAuth);
 
+// ── 快页注册表（2026-11-23）──
+// 动态发现 Resources/quickpages/ 下的页面文件夹，与 admin 发布端共用一份实现。
+// 公告端（学生公告页/管理端表单）从这里取页面清单，取代旧的直读 index.json。
+var quickpageRegistry = require('../../../server/src/utils/quickpage-registry');
+
+router.get('/quickpages', function(req, res) {
+  res.json({ code: 200, data: { pages: quickpageRegistry.loadQuickpageRegistry() } });
+});
+
+// ── 快页上传（2026-11-23）──
+// 班管自助发布通道：把 HTML/资源文件直接传进 quickpages/<页面文件夹>。
+// 三道约束：仅管理员；仅限 quickpages/ 一层子文件夹之下（根目录与其它区拒收，
+// 防止覆盖 index.json 或污染公共区）；扩展名白名单（静态页资源集）。
+var multer = require('multer');
+var QUICKPAGE_UPLOAD_EXTS = ['.html', '.htm', '.css', '.js', '.mjs', '.json', '.png', '.jpg', '.jpeg', '.svg', '.webp', '.gif', '.ico', '.woff', '.woff2', '.ttf', '.mp3', '.mp4', '.ogg', '.wav', '.txt', '.md'];
+var quickpageUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 50 * 1024 * 1024, files: 10 }
+});
+
+router.post('/upload', auth.requireAdmin, quickpageUpload.array('files', 10), function(req, res) {
+  var rel = normalizeRelPath(req.body.path);
+  if (rel === null) return res.status(400).json({ code: 400, message: '路径非法' });
+  var segs = rel.split('/');
+  if (segs[0].toLowerCase() !== 'quickpages' || segs.length < 2) {
+    return res.status(400).json({ code: 400, message: '仅允许上传到 quickpages/ 下的页面文件夹' });
+  }
+  var fullDir = path.resolve(RESOURCES_DIR, rel);
+  try {
+    if (!fs.existsSync(fullDir) || !fs.statSync(fullDir).isDirectory()) {
+      return res.status(400).json({ code: 400, message: '目标文件夹不存在，请先在列表里新建' });
+    }
+  } catch (e) {
+    return res.status(400).json({ code: 400, message: '目标文件夹不可访问' });
+  }
+  var files = req.files || [];
+  if (!files.length) return res.status(400).json({ code: 400, message: '没有收到文件' });
+  var saved = [];
+  var skipped = [];
+  for (var i = 0; i < files.length; i++) {
+    var f = files[i];
+    var base = path.basename(String(f.originalname || '')).replace(/\\/g, '/').split('/').pop();
+    if (!isNameSafe(base)) { skipped.push(String(f.originalname) + '（文件名不安全）'); continue; }
+    if (QUICKPAGE_UPLOAD_EXTS.indexOf(path.extname(base).toLowerCase()) === -1) {
+      skipped.push(base + '（类型不在白名单）');
+      continue;
+    }
+    try {
+      fs.writeFileSync(path.join(fullDir, base), f.buffer);
+      saved.push(base);
+    } catch (e2) {
+      skipped.push(base + '（写入失败）');
+    }
+  }
+  if (!saved.length) {
+    return res.status(400).json({ code: 400, message: '没有可保存的文件：' + skipped.join('；') });
+  }
+  res.json({
+    code: 200,
+    message: '已保存 ' + saved.length + ' 个文件' + (skipped.length ? '，跳过 ' + skipped.length + ' 个' : ''),
+    data: { saved: saved, skipped: skipped }
+  });
+});
+
 // ── 流媒体转码路由（MKV → MP4 实时转码）──
 
 var streamTranscoder = require('../../../server/src/services/stream-transcoder');
@@ -173,7 +281,7 @@ router.get('/stream', async function(req, res) {
   if (!filePath) {
     return res.status(400).json({ code: 400, message: '文件路径不能为空' });
   }
-  if (!isPathSafe(filePath)) {
+  if (!isPathSafe(filePath) || !isPathVisibleTo(req, filePath)) {
     return res.status(403).json({ code: 403, message: '禁止访问' });
   }
 
@@ -265,7 +373,7 @@ router.get('/stream', async function(req, res) {
 
 router.get('/', function(req, res) {
   var dirPath = req.query.path || '';
-  if (!isPathSafe(dirPath)) {
+  if (!isPathSafe(dirPath) || !isPathVisibleTo(req, dirPath)) {
     return res.status(403).json({ code: 403, message: '禁止访问' });
   }
 
@@ -277,11 +385,13 @@ router.get('/', function(req, res) {
     }
 
     var fileList = [];
-    var hiddenFolders = getHiddenFolders(req);
+    var hiddenFolders = getListHiddenFolders(req);
+    // 白名单只约束 Resources 根的直接子项；子目录内部不套用（避免误伤同名用户文件）
+    var atResourceRoot = !normalizeRelPath(dirPath);
     for (var i = 0; i < files.length; i++) {
       var file = files[i];
       if (file.startsWith('.')) continue;
-      if (hiddenFolders.indexOf(file) !== -1) continue;
+      if (atResourceRoot && hiddenFolders.indexOf(file) !== -1) continue;
       var filePath = path.join(fullPath, file);
       try {
         var stat = fs.statSync(filePath);
@@ -333,9 +443,12 @@ router.get('/search', function(req, res) {
     return res.status(400).json({ code: 400, message: '搜索关键词不能为空' });
   }
 
-  var searchRoot = isPathSafe(dirPath) ? getFullPath(dirPath) : RESOURCES_DIR;
+  // 显式传入被隐藏的根目录时退回从根搜（白名单会在遍历层跳过它们），而不是拒绝
+  var searchRoot = (isPathSafe(dirPath) && isPathVisibleTo(req, dirPath)) ? getFullPath(dirPath) : RESOURCES_DIR;
   var results = [];
-  var hiddenFolders = getHiddenFolders(req);
+  var hiddenFolders = getListHiddenFolders(req);
+  // 白名单只约束 Resources 根的第一层；从子目录起搜或深入子目录后不再套用
+  var restrictRootEntries = path.resolve(searchRoot) === path.resolve(RESOURCES_DIR);
 
   function searchDir(dir, relBase) {
     try {
@@ -343,7 +456,7 @@ router.get('/search', function(req, res) {
       for (var i = 0; i < items.length; i++) {
         var item = items[i];
         if (item.startsWith('.')) continue;
-        if (hiddenFolders.indexOf(item) !== -1) continue;
+        if (restrictRootEntries && relBase === '' && hiddenFolders.indexOf(item) !== -1) continue;
         var itemPath = path.join(dir, item);
         var relPath = relBase ? relBase + '/' + item : item;
         try {
@@ -404,7 +517,7 @@ router.get('/download', function(req, res) {
   if (!filePath) {
     return res.status(400).json({ code: 400, message: '文件路径不能为空' });
   }
-  if (!isPathSafe(filePath)) {
+  if (!isPathSafe(filePath) || !isPathVisibleTo(req, filePath)) {
     return res.status(403).json({ code: 403, message: '禁止访问' });
   }
 
@@ -456,7 +569,7 @@ router.get('/raw', function(req, res) {
   if (!filePath) {
     return res.status(400).json({ code: 400, message: '文件路径不能为空' });
   }
-  if (!isPathSafe(filePath)) {
+  if (!isPathSafe(filePath) || !isPathVisibleTo(req, filePath)) {
     return res.status(403).json({ code: 403, message: '禁止访问' });
   }
 
@@ -507,7 +620,7 @@ router.get('/preview', function(req, res) {
   if (!filePath) {
     return res.status(400).json({ code: 400, message: '文件路径不能为空' });
   }
-  if (!isPathSafe(filePath)) {
+  if (!isPathSafe(filePath) || !isPathVisibleTo(req, filePath)) {
     return res.status(403).json({ code: 403, message: '禁止访问' });
   }
 
@@ -891,7 +1004,7 @@ router.get('/css-proxy', auth.requireAuth, function(req, res) {
   if (!filePath) {
     return res.status(400).json({ code: 400, message: '文件路径不能为空' });
   }
-  if (!isPathSafe(filePath)) {
+  if (!isPathSafe(filePath) || !isPathVisibleTo(req, filePath)) {
     return res.status(403).json({ code: 403, message: '禁止访问' });
   }
 
@@ -994,7 +1107,7 @@ router.get('/html-proxy', auth.requireAuth, function(req, res) {
   if (!filePath) {
     return res.status(400).json({ code: 400, message: '文件路径不能为空' });
   }
-  if (!isPathSafe(filePath)) {
+  if (!isPathSafe(filePath) || !isPathVisibleTo(req, filePath)) {
     return res.status(403).json({ code: 403, message: '禁止访问' });
   }
 
@@ -1071,7 +1184,7 @@ router.get('/hs/:path(*)', auth.requireAuth, function(req, res) {
   if (normalizedPath.startsWith('..')) {
     return res.status(403).json({ code: 403, message: '禁止访问' });
   }
-  if (!isPathSafe(normalizedPath)) {
+  if (!isPathSafe(normalizedPath) || !isPathVisibleTo(req, normalizedPath)) {
     return res.status(403).json({ code: 403, message: '禁止访问' });
   }
 

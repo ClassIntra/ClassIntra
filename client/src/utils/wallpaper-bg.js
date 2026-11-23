@@ -41,12 +41,33 @@ export function isImageWallpaper(wp) {
   return !!wp && IMAGE_RE.test(wp);
 }
 
+// 保留既有哈希与缓存键；桌面和路由转场读取同一张本地视频首帧。
+export function videoPosterKey(wallpaper) {
+  var name = String(wallpaper || '');
+  var hash = 5381;
+  for (var i = 0; i < name.length; i++) hash = ((hash << 5) + hash + name.charCodeAt(i)) | 0;
+  return 'ci_wp_poster_v2_' + (hash >>> 0).toString(36);
+}
+
+export function readVideoWallpaperPoster(wallpaper) {
+  try {
+    var value = localStorage.getItem(videoPosterKey(wallpaper));
+    return value && /^data:image\/jpeg;base64,[a-z0-9+/=]+$/i.test(value) ? value : '';
+  } catch (e) { return ''; }
+}
+
+export function posterWallpaperStyle(poster) {
+  return { backgroundImage: 'url(' + poster + ')', backgroundSize: 'cover', backgroundPosition: 'center', backgroundRepeat: 'no-repeat' };
+}
+
 /**
  * 静态壁纸样式（渐变 / 图片 / 绝对 URL）
  * 视频壁纸不在静态层处理 —— 调用方保留视频元素，静态层只做兜底。
  */
 export function resolveStaticWallpaper(wp) {
   var value = wp || 'default';
+  // 仅接受项目缓存的栅格首帧，不接受可执行 SVG/HTML data URL。
+  if (/^data:image\/(?:jpeg|png|webp);base64,[a-z0-9+/=]+$/i.test(value)) return posterWallpaperStyle(value);
   if (value.indexOf('/') === 0 || value.indexOf('http') === 0) {
     return {
       backgroundImage: 'url(' + value + ')',

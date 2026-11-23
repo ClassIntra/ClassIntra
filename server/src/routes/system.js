@@ -6,6 +6,7 @@ var crypto = require('crypto');
 var os = require('os');
 var db = require('../utils/db');
 var constants = require('../utils/constants');
+var edition = require('../core/edition');
 
 var APP_VERSION = '1.0.0';
 var VERSION_FILE = path.join(__dirname, '../../version.json');
@@ -216,7 +217,7 @@ router.get('/app-control', function(req, res) {
       } catch (marketError) {}
       var lockRow = db.prepare("SELECT value FROM system_settings WHERE key = 'lock_screen'").get();
       var lockScreenEnabled = lockRow ? lockRow.value !== '0' : true;
-      res.json({ code: 200, data: { enabled_apps: enabledApps, lock_screen: lockScreenEnabled } });
+      res.json({ code: 200, data: { enabled_apps: enabledApps, lock_screen: lockScreenEnabled, edition: edition.getEdition() } });
     } catch (e) {
       // 数据库异常时按「本地实际存在的 manifest」推导全部启用（降级处理，不影响用户使用）
       // admin 仍由前端 Desktop.vue 的 visibleRoles 过滤，普通用户不可见
@@ -229,7 +230,7 @@ router.get('/app-control', function(req, res) {
       } catch (loaderError) {}
       var fallbackEnabled = fallbackManifests.slice();
       if (fallbackEnabled.indexOf('browser') === -1) fallbackEnabled.push('browser');
-      res.json({ code: 200, data: { enabled_apps: fallbackEnabled, lock_screen: true } });
+      res.json({ code: 200, data: { enabled_apps: fallbackEnabled, lock_screen: true, edition: edition.getEdition() } });
     }
   });
 });

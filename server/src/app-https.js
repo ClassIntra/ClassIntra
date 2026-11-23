@@ -156,6 +156,29 @@ app.use('/resources/botmedia', express.static(path.join(config.resourcesDir, 'cl
 //   2) 图片 ?w= 缩略转 webp：4MB 原图当 240px 缩略图用，弱网要转好几秒。
 var videoFaststart = require('./services/video-faststart');
 var imageThumb = require('./services/image-thumb');
+
+// ── /resources 敏感段护栏（2026-11-22，与 app.js 同口径）──
+// 内部/杂物段一律 403；cloud 段要求登录（auth cookie 兜底，同源媒体标签不受影响）；
+// botmedia 上面已单独挂载；public/ 品牌资产登录页也要用，保持未登录可取。
+var RESOURCE_INTERNAL_SEGMENTS = ['app-data', 'engines', 'pikafish', 'else', 's', 'temporary', '.cache', '.cdn-cache'];
+app.use('/resources', function(req, res, next) {
+  var seg1 = (req.path.split('/')[1] || '').toLowerCase();
+  if (RESOURCE_INTERNAL_SEGMENTS.indexOf(seg1) !== -1) {
+    return res.status(403).json({ code: 403, message: '禁止访问' });
+  }
+  if (seg1 === 'cloud' || seg1 === 'private') {
+    return require('./middleware/auth').requireAuth(req, res, function() {
+      // private 是班管私有区（不让学生看的内容 + 上线前过目）：
+      // 仅班管/系统管理员可取，学生拿到直链也看不了
+      if (seg1 === 'private' && !(req.user && req.user.is_admin === 1)) {
+        return res.status(403).json({ code: 403, message: '禁止访问' });
+      }
+      next();
+    });
+  }
+  next();
+});
+
 app.use('/resources', function(req, res, next) {
   var rel;
   try { rel = decodeURIComponent(req.path).replace(/^\/+/, ''); } catch (e) { return next(); }
@@ -194,8 +217,17 @@ app.use('/resources', express.static(config.resourcesDir, {
     // 构建期静态资产（public/ 下图标/品牌 SVG/FA 字体）用 SWR：先用本地副本立即渲染，
     // 后台校验；换图后下一次请求生效（不用长 max-age，校园运维经常换图）。
     // 用户媒体（聊天图片/视频）可缓存 1 天：重复翻聊天记录不再重下。
+    // quickpages 与 app.js 同口径：活动内容可更新，HTML/JSON 每次协商，资源 5 分钟短缓存。
     if (/[\\/]public[\\/]/.test(filePath)) {
       res.setHeader('Cache-Control', 'public, max-age=0, stale-while-revalidate=86400, stale-if-error=86400');
+    } else if (/[\\/]quickpages[\\/]/.test(filePath) || /[\\/]close-screen\.html$/i.test(filePath)) {
+      // 与 app.js 同口径：运营可更新内容（快页/息屏页）HTML/JSON 每次协商，资源 5 分钟短缓存
+      var qext = path.extname(filePath).substring(1).toLowerCase();
+      if (qext === 'html' || qext === 'htm' || qext === 'json') {
+        res.setHeader('Cache-Control', 'no-cache');
+      } else {
+        res.setHeader('Cache-Control', 'public, max-age=300, must-revalidate');
+      }
     } else {
       res.setHeader('Cache-Control', 'public, max-age=86400, stale-while-revalidate=86400, stale-if-error=86400');
     }
@@ -215,6 +247,12 @@ app.use('/resources', express.static(config.resourcesDir, {
     }
   }
 }));
+
+// ── botmedia 跨机回源（与 9001 同口径，2026-11-22 补齐）──
+// 此前回源只挂在 9001：局域网平板走本 https 入口时，对端节点有而本机没有的
+// bot 视频永远 404 —— 表现为聊天里视频加载不出来。实现抽在
+// services/bot-media-fallback.js，两个入口共用。
+require('./services/bot-media-fallback').register(app);
 
 var faFontDir = path.join(config.resourcesDir, 'public', 'fontawesome', 'webfonts');
 var faFontFiles = {

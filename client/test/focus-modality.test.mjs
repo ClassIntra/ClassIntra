@@ -1,0 +1,31 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, existsSync } from 'node:fs';
+import { createRequire } from 'node:module';
+const path=new URL('../src/utils/focus-modality.js',import.meta.url);
+function load(){assert.ok(existsSync(path),'需要兼容Chrome80的输入方式追踪，不能只删除outline');return Function(readFileSync(path,'utf8').replace(/export /g,'')+';return installFocusModality;')();}
+function fixture(){const listeners={},root={contains:e=>e.inside!==false},doc={activeElement:null,getElementById:()=>root,addEventListener:(type,fn)=>listeners[type]=fn,removeEventListener:(type,fn)=>{if(listeners[type]===fn)delete listeners[type];}};function element(options={}){const attrs={};return{inside:options.inside,attrs,isContentEditable:!!options.editable,matches:selector=>!!options.input&&!(options.type&&selector.includes(':not([type="'+options.type+'"])')),closest:()=>options.protected?{}:null,setAttribute:(n,v)=>attrs[n]=v,removeAttribute:n=>delete attrs[n]};}return{doc,listeners,element,fire:(type,event={})=>listeners[type]?.(event),focus(e){doc.activeElement=e;listeners.focusin?.({target:e});}};}
+test('鼠标与触摸聚焦不留蓝框，键盘导航有提示，再次点击即时取消提示',()=>{const f=fixture(),dispose=load()(f.doc),b=f.element();f.fire('mousedown');f.focus(b);assert.equal(b.attrs['data-ci-focus'],'pointer');f.fire('keydown',{key:'Tab'});assert.equal(b.attrs['data-ci-focus'],'keyboard');f.fire('pointerdown');assert.equal(b.attrs['data-ci-focus'],'pointer');f.fire('keydown',{key:'ArrowRight'});assert.equal(b.attrs['data-ci-focus'],'keyboard');f.fire('touchstart');assert.equal(b.attrs['data-ci-focus'],'pointer');dispose();});
+test('聚焦新按钮和程序弹层沿用当前输入方式，不blur或吞键盘事件',()=>{const f=fixture(),dispose=load()(f.doc),a=f.element(),b=f.element();f.fire('keydown',{key:'Tab'});f.focus(a);assert.equal(a.attrs['data-ci-focus'],'keyboard');f.focus(b);assert.equal(a.attrs['data-ci-focus'],undefined);assert.equal(b.attrs['data-ci-focus'],'keyboard');f.fire('keydown',{key:'a'});assert.equal(b.attrs['data-ci-focus'],'keyboard');f.fire('mousedown');assert.equal(b.attrs['data-ci-focus'],'pointer');dispose();assert.equal(b.attrs['data-ci-focus'],undefined);assert.deepEqual(f.listeners,{});dispose();});
+test('文本编辑与受保护游戏/锁屏及应用外控件不被重绘',()=>{const f=fixture(),dispose=load()(f.doc);for(const options of [{input:true},{editable:true},{protected:true},{inside:false}]){const e=f.element(options);f.focus(e);f.fire('keydown',{key:'Tab'});assert.deepEqual(e.attrs,{});}dispose();});
+test('组合输入和带修饰键的快捷键不误切键盘提示；失焦释放标记',()=>{const f=fixture(),dispose=load()(f.doc),b=f.element();f.focus(b);for(const e of [{key:'Tab',isComposing:true},{key:'ArrowLeft',altKey:true},{key:'Tab',metaKey:true}])f.fire('keydown',e);assert.equal(b.attrs['data-ci-focus'],'pointer');f.fire('focusout',{target:b});assert.equal(b.attrs['data-ci-focus'],undefined);dispose();});
+test('焦点样式不依赖新伪类，鼠标不留环，键盘单环不改圆角/阴影',()=>{const require=createRequire(import.meta.url),postcss=require('postcss');const css=postcss.parse(readFileSync(new URL('../src/styles/_system-ui.scss',import.meta.url),'utf8').replace(/^[ \t]*\/\/.*$/gm,''));function rule(selector){const v={};css.walkRules(r=>{if(r.selectors.includes(selector))r.walkDecls(d=>v[d.prop]=d.value);});return v;}assert.equal(rule("#app [data-ci-focus='pointer']:focus").outline,'none');assert.equal(rule("#app [data-ci-focus='keyboard']:focus").outline,'2px solid var(--ci-focus-ink, var(--text-primary, currentColor))');for(const mode of ['pointer','keyboard']){const r=rule("#app [data-ci-focus='"+mode+"']:focus");assert.equal(r['box-shadow'],undefined);assert.equal(r['border-radius'],undefined);}const main=readFileSync(new URL('../src/main.js',import.meta.url),'utf8');assert.match(main,/installFocusModality\(document\)/);});
+test('沉浸深色媒体与黑岛的键盘提示保持可见，不继承浅色页面黑色文字',()=>{const source=readFileSync(new URL('../src/styles/_system-ui.scss',import.meta.url),'utf8');assert.match(source,/#app \.island\s*\{\s*--ci-focus-ink: var\(--island-black-text, #f5f5f7\)/);assert.match(source,/#app \.player-page\s*\{\s*--ci-focus-ink: var\(--player-chrome-text, #f8f8fa\)/);});
+
+test('复选与单选属于操作控件而非编辑框，鼠标无环、键盘仍有单环',()=>{
+ const f=fixture(),dispose=load()(f.doc);
+ for(const type of ['checkbox','radio']){
+  const e=f.element({input:true,type});f.fire('mousedown');f.focus(e);
+  assert.equal(e.attrs['data-ci-focus'],'pointer');f.fire('keydown',{key:'Tab'});
+  assert.equal(e.attrs['data-ci-focus'],'keyboard');
+ }
+ const protectedToggle=f.element({input:true,type:'checkbox',protected:true});f.focus(protectedToggle);assert.deepEqual(protectedToggle.attrs,{});dispose();
+});
+test('编辑框蓝色阴影不落到已追踪复选与单选，未追踪编辑框和冻结区域保持原样',()=>{
+ const require=createRequire(import.meta.url),postcss=require('postcss');
+ const source=readFileSync(new URL('../src/styles/global.scss',import.meta.url),'utf8');
+ const css=postcss.parse((source.match(/^input:focus[^\{]*\{[^\}]*\}/gm)||[]).join('\n'));
+ const rules=[];css.walkRules(r=>{if(r.selectors.includes('input:focus'))rules.push(r);});
+ assert.equal(rules.length,0,'不能把文字编辑光晕应用于所有input');
+ let editor=false;css.walkRules(r=>{if(r.selectors.includes('input:focus:not([data-ci-focus])'))editor=r.nodes.some(d=>d.prop==='box-shadow');});assert.ok(editor,'普通编辑框仍应保留原有输入提示');
+});

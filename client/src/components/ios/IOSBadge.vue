@@ -29,10 +29,10 @@ export default {
   align-items: center;
   justify-content: center;
   min-width: 20px;
-  height: 20px;
+  min-height: 22px;
   padding: 0 6px;
   border-radius: var(--radius-pill);
-  font-size: 11px;
+  font-size: 12px;
   font-weight: var(--font-weight-semibold);
   color: #FFFFFF;
   font-family: var(--font-family);
@@ -40,7 +40,7 @@ export default {
 }
 
 .ios-badge-primary {
-  background: var(--primary-color);
+  background: var(--ci-action-fill);
 }
 
 .ios-badge-danger {
@@ -52,6 +52,7 @@ export default {
 }
 
 .ios-badge-warning {
-  background: var(--warning-color);
+  background: #fff0d6;
+  color: #7c3900;
 }
 </style>

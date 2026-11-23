@@ -2,34 +2,42 @@
   <div class="resource-page">
     <AppNavBar title="资源仓库">
       <template slot="actions">
-        <button class="nav-action-btn" @click="$router.push('/cloud')" title="我的云盘">
+        <button class="nav-action-btn" @click="$router.push('/cloud')" title="我的云盘" aria-label="我的云盘">
           <i class="fa-solid fa-cloud"></i>
         </button>
-        <button class="nav-action-btn" @click="toggleSearch" title="搜索">
+        <button class="nav-action-btn" @click="toggleSearch" :aria-pressed="searchActive ? 'true' : 'false'" title="搜索" aria-label="搜索">
           <i class="fa-solid fa-magnifying-glass"></i>
         </button>
-        <button class="nav-action-btn" @click="showHistory = !showHistory" title="历史记录">
+        <button class="nav-action-btn" @click="showHistory = !showHistory" :aria-expanded="showHistory ? 'true' : 'false'" title="历史记录" aria-label="历史记录">
           <i class="fa-solid fa-clock-rotate-left"></i>
         </button>
-        <button v-if="isAdmin" class="nav-action-btn" @click="showCreateFolder = true" title="新建文件夹">
+        <button v-if="isAdmin" class="nav-action-btn" @click="showCreateFolder = true" title="新建文件夹" aria-label="新建文件夹">
           <i class="fa-solid fa-folder-plus"></i>
         </button>
       </template>
     </AppNavBar>
 
     <div class="resource-body">
+      <div class="resource-heading">
+        <div>
+          <h2>{{ searchResults !== null ? '搜索资源' : '资源仓库' }}</h2>
+          <p>{{ searchResults !== null ? '在仓库中查找文件与文件夹' : '浏览共享文件与课堂资料' }}</p>
+        </div>
+        <span v-if="!loading && !error" class="resource-count">{{ searchResults !== null ? searchResults.length : files.length }} 项</span>
+      </div>
       <div v-if="searchActive" class="search-bar">
         <div class="search-input-wrap">
           <i class="fa-solid fa-magnifying-glass search-icon"></i>
           <input
             v-model="searchQuery"
-            type="text"
+            type="search"
+            aria-label="搜索文件或文件夹"
             placeholder="搜索文件或文件夹..."
             class="search-input"
             @keyup.enter="doSearch"
             ref="searchInput"
           />
-          <select v-model="searchType" class="search-type-select">
+          <select v-model="searchType" class="search-type-select" aria-label="资源类型">
             <option value="">全部类型</option>
             <option value="folder">文件夹</option>
             <option value="video">视频</option>
@@ -40,12 +48,12 @@
             <option value="archive">压缩包</option>
           </select>
           <button class="search-go-btn" @click="doSearch">搜索</button>
-          <button class="search-close-btn" @click="closeSearch"><i class="fa-solid fa-xmark"></i></button>
+          <button class="search-close-btn" @click="closeSearch" aria-label="关闭搜索"><i class="fa-solid fa-xmark"></i></button>
         </div>
       </div>
 
       <div class="breadcrumb-bar" ref="breadcrumbBar">
-        <button class="breadcrumb-crumb" @click="navigateTo('')">
+        <button class="breadcrumb-crumb" @click="navigateTo('')" aria-label="返回资源根目录">
           <i class="fa-solid fa-house"></i>
         </button>
         <span v-for="(crumb, idx) in breadcrumbs" :key="'crumb-' + idx" class="breadcrumb-group">
@@ -83,6 +91,10 @@
             v-for="(item, idx) in searchResults"
             :key="'sr-' + idx"
             class="file-item"
+            role="button"
+            tabindex="0"
+            @keydown.enter.self.prevent="handleItemClick(item)"
+            @keydown.space.self.prevent="handleItemClick(item)"
             @click="handleItemClick(item)"
           >
             <div class="file-icon" :class="item.fileType">
@@ -113,6 +125,10 @@
               v-for="(item, idx) in files"
               :key="item.name + '-' + idx"
               class="file-item"
+              role="button"
+              tabindex="0"
+              @keydown.enter.self.prevent="handleItemClick(item)"
+              @keydown.space.self.prevent="handleItemClick(item)"
               @click="handleItemClick(item)"
             >
               <div class="file-icon" :class="item.fileType">
@@ -127,7 +143,7 @@
                 </div>
               </div>
               <div class="file-actions" @click.stop>
-                <button v-if="!item.is_dir" class="action-icon-btn" @click="downloadFile(item)" title="下载">
+                <button v-if="!item.is_dir" class="action-icon-btn" @click="downloadFile(item)" title="下载" aria-label="下载">
                   <i class="fa-solid fa-download"></i>
                 </button>
               </div>
@@ -138,10 +154,10 @@
     </div>
 
     <transition name="slide-right">
-      <div v-if="showHistory" class="history-panel">
+      <div v-if="showHistory" class="history-panel" role="region" aria-label="访问历史">
         <div class="history-header">
           <h3><i class="fa-solid fa-clock-rotate-left"></i> 访问历史</h3>
-          <button class="action-icon-btn" @click="showHistory = false"><i class="fa-solid fa-xmark"></i></button>
+          <button class="action-icon-btn" @click="showHistory = false" aria-label="关闭访问历史"><i class="fa-solid fa-xmark"></i></button>
         </div>
         <div v-if="historyList.length === 0" class="empty-state" style="padding: 30px 10px;">
           <span class="empty-state-text">暂无历史记录</span>
@@ -151,6 +167,10 @@
             v-for="(h, idx) in historyList"
             :key="idx"
             class="history-item"
+            role="button"
+            tabindex="0"
+            @keydown.enter.prevent="navigateTo(h.path)"
+            @keydown.space.prevent="navigateTo(h.path)"
             @click="navigateTo(h.path)"
           >
             <div class="history-icon"><i class="fa-solid fa-folder"></i></div>
@@ -167,66 +187,58 @@
       </div>
     </transition>
 
-    <transition name="modal-fade">
-      <div v-if="previewVisible && previewType !== 'html'" class="preview-overlay">
-        <!-- 视频预览：全屏无标题栏 -->
-        <template v-if="previewType === 'video'">
-          <div class="video-fullscreen-wrap">
-            <button class="video-back-btn" @click="closePreview" title="返回"><i class="fa-solid fa-arrow-left"></i></button>
-            <div v-if="previewLoading" class="loading-area">
-              <div class="loading-spinner"></div>
-              <span>加载预览...</span>
-            </div>
-            <div v-else ref="videoContainer" class="video-js-container"></div>
+    <transition name="preview-slide">
+      <div v-if="previewVisible && previewType !== 'html'" ref="previewDialog" class="preview-overlay" :class="{ 'is-media': previewType === 'image' || previewType === 'video' || previewType === 'audio' }" role="dialog" aria-modal="true" tabindex="-1" :aria-label="previewItem ? previewItem.name : '资源预览'" @keydown="onPreviewKeydown">
+        <header class="preview-toolbar">
+          <span class="preview-title" :title="previewItem ? previewItem.name : ''">{{ previewItem ? previewItem.name : '' }}</span>
+          <div v-optical-glass="{ variant: 'clear' }" class="preview-tools" role="group" aria-label="文件预览操作">
+            <button type="button" class="viewer-button" @click="downloadFile(previewItem, previewFilePath)" title="下载" aria-label="下载"><i class="fa-solid fa-download" aria-hidden="true"></i></button>
+            <button type="button" class="viewer-button" @click="closePreview" title="关闭" aria-label="关闭预览"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
           </div>
-        </template>
-        <!-- 非视频预览 -->
-        <template v-else>
-          <div class="preview-fullscreen-panel">
-            <div class="preview-header">
-              <span class="preview-title">{{ previewItem ? previewItem.name : '' }}</span>
-              <div class="preview-actions">
-                <button v-if="previewType === 'image'" class="action-icon-btn" @click="zoomIn" title="放大"><i class="fa-solid fa-magnifying-glass-plus"></i></button>
-                <button v-if="previewType === 'image'" class="action-icon-btn" @click="zoomOut" title="缩小"><i class="fa-solid fa-magnifying-glass-minus"></i></button>
-                <button v-if="previewType === 'image'" class="action-icon-btn" @click="rotateImage" title="旋转"><i class="fa-solid fa-rotate-right"></i></button>
-                <button v-if="previewType === 'image'" class="action-icon-btn" @click="resetImageTransform" title="重置"><i class="fa-solid fa-expand"></i></button>
-                <button class="action-icon-btn" @click="downloadFile(previewItem)" title="下载"><i class="fa-solid fa-download"></i></button>
-                <button class="action-icon-btn" @click="closePreview" title="关闭"><i class="fa-solid fa-xmark"></i></button>
-              </div>
-            </div>
-            <div class="preview-body" ref="previewBody">
-              <div v-if="previewLoading" class="loading-area">
-                <div class="loading-spinner"></div>
-                <span>加载预览...</span>
-              </div>
-              <template v-else>
-                <div v-if="previewType === 'image'" class="preview-image-wrap" @wheel.prevent="onImageWheel">
-                  <img :src="previewUrl" class="preview-img" :style="imageTransformStyle" @mousedown="startImageDrag" />
-                </div>
-                <div v-else-if="previewType === 'audio'" class="preview-audio-wrap">
-                  <div class="audio-visual"><i class="fa-solid fa-music"></i></div>
-                  <div class="audio-info">{{ previewItem ? previewItem.name : '' }}</div>
-                  <audio :src="previewUrl" controls class="preview-audio" preload="metadata"></audio>
-                </div>
-                <div v-else-if="previewType === 'markdown'" class="preview-markdown" v-html="previewMarkdownHtml"></div>
-                <div v-else-if="previewType === 'text'" class="preview-text"><pre>{{ previewTextContent }}</pre></div>
-                <div v-else class="preview-unsupported">
-                  <i class="fa-solid fa-file-circle-question"></i>
-                  <p>此文件类型暂不支持预览</p>
-                  <button class="btn-primary" @click="downloadFile(previewItem)">下载文件</button>
-                </div>
-              </template>
-            </div>
+        </header>
+        <div class="preview-stage" :class="{ 'has-image-tools': previewType === 'image' }" ref="previewBody">
+          <div v-if="previewError" class="preview-state" role="alert">
+            <i class="fa-solid fa-circle-exclamation" aria-hidden="true"></i><p>{{ previewError }}</p>
+            <button type="button" class="viewer-retry" aria-label="重试预览" @click="retryPreview">重试</button>
           </div>
-        </template>
+          <div v-if="previewLoading || (previewMediaLoading && !previewError)" class="preview-state preview-loading-state" role="status"><div class="loading-spinner"></div><p>加载预览…</p></div>
+          <!-- 播放容器常驻，错误及等待提示不会销毁 video.js 的重试链路。 -->
+          <div v-if="previewType === 'video'" ref="videoContainer" class="video-js-container"></div>
+          <div v-else-if="previewType === 'image'" class="preview-image-wrap" @wheel.prevent="onImageWheel" :class="{ 'media-hidden': !!previewError }">
+            <img :key="previewUrl" ref="previewImage" :src="previewUrl" :alt="previewItem ? previewItem.name : '文件预览'" class="preview-img" :class="{ 'is-quarter-turned': imageRotation % 180 !== 0 }" :style="imageTransformStyle" @load="onPreviewReady" @error="onPreviewError" @mousedown.prevent="startImageDrag" draggable="false" />
+          </div>
+          <div v-else-if="previewType === 'audio'" class="preview-audio-wrap">
+            <div class="audio-visual"><i class="fa-solid fa-music" aria-hidden="true"></i></div>
+            <p class="audio-info">{{ previewItem ? previewItem.name : '' }}</p>
+            <audio :key="previewUrl" ref="previewAudio" :src="previewUrl" controls class="preview-audio" preload="metadata" @loadeddata="onPreviewReady" @canplay="onPreviewReady" @playing="onPreviewReady" @error="onPreviewError"></audio>
+          </div>
+          <div v-else-if="!previewLoading && !previewError && (previewType === 'markdown' || previewType === 'text')" class="preview-reading">
+            <article v-if="previewType === 'markdown'" class="preview-markdown" v-html="previewMarkdownHtml"></article>
+            <div v-else class="preview-text"><pre>{{ previewTextContent }}</pre></div>
+          </div>
+          <div v-else-if="!previewLoading && !previewError" class="preview-state preview-unsupported">
+            <i class="fa-solid fa-file-circle-question" aria-hidden="true"></i><p>此文件类型暂不支持预览</p>
+            <button type="button" class="viewer-retry" @click="downloadFile(previewItem, previewFilePath)">下载文件</button>
+          </div>
+        </div>
+        <div v-if="previewType === 'image'" class="preview-image-toolbar">
+          <div v-optical-glass="{ variant: 'clear' }" class="preview-tools" role="group" aria-label="图片操作">
+            <button type="button" class="viewer-button" @click="zoomOut" :disabled="imageScale <= .25" title="缩小" aria-label="缩小"><i class="fa-solid fa-magnifying-glass-minus" aria-hidden="true"></i></button>
+            <span class="preview-scale" aria-live="polite">{{ Math.round(imageScale * 100) }}%</span>
+            <button type="button" class="viewer-button" @click="zoomIn" :disabled="imageScale >= 5" title="放大" aria-label="放大"><i class="fa-solid fa-magnifying-glass-plus" aria-hidden="true"></i></button>
+            <span class="viewer-divider" aria-hidden="true"></span>
+            <button type="button" class="viewer-button" @click="rotateImage" title="旋转" aria-label="旋转"><i class="fa-solid fa-rotate-right" aria-hidden="true"></i></button>
+            <button type="button" class="viewer-button" @click="resetImageTransform" title="复位" aria-label="复位"><i class="fa-solid fa-expand" aria-hidden="true"></i></button>
+          </div>
+        </div>
       </div>
     </transition>
 
     <transition name="modal-fade">
       <div v-if="showCreateFolder" class="modal-overlay" @click.self="showCreateFolder = false">
-        <div class="modal-card">
+        <div ref="folderDialog" class="modal-card" role="dialog" aria-modal="true" tabindex="-1" aria-label="新建文件夹">
           <h3 class="modal-title">新建文件夹</h3>
-          <input v-model="newFolderName" type="text" placeholder="文件夹名称" class="modal-input" @keyup.enter="createFolder" />
+          <input v-model="newFolderName" type="text" aria-label="文件夹名称" placeholder="文件夹名称" class="modal-input" @keyup.enter="createFolder" />
           <div class="modal-actions">
             <button class="btn-secondary" @click="showCreateFolder = false">取消</button>
             <button class="btn-primary" @click="createFolder">创建</button>
@@ -239,6 +251,7 @@
 
 <script>
 import AppNavBar from '@/components/AppNavBar.vue';
+import { bindControlledDialog, releaseControlledDialogs } from '@/utils/dialog-focus';
 import api from '@/utils/api';
 import { marked } from 'marked';
 import DOMPurify from 'dompurify';
@@ -310,6 +323,8 @@ export default {
       previewHtmlContent: '',
       previewMarkdownHtml: '',
       previewLoading: false,
+      previewError: '',
+      previewMediaLoading: false,
       previewFullscreen: false,
       imageScale: 1,
       imageRotation: 0,
@@ -338,11 +353,16 @@ export default {
       return {
         transform: 'translate(' + this.imageOffsetX + 'px, ' + this.imageOffsetY + 'px) scale(' + this.imageScale + ') rotate(' + this.imageRotation + 'deg)',
         cursor: this.isDragging ? 'grabbing' : 'grab',
-        transition: this.isDragging ? 'none' : 'transform 0.2s var(--ease-standard)'
+        transition: this.isDragging ? 'none' : 'transform var(--duration-normal) var(--ease-standard)'
       };
     }
   },
+  watch: {
+    showCreateFolder: function(value) { bindControlledDialog(this, 'folder', value, 'folderDialog', function() { this.showCreateFolder = false; }); },
+    previewVisible: function(value) { bindControlledDialog(this, 'preview', value, 'previewDialog', this.closePreview); }
+  },
   mounted: function() {
+    if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('resize', this.updateImageFrame, { passive: true });
     this.loadFiles('');
     // 空闲预取播放器（~900KB）：放在首屏文件列表之后，不抢带宽；
     // 用户点开视频时通常已就绪，不会看到「正在准备播放器」。
@@ -351,6 +371,9 @@ export default {
     }, 1500);
   },
   beforeDestroy: function() {
+    if (typeof window !== 'undefined' && window.removeEventListener) window.removeEventListener('resize', this.updateImageFrame);
+    this._previewRequest = (this._previewRequest || 0) + 1;
+    releaseControlledDialogs(this);
     if (this._videojsPrefetch) {
       clearTimeout(this._videojsPrefetch);
       this._videojsPrefetch = null;
@@ -364,6 +387,7 @@ export default {
       this._dragUpHandler = null;
     }
     this._disposeVideoPlayer();
+    this.releasePreviewAudio();
   },
   methods: {
     loadFiles: function(dirPath) {
@@ -461,6 +485,11 @@ export default {
     },
     previewResource: function(item, filePath) {
       var self = this;
+      self._disposeVideoPlayer();
+      self.releasePreviewAudio();
+      self.stopImageDrag();
+      var request = self._previewRequest = (self._previewRequest || 0) + 1;
+      function current() { return self.previewVisible && !self._isDestroyed && self._previewRequest === request; }
       if (!filePath) {
         filePath = self.currentPath ? self.currentPath + '/' + item.name : item.name;
       }
@@ -468,21 +497,27 @@ export default {
       self.previewFilePath = filePath;
       self.previewVisible = true;
       self.previewLoading = true;
+      self.previewError = '';
+      self.previewMediaLoading = false;
       self.imageScale = 1;
       self.imageRotation = 0;
       self.imageOffsetX = 0;
       self.imageOffsetY = 0;
       self.previewMarkdownHtml = '';
       var ext = (item.extension || '').toLowerCase();
+      self.previewType = item.fileType;
       if (ext === 'html' || ext === 'htm') {
+        self.previewType = 'html';
         // HTML文件直接在当前页面跳转，不使用iframe
         var htmlUrl = '/api/resources/html-proxy?path=' + encodeURIComponent(filePath) + '&_t=' + Date.now() + (self.$store.state.auth.token ? '&token=' + encodeURIComponent(self.$store.state.auth.token) : '');
         window.location.href = htmlUrl;
         return;
       }
       if (ext === 'md' || ext === 'markdown') {
+        self.previewType = 'markdown';
         api.get('/resources/preview', { params: { path: filePath } })
           .then(function(response) {
+            if (!current()) return;
             var content = response.data.data.content || '';
             // 与社区同款管线：提取数学/LaTeX 占位符 → marked → 净化 → 占位符还原为 KaTeX
             var result = LatexRenderer.processContent(content, marked);
@@ -492,7 +527,8 @@ export default {
             self.previewLoading = false;
           })
           .catch(function() {
-            self.previewType = 'unsupported';
+            if (!current()) return;
+            self.previewError = '文档加载失败，请重试';
             self.previewLoading = false;
           });
         return;
@@ -506,20 +542,23 @@ export default {
       if (item.fileType === 'text') {
         api.get('/resources/preview', { params: { path: filePath } })
           .then(function(response) {
+            if (!current()) return;
             self.previewType = 'text';
             self.previewTextContent = response.data.data.content || '';
             self.previewLoading = false;
           })
           .catch(function() {
-            self.previewType = 'unsupported';
+            if (!current()) return;
+            self.previewError = '文档加载失败，请重试';
             self.previewLoading = false;
           });
       } else {
         self.previewType = item.fileType;
         self.previewUrl = '/api/resources/preview?path=' + encodeURIComponent(filePath) + '&_t=' + Date.now() + (self.$store.state.auth.token ? '&token=' + encodeURIComponent(self.$store.state.auth.token) : '');
         self.previewLoading = false;
+        self.previewMediaLoading = true;
         if (item.fileType === 'video') {
-          self.$nextTick(function() { self._initVideoPlayer(); });
+          self.$nextTick(function() { if (current()) self._initVideoPlayer(); });
         }
       }
     },
@@ -527,8 +566,11 @@ export default {
       this.previewResource(item, null);
     },
     closePreview: function() {
-      this._disposeVideoPlayer();
+      this._previewRequest = (this._previewRequest || 0) + 1;
       this.previewVisible = false;
+      this._disposeVideoPlayer();
+      this.releasePreviewAudio();
+      this.stopImageDrag();
       this.previewItem = null;
       this.previewFilePath = '';
       this.previewType = '';
@@ -537,16 +579,46 @@ export default {
       this.previewHtmlContent = '';
       this.previewMarkdownHtml = '';
       this.previewFullscreen = false;
+      this.previewLoading = false;
+      this.previewMediaLoading = false;
+      this.previewError = '';
+    },
+    retryPreview: function() { if (this.previewItem) this.previewResource(this.previewItem, this.previewFilePath); },
+    onPreviewReady: function() { if (this.previewVisible) { this.previewMediaLoading = false; this.previewError = ''; if (this.previewType === 'image') this.updateImageFrame(); } },
+    onPreviewError: function() { if (this.previewVisible) { this.previewMediaLoading = false; this.previewError = '文件加载失败，请重试'; } },
+    releasePreviewAudio: function() {
+      var audio = this.$refs.previewAudio;
+      if (audio) { try { audio.pause(); audio.removeAttribute('src'); audio.load(); } catch (e) {} }
+    },
+    stopImageDrag: function() {
+      this.isDragging = false;
+      if (this._dragMoveHandler) document.removeEventListener('mousemove', this._dragMoveHandler);
+      if (this._dragUpHandler) document.removeEventListener('mouseup', this._dragUpHandler);
+      this._dragMoveHandler = null; this._dragUpHandler = null;
+    },
+    onPreviewKeydown: function(event) {
+      if (event.defaultPrevented || this.previewType !== 'image' || /^(INPUT|TEXTAREA|VIDEO|AUDIO|SELECT)$/.test((event.target || {}).tagName)) return;
+      if (event.key === '+' || event.key === '=') { event.preventDefault(); this.zoomIn(); }
+      else if (event.key === '-') { event.preventDefault(); this.zoomOut(); }
+      else if (event.key === '0') { event.preventDefault(); this.resetImageTransform(); }
+      else if (event.key === 'r' || event.key === 'R') { event.preventDefault(); this.rotateImage(); }
     },
     zoomIn: function() { this.imageScale = Math.min(this.imageScale + 0.25, 5); },
     zoomOut: function() { this.imageScale = Math.max(this.imageScale - 0.25, 0.25); },
-    rotateImage: function() { this.imageRotation = (this.imageRotation + 90) % 360; },
+    updateImageFrame: function() {
+      var stage = this.$refs.previewBody;
+      if (!stage) return;
+      stage.style.setProperty('--preview-frame-width', Math.max(1, stage.clientWidth - 32) + 'px');
+      stage.style.setProperty('--preview-frame-height', Math.max(1, stage.clientHeight) + 'px');
+    },
+    rotateImage: function() { this.updateImageFrame(); this.imageRotation = (this.imageRotation + 90) % 360; },
     resetImageTransform: function() { this.imageScale = 1; this.imageRotation = 0; this.imageOffsetX = 0; this.imageOffsetY = 0; },
     onImageWheel: function(e) {
       if (e.deltaY < 0) { this.imageScale = Math.min(this.imageScale + 0.1, 5); }
       else { this.imageScale = Math.max(this.imageScale - 0.1, 0.25); }
     },
     startImageDrag: function(e) {
+      this.stopImageDrag();
       this.isDragging = true;
       this.dragStartX = e.clientX - this.imageOffsetX;
       this.dragStartY = e.clientY - this.imageOffsetY;
@@ -620,6 +692,8 @@ export default {
     clearHistory: function() { localStorage.removeItem(HISTORY_KEY); this.historyList = []; },
     _initVideoPlayer: function() {
       var self = this;
+      if (!self.previewVisible || self.previewType !== 'video' || self._isDestroyed) return;
+      var request = self._previewRequest;
       self._disposeVideoPlayer();
       var container = self.$refs.videoContainer;
       if (!container) return;
@@ -628,125 +702,138 @@ export default {
       if (!_videojsLib) {
         _loadVideoJs().then(function(lib) {
           _videojsLib = lib;
-          if (!self._isDestroyed) self._initVideoPlayer();
+          if (!self._isDestroyed && self.previewVisible && self.previewType === 'video' && self._previewRequest === request) self._initVideoPlayer();
         }).catch(function(e) {
+          if (!self.previewVisible || self._previewRequest !== request) return;
+          self.onPreviewError();
           console.error('[Video] 播放器加载失败', e);
           self.$store.commit('toast/SHOW_TOAST', { message: '播放器加载失败，请检查网络后重试', type: 'error' });
         });
         return;
       }
-      var videojs = _videojsLib;
-      container.innerHTML = '';
+      try {
+        var videojs = _videojsLib;
+        container.innerHTML = '';
 
-      var videoEl = document.createElement('video');
-      videoEl.className = 'video-js vjs-default-skin vjs-big-play-centered';
-      videoEl.setAttribute('playsinline', '');
-      videoEl.setAttribute('webkit-playsinline', '');
-      videoEl.setAttribute('x5-playsinline', '');
-      videoEl.setAttribute('x5-video-player-type', 'h5');
-      videoEl.setAttribute('preload', 'metadata');
-      videoEl.setAttribute('muted', '');
-      container.appendChild(videoEl);
+        var videoEl = document.createElement('video');
+        videoEl.className = 'video-js vjs-default-skin vjs-big-play-centered';
+        videoEl.setAttribute('playsinline', '');
+        videoEl.setAttribute('webkit-playsinline', '');
+        videoEl.setAttribute('x5-playsinline', '');
+        videoEl.setAttribute('x5-video-player-type', 'h5');
+        videoEl.setAttribute('preload', 'metadata');
+        videoEl.setAttribute('muted', '');
+        container.appendChild(videoEl);
 
-      // MKV → 需预转码为 MP4（运行 Resources/视频批量转码MKV.bat）
-      // 其他格式 → 直链播放
-      var extFromItem = (self.previewItem && self.previewItem.extension || '').toLowerCase();
-      var extFromPath = (self.previewFilePath || '').toLowerCase();
-      var isMkv = extFromItem === 'mkv' || extFromPath.endsWith('.mkv');
-      var videoSrc, videoType;
+        // MKV → 需预转码为 MP4（运行 Resources/视频批量转码MKV.bat）
+        // 其他格式 → 直链播放
+        var extFromItem = (self.previewItem && self.previewItem.extension || '').toLowerCase();
+        var extFromPath = (self.previewFilePath || '').toLowerCase();
+        var isMkv = extFromItem === 'mkv' || extFromPath.endsWith('.mkv');
+        var videoSrc, videoType;
 
-      if (isMkv) {
-        // 尝试同名 MP4，如果存在则播放
-        var mp4Path = self.previewFilePath.replace(/\.mkv$/i, '.mp4');
-        videoSrc = '/api/resources/preview?path=' + encodeURIComponent(mp4Path) + '&_t=' + Date.now();
-        videoType = 'video/mp4';
-        // 同时提供原始流媒体转码作为回退（需 server 端 ffmpeg + 硬件加速）
-        self._mkvFallbackUrl = '/api/resources/stream?path=' + encodeURIComponent(self.previewFilePath) + '&_t=' + Date.now();
-      } else {
-        videoSrc = self.previewUrl;
-        videoType = self._getVideoMimeType(self.previewItem);
-        self._mkvFallbackUrl = null;
-      }
-
-      self._videoPlayer = videojs(videoEl, {
-        controls: true,
-        autoplay: false,
-        muted: true,
-        preload: 'metadata',
-        fill: true,
-        fluid: false,
-        touchUi: true,
-        playbackRates: [0.5, 1, 1.25, 1.5, 2],
-        // VHS 配置：处理流式视频的超时和重试
-        html5: {
-          vhs: {
-            // 允许足够长的时间等待 ffmpeg 生成数据
-            segmentRequestTimeout: 30000,
-            bandwidthVariance: 1.2,
-            useBandwidthFromLocalStorage: false
-          },
-          // 原生 HLS 回退（Safari）
-          nativeAudioTracks: false,
-          nativeVideoTracks: false
-        },
-        controlBar: {
-          children: [
-            'playToggle',
-            'volumePanel',
-            'currentTimeDisplay',
-            'timeDivider',
-            'durationDisplay',
-            'progressControl',
-            'playbackRateMenuButton'
-          ]
-        },
-        sources: [{ src: videoSrc, type: videoType }],
-        userActions: { hotkeys: true }
-      });
-      // 移动端手势支持
-      self._videoPlayer.mobileUi({
-        fullscreen: {
-          enterOnRotate: false,
-          exitOnRotate: false,
-          lockOnRotate: false,
-          swipeToFullscreen: false,
-          swipeFromFullscreen: false
-        },
-        touchControls: {
-          seekSeconds: 10,
-          tapTimeout: 300,
-          disableOnEnd: false
-        }
-      });
-      // MKV 文件：尝试同名 MP4 → 失败则回退到实时转码
-      var mkvRetryCount = 0;
-      self._videoPlayer.on('error', function() {
-        var error = self._videoPlayer.error();
-        // MKV 同名 MP4 不存在 → 自动回退到实时转码
-        if (isMkv && self._mkvFallbackUrl && mkvRetryCount === 0 && error && error.code === 4) {
-          mkvRetryCount++;
-          console.log('[MKV] MP4 not found, trying stream fallback...');
-          self._videoPlayer.src({ src: self._mkvFallbackUrl, type: 'video/mp4' });
-          self._videoPlayer.play();
-          return;
-        }
-        if (error && error.code === 2) {
-          self.$store.commit('toast/SHOW_TOAST', {
-            message: '网络错误：请检查服务器连接', type: 'error'
-          });
-        } else if (error && error.code === 4) {
-          self.$store.commit('toast/SHOW_TOAST', {
-            message: isMkv ? '此 MKV 未转码且实时转码失败。请在服务器运行"视频批量转码MKV.bat"转为 MP4 后播放。' : '视频格式不支持或文件已损坏',
-            type: 'error'
-          });
+        if (isMkv) {
+          // 尝试同名 MP4，如果存在则播放
+          var mp4Path = self.previewFilePath.replace(/\.mkv$/i, '.mp4');
+          videoSrc = '/api/resources/preview?path=' + encodeURIComponent(mp4Path) + '&_t=' + Date.now();
+          videoType = 'video/mp4';
+          // 同时提供原始流媒体转码作为回退（需 server 端 ffmpeg + 硬件加速）
+          self._mkvFallbackUrl = '/api/resources/stream?path=' + encodeURIComponent(self.previewFilePath) + '&_t=' + Date.now();
         } else {
-          self.$store.commit('toast/SHOW_TOAST', {
-            message: isMkv ? 'MKV 播放失败，请先转为 MP4' : '视频加载失败',
-            type: 'error'
-          });
+          videoSrc = self.previewUrl;
+          videoType = self._getVideoMimeType(self.previewItem);
+          self._mkvFallbackUrl = null;
         }
-        console.error('[Video Error]', error);
-      });
+
+        var player = self._videoPlayer = videojs(videoEl, {
+          controls: true,
+          autoplay: false,
+          muted: true,
+          preload: 'metadata',
+          fill: true,
+          fluid: false,
+          touchUi: true,
+          playbackRates: [0.5, 1, 1.25, 1.5, 2],
+          // VHS 配置：处理流式视频的超时和重试
+          html5: {
+            vhs: {
+              // 允许足够长的时间等待 ffmpeg 生成数据
+              segmentRequestTimeout: 30000,
+              bandwidthVariance: 1.2,
+              useBandwidthFromLocalStorage: false
+            },
+            // 原生 HLS 回退（Safari）
+            nativeAudioTracks: false,
+            nativeVideoTracks: false
+          },
+          controlBar: {
+            children: [
+              'playToggle',
+              'volumePanel',
+              'currentTimeDisplay',
+              'timeDivider',
+              'durationDisplay',
+              'progressControl',
+              'playbackRateMenuButton'
+            ]
+          },
+          sources: [{ src: videoSrc, type: videoType }],
+          userActions: { hotkeys: true }
+        });
+        // 移动端手势支持
+        self._videoPlayer.mobileUi({
+          fullscreen: {
+            enterOnRotate: false,
+            exitOnRotate: false,
+            lockOnRotate: false,
+            swipeToFullscreen: false,
+            swipeFromFullscreen: false
+          },
+          touchControls: {
+            seekSeconds: 10,
+            tapTimeout: 300,
+            disableOnEnd: false
+          }
+        });
+        // MKV 文件：尝试同名 MP4 → 失败则回退到实时转码
+        var mkvRetryCount = 0;
+        self._videoPlayer.on('loadeddata', function() { if (self._videoPlayer === player) self.onPreviewReady(); });
+        self._videoPlayer.on('canplay', function() { if (self._videoPlayer === player) self.onPreviewReady(); });
+        self._videoPlayer.on('error', function() {
+          if (!self.previewVisible || self._videoPlayer !== player) return;
+          var error = self._videoPlayer.error();
+          // MKV 同名 MP4 不存在 → 自动回退到实时转码
+          if (isMkv && self._mkvFallbackUrl && mkvRetryCount === 0 && error && error.code === 4) {
+            mkvRetryCount++;
+            console.log('[MKV] MP4 not found, trying stream fallback...');
+            self._videoPlayer.src({ src: self._mkvFallbackUrl, type: 'video/mp4' });
+            var play = self._videoPlayer.play();
+            if (play && play.catch) play.catch(function() {});
+            return;
+          }
+          self.onPreviewError();
+          if (error && error.code === 2) {
+            self.$store.commit('toast/SHOW_TOAST', {
+              message: '网络错误：请检查服务器连接', type: 'error'
+            });
+          } else if (error && error.code === 4) {
+            self.$store.commit('toast/SHOW_TOAST', {
+              message: isMkv ? '此 MKV 未转码且实时转码失败。请在服务器运行"视频批量转码MKV.bat"转为 MP4 后播放。' : '视频格式不支持或文件已损坏',
+              type: 'error'
+            });
+          } else {
+            self.$store.commit('toast/SHOW_TOAST', {
+              message: isMkv ? 'MKV 播放失败，请先转为 MP4' : '视频加载失败',
+              type: 'error'
+            });
+          }
+          console.error('[Video Error]', error);
+        });
+      } catch (error) {
+        // 初始化或插件异常也留在可重试的预览中，不让页面抛出未处理错误。
+        self._disposeVideoPlayer();
+        self.onPreviewError();
+      }
     },
     _disposeVideoPlayer: function() {
       if (this._videoPlayer) {
@@ -774,195 +861,180 @@ export default {
 </script>
 
 <style scoped>
-.resource-page { display: flex; flex-direction: column; height: 100%; background: var(--bg-color); position: relative; }
-.resource-body { flex: 1; overflow: hidden; display: flex; flex-direction: column; min-height: 0; }
-.search-bar { padding: 12px 20px; background: var(--card-bg); border-bottom: 0.5px solid var(--separator-color); flex-shrink: 0; }
-.search-input-wrap { display: flex; align-items: center; gap: 8px; background: var(--bg-color); border-radius: var(--radius-md); padding: 4px 12px; border: 1px solid var(--border-color); }
-.search-icon { color: var(--text-tertiary); font-size: var(--font-size-sm); }
-.search-input { flex: 1; border: none; background: none; padding: 8px 0; font-size: var(--font-size-base); color: var(--text-primary); outline: none; }
-.search-type-select { border: none; background: var(--card-bg); padding: 6px 8px; border-radius: var(--radius-sm); font-size: var(--font-size-sm); color: var(--text-secondary); cursor: pointer; }
-.search-go-btn { padding: 6px 16px; background: var(--primary-color); color: #FFFFFF; border-radius: var(--radius-sm); font-size: var(--font-size-sm); font-weight: var(--font-weight-semibold); }
-.search-close-btn { padding: 6px; color: var(--text-tertiary); font-size: var(--font-size-callout); }
-.breadcrumb-bar { display: flex; align-items: center; gap: 4px; padding: 10px 20px; background: var(--card-bg); border-bottom: 0.5px solid var(--separator-color); flex-shrink: 0; overflow-x: auto; white-space: nowrap; scrollbar-width: none; }
+/* 内容清晰、工具轻盈；导航高度由 AppNavBar 自身提供。 */
+.resource-page { display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--bg-color); color: var(--text-primary); position: relative; font-size: 15px; line-height: 24px; letter-spacing: 0; }
+button, input, select { font: inherit; }
+button { min-width: 44px; min-height: 44px; cursor: pointer; border: 0; }
+.resource-page button:focus, .resource-page input:focus, .resource-page select:focus, .file-item:focus, .history-item:focus { outline: 2px solid var(--ci-link-text); outline-offset: 2px; }
+.resource-page button:disabled { opacity: .5; cursor: default; }
+.resource-body { flex: 1; min-height: 0; display: flex; flex-direction: column; overflow: hidden; padding: 4px 20px 16px; }
+.resource-heading { display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; padding: 0 4px 12px; }
+.resource-heading h2 { margin: 0; font-size: 26px; line-height: 32px; font-weight: 700; }
+.resource-heading p { margin: 2px 0 0; font-size: 13px; line-height: 20px; color: var(--ci-secondary-text); }
+.resource-count { margin-left: 16px; padding: 4px 12px; border-radius: var(--ci-radius-control); background: var(--card-bg); color: var(--ci-secondary-text); font-size: 13px; white-space: nowrap; }
+.search-bar { padding: 0 0 12px; flex-shrink: 0; }
+.search-input-wrap { display: flex; align-items: center; padding: 4px 8px 4px 16px; border: 1px solid var(--ci-glass-border); border-radius: var(--ci-radius-group); background: var(--ci-glass-fill); box-shadow: var(--ci-glass-shadow); -webkit-backdrop-filter: blur(var(--ci-glass-blur)); backdrop-filter: blur(var(--ci-glass-blur)); }
+.search-input-wrap > * + * { margin-left: 8px; }
+.search-icon { color: var(--ci-secondary-text); font-size: 15px; }
+.search-input { flex: 1; width: 0; min-width: 0; min-height: 44px; border: none; background: transparent; color: var(--text-primary); }
+.search-input::placeholder { color: var(--ci-secondary-text); opacity: 1; }
+.search-type-select { max-width: 140px; min-height: 44px; border: 0; padding: 0 10px; border-radius: var(--ci-radius-row); background: var(--card-bg); color: var(--text-primary); }
+.search-go-btn { padding: 8px 18px; background: var(--ci-action-fill); color: #fff; border-radius: var(--ci-radius-control); font-weight: 600; }
+.search-close-btn { color: var(--ci-secondary-text); background: transparent; border-radius: var(--ci-radius-control); }
+.breadcrumb-bar { display: flex; align-items: center; flex-shrink: 0; min-height: 52px; padding: 4px 8px; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-group) var(--ci-radius-group) 0 0; background: var(--card-bg); overflow-x: auto; white-space: nowrap; scrollbar-width: none; }
 .breadcrumb-bar::-webkit-scrollbar { display: none; }
-/* 分组必须是 flex 行内排布：裸 span（inline 盒）里放 flex 子元素会让分隔符叠在文字上方 */
-.breadcrumb-group { display: flex; align-items: center; gap: 4px; flex-shrink: 0; }
-.breadcrumb-crumb { padding: 4px 10px; border-radius: var(--radius-sm); font-size: var(--font-size-sm); color: var(--text-secondary); background: none; transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard); min-height: 36px; display: flex; align-items: center; }
-.breadcrumb-crumb:hover { background: var(--primary-light); color: var(--primary-color); }
-.breadcrumb-crumb:active { transform: scale(0.94); opacity: 0.7; }
-.breadcrumb-crumb.active { color: var(--primary-color); font-weight: var(--font-weight-semibold); }
-.breadcrumb-sep { color: var(--text-tertiary); font-size: var(--font-size-caption2); display: flex; align-items: center; }
-.loading-area { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 60px 20px; gap: 12px; color: var(--text-tertiary); }
-.error-area { display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 60px 20px; gap: 12px; color: var(--text-tertiary); }
-.error-icon { font-size: 48px; color: var(--warning-color); }
-.search-header { display: flex; justify-content: space-between; align-items: center; padding: 12px 20px; font-size: var(--font-size-sm); color: var(--text-secondary); border-bottom: 0.5px solid var(--separator-color); flex-shrink: 0; }
-.btn-text { color: var(--primary-color); font-size: var(--font-size-sm); font-weight: var(--font-weight-medium); }
-.file-list-area { flex: 1; overflow-y: auto; padding: 8px; }
+.breadcrumb-group { display: flex; align-items: center; flex-shrink: 0; }
+.breadcrumb-crumb { display: flex; align-items: center; max-width: 240px; padding: 8px 12px; border-radius: var(--ci-radius-row); background: transparent; color: var(--ci-secondary-text); overflow: hidden; text-overflow: ellipsis; }
+.breadcrumb-crumb:hover, .breadcrumb-crumb.active { background: var(--primary-light); color: var(--ci-link-text); }
+.breadcrumb-crumb.active { font-weight: 600; }
+.breadcrumb-sep { padding: 0 2px; color: var(--ci-secondary-text); font-size: 11px; }
+.loading-area, .error-area, .empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 148px; padding: 24px; text-align: center; color: var(--ci-secondary-text); }
+.loading-area > * + *, .error-area > * + *, .empty-state > * + * { margin-top: 12px; }
+.error-area p { margin: 12px 0; overflow-wrap: anywhere; }
+.error-icon, .empty-state-icon { font-size: 32px; color: var(--ci-link-text); }
+.empty-state-text { font-size: 15px; line-height: 24px; color: var(--ci-secondary-text); }
+.search-header { display: flex; justify-content: space-between; align-items: center; padding: 0 8px 8px; font-size: 13px; color: var(--ci-secondary-text); }
+.btn-text { padding: 8px 12px; border-radius: var(--ci-radius-control); background: var(--primary-light); color: var(--ci-link-text); }
+.file-list-area { flex: 1; min-height: 0; overflow-y: auto; padding: 12px; border: 1px solid var(--ci-divider); border-top: 0; border-radius: 0 0 var(--ci-radius-group) var(--ci-radius-group); background: var(--card-bg); -webkit-overflow-scrolling: touch; }
 .file-grid { width: 100%; }
-.file-grid-inner { width: 100%; display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 8px; }
-.file-item { display: flex; align-items: center; gap: 14px; padding: 12px 16px; border-radius: var(--radius-lg); background: var(--card-bg); cursor: pointer; transition: background var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard); border: 1px solid transparent; }
-.file-item:hover { background: var(--primary-lighter); border-color: var(--border-color); box-shadow: var(--shadow-sm); }
-.file-item:active { background: var(--border-color); }
-.file-icon { width: 42px; height: 42px; border-radius: var(--radius-md); display: flex; align-items: center; justify-content: center; font-size: var(--font-size-subheadline); flex-shrink: 0; }
-.file-icon.folder { background: rgba(var(--warning-rgb), 0.1); color: var(--warning-color); }
-.file-icon.video { background: rgba(var(--danger-rgb), 0.1); color: var(--danger-color); }
-.file-icon.image { background: rgba(var(--success-rgb), 0.1); color: var(--success-color); }
-.file-icon.audio { background: rgba(var(--accent-ai-rgb), 0.1); color: var(--accent-ai); }
-.file-icon.document { background: rgba(var(--danger-rgb), 0.1); color: var(--danger-color); }
-.file-icon.text { background: rgba(var(--primary-rgb), 0.1); color: var(--primary-color); }
-.file-icon.archive { background: rgba(var(--warning-rgb), 0.1); color: var(--warning-color); }
-.file-icon.other { background: var(--primary-light); color: var(--primary-color); }
+.file-grid-inner, .file-grid-search { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-gap: 8px; }
+.file-item { display: flex; align-items: center; min-width: 0; min-height: 76px; padding: 10px 12px; border-radius: var(--ci-radius-row); border: 1px solid var(--ci-divider); background: var(--card-bg); cursor: pointer; transition: transform .18s ease, opacity .18s ease; }
+.file-item:hover, .file-item:focus-within { background: var(--primary-lighter); }
+.file-item:active { transform: scale(.99); }
+.file-icon { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin-right: 12px; border-radius: var(--ci-radius-row); background: var(--primary-light); color: var(--ci-link-text); font-size: 20px; flex-shrink: 0; }
+.file-icon.folder, .file-icon.archive { background: rgba(var(--warning-rgb), .12); color: var(--warning-color); }
+.file-icon.video, .file-icon.document { background: rgba(var(--danger-rgb), .10); color: var(--danger-color); }
+.file-icon.image { background: rgba(var(--success-rgb), .12); color: var(--success-color); }
+.file-icon.audio { background: rgba(var(--accent-ai-rgb), .12); color: var(--accent-ai); }
 .file-info { flex: 1; min-width: 0; }
-.file-name { font-size: var(--font-size-base); font-weight: var(--font-weight-medium); color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: flex; align-items: center; gap: 6px; }
-.folder-badge { font-size: var(--font-size-caption2); padding: 1px 6px; background: rgba(var(--warning-rgb), 0.15); color: var(--warning-color); border-radius: var(--radius-xs); font-weight: var(--font-weight-semibold); flex-shrink: 0; }
-.file-meta { display: flex; align-items: center; gap: 10px; margin-top: 2px; font-size: var(--font-size-xs); color: var(--text-tertiary); }
-.file-type-label { padding: 1px 6px; border-radius: var(--radius-xs); font-size: var(--font-size-caption2); background: var(--primary-lighter); }
-.file-type-label.folder { background: rgba(var(--warning-rgb), 0.1); color: var(--warning-color); }
-.file-type-label.video { background: rgba(var(--danger-rgb), 0.1); color: var(--danger-color); }
-.file-type-label.image { background: rgba(var(--success-rgb), 0.1); color: var(--success-color); }
-.file-type-label.audio { background: rgba(var(--accent-ai-rgb), 0.1); color: var(--accent-ai); }
-.file-path { color: var(--text-tertiary); font-size: var(--font-size-xs); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.file-actions { display: flex; gap: 4px; opacity: 0; transition: opacity var(--duration-fast) var(--ease-standard); }
-.file-item:hover .file-actions { opacity: 1; }
-.action-icon-btn { width: 44px; height: 44px; border-radius: var(--radius-md); display: flex; align-items: center; justify-content: center; font-size: var(--font-size-sm); color: var(--text-secondary); transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard); }
-.action-icon-btn:hover { background: var(--primary-light); color: var(--primary-color); }
-.action-icon-btn:active { transform: scale(0.94); opacity: 0.7; }
-.nav-action-btn { width: 44px; height: 44px; border-radius: var(--radius-md); display: flex; align-items: center; justify-content: center; font-size: var(--font-size-callout); color: var(--primary-color); transition: background var(--duration-fast) var(--ease-standard); }
-.nav-action-btn:hover { background: var(--primary-light); }
-.nav-action-btn:active { transform: scale(0.94); opacity: 0.7; }
-.preview-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0, 0, 0, 0.85); z-index: 1000; display: flex; align-items: stretch; justify-content: stretch; }
-.preview-fullscreen-panel { width: 100%; height: 100%; display: flex; flex-direction: column; overflow: hidden; }
-.preview-header { display: flex; align-items: center; justify-content: space-between; padding: 12px 20px; border-bottom: 0.5px solid var(--separator-color); flex-shrink: 0; gap: 8px; background: var(--card-bg); }
-.preview-title { font-size: var(--font-size-base); font-weight: var(--font-weight-semibold); color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
-.preview-actions { display: flex; gap: 2px; flex-shrink: 0; }
-.preview-body { flex: 1; overflow: auto; display: flex; align-items: center; justify-content: center; min-height: 0; background: #000; }
-.preview-body > .preview-markdown, .preview-body > .preview-text { align-self: stretch; }
-.preview-image-wrap { width: 100%; height: 100%; display: flex; align-items: center; justify-content: center; overflow: hidden; -webkit-user-select: none; user-select: none; }
-.preview-img { max-width: 100%; max-height: calc(100vh - 56px); object-fit: contain; pointer-events: auto; }
-.video-fullscreen-wrap { width: 100%; height: 100%; position: relative; background: #000; display: flex; align-items: center; justify-content: center; }
-.video-back-btn { position: absolute; top: 6px; left: 6px; z-index: 100; width: 44px; height: 44px; border-radius: 50%; background: rgba(0,0,0,0.5); color: #FFFFFF; font-size: var(--font-size-caption); display: flex; align-items: center; justify-content: center; border: none; cursor: pointer; transition: background var(--duration-normal) var(--ease-standard); }
-.video-back-btn:hover { background: rgba(0,0,0,0.7); }
-.video-back-btn:active { transform: scale(0.94); opacity: 0.7; }
-.video-js-container { width: 100%; height: 100%; background: #000; }
-.video-js-container .video-js { width: 100% !important; height: 100% !important; outline: none !important; }
-.video-js-container .video-js:focus, .video-js-container .video-js:focus-visible, .video-js-container .video-js:focus-within { outline: none !important; box-shadow: none !important; }
-.video-js-container .vjs-control:focus, .video-js-container .vjs-control:focus-visible, .video-js-container .vjs-control:hover { outline: none !important; box-shadow: none !important; text-shadow: none !important; }
-.video-js-container .vjs-big-play-button:focus, .video-js-container .vjs-big-play-button:focus-visible { outline: none !important; box-shadow: none !important; border-color: transparent !important; }
-.video-js-container .vjs-slider:focus, .video-js-container .vjs-slider:focus-visible { outline: none !important; box-shadow: none !important; text-shadow: none !important; }
-.video-js-container .vjs-menu-item:focus, .video-js-container .vjs-menu-item:focus-visible { outline: none !important; box-shadow: none !important; text-shadow: none !important; }
-.video-js-container *:focus, .video-js-container *:focus-visible { outline: none !important; box-shadow: none !important; -webkit-tap-highlight-color: transparent !important; }
-.video-js-container .vjs-big-play-button { width: 1.8em; height: 1.8em; border-radius: 50%; line-height: 1.8em; border: none; background: rgba(0,0,0,0.6); }
-.video-js-container .vjs-control-bar { font-size: var(--font-size-caption2); }
-.video-js-container .vjs-volume-panel { width: 6em; }
-.video-js-container .vjs-playback-rate { font-size: var(--font-size-caption2); min-width: 2.5em; }
-.preview-audio-wrap { display: flex; flex-direction: column; align-items: center; gap: 20px; padding: 40px; width: 100%; background: var(--card-bg); }
-.audio-visual { width: 100px; height: 100px; border-radius: 50%; background: var(--primary-color); display: flex; align-items: center; justify-content: center; font-size: 36px; color: #FFFFFF; animation: audioPulse 2s ease-in-out infinite; }
-@keyframes audioPulse { 0%, 100% { transform: scale(1); } 50% { transform: scale(1.05); } }
-.audio-info { font-size: var(--font-size-md); font-weight: var(--font-weight-semibold); color: var(--text-primary); text-align: center; word-break: break-all; }
-.preview-audio { width: 100%; max-width: 500px; }
-.preview-text { width: 100%; height: 100%; padding: 24px; overflow: auto; background: var(--card-bg); }
-.preview-text pre { font-family: 'SF Mono', 'Fira Code', 'Consolas', monospace; font-size: var(--font-size-sm); line-height: 1.6; white-space: pre-wrap; word-break: break-all; color: var(--text-primary); }
-.preview-markdown { width: 100%; height: 100%; padding: 32px 40px; overflow: auto; background: var(--card-bg); color: var(--text-primary); line-height: 1.7; font-size: var(--font-size-body); }
-.preview-markdown >>> h1 { font-size: 1.8em; margin: 0.8em 0 0.4em; border-bottom: 0.5px solid var(--separator-color); padding-bottom: 0.3em; }
-.preview-markdown >>> h2 { font-size: 1.5em; margin: 0.8em 0 0.4em; border-bottom: 0.5px solid var(--separator-color); padding-bottom: 0.3em; }
-.preview-markdown >>> h3 { font-size: 1.25em; margin: 0.8em 0 0.4em; }
-.preview-markdown >>> h4 { font-size: 1.1em; margin: 0.6em 0 0.3em; }
-.preview-markdown >>> p { margin: 0.6em 0; }
-.preview-markdown >>> ul, .preview-markdown >>> ol { padding-left: 2em; margin: 0.5em 0; }
-.preview-markdown >>> li { margin: 0.2em 0; }
-.preview-markdown >>> code { background: var(--bg-color); padding: 2px 6px; border-radius: var(--radius-xs); font-size: 0.9em; font-family: 'SF Mono', 'Fira Code', 'Consolas', monospace; }
-.preview-markdown >>> pre { background: var(--bg-color); padding: 16px; border-radius: var(--radius-sm); overflow-x: auto; margin: 0.8em 0; line-height: 1.5; }
-.preview-markdown >>> pre code { background: none; padding: 0; display: block; white-space: pre; word-break: normal; word-wrap: normal; overflow-x: auto; font-family: 'SF Mono', 'Fira Code', 'Consolas', monospace; font-size: 0.9em; line-height: 1.5; }
-.preview-markdown >>> blockquote { border-left: 4px solid var(--primary-color); padding: 0.5em 1em; margin: 0.8em 0; background: var(--primary-lighter); border-radius: 0 var(--radius-xs) var(--radius-xs) 0; }
-.preview-markdown >>> table { border-collapse: collapse; width: 100%; margin: 0.8em 0; }
-.preview-markdown >>> th, .preview-markdown >>> td { border: 1px solid var(--border-color); padding: 8px 12px; text-align: left; }
-.preview-markdown >>> th { background: var(--bg-color); font-weight: var(--font-weight-semibold); }
-.preview-markdown >>> img { max-width: 100%; border-radius: var(--radius-sm); }
-.preview-markdown >>> a { color: var(--primary-color); text-decoration: none; }
-.preview-markdown >>> a:hover { text-decoration: underline; }
-.preview-markdown >>> hr { border: none; border-top: 0.5px solid var(--separator-color); margin: 1.5em 0; }
-/* KaTeX 数学公式（与社区 markdown-body 同款处理） */
+.file-name { display: block; color: var(--text-primary); font-size: 15px; line-height: 24px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.folder-badge { display: inline-block; margin-right: 4px; padding: 0 5px; border-radius: var(--radius-xs); background: var(--primary-light); color: var(--ci-link-text); font-size: 11px; font-weight: 500; }
+.file-meta { display: flex; align-items: center; min-width: 0; margin-top: 2px; font-size: 13px; line-height: 20px; color: var(--ci-secondary-text); }
+.file-meta > * + * { margin-left: 8px; }
+.file-type-label { flex-shrink: 0; font-size: 12px; color: var(--ci-secondary-text); }
+.file-date, .file-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.file-size { flex-shrink: 0; }
+.file-actions { display: flex; flex-shrink: 0; margin-left: 8px; }
+.action-icon-btn, .nav-action-btn { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border-radius: var(--ci-radius-control); background: transparent; color: var(--ci-link-text); font-size: 16px; }
+.action-icon-btn:hover, .nav-action-btn:hover { background: var(--primary-light); }
+/* Quick Look：深色媒体舞台与稳定阅读面分开，只有独立工具组接光学材质。 */
+.preview-overlay { --ci-glass-fill: var(--ci-panel-fill); position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 10002; display: flex; flex-direction: column; min-height: 0; overflow: hidden; background: var(--bg-color); color: var(--text-primary); }
+.preview-overlay.is-media { --text-primary: #fff; --ci-secondary-text: #c7c7cc; --bg-secondary: #1c1c1e; --ci-glass-fill: rgba(28, 28, 30, var(--ci-panel-tint, .6)); background: #000; color: #fff; }
+.preview-toolbar { display: flex; align-items: center; flex-shrink: 0; min-height: 64px; padding: 8px 16px; box-sizing: border-box; }
+.preview-title { flex: 1; min-width: 0; margin-right: 16px; overflow: hidden; color: inherit; font-size: 15px; line-height: 24px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
+.preview-tools { display: flex; align-items: center; flex-shrink: 0; padding: 2px; border: .5px solid var(--ci-glass-border); border-radius: var(--ci-radius-control); background: var(--ci-glass-fill); color: var(--text-primary); }
+.viewer-button { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: var(--ci-radius-control); background: transparent; color: inherit; font-size: 18px; }
+.preview-overlay .viewer-button:focus, .preview-overlay .viewer-retry:focus { outline: 2px solid currentColor; outline-offset: -2px; }
+.viewer-button:hover { background: rgba(118, 118, 128, .16); }
+.preview-scale { min-width: 48px; font-size: 13px; font-variant-numeric: tabular-nums; text-align: center; }
+.viewer-divider { width: 1px; height: 20px; margin: 0 6px; background: var(--ci-divider); }
+.is-media .viewer-divider { background: rgba(255, 255, 255, .22); }
+.preview-stage { position: relative; display: flex; align-items: stretch; justify-content: center; flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
+.preview-stage.has-image-tools { margin-bottom: 76px; }
+.preview-image-wrap { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; min-width: 0; overflow: hidden; -webkit-user-select: none; user-select: none; }
+.preview-img { display: block; max-width: calc(100% - 32px); max-height: 100%; object-fit: contain; }
+.preview-img.is-quarter-turned { max-width: var(--preview-frame-height); max-height: var(--preview-frame-width); }
+.media-hidden { visibility: hidden; }
+.preview-image-toolbar { position: absolute; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); left: 50%; z-index: 4; transform: translateX(-50%); }
+.video-js-container { width: 100%; height: 100%; min-height: 0; background: #000; }
+.video-js-container >>> .video-js { width: 100%; height: 100%; background: #000; color: #fff; }
+.video-js-container >>> .vjs-tech { object-fit: contain; }
+.video-js-container >>> .vjs-control { min-width: 44px; min-height: 44px; color: #fff; }
+.video-js-container >>> .vjs-menu-item { min-height: 44px; }
+.video-js-container >>> .vjs-control:focus, .video-js-container >>> [tabindex]:focus { outline: 2px solid #fff; outline-offset: -2px; }
+.video-js-container >>> .vjs-control-bar { left: 16px; right: 16px; bottom: 12px; width: calc(100% - 32px); height: 48px; min-height: 48px; padding: 0 6px; border: .5px solid rgba(255, 255, 255, .25); border-radius: var(--ci-radius-control); font-size: 11px; background: rgba(28, 28, 30, .68); color: #fff; box-shadow: 0 4px 20px rgba(0, 0, 0, .2), inset 0 .5px 0 rgba(255, 255, 255, .25); -webkit-backdrop-filter: blur(16px) saturate(1.2); backdrop-filter: blur(16px) saturate(1.2); }
+.video-js-container >>> .vjs-time-control { display: flex; align-items: center; min-width: 0; padding: 0 8px; color: #fff; font-size: 13px; line-height: 46px; }
+[data-perf='low'] .video-js-container >>> .vjs-control-bar,
+[data-glass='flat'] .video-js-container >>> .vjs-control-bar,
+[data-glass-transparency='fully-tinted'] .video-js-container >>> .vjs-control-bar { background: #1c1c1e; -webkit-backdrop-filter: none; backdrop-filter: none; }
+@media (prefers-reduced-transparency: reduce) { .video-js-container >>> .vjs-control-bar { background: #1c1c1e; -webkit-backdrop-filter: none; backdrop-filter: none; } }
+.video-js-container >>> .vjs-big-play-button { width: 1.8em; height: 1.8em; border: 0; border-radius: 50%; background: rgba(28, 28, 30, .85); line-height: 1.8em; }
+.video-js-container >>> .vjs-volume-panel { width: 8em; }
+.video-js-container >>> .vjs-playback-rate { min-width: 3em; }
+.preview-audio-wrap { display: flex; align-items: center; justify-content: center; flex-direction: column; align-self: center; width: 500px; max-width: calc(100% - 48px); padding: 24px 0; color: #fff; }
+.audio-visual { margin-bottom: 24px; color: #c7c7cc; font-size: 56px; line-height: 64px; }
+.audio-info { margin: 0 0 24px; color: #fff; font-size: 20px; line-height: 28px; font-weight: 600; text-align: center; overflow-wrap: anywhere; }
+.preview-audio { width: 100%; min-height: 44px; }
+.preview-state { position: absolute; top: 50%; left: 50%; z-index: 3; display: flex; align-items: center; flex-direction: column; width: calc(100% - 48px); max-width: 480px; padding: 24px; border-radius: var(--ci-radius-group); background: var(--card-bg); color: var(--text-primary); transform: translate(-50%, -50%); text-align: center; box-sizing: border-box; }
+.is-media .preview-state { background: #000; color: #fff; }
+.preview-state > i { margin-bottom: 12px; font-size: 36px; }
+.preview-state p { margin: 12px 0; font-size: 15px; line-height: 24px; overflow-wrap: anywhere; }
+.preview-loading-state { pointer-events: none; }
+.preview-loading-state .loading-spinner { width: 28px; height: 28px; border: 2px solid var(--ci-divider); border-top-color: currentColor; border-radius: 50%; }
+.viewer-retry { min-width: 44px; min-height: 44px; margin-top: 8px; padding: 8px 20px; border: 0; border-radius: var(--ci-radius-control); background: rgba(118, 118, 128, .16); color: inherit; }
+.preview-reading { width: 100%; height: 100%; overflow-y: auto; background: var(--card-bg); color: var(--text-primary); }
+.preview-markdown, .preview-text { width: 100%; max-width: 900px; margin: 0 auto; padding: 32px 40px 64px; color: var(--text-primary); font-size: 16px; line-height: 28px; overflow-wrap: anywhere; box-sizing: border-box; }
+.preview-text pre { margin: 0; font-family: 'SF Mono', 'Consolas', monospace; font-size: 15px; line-height: 26px; white-space: pre-wrap; word-break: break-word; }
+.preview-markdown >>> h1 { margin: 0 0 24px; font-size: 30px; line-height: 40px; }
+.preview-markdown >>> h2 { margin: 32px 0 16px; font-size: 24px; line-height: 32px; }
+.preview-markdown >>> h3 { margin: 24px 0 12px; font-size: 20px; line-height: 28px; }
+.preview-markdown >>> p { margin: 12px 0; }
+.preview-markdown >>> ul, .preview-markdown >>> ol { padding-left: 24px; }
+.preview-markdown >>> li { margin: 6px 0; }
+.preview-markdown >>> code { padding: 2px 6px; border-radius: var(--ci-radius-row); background: var(--bg-color); font-family: 'SF Mono', 'Consolas', monospace; font-size: 14px; }
+.preview-markdown >>> pre { padding: 16px; overflow-x: auto; border-radius: var(--ci-radius-row); background: var(--bg-color); }
+.preview-markdown >>> pre code { display: block; padding: 0; white-space: pre; word-break: normal; }
+.preview-markdown >>> blockquote { margin: 20px 0; padding: 4px 20px; border-left: 3px solid var(--ci-divider); color: var(--ci-secondary-text); }
+.preview-markdown >>> table { display: block; max-width: 100%; overflow-x: auto; border-collapse: collapse; }
+.preview-markdown >>> th, .preview-markdown >>> td { padding: 10px 12px; border: .5px solid var(--ci-divider); text-align: left; }
+.preview-markdown >>> img { display: block; max-width: 100%; height: auto; margin: 20px 0; border-radius: var(--ci-radius-row); }
+.preview-markdown >>> a { color: var(--ci-link-text); text-decoration: underline; }
+.preview-markdown >>> hr { margin: 32px 0; border: 0; border-top: .5px solid var(--ci-divider); }
 .preview-markdown >>> .katex { font-size: 1.1em; }
-.preview-markdown >>> .katex-display-wrapper { overflow-x: auto; overflow-y: hidden; padding: 8px 0; text-align: center; }
-.preview-markdown >>> .katex-display { overflow-x: auto; overflow-y: hidden; padding: 8px 0; margin: 4px 0; }
-.preview-markdown >>> .katex-html { max-width: 100%; overflow-x: auto; }
-.preview-markdown >>> .latex-error { color: var(--danger-color); font-size: 0.9em; }
-.preview-unsupported { display: flex; flex-direction: column; align-items: center; gap: 16px; padding: 40px; color: var(--text-tertiary); background: var(--card-bg); }
-.preview-unsupported i { font-size: 48px; opacity: 0.4; }
-.history-panel { position: fixed; top: 52px; right: 0; width: 320px; height: calc(100% - 52px); background: var(--sidebar-bg); border-left: 0.5px solid var(--separator-color); z-index: 900; display: flex; flex-direction: column; box-shadow: var(--shadow-lg); backdrop-filter: var(--glass-blur-container); -webkit-backdrop-filter: var(--glass-blur-container); }
-.history-header { display: flex; align-items: center; justify-content: space-between; padding: 16px 20px; border-bottom: 0.5px solid var(--separator-color); }
-.history-header h3 { font-size: var(--font-size-base); font-weight: var(--font-weight-semibold); display: flex; align-items: center; gap: 8px; color: var(--text-primary); }
-.history-list { flex: 1; overflow-y: auto; padding: 8px 0; }
-.history-item { display: flex; align-items: center; gap: 12px; padding: 10px 20px; cursor: pointer; transition: background var(--duration-fast) var(--ease-standard); min-height: 44px; }
-.history-item:hover { background: var(--primary-lighter); }
-.history-item:active { background: var(--border-color); }
-.history-icon { width: 32px; height: 32px; border-radius: var(--radius-sm); background: rgba(var(--warning-rgb), 0.1); color: var(--warning-color); display: flex; align-items: center; justify-content: center; font-size: var(--font-size-sm); flex-shrink: 0; }
+.preview-markdown >>> .katex-display-wrapper, .preview-markdown >>> .katex-display, .preview-markdown >>> .katex-html { max-width: 100%; overflow-x: auto; overflow-y: hidden; }
+.preview-markdown >>> .latex-error { color: var(--danger-color); }
+.preview-slide-enter-active, .preview-slide-leave-active { transition: transform var(--duration-fast) var(--ease-standard); }
+.preview-slide-enter, .preview-slide-leave-to { transform: translateY(12px); }
+@media (max-width: 600px) { .preview-toolbar { padding: 8px 12px; } .preview-title { margin-right: 8px; } .preview-markdown, .preview-text { padding: 24px 20px 40px; } }
+@media (max-height: 450px) { .preview-toolbar { min-height: 56px; padding-top: 4px; padding-bottom: 4px; } .preview-stage.has-image-tools { margin-bottom: 60px; } .preview-image-toolbar { bottom: 8px; } .audio-visual { display: none; } .audio-info { margin-bottom: 12px; } }
+@media (prefers-reduced-motion: reduce) { .preview-slide-enter-active, .preview-slide-leave-active { transition: none; } }
+.history-panel { position: absolute; top: 68px; right: 16px; bottom: 16px; width: 304px; max-width: calc(100% - 32px); background: var(--card-bg); border: 1px solid var(--ci-glass-border); border-radius: var(--ci-radius-panel); z-index: 900; display: flex; flex-direction: column; box-shadow: var(--ci-glass-shadow); overflow: hidden; }
+.history-header { display: flex; align-items: center; justify-content: space-between; padding: 8px 12px 8px 20px; border-bottom: 1px solid var(--ci-divider); }
+.history-header h3 { display: flex; align-items: center; font-size: 17px; font-weight: 600; margin: 0; }
+.history-header h3 i { margin-right: 8px; color: var(--ci-link-text); }
+.history-list { flex: 1; min-height: 0; overflow-y: auto; padding: 8px; }
+.history-item { display: flex; align-items: center; min-height: 60px; padding: 8px; border-radius: var(--ci-radius-row); cursor: pointer; }
+.history-item:hover { background: var(--primary-light); }
+.history-icon { width: 36px; height: 36px; margin-right: 10px; border-radius: var(--ci-radius-row); background: var(--primary-light); color: var(--ci-link-text); display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
 .history-info { flex: 1; min-width: 0; }
-.history-name { font-size: var(--font-size-sm); font-weight: var(--font-weight-medium); color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.history-path { font-size: var(--font-size-xs); color: var(--text-tertiary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.history-count { font-size: var(--font-size-xs); color: var(--text-tertiary); padding: 2px 8px; background: var(--primary-lighter); border-radius: var(--radius-md); flex-shrink: 0; }
-.history-footer { padding: 12px 20px; border-top: 0.5px solid var(--separator-color); }
-.modal-overlay { position: fixed; top: 0; left: 0; right: 0; bottom: 0; background: rgba(0, 0, 0, 0.4); z-index: 1001; display: flex; align-items: center; justify-content: center; }
-.modal-card { background: var(--card-bg); border-radius: var(--radius-lg); padding: 24px; width: 380px; max-width: 90vw; box-shadow: var(--shadow-lg); }
-.modal-title { font-size: var(--font-size-md); font-weight: var(--font-weight-semibold); margin-bottom: 16px; color: var(--text-primary); }
-.modal-input { width: 100%; padding: 10px 14px; border: 1px solid var(--border-color); border-radius: var(--radius-md); font-size: var(--font-size-base); background: var(--bg-color); color: var(--text-primary); margin-bottom: 16px; }
-.modal-actions { display: flex; justify-content: flex-end; gap: 10px; }
-.slide-right-enter-active, .slide-right-leave-active { transition: transform var(--duration-normal) var(--ease-standard); }
-.slide-right-enter, .slide-right-leave-to { transform: translateX(100%); }
-@media (max-width: 768px) {
-  .search-input-wrap { flex-wrap: wrap; }
-  .search-type-select { width: 100%; }
-  .search-go-btn { width: 100%; }
-  .file-item { padding: 10px 14px; }
-  .file-meta { flex-wrap: wrap; gap: 6px; }
-  .preview-markdown { padding: 20px 16px; }
-  .history-panel { width: 100%; }
+.history-name, .history-path { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.history-name { color: var(--text-primary); font-size: 15px; }
+.history-path, .history-count { font-size: 13px; color: var(--ci-secondary-text); }
+.history-count { margin-left: 8px; flex-shrink: 0; }
+.history-footer { padding: 12px; border-top: 1px solid var(--ci-divider); }
+.modal-overlay { position: fixed; top: 0; right: 0; bottom: 0; left: 0; background: rgba(0, 0, 0, .4); z-index: 1001; display: flex; align-items: center; justify-content: center; padding: 16px; }
+.modal-card { width: 380px; max-width: 100%; max-height: calc(100% - 16px); overflow-y: auto; padding: 24px; background: var(--card-bg); border: 1px solid var(--ci-glass-border); border-radius: var(--ci-radius-panel); box-shadow: var(--ci-glass-shadow); }
+.modal-title { margin: 0 0 16px; font-size: 22px; line-height: 28px; }
+.modal-input { width: 100%; min-height: 48px; padding: 10px 14px; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-row); background: var(--bg-color); color: var(--text-primary); }
+.modal-actions { display: flex; justify-content: flex-end; margin-top: 20px; }
+.modal-actions > * + * { margin-left: 8px; }
+.btn-primary, .btn-secondary { min-height: 44px; padding: 8px 20px; border-radius: var(--ci-radius-control); font-size: 15px; font-weight: 600; }
+.btn-primary { background: var(--ci-action-fill); color: #fff; }
+.btn-secondary { background: var(--primary-light); color: var(--ci-link-text); }
+.slide-right-enter-active, .slide-right-leave-active, .res-list-enter-active, .res-list-leave-active, .modal-fade-enter-active, .modal-fade-leave-active { transition: transform .22s ease, opacity .22s ease; }
+.slide-right-enter, .slide-right-leave-to { opacity: 0; transform: translateX(20px); }
+.res-list-enter, .res-list-leave-to, .modal-fade-enter, .modal-fade-leave-to { opacity: 0; }
+@media (max-width: 600px) {
+  .resource-body { padding: 0 12px 12px; }
+  .resource-heading h2 { font-size: 24px; }
+  .file-grid-inner, .file-grid-search { grid-template-columns: minmax(0, 1fr); }
+  .search-input-wrap { flex-wrap: wrap; padding: 6px 8px; }
+  .search-input { flex-basis: calc(100% - 48px); }
+  .search-type-select { margin-left: 0; flex: 1; max-width: none; }
+  .search-go-btn { flex: 1; }
+  .file-item { padding: 10px; }
+  .file-meta > * + * { margin-left: 6px; }
+  .file-date { display: none; }
 }
-.file-grid-search { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 8px; }
-@media (min-width: 1024px) and (orientation: landscape) {
-  .file-grid-inner { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
-  .file-grid-search { grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 10px; }
-  .file-item { padding: 10px 14px; gap: 10px; }
-  .file-icon { width: 38px; height: 38px; font-size: var(--font-size-callout); border-radius: var(--radius-sm); }
-  .file-name { font-size: var(--font-size-sm); }
-  .file-meta { font-size: var(--font-size-caption2); gap: 6px; }
-  .breadcrumb-bar { padding: 8px 16px; }
-  .search-bar { padding: 8px 16px; }
-  .history-panel { width: 280px; }
-}
-/* 960×600 / 2x DPR 横屏平板适配 */
-@media (max-height: 400px), (max-width: 520px) {
-  .preview-header { padding: 6px 12px; }
-  .preview-title { font-size: var(--font-size-caption); }
-  .action-icon-btn { width: 28px; height: 28px; font-size: var(--font-size-caption); }
-  .video-back-btn { top: 4px; left: 4px; width: 26px; height: 26px; font-size: var(--font-size-caption2); }
-  .video-js-container .vjs-control-bar { font-size: 8px; }
-  .video-js-container .vjs-big-play-button { width: 1.4em; height: 1.4em; line-height: 1.4em; }
-  .video-js-container .vjs-volume-panel { width: 4em; }
-  .video-js-container .vjs-playback-rate { font-size: 8px; min-width: 2em; }
-  .video-js-container .vjs-time-control { font-size: 8px; padding: 0 2px; min-width: auto; }
-  .video-js-container .vjs-progress-control { height: 2em; }
-}
-</style>
+@media (max-height: 450px) { .resource-heading { padding-bottom: 8px; } .resource-heading p { display: none; } .resource-heading h2 { font-size: 22px; line-height: 28px; } .history-panel { bottom: 8px; } .loading-area, .empty-state, .error-area { min-height: 112px; padding: 16px; } }
+@media (prefers-reduced-motion: reduce) { .file-item, .slide-right-enter-active, .slide-right-leave-active, .res-list-enter-active, .res-list-leave-active, .modal-fade-enter-active, .modal-fade-leave-active { transition: none; } .loading-spinner { animation: none; } }
+@media (prefers-reduced-transparency: reduce) { .search-input-wrap { background: var(--card-bg); -webkit-backdrop-filter: none; backdrop-filter: none; } }
+[data-glass='flat'] .search-input-wrap, [data-perf='low'] .search-input-wrap, [data-glass-transparency='fully-tinted'] .search-input-wrap { background: var(--card-bg); -webkit-backdrop-filter: none; backdrop-filter: none; }
 
-<style>
-/* 非 scoped：确保 video.js 动态创建的 DOM 元素也能匹配（Chrome 80 等旧浏览器不支持 :focus-visible） */
-.video-js-container .video-js { outline: none !important; }
-.video-js-container .video-js:focus,
-.video-js-container .video-js:focus-visible,
-.video-js-container .video-js:focus-within { outline: none !important; box-shadow: none !important; }
-.video-js-container .video-js video { outline: none !important; }
-.video-js-container .video-js video:focus,
-.video-js-container .video-js video:focus-visible { outline: none !important; box-shadow: none !important; }
-.video-js-container .vjs-control:focus,
-.video-js-container .vjs-control:focus-visible,
-.video-js-container .vjs-control:hover { outline: none !important; box-shadow: none !important; text-shadow: none !important; }
-.video-js-container .vjs-big-play-button:focus,
-.video-js-container .vjs-big-play-button:focus-visible { outline: none !important; box-shadow: none !important; border-color: transparent !important; }
-.video-js-container .vjs-slider:focus,
-.video-js-container .vjs-slider:focus-visible { outline: none !important; box-shadow: none !important; text-shadow: none !important; }
-.video-js-container .vjs-menu-item:focus,
-.video-js-container .vjs-menu-item:focus-visible { outline: none !important; box-shadow: none !important; text-shadow: none !important; }
-.video-js-container *:focus,
-.video-js-container *:focus-visible { outline: none !important; box-shadow: none !important; -webkit-tap-highlight-color: transparent !important; }
+/* 标题、路径与文件在同一滚动面，旧导航区域现在可以真正显示文件内容。 */
+.resource-body { display: block; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.resource-heading { min-height: 56px; padding-top: 4px; padding-left: 56px; padding-right: 232px; box-sizing: border-box; }
+.file-list-area { flex: none; overflow-y: visible; }
+@media (max-width: 700px) { .resource-heading { padding-top: 64px; padding-left: 4px; padding-right: 4px; } }
+
 </style>

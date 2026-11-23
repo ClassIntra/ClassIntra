@@ -23,6 +23,7 @@ var crypto = require('crypto');
 var axios = require('axios');
 var manifestLoader = require('./manifest-loader');
 var validateManifest = require('./manifest-schema').validateManifest;
+var edition = require('./edition');
 var CURRENT_SDK_VERSION = require('./manifest-schema').CURRENT_SDK_VERSION;
 var KNOWN_ROLES = require('./manifest-schema').KNOWN_ROLES;
 var LAYOUT_MODES = require('./manifest-schema').LAYOUT_MODES;
@@ -346,6 +347,35 @@ function isAppEnabled(appName) {
   }
 }
 
+// ===== EDITION=edu 有效启用（最小合规模式：只作用于应用市场，spec docs/atrium-edition-spec.md §4/§5）=====
+// 已装但未过审（eduVisible 缺省 false）的应用运行时禁用：
+//   桌面描述符报 enabled=false、后端挂载/独立进程闸门拒绝、应用 API 与实时通道拒绝。
+// 非破坏式：不写 app_control 行，切回 standard 立即恢复；老师端仍可见以便管理（「待处理」）。
+var _eduBlockedCache = null;
+function invalidateEduBlockedCache() {
+  _eduBlockedCache = null;
+}
+function getEduBlockedSet() {
+  if (_eduBlockedCache) return _eduBlockedCache;
+  var set = {};
+  if (edition.isEdu()) {
+    var list = _scanInstalledRaw();
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && list[i].eduVisible !== true) set[list[i].name] = true;
+    }
+  }
+  _eduBlockedCache = set;
+  return set;
+}
+// 有效启用 = app_control enabled 且（非 edu 或已过审）。
+// market-service 内部闸门与外部路由（app-permissions / realtime）共享同一语义；
+// 安装/卸载会调用 invalidateEduBlockedCache 保持缓存新鲜。
+function isAppEffectivelyEnabled(appName) {
+  if (!isAppEnabled(appName)) return false;
+  if (!edition.isEdu()) return true;
+  return !getEduBlockedSet()[appName];
+}
+
 function dispatcher() {
   return function(req, res, next) {
     var keys = Object.keys(_mounts);
@@ -366,7 +396,7 @@ function dispatcher() {
       return next();
     }
     var mount = _mounts[matched];
-    if (!isAppEnabled(mount.appName)) {
+    if (!isAppEffectivelyEnabled(mount.appName)) {
       return res.status(404).json({ code: 404, message: '应用未启用' });
     }
     // 独立端口型：反代到子进程（127.0.0.1:port，仅 HTTP；进程由 market-process 托管）
@@ -443,7 +473,7 @@ function init() {
     manifests.forEach(function(m) {
       if (m.backend && _setMount(m)) count++;
       // 独立端口型：拉起子进程（停用状态的除外——请求期闸门也会拦）
-      if (m.backend && m.backend.process && isAppEnabled(m.name)) {
+      if (m.backend && m.backend.process && isAppEffectivelyEnabled(m.name)) {
         try { marketProcess.startApp(m, path.join(marketAppsDir, m.name)); } catch (e) {
           console.error('[market] 进程型应用启动失败:', m.name, e.message);
         }
@@ -590,6 +620,10 @@ function _clientDescriptor(m, staticBase, source, enabled, atMs) {
     }),
     hasBackend: !!(m.backend && m.backend.mountPath),
     enabled: enabled,
+    // 合规版（Atrium）市场准入标记：选入制，manifest 缺省 false。
+    // EDITION=edu 时服务端/客户端据此对学生隐藏未过审应用；老师端展示「合规」列。
+    eduVisible: m.eduVisible === true,
+    eduNote: typeof m.eduNote === 'string' ? m.eduNote : '',
     // 是否声明了配置项（决定管理端是否显示「配置」按钮）
     hasConfig: Array.isArray(m.config) && m.config.length > 0,
     // 配置状态：required 声明中三级回退（DB → env → default）后仍缺失的项，
@@ -604,7 +638,7 @@ function listInstalled() {
   return _scanInstalledRaw().map(function(m) {
     var stat = null;
     try { stat = fs.statSync(path.join(marketAppsDir, m.name, 'manifest.json')); } catch (e) {}
-    return _clientDescriptor(m, '/market-static/' + m.name + '/', 'market', isAppEnabled(m.name), stat ? stat.mtimeMs : 0);
+    return _clientDescriptor(m, '/market-static/' + m.name + '/', 'market', isAppEffectivelyEnabled(m.name), stat ? stat.mtimeMs : 0);
   });
 }
 
@@ -1215,6 +1249,14 @@ function installAppFromSource(appName, sourceId) {
     ctx.manifest = result.manifest;
     // 最低宿主版本闸门（声明 minHostVersion 且宿主过旧 → 拒装）
     _checkMinHostVersion(ctx.manifest);
+    // Atrium 合规版闸门（EDITION=edu）：未过审（eduVisible 缺省 false）的应用不可安装。
+    // 任何角色都拦（老师也不例外），防绕过市场目录直接指定应用名；
+    // 本地已存在目录 = 更新链路，放行（安全修复优先，见 docs/atrium-edition-spec.md §5）。
+    if (edition.isEdu() && ctx.manifest.eduVisible !== true && !fs.existsSync(path.join(marketAppsDir, appName))) {
+      var eduErr = new Error('应用 "' + appName + '" 未加入合规版白名单（eduVisible），合规版不可安装');
+      eduErr.code = 'EDU_APP_NOT_APPROVED';
+      throw eduErr;
+    }
     // 冲突检测（安装前）
     var conflicts = _detectConflicts(ctx.manifest);
     if (conflicts.length) throw new Error(conflicts.join('; '));
@@ -1276,6 +1318,8 @@ function installAppFromSource(appName, sourceId) {
 // 安装收尾：注册 app_control、热挂载、拉起进程。失败抛出（由调用方回滚）。
 function _finishInstall(ctx) {
   var manifest = ctx.manifest;
+  // edu 有效启用集合可能变化（新装/更新后 manifest 的 eduVisible 可能翻转）
+  invalidateEduBlockedCache();
   // app_control 注册（保留原启用状态；未注册过则默认启用）
   try {
     var db = require('../utils/db');
@@ -1452,7 +1496,7 @@ function getAppHealth(name) {
     label: manifest.label || name,
     version: manifest.version || '0.0.0',
     installed: true,
-    enabled: isAppEnabled(name),
+    enabled: isAppEffectivelyEnabled(name),
     metrics: null,
     usage: { users: 0, opens: 0, lastSeenAt: 0 },
     errors: { total: 0, last24h: 0, lastAt: 0, lastMessage: '' },
@@ -1567,6 +1611,8 @@ function uninstallApp(appName) {
   //    之前把它声明在第一个 then 里，第二个 then 引用时抛 ReferenceError 并被空 catch 吞掉，
   //    结果「进程型应用卸载后子进程一直在跑」。
   var manifest = {};
+  // edu 有效启用集合可能变化（该应用将从已装列表消失）
+  invalidateEduBlockedCache();
   return Promise.resolve().then(function() {
     if (!/^[a-z][a-z0-9-]*$/.test(appName || '')) throw new Error('应用名非法');
     var manifestPath = path.join(marketAppsDir, appName, 'manifest.json');
@@ -2295,6 +2341,8 @@ module.exports = {
   init: init,
   dispatcher: dispatcher,
   listInstalled: listInstalled,
+  isAppEffectivelyEnabled: isAppEffectivelyEnabled,
+  invalidateEduBlockedCache: invalidateEduBlockedCache,
   // 市场应用 manifest 校验器（与安装时同一份）：供 scripts/diag.js market 做装前预检
   validateMarketManifest: _validateMarketManifest,
   getInstalledManifest: getInstalledManifest,

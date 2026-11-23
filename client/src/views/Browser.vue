@@ -1,7 +1,8 @@
 <template>
   <div class="browser-page" :class="{ 'browser-fullscreen': isFullscreen }">
-    <!-- iPadOS 顶部工具栏：毛玻璃 + 44pt 高度 + capsule 地址栏 + 图标按钮 -->
+    <!-- 浮动导航与地址输入分组；窄屏两行排列，所有工具仍可横向访问。 -->
     <div v-if="!isFullscreen" class="browser-toolbar">
+      <div v-floating-controls class="browser-navigation">
       <button class="icon-btn browser-btn" @click="goBack" title="返回" aria-label="返回">
         <i class="fa-solid fa-chevron-left"></i>
       </button>
@@ -27,10 +28,13 @@
         <i class="fa-solid fa-shield-halved"></i>
         <span>兼容</span>
       </span>
-      <div v-if="!hideAddressBar" class="browser-url-wrap">
+      </div>
+      <div v-if="!hideAddressBar" v-optical-glass class="browser-address">
+      <div class="browser-url-wrap">
         <i class="fa-solid fa-globe browser-url-icon"></i>
         <input
           ref="urlInput"
+          aria-label="网址或搜索关键词"
           v-model="urlText"
           class="browser-url-input"
           placeholder="输入网址或搜索..."
@@ -40,9 +44,12 @@
           <i class="fa-solid fa-xmark"></i>
         </button>
       </div>
-      <button v-if="!hideAddressBar" class="capsule-btn browser-go-btn" @click="onCompatGo" :disabled="!urlText.trim()" :title="compatReloadMode ? '刷新' : '转到'">
+      <button v-if="!hideAddressBar" class="capsule-btn browser-go-btn" @click="onCompatGo" :disabled="!urlText.trim()" :title="compatReloadMode ? '刷新' : '转到'" :aria-label="compatReloadMode ? '刷新网页' : '转到网址'">
         <i :class="compatReloadMode ? 'fa-solid fa-rotate-right' : 'fa-solid fa-arrow-right'"></i>
       </button>
+      </div>
+      <div v-floating-controls class="browser-tools" role="group" aria-label="网页工具">
+      <div class="browser-tools-scroll">
       <button v-if="!hideAddressBar" class="icon-btn browser-btn browser-bookmark-btn" :class="{ bookmarked: isBookmarked }" @click="toggleBookmark" title="收藏" aria-label="收藏">
         <i :class="isBookmarked ? 'fa-solid fa-star' : 'fa-regular fa-star'"></i>
       </button>
@@ -67,8 +74,10 @@
       <button class="icon-btn browser-btn" @click="toggleFullscreen" :title="isFullscreen ? '退出全屏' : '全屏'" :aria-label="isFullscreen ? '退出全屏' : '全屏'">
         <i :class="isFullscreen ? 'fa-solid fa-compress' : 'fa-solid fa-expand'"></i>
       </button>
+      </div>
     </div>
 
+    </div>
     <!-- 分享胶囊：快捷分享当前链接到聊天/社区 -->
     <transition name="capsule-slide">
       <div v-if="showShareCapsule && currentUrl" class="share-capsule" @click.self="showShareCapsule = false">
@@ -112,6 +121,7 @@
         ref="browserFrame"
         :src="frameSrc || currentUrl"
         class="browser-iframe"
+        title="网页内容"
         sandbox="allow-scripts allow-forms allow-same-origin allow-popups allow-modals allow-popups-to-escape-sandbox"
         allow="clipboard-read; clipboard-write"
         @load="onIframeLoad"
@@ -229,7 +239,7 @@
           <div
             v-for="(item, idx) in history"
             :key="'h-' + idx"
-            class="browser-list-item pressable"
+            class="browser-list-item pressable" role="button" tabindex="0" @keydown.enter.self="navigateTo(item.url)" @keydown.space.self.prevent="navigateTo(item.url)"
             @click="navigateTo(item.url)"
           >
             <div class="browser-item-icon">
@@ -254,7 +264,7 @@
           <div
             v-for="(item, idx) in bookmarks"
             :key="'b-' + idx"
-            class="browser-list-item pressable"
+            class="browser-list-item pressable" role="button" tabindex="0" @keydown.enter.self="navigateTo(item.url)" @keydown.space.self.prevent="navigateTo(item.url)"
             @click="navigateTo(item.url)"
           >
             <div class="browser-item-icon browser-item-icon--star">
@@ -2099,33 +2109,54 @@ export default {
 /* ========== 页面容器 ========== */
 .browser-page {
   position: fixed;
-  top: 0; left: 0; right: 0; bottom: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
   display: flex;
   flex-direction: column;
-  background: var(--card-bg);
+  background: var(--bg-color);
   z-index: 9999;
+  font-size: 16px;
+  line-height: 24px;
+  color: var(--text-primary);
 }
 
-/* ========== iPadOS 顶部工具栏（毛玻璃 + 44pt 高度 + 0.5px 分隔） ========== */
+/* 独立悬浮控件；布局容器不绘制横跨屏幕的材质。 */
 .browser-toolbar {
+  position: absolute;
+  top: 0;
+  right: 0;
+  left: 0;
+  z-index: 10;
+  pointer-events: none;
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: calc(env(safe-area-inset-top, 0px) + 6px) 12px 6px;
-  background: var(--nav-bg);
-  -webkit-backdrop-filter: var(--glass-blur-nav);
-  backdrop-filter: var(--glass-blur-nav);
-  border-bottom: 0.5px solid var(--nav-border);
+  padding: 12px 16px 8px;
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border-bottom: 0;
   flex-shrink: 0;
-  min-height: 52px;  /* 44pt 内容 + 上下 padding */
+  min-height: 64px;  /* 44pt 内容 + 上下 padding */
+  margin: 0 0 4px;
+  padding-left: 12px;
+  padding-right: 12px;
 }
+.browser-navigation { pointer-events: none; }
+.browser-address { pointer-events: auto; }
+.browser-tools { pointer-events: none; }
 
 /* 浏览器内 .browser-btn 复用全局 .icon-btn：仅在此处覆盖浏览器特定样式 */
 .browser-btn {
   /* toolbar 内按钮密度更紧（toolbar 高度有限），用 --sm 尺寸 */
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 44px;
   font-size: 15px;
+  min-width: 44px;
+  min-height: 44px;
+  flex-shrink: 0;
+  border-radius: var(--ci-radius-control);
 }
 .browser-btn:active {
   transform: scale(0.94);  /* emil-design：图标按钮按压至 0.94-0.95 */
@@ -2135,24 +2166,26 @@ export default {
 .browser-proxy-chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
   flex-shrink: 0;
-  height: 24px;
+  height: 44px;
   padding: 0 9px;
-  border-radius: var(--radius-md);
+  border-radius: var(--ci-radius-control);
   border: 1px solid var(--border-color);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1;
   color: var(--primary-color);
   white-space: nowrap;
+}
+.browser-proxy-chip > * + * {
+  margin-left: 4px;
 }
 .browser-proxy-chip i {
   font-size: 11px;
 }
 /* 兼容模式标识：用警示色区分「已切到服务端渲染」 */
 .browser-compat-chip {
-  color: var(--warning-color);
-  border-color: var(--warning-color);
+  color: var(--ci-warning-text);
+  border-color: var(--ci-divider);
 }
 /* 兼容模式开关按钮 */
 .browser-compat-btn.active {
@@ -2185,24 +2218,27 @@ export default {
 /* 窄屏下只保留闪电图标并压缩按钮密度：兼容模式会多出声音按钮，
    手机上地址栏可用宽度有限，不收紧间距会挤出可视区 */
 @media (max-width: 560px) {
-  .browser-toolbar { gap: 4px; padding-left: 8px; padding-right: 8px; }
-  .browser-btn { width: 32px; height: 32px; font-size: 14px; }
+  .browser-toolbar { padding-left: 12px; padding-right: 12px; }
+  .browser-btn { width: 44px; height: 44px; font-size: 14px; min-width: 44px; min-height: 44px; flex-shrink: 0; border-radius: var(--ci-radius-control); }
   .browser-proxy-chip { padding: 0 8px; }
   .browser-proxy-chip span { display: none; }
 }
 
 /* 转到按钮：胶囊形主色按钮（capsule-btn 已处理大部分样式，仅覆盖尺寸） */
 .browser-go-btn {
-  width: 36px;
-  height: 32px;
+  width: 44px;
+  height: 44px;
   padding: 0;
   font-size: 13px;
+  min-height: 44px;
+  flex-shrink: 0;
+  border-radius: var(--ci-radius-control);
+  flex: 0 0 44px;
 }
 
 /* 收藏按钮 */
-.browser-bookmark-btn {
-  margin-left: auto;  /* 推到右侧 */
-  color: var(--text-tertiary);
+.browser-bookmark-btn {  /* 推到右侧 */
+  color: var(--ci-secondary-text);
 }
 .browser-bookmark-btn.bookmarked {
   color: var(--warning-color);
@@ -2222,16 +2258,19 @@ export default {
   flex: 1;
   display: flex;
   align-items: center;
-  gap: 8px;
-  background: var(--bg-color);
-  padding: 0 12px;
+  background: var(--card-bg);
+  padding: 0 4px 0 14px;
   border-radius: var(--radius-pill);
-  height: 36px;
+  height: 46px;
   min-width: 0;
   border: 1px solid transparent;
   transition: border-color var(--duration-fast) var(--ease-standard),
               box-shadow var(--duration-fast) var(--ease-standard),
               background-color var(--duration-fast) var(--ease-standard);
+  border-color: var(--ci-divider);
+}
+.browser-url-wrap > * + * {
+  margin-left: 8px;
 }
 .browser-url-wrap:focus-within {
   border-color: var(--primary-color);
@@ -2248,30 +2287,31 @@ export default {
   flex: 1;
   border: none;
   background: transparent;
-  font-size: 14px;
+  font-size: 16px;
   color: var(--text-primary);
   outline: none;
   min-width: 0;
   font-feature-settings: 'tnum';  /* URL 等宽数字观感 */
+  height: 44px;
 }
 .browser-url-input::placeholder {
-  color: var(--text-tertiary);
-  font-size: 13px;
+  color: var(--ci-secondary-text);
+  font-size: 15px;
 }
 .browser-url-clear {
-  width: 20px;
-  height: 20px;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
-  background: var(--text-tertiary);
-  color: #fff;
-  font-size: 9px;
+  background: transparent;
+  color: var(--ci-secondary-text);
+  font-size: 13px;
   display: flex;
   align-items: center;
   justify-content: center;
   border: none;
   cursor: pointer;
   flex-shrink: 0;
-  opacity: 0.5;
+  opacity: 1;
   transition: opacity var(--duration-fast) var(--ease-standard),
               transform var(--duration-fast) var(--ease-emphasized);
 }
@@ -2290,6 +2330,7 @@ export default {
   flex: 1;
   display: flex;
   overflow: hidden;
+  min-height: 0;
 }
 .browser-iframe {
   flex: 1;
@@ -2326,16 +2367,18 @@ export default {
   transform: translateX(-50%);
   display: flex;
   align-items: center;
-  gap: 10px;
   max-width: calc(100% - 32px);
   padding: 10px 14px;
-  border-radius: var(--radius-md);
+  border-radius: var(--ci-radius-group);
   background: var(--card-bg);
   border: 1px solid var(--border-color);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
   font-size: 13px;
   color: var(--text-secondary);
   z-index: 3;
+}
+.browser-compat-error > * + * {
+  margin-left: 10px;
 }
 .browser-compat-error i {
   color: var(--warning-color);
@@ -2357,8 +2400,8 @@ export default {
   right: 14px;
   bottom: calc(14px + env(safe-area-inset-bottom, 0px));
   z-index: 3;
-  width: 42px;
-  height: 42px;
+  width: 44px;
+  height: 44px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2381,28 +2424,30 @@ export default {
   z-index: 4;
   display: flex;
   align-items: center;
-  gap: 8px;
   padding: 6px 6px 6px 12px;
   border: 1px solid var(--border-color);
   border-radius: 22px;
   background: var(--card-bg);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
 }
+.browser-compat-inputbar > * + * {
+  margin-left: 8px;
+}
 .browser-compat-text {
   flex: 1;
   min-width: 0;
-  height: 32px;
+  height: 44px;
   border: none;
   outline: none;
   background: transparent;
   color: var(--text-primary);
-  font-size: 14px;
+  font-size: 16px;
 }
 .browser-compat-kbd-send,
 .browser-compat-kbd-close {
   flex-shrink: 0;
-  width: 32px;
-  height: 32px;
+  width: 44px;
+  height: 44px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2420,15 +2465,20 @@ export default {
 /* ========== 加载指示器（覆盖在 iframe 之上，避免加载期白屏无反馈） ========== */
 .browser-loading {
   position: absolute;
-  top: 0; left: 0; right: 0; bottom: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 14px;
   padding: 24px;
   background: var(--card-bg);
   z-index: 3;
+}
+.browser-loading > * + * {
+  margin-top: 14px;
 }
 .browser-loading-spinner {
   width: 32px;
@@ -2469,25 +2519,35 @@ export default {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  min-height: 0;
 }
 
 /* Segmented Control 容器 */
 .browser-tabs {
   display: flex;
-  padding: 12px 16px;
+  padding: 8px 20px;
   flex-shrink: 0;
-  border-bottom: 0.5px solid var(--separator-color);
 }
 .browser-segmented {
   width: 100%;
   justify-content: stretch;
+  max-width: 720px;
+  margin: 0 auto;
+  background: var(--ci-sidebar-bg);
+  border-radius: var(--ci-radius-row);
+  padding: 3px;
 }
 .browser-segmented .segmented-control-item {
   flex: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  min-height: 44px;
+  border-radius: 10px;
+  font-size: 15px;
+}
+.browser-segmented .segmented-control-item > * + * {
+  margin-left: 6px;
 }
 .browser-segmented .segmented-control-item i {
   font-size: 13px;
@@ -2498,10 +2558,13 @@ export default {
   flex: 1;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
-  padding: 8px 12px;
+  padding: 8px 20px 20px;
+  min-height: 0;
 }
 .browser-list-content {
   padding: 4px 0;
+  max-width: 720px;
+  margin: 0 auto;
 }
 
 .browser-empty {
@@ -2509,10 +2572,14 @@ export default {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 12px;
   padding: 56px 24px;
-  color: var(--text-tertiary);
-  font-size: 14px;
+  color: var(--ci-secondary-text);
+  font-size: 15px;
+  text-align: center;
+}
+
+.browser-empty > * + * {
+  margin-top: 12px;
 }
 .browser-empty i {
   font-size: 40px;
@@ -2523,21 +2590,25 @@ export default {
 .browser-list-item {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 12px var(--spacing-md);
+  padding: 12px 16px;
   cursor: pointer;
   background: var(--card-bg);
   border-bottom: 0.5px solid var(--separator-color);
+  border-color: var(--ci-divider);
+  min-height: 68px;
+}
+.browser-list-item > * + * {
+  margin-left: 12px;
 }
 .browser-list-item:first-child {
-  border-radius: var(--radius-md) var(--radius-md) 0 0;
+  border-radius: var(--ci-radius-group) var(--ci-radius-group) 0 0;
 }
 .browser-list-item:last-child {
   border-bottom: none;
-  border-radius: 0 0 var(--radius-md) var(--radius-md);
+  border-radius: 0 0 var(--ci-radius-group) var(--ci-radius-group);
 }
 .browser-list-item:only-child {
-  border-radius: var(--radius-md);
+  border-radius: var(--ci-radius-group);
 }
 .browser-list-item:hover {
   background: var(--bg-color);
@@ -2550,7 +2621,7 @@ export default {
 .browser-item-icon {
   width: 36px;
   height: 36px;
-  border-radius: var(--radius-md);
+  border-radius: var(--ci-radius-row);
   background: var(--bg-color);
   display: flex;
   align-items: center;
@@ -2569,28 +2640,32 @@ export default {
   min-width: 0;
 }
 .browser-item-title {
-  font-size: 14px;
+  font-size: 16px;
   color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   font-weight: var(--font-weight-medium, 500);
+  line-height: 24px;
 }
 .browser-item-url {
-  font-size: 12px;
-  color: var(--text-tertiary);
+  font-size: 13px;
+  color: var(--ci-secondary-text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   margin-top: 2px;
   font-feature-settings: 'tnum';
+  line-height: 20px;
 }
 .browser-item-del {
   /* 复用全局 .icon-btn.icon-btn--sm，此处仅覆盖大小 */
-  width: 28px;
-  height: 28px;
-  font-size: 11px;
+  width: 44px;
+  height: 44px;
+  font-size: 13px;
   margin-right: -4px;  /* 视觉对齐右侧 */
+  min-width: 44px;
+  flex-shrink: 0;
 }
 
 .browser-clear-btn {
@@ -2598,12 +2673,13 @@ export default {
   width: calc(100% - 24px);
   margin: 16px auto 8px;
   padding: 0 14px;
-  height: 36px;
+  height: 44px;
   background: transparent;
   color: var(--danger-color);
   border: 1px solid var(--border-color);
-  font-size: 13px;
+  font-size: 15px;
   font-weight: var(--font-weight-medium, 500);
+  border-radius: var(--ci-radius-control);
 }
 .browser-clear-btn:hover {
   background: rgba(255, 59, 48, 0.06);
@@ -2623,9 +2699,11 @@ export default {
 .homepage-left {
   display: flex;
   align-items: center;
-  gap: 8px;
   min-width: 0;
   flex: 1;
+}
+.homepage-left > * + * {
+  margin-left: 8px;
 }
 .homepage-left i {
   color: var(--primary-color);
@@ -2646,40 +2724,51 @@ export default {
 }
 .homepage-actions {
   display: flex;
-  gap: 2px;
   flex-shrink: 0;
   margin-left: 8px;
 }
+.homepage-actions > * + * {
+  margin-left: 2px;
+}
 .homepage-btn {
-  width: 30px;
-  height: 30px;
+  width: 44px;
+  height: 44px;
   font-size: 12px;
+  min-width: 44px;
 }
 
 .homepage-input-row {
   display: flex;
-  gap: 8px;
   padding: 8px 16px;
   background: var(--bg-color);
   border-bottom: 0.5px solid var(--separator-color);
   flex-shrink: 0;
 }
+
+.homepage-input-row > * + * {
+  margin-left: 8px;
+}
 .homepage-input {
   flex: 1;
-  border-radius: var(--radius-md);
-  font-size: 13px;
+  border-radius: var(--ci-radius-row);
+  font-size: 16px;
   min-width: 0;
+  min-height: 44px;
 }
 .homepage-save-btn {
   white-space: nowrap;
-  height: 36px;
+  height: 44px;
   padding: 0 16px;
+  border-radius: var(--ci-radius-control);
 }
 
 /* ========== CSS 全屏模式 ========== */
 .browser-fullscreen .browser-content {
   position: fixed;
-  top: 0; left: 0; right: 0; bottom: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
   z-index: 10000;
   background: #000;
 }
@@ -2690,50 +2779,47 @@ export default {
 
 /* ========== 分享胶囊（iPadOS Sheet 风格） ========== */
 .share-capsule {
-  position: fixed;
-  top: 52px;
-  right: 0;
-  bottom: 0;
+  position: absolute;
+  top: var(--browser-toolbar-bottom, 72px);
+  right: 12px;
+  bottom: auto;
   width: 100%;
   max-width: 340px;
-  background: rgba(0, 0, 0, 0.25);
-  z-index: 9998;
-  -webkit-backdrop-filter: blur(4px) saturate(150%);
-  backdrop-filter: blur(4px) saturate(150%);
+  background: transparent;
+  z-index: 30;
+  max-height: calc(100vh - 140px);
+  overflow-y: auto;
 }
 
 .capsule-inner {
   margin: 12px;
   padding: 16px;
-  background: var(--surface-elevated);
-  -webkit-backdrop-filter: var(--glass-blur-thick);
-  backdrop-filter: var(--glass-blur-thick);
-  border-radius: var(--radius-xl);
+  background: var(--card-bg);
+  border-radius: var(--ci-radius-panel);
   box-shadow: 0 20px 48px rgba(0, 0, 0, 0.28), 0 4px 12px rgba(0, 0, 0, 0.12);
   animation: capsule-pop 0.32s var(--ease-spring);
   transform-origin: top right;
+  border: 1px solid var(--ci-divider);
 }
 
 @keyframes capsule-pop {
   from {
-    opacity: 0;
     transform: translateY(-8px) scale(0.95);  /* emil-design: never from scale(0)，从 0.95 起步 */
   }
   to {
-    opacity: 1;
     transform: translateY(0) scale(1);
   }
 }
 
 .capsule-url {
-  font-size: 12px;
-  color: var(--text-tertiary);
+  font-size: 13px;
+  color: var(--ci-secondary-text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   padding: 8px 12px;
   background: var(--bg-color);
-  border-radius: var(--radius-md);
+  border-radius: var(--ci-radius-row);
   margin-bottom: 12px;
   font-family: -apple-system, BlinkMacSystemFont, sans-serif;
   font-feature-settings: 'tnum';
@@ -2742,7 +2828,10 @@ export default {
 .capsule-actions {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+}
+
+.capsule-actions > * + * {
+  margin-top: 8px;
 }
 
 /* 分享胶囊内的动作按钮（覆盖全局 .capsule-btn 的主色，使用各自语义色） */
@@ -2750,14 +2839,17 @@ export default {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  padding: 12px;
+  padding: 10px 12px;
   height: auto;
-  border-radius: var(--radius-md);
-  font-size: 14px;
+  border-radius: var(--ci-radius-control);
+  font-size: 15px;
   font-weight: var(--font-weight-medium, 500);
   color: #fff;
   box-shadow: none;
+  min-height: 44px;
+}
+.capsule-btn > * + * {
+  margin-left: 8px;
 }
 .capsule-btn:hover {
   transform: none;  /* 分享按钮是动作按钮，不需要 lift 效果 */
@@ -2773,13 +2865,15 @@ export default {
 }
 
 .capsule-to-chat {
-  background: var(--primary-color);
+  background: transparent;
+  color: var(--text-primary);
 }
 .capsule-to-chat:hover {
   background: var(--primary-hover);
 }
 .capsule-to-community {
-  background: var(--success-color);
+  background: transparent;
+  color: var(--text-primary);
 }
 .capsule-to-community:hover {
   background: var(--success-color);
@@ -2832,4 +2926,28 @@ export default {
     transform: none;
   }
 }
+.browser-navigation, .browser-address, .browser-tools { position: relative; display: flex; align-items: center; min-width: 0; }
+.browser-navigation { flex-shrink: 0; margin-right: 12px; padding: 2px; border-radius: var(--ci-radius-control); border: .5px solid var(--ci-glass-border); }
+.browser-address { flex: 0 1 480px; max-width: 480px; margin-left: auto; margin-right: auto; padding: 2px 4px 2px 12px; border-radius: var(--ci-radius-control); border: .5px solid var(--ci-glass-border); }
+.browser-tools { flex-shrink: 1; margin-left: 12px; padding: 2px; border-radius: var(--ci-radius-control); border: .5px solid var(--ci-glass-border); overflow-x: visible; }
+.browser-tools-scroll { display: flex; align-items: center; min-width: 0; max-width: calc(100% + 32px); padding: 16px; margin: -16px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.browser-tools-scroll::-webkit-scrollbar { display: none; }
+.browser-tools-scroll .browser-btn + .browser-btn { margin-left: 8px; }
+.browser-navigation .browser-btn, .browser-tools .browser-btn { background: transparent; color: var(--text-primary); box-shadow: none; border: 0; }
+.browser-address .browser-url-wrap { min-width: 0; border: 0; background: transparent; box-shadow: none; }
+.browser-address .browser-url-wrap:focus-within { border: 0; box-shadow: none; }
+.browser-navigation > * + *, .browser-tools > * + * { margin-left: 8px; }
+.browser-address > * + * { margin-left: 4px; }
+@media (max-width: 700px) { .browser-page { --browser-toolbar-bottom: 124px; } .browser-toolbar { flex-wrap: wrap; } .browser-address { order: -1; flex: 1 0 100%; margin-bottom: 8px; } .browser-tools { flex: 0 1 auto; margin-left: auto; } .browser-navigation { margin-right: 8px; } .browser-list, .browser-tabs { padding-left: 12px; padding-right: 12px; } .browser-compat-error { flex-wrap: wrap; width: calc(100% - 24px); } }
+.browser-page button:focus, .browser-page [role="button"]:focus, .browser-page input:focus, .browser-page textarea:focus, .browser-page a:focus { outline: 2px solid var(--ci-link-text, #0057b8); outline-offset: 2px; }
+[data-perf="low"] .browser-page, [data-no-motion="true"] .browser-page { --duration-fast: 0s; --duration-normal: 0s; }
+@media (prefers-reduced-motion: reduce) { .browser-page { --duration-fast: 0s; --duration-normal: 0s; } .browser-loading-spinner { animation: none; } .capsule-inner { animation: none; } }
+.browser-toolbar .browser-go-btn { width: 44px; height: 44px; min-height: 44px; padding: 0; border-radius: var(--ci-radius-control); }
+@media (min-width: 701px) { .browser-address { min-width: 240px; } .browser-tools { flex-shrink: 1; } }
+
+/* 地址输入是功能性输入框；返回和网页操作各自悬浮，绝不串成长条。 */
+.browser-navigation, .browser-tools { padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.browser-tools .browser-btn, .browser-navigation .browser-btn { position: relative; }
+.browser-homepage-bar { margin: 0 12px; min-height: 44px; padding-top: 76px; background: transparent; }
+@media (max-width: 700px) { .browser-homepage-bar { padding-top: 132px; } }
 </style>

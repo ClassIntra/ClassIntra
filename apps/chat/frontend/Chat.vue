@@ -1,33 +1,40 @@
 <template>
   <div class="chat-page">
-    <AppNavBar title="聊天">
-      <template slot="actions">
-        <button class="nav-action-btn" @click="showCreateGroup = true" title="创建群组">
-          <i class="fa-solid fa-users"></i>
-        </button>
-      </template>
-    </AppNavBar>
+    <!-- iOS 27 浮层控件范式:无导航栏容器,按钮独立悬浮于内容上方,
+         绝对定位 + 安全区边距(左上角 32/28 起)。创建群组入口在「群组」tab。 -->
+    <button v-optical-glass class="ios27-btn ios27-liquid-glass-sm ios27-float ios27-float-tl chat-back-float" @click="goBackFromFloat" title="返回上一页" aria-label="返回">
+      <SystemSymbol name="back" :size="20" />
+    </button>
     <div class="chat-body">
       <!-- 竖屏/窄屏：会话列表抽屉的遮罩，点击关闭 -->
       <div v-if="sidebarOpen" class="sidebar-overlay" @click="sidebarOpen = false"></div>
       <!-- Sidebar -->
       <div class="chat-sidebar" :class="{ 'sidebar-open': sidebarOpen }">
-        <div class="sidebar-tabs" role="tablist">
+        <h1 class="chat-sidebar-title">聊天</h1>
+        <div class="sidebar-tabs ios27-segmented" role="tablist">
           <button
             v-for="tab in tabs"
             :key="tab.key"
-            class="sidebar-tab"
-            :class="{ active: isTabActive(tab.key) }"
+            class="ios27-segmented-item text-subheadline"
+            :class="{ 'is-active': isTabActive(tab.key) }"
             role="tab"
             :aria-selected="isTabActive(tab.key) ? 'true' : 'false'"
             @click="switchTab(tab.key)"
           >{{ tab.label }}</button>
         </div>
+        <!-- iOS 27 侧栏搜索场(spec §3.5:44pt pill,置于行区顶部,三 tab 共用) -->
+        <div class="sidebar-search ios27-searchbar">
+          <div class="ios27-searchbar-field">
+            <span class="ios27-searchbar-icon"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" aria-hidden="true"><circle cx="7" cy="7" r="5" stroke="currentColor" stroke-width="1.5"/><line x1="10.8" y1="10.8" x2="14" y2="14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></span>
+            <input v-model="contactSearch" class="ios27-searchbar-input text-body" placeholder="搜索" aria-label="搜索会话与联系人" />
+            <button v-if="contactSearch" class="search-clear" aria-label="清除搜索" @click="contactSearch = ''"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+          </div>
+        </div>
         <div class="sidebar-list scrollbar-thin">
           <transition name="fade-slide" mode="out-in">
             <!-- Public Room -->
             <div v-if="activeTab === 'public'" key="public">
-              <div class="chat-item" :class="{ active: currentChat === 'public' }" @click="selectChat('public')">
+              <div v-if="!contactSearch || '公共聊天室'.indexOf(contactSearch) !== -1" class="chat-item" :class="{ active: currentChat === 'public' }" @click="selectChat('public')">
                 <div class="chat-item-icon"><i class="fa-solid fa-globe"></i></div>
                 <div class="chat-item-info">
                   <div class="chat-item-name">公共聊天室</div>
@@ -38,8 +45,9 @@
                   <div v-if="unread['public']" class="chat-item-badge">{{ unread['public'] }}</div>
                 </div>
               </div>
+              <div v-if="filteredClassGroups.length > 0" class="sidebar-section-header">班级群</div>
               <div
-                v-for="group in classGroups"
+                v-for="group in filteredClassGroups"
                 :key="group.group_id"
                 class="chat-item"
                 :class="{ active: currentChat === group.group_id }"
@@ -64,15 +72,8 @@
                 </div>
               </div>
             </div>
-            <!-- Private Chats -->
+            <!-- Private Chats(搜索场已上移至侧栏顶部,三 tab 共用) -->
             <div v-else-if="activeTab === 'private'" key="private">
-              <div class="sidebar-search-bar">
-                <div class="search-input-wrap">
-                  <i class="fa-solid fa-magnifying-glass search-input-icon"></i>
-                  <input v-model="contactSearch" class="search-input" placeholder="搜索联系人..." aria-label="搜索联系人" />
-                  <button v-if="contactSearch" class="search-clear" @click="contactSearch = ''"><i class="fa-solid fa-xmark"></i></button>
-                </div>
-              </div>
               <div
                 v-for="contact in filteredContacts"
                 :key="contact.user_id"
@@ -102,11 +103,11 @@
             </div>
             <!-- Group Chats -->
             <div v-else-if="activeTab === 'group'" key="group">
-              <div class="sidebar-action" @click="showCreateGroup = true">
+              <div v-if="!contactSearch" class="sidebar-action" @click="showCreateGroup = true">
                 <span>+ 创建群组</span>
               </div>
               <div
-                v-for="group in sortedNonClassGroups"
+                v-for="group in filteredNonClassGroups"
                 :key="group.group_id"
                 class="chat-item"
                 :class="{ active: currentChat === group.group_id }"
@@ -136,51 +137,51 @@
       </div>
       <!-- Main Chat Area -->
       <div class="chat-main">
-        <div class="chat-header">
-          <!-- 竖屏/窄屏：展开或收起会话列表抽屉（宽屏下隐藏） -->
-          <button
-            class="header-action-btn sidebar-toggle"
-            :title="sidebarOpen ? '收起会话列表' : '展开会话列表'"
-            @click.stop="sidebarOpen = !sidebarOpen"
-          >
-            <i class="fa-solid fa-bars"></i>
-          </button>
-          <div class="chat-title">
-            <span>{{ chatTitle }}</span>
-            <span v-if="typingUsers.length > 0" class="typing-indicator">{{ typingDisplayText }}</span>
-          </div>
-          <div class="chat-header-actions">
-            <button class="header-action-btn" @click="toggleSearch">
-              <i class="fa-solid fa-magnifying-glass"></i>
-            </button>
-            <button class="header-action-btn" @click="openSettings">
-              <i class="fa-solid fa-gear"></i>
-            </button>
-          </div>
+        <!-- 会话标题保留上下文；搜索与设置只绘制一组玻璃，不堆独立药丸。 -->
+        <button
+          class="ios27-btn ios27-liquid-glass-sm ios27-float sidebar-toggle chat-drawer-float"
+          :title="sidebarOpen ? '收起会话列表' : '展开会话列表'"
+          :aria-label="sidebarOpen ? '收起会话列表' : '展开会话列表'"
+          @click.stop="sidebarOpen = !sidebarOpen"
+        >
+          <SystemSymbol name="menu" :size="20" />
+        </button>
+        <div class="chat-title-float ios27-liquid-glass-me">
+          <span>{{ chatTitle }}</span>
+          <span v-if="typingUsers.length > 0" class="typing-indicator">{{ typingDisplayText }}</span>
         </div>
-        <div v-if="showSearch" class="chat-search-bar">
+        <div v-optical-glass class="chat-tools-float" role="group" aria-label="会话工具">
+        <button ref="searchToggle" class="chat-tool-button" @click="toggleSearch" title="搜索消息" aria-label="搜索消息" :aria-expanded="showSearch ? 'true' : 'false'">
+          <SystemSymbol name="search" :size="20" />
+        </button>
+        <button class="chat-tool-button" @click="openSettings" title="聊天设置" aria-label="聊天设置" aria-haspopup="dialog" :aria-expanded="showGroupSettings || showPrivateSettings || showPublicSettings ? 'true' : 'false'">
+          <SystemSymbol name="gear" :size="20" />
+        </button>
+        </div>
+        <div v-if="showSearch" v-optical-glass="{ variant: 'regular' }" class="chat-search-bar" role="search" @keydown.esc.stop.prevent="closeSearch">
           <div class="search-input-wrap">
-            <i class="fa-solid fa-magnifying-glass search-input-icon"></i>
+            <SystemSymbol name="search" :size="20" class="search-input-icon" />
             <input
               v-model="searchText"
               class="search-input"
-              placeholder="搜索消息..."
+              placeholder="搜索消息"
+              aria-label="搜索此会话消息"
               ref="searchInput"
               @keydown.enter.exact.prevent="gotoNextMatch"
               @keydown.enter.shift.prevent="gotoPrevMatch"
             />
-            <button v-if="searchText" class="search-clear" @click="searchText = ''">
-              <i class="fa-solid fa-xmark"></i>
+            <button v-if="searchText" type="button" class="search-clear" @click="clearMessageSearch" aria-label="清除消息搜索">
+              <SystemSymbol name="close" :size="20" />
             </button>
           </div>
           <!-- 搜索导航（对齐 QQ：显示第几条/共几条，Enter 下一条、Shift+Enter 上一条） -->
           <div v-if="searchText" class="search-nav">
-            <span class="search-nav-count">{{ searchMatchTotal > 0 ? (searchMatchIndex + 1) : 0 }}/{{ searchMatchTotal }}</span>
-            <button class="search-nav-btn" :disabled="searchMatchTotal === 0" @click="gotoPrevMatch" title="上一条 (Shift+Enter)">
-              <i class="fa-solid fa-chevron-up"></i>
+            <span class="search-nav-count" aria-live="polite">{{ searchMatchTotal > 0 ? (searchMatchIndex + 1) : 0 }} / {{ searchMatchTotal }}</span>
+            <button type="button" class="search-nav-btn" :disabled="searchMatchTotal === 0" @click="gotoPrevMatch" title="上一条 (Shift+Enter)" aria-label="上一条匹配消息">
+              <SystemSymbol name="chevron-up" :size="20" />
             </button>
-            <button class="search-nav-btn" :disabled="searchMatchTotal === 0" @click="gotoNextMatch" title="下一条 (Enter)">
-              <i class="fa-solid fa-chevron-down"></i>
+            <button type="button" class="search-nav-btn" :disabled="searchMatchTotal === 0" @click="gotoNextMatch" title="下一条 (Enter)" aria-label="下一条匹配消息">
+              <SystemSymbol name="chevron-down" :size="20" />
             </button>
           </div>
           <button class="search-close-btn" @click="closeSearch">取消</button>
@@ -199,7 +200,7 @@
           <i class="fa-regular fa-comments chat-empty-icon"></i>
           <div class="chat-empty-text">{{ viewState.text }}</div>
         </div>
-        <div v-else class="chat-messages scrollbar-thin" ref="messageContainer" role="log" aria-live="polite" @scroll="onMessageScroll">
+        <div v-else class="chat-messages scrollbar-thin" ref="messageContainer" role="log" aria-live="polite" aria-label="消息记录" tabindex="0" @scroll="onMessageScroll">
           <div v-if="wsConnecting || wsDegraded" class="chat-reconnecting-bar">
             <div class="loading-spinner-sm"></div>
             <span>{{ wsConnecting ? '重新连接中...' : '网络不稳定，正在用备用通道收消息' }}</span>
@@ -263,7 +264,7 @@
         <transition name="fade-quick">
           <button
             v-if="showScrollToBottom"
-            class="scroll-to-bottom-btn"
+            class="ios27-liquid-glass-sm scroll-to-bottom-btn"
             :class="{ 'has-new': pendingNewCount > 0 }"
             @click="scrollToBottomAndClear"
           >
@@ -277,7 +278,7 @@
             </template>
           </button>
         </transition>
-        <div class="chat-input-area">
+        <div class="chat-input-area" :class="{ 'chat-input-area--popover': showEmoji || showPlusMenu }">
           <div v-if="replyingTo" class="reply-preview-bar">
             <div class="reply-preview-content">
               <i class="fa-solid fa-reply reply-preview-icon"></i>
@@ -286,40 +287,45 @@
             <button class="reply-preview-cancel" @click="cancelReply"><i class="fa-solid fa-xmark"></i></button>
           </div>
           <div class="input-wrapper">
-            <button class="emoji-toggle" @click="showEmoji = !showEmoji; showPlusMenu = false"><i class="fa-regular fa-face-smile"></i></button>
-            <EmojiPicker :visible="showEmoji" @select="insertEmoji" />
+            <div v-if="showEmoji || showPlusMenu" class="composer-popover-dismiss" @click="showEmoji = false; showPlusMenu = false"></div>
             <div class="plus-wrap">
-              <button class="plus-toggle" :class="{ active: showPlusMenu }" @click.stop="togglePlusMenu" title="更多">
-                <i class="fa-solid fa-plus"></i>
+              <button type="button" v-optical-glass class="composer-tool plus-toggle" :class="{ active: showPlusMenu }" @click.stop="togglePlusMenu" title="更多" aria-label="更多操作" aria-haspopup="dialog" :aria-expanded="showPlusMenu ? 'true' : 'false'">
+                <SystemSymbol name="plus" :size="22" />
               </button>
-              <div v-if="showPlusMenu" class="plus-overlay" @click="showPlusMenu = false"></div>
-              <transition name="fade-quick">
-                <div v-if="showPlusMenu" class="plus-menu">
-                  <button class="plus-item" @click="openMoneyForm('transfer')">
-                    <span class="plus-ico"><i class="fa-solid fa-money-bill-transfer"></i></span>
+              <transition name="composer-popover">
+                <div v-if="showPlusMenu" v-optical-glass="{ variant: 'regular' }" class="plus-menu" role="dialog" aria-modal="true" aria-label="更多操作" ref="composerPlus" tabindex="-1">
+                  <button type="button" class="plus-item" @click="openMoneyForm('transfer')">
+                    <span class="plus-ico"><SystemSymbol name="right-left" :size="24" /></span>
                     <span>转账</span>
                   </button>
-                  <button class="plus-item" @click="openMoneyForm('packet')">
-                    <span class="plus-ico red"><i class="fa-solid fa-envelope-open-text"></i></span>
+                  <button type="button" class="plus-item" @click="openMoneyForm('packet')">
+                    <span class="plus-ico"><SystemSymbol name="mail" :size="24" /></span>
                     <span>红包</span>
                   </button>
-                  <button class="plus-item" @click="showPlusMenu = false; showCloudPicker = true">
-                    <span class="plus-ico"><i class="fa-solid fa-cloud"></i></span>
+                  <button type="button" class="plus-item" @click="showPlusMenu = false; showCloudPicker = true">
+                    <span class="plus-ico"><SystemSymbol name="cloud" :size="24" /></span>
                     <span>云盘</span>
                   </button>
                 </div>
               </transition>
             </div>
+            <div class="composer-field" ref="composerField">
+            <div v-optical-glass="{ variant: 'regular' }" class="chat-input-surface" aria-hidden="true"></div>
             <textarea
               v-model="inputText"
+              ref="composerInput"
               class="chat-input"
+              aria-label="输入消息"
               :placeholder="replyingTo ? '回复消息…' : '输入消息…'"
               rows="1"
               @keydown.enter.exact="onEnterKey"
               @focus="showEmoji = false"
               @input="onInputChange"
             ></textarea>
-            <button class="send-btn" @click="sendMessage" :disabled="!inputText.trim()">发送</button>
+            <button type="button" class="composer-tool emoji-toggle" aria-label="选择表情" aria-haspopup="dialog" :aria-expanded="showEmoji ? 'true' : 'false'" @click="toggleEmoji"><SystemSymbol name="face-smile" :size="22" /></button>
+            <EmojiPicker ref="emojiPicker" :visible="showEmoji" :anchor="emojiAnchor" @select="insertEmoji" @close="showEmoji = false" />
+            <button type="button" class="send-btn" aria-label="发送消息" title="发送消息" @click="sendMessage" :disabled="!inputText.trim()"><span class="send-glyph"><SystemSymbol name="arrow-up" :size="22" /></span></button>
+            </div>
           </div>
         </div>
       </div>
@@ -611,27 +617,61 @@
       </div>
     </transition>
 
-    <!-- Group Settings Panel -->
-    <transition name="slide-right">
-      <div v-if="showGroupSettings" class="settings-panel">
+    <!-- Conversation inspectors share one material and grouped system lists. -->
+    <transition name="chat-inspector">
+      <div v-if="showGroupSettings" class="settings-overlay" @click.self="closeGroupSettings">
+      <div class="settings-panel" ref="groupSettingsDialog" role="dialog" aria-modal="true" aria-labelledby="group-settings-title" tabindex="-1">
         <div class="settings-header">
-          <h3 v-if="!editingGroupName" class="settings-title" :class="{ 'editable-title': isGroupOwnerOfCurrent && !(currentGroup && currentGroup.is_class_group) }" @click="startEditGroupName">
-            {{ currentGroup ? currentGroup.group_name : '' }}
-            <i v-if="isGroupOwnerOfCurrent && !(currentGroup && currentGroup.is_class_group)" class="fa-solid fa-pen title-edit-icon"></i>
-          </h3>
-          <div v-else class="group-name-edit-wrap">
-            <input v-model="editingGroupNameText" class="group-name-edit-input" maxlength="30" @keyup.enter="saveGroupName" @keyup.escape="editingGroupName = false" ref="groupNameInput" />
-            <button class="btn-confirm-sm" @click="saveGroupName">保存</button>
-            <button class="btn-cancel-sm" @click="editingGroupName = false">取消</button>
-          </div>
-          <button class="settings-close" @click="closeGroupSettings"><i class="fa-solid fa-xmark"></i></button>
+          <span class="settings-heading">聊天信息</span>
+          <button class="settings-close" aria-label="关闭聊天信息" @click="closeGroupSettings"><SystemSymbol name="close" :size="20" /></button>
         </div>
         <div class="settings-body scrollbar-thin">
-          <!-- Members -->
-          <div class="settings-section">
-            <div class="settings-section-title">群成员 ({{ currentGroupMembers.length }})</div>
-            <div class="member-list">
-              <div v-for="member in currentGroupMembers" :key="member.user_id" class="member-item">
+          <div class="settings-summary">
+            <UserAvatar :user-id="currentChat" :name="currentGroup ? currentGroup.group_name : chatTitle" :lookup="false" :size="64" class="settings-summary-avatar" />
+            <h2 id="group-settings-title" class="settings-title">{{ currentGroup ? currentGroup.group_name : chatTitle }}</h2>
+            <p class="settings-summary-detail">{{ currentGroup && currentGroup.is_class_group ? '班级群' : '群聊' }} · {{ currentGroupMembers.length }} 位成员</p>
+          </div>
+          <section v-if="isGroupOwnerOfCurrent && !(currentGroup && currentGroup.is_class_group)" class="settings-section" aria-labelledby="group-settings-conversation">
+            <h3 id="group-settings-conversation" class="settings-section-title">会话</h3>
+            <div class="settings-list">
+              <button v-if="!editingGroupName" class="settings-action-btn" ref="groupNameEditButton" aria-label="修改群名称" @click="startEditGroupName">
+                <SystemSymbol name="people" :size="20" /><span class="settings-row-label">群名称</span><span class="settings-row-value">{{ currentGroup ? currentGroup.group_name : '' }}</span><SystemSymbol name="chevron-right" :size="16" class="settings-chevron" />
+              </button>
+              <div v-else class="group-name-edit-wrap">
+                <input v-model="editingGroupNameText" class="group-name-edit-input" aria-label="群名称" maxlength="30" @keyup.enter="saveGroupName" ref="groupNameInput" />
+                <div class="announcement-editor-actions">
+                  <button class="btn-cancel-sm" @click="editingGroupName = false">取消</button>
+                  <button class="btn-confirm-sm" @click="saveGroupName">保存</button>
+                </div>
+              </div>
+            </div>
+          </section>
+          <section class="settings-section" aria-labelledby="group-settings-preferences">
+            <h3 id="group-settings-preferences" class="settings-section-title">偏好</h3>
+            <div class="settings-list">
+            <div class="settings-row">
+              <SystemSymbol name="bell" :size="20" />
+              <span class="settings-row-label">消息免打扰</span>
+              <label class="toggle-switch">
+                <input type="checkbox" aria-label="消息免打扰" :checked="isCurrentDnd" @change="toggleDnd(currentChat, $event.target.checked)" />
+                <span class="toggle-slider"></span>
+              </label>
+            </div>
+            <div class="settings-row">
+              <SystemSymbol name="pin" :size="20" />
+              <span class="settings-row-label">置顶聊天</span>
+              <label class="toggle-switch">
+                <input type="checkbox" aria-label="置顶聊天" :checked="isCurrentPinned" @change="togglePin(currentChat)" />
+                <span class="toggle-slider"></span>
+              </label>
+            </div>
+            </div>
+          </section>
+          <section class="settings-section" aria-labelledby="group-settings-members">
+            <h3 id="group-settings-members" class="settings-section-title">成员 <span>{{ currentGroupMembers.length }}</span></h3>
+            <div class="settings-list">
+            <div class="member-list" role="list" aria-label="群成员">
+              <div v-for="member in visibleSettingsMembers" :key="member.user_id" class="member-item" role="listitem">
                 <div class="member-avatar-wrap">
                   <UserAvatar :user-id="member.user_id" :name="member.net_name || member.real_name" :size="36" />
                   <div v-if="isUserOnline(member.user_id)" class="member-online-dot"></div>
@@ -640,157 +680,165 @@
                 <span v-if="currentGroup && member.user_id === currentGroup.creator_id" class="member-role role-owner">群主</span>
                 <span v-else-if="getSenderRole(member.user_id) === 'admin'" class="member-role role-admin">管理员</span>
                 <span v-else class="member-role role-member">成员</span>
-                <i v-if="currentGroup && member.user_id === currentGroup.creator_id" class="fa-solid fa-crown member-crown"></i>
                 <button
                   v-if="isGroupOwnerOfCurrent && currentGroup && member.user_id !== currentGroup.creator_id"
                   class="member-kick-btn"
                   @click="kickMember(member)"
                   title="移出群聊"
-                ><i class="fa-solid fa-xmark"></i></button>
+                  :aria-label="'移出群聊：' + (member.net_name || member.real_name || member.user_id)"
+                ><SystemSymbol name="minus" :size="20" /></button>
               </div>
             </div>
-            <button v-if="!(currentGroup && currentGroup.is_class_group)" class="settings-action-btn" @click="openInviteModal"><i class="fa-solid fa-user-plus"></i> 邀请入群</button>
-          </div>
-          <!-- Announcement -->
-          <div class="settings-section">
-            <div class="settings-section-title">群公告</div>
+            <button v-if="currentGroupMembers.length > 4" class="settings-action-btn" :aria-expanded="settingsMembersExpanded ? 'true' : 'false'" @click="settingsMembersExpanded = !settingsMembersExpanded"><SystemSymbol name="people" :size="20" /><span class="settings-row-label">{{ settingsMembersExpanded ? '收起成员列表' : '查看全部 ' + currentGroupMembers.length + ' 位成员' }}</span><SystemSymbol :name="settingsMembersExpanded ? 'chevron-up' : 'chevron-down'" :size="16" class="settings-chevron" /></button>
+            <button v-if="!(currentGroup && currentGroup.is_class_group)" class="settings-action-btn" @click="openInviteModal"><SystemSymbol name="plus" :size="20" /><span class="settings-row-label">邀请入群</span><SystemSymbol name="chevron-right" :size="16" class="settings-chevron" /></button>
+            </div>
+          </section>
+          <section class="settings-section" aria-labelledby="group-settings-announcement">
+            <h3 id="group-settings-announcement" class="settings-section-title">群公告</h3>
+            <div class="settings-list">
             <div v-if="!showAnnouncementEditor" class="announcement-display">
               <div v-if="currentGroup && currentGroup.announcement" class="announcement-content">
                 {{ currentGroup.announcement }}
               </div>
-              <div v-else class="announcement-empty"><i class="fa-solid fa-bullhorn announcement-empty-icon"></i><span>暂无公告</span></div>
-              <button v-if="isGroupOwnerOfCurrent" class="settings-action-btn" @click="editAnnouncement"><i class="fa-solid fa-pen"></i> 编辑</button>
+              <div v-else class="announcement-empty">暂无公告</div>
+              <button v-if="isGroupOwnerOfCurrent" class="settings-action-btn" ref="announcementEditButton" @click="editAnnouncement"><SystemSymbol name="info" :size="20" /><span class="settings-row-label">编辑公告</span><SystemSymbol name="chevron-right" :size="16" class="settings-chevron" /></button>
             </div>
             <div v-else class="announcement-editor">
-              <textarea v-model="announcementText" class="announcement-textarea" placeholder="输入群公告..." rows="4"></textarea>
+              <textarea v-model="announcementText" class="announcement-textarea" ref="announcementInput" aria-label="群公告" placeholder="输入群公告..." rows="4"></textarea>
               <div class="announcement-editor-actions">
                 <button class="btn-cancel-sm" @click="showAnnouncementEditor = false">取消</button>
                 <button class="btn-confirm-sm" @click="saveAnnouncement">保存</button>
               </div>
             </div>
-          </div>
-          <!-- DND -->
-          <div class="settings-section">
-            <div class="settings-row">
-              <span class="settings-row-label">消息免打扰</span>
-              <label class="toggle-switch">
-                <input type="checkbox" :checked="isCurrentDnd" @change="toggleDnd(currentChat, $event.target.checked)" />
-                <span class="toggle-slider"></span>
-              </label>
             </div>
-          </div>
-          <!-- Pin -->
-          <div class="settings-section">
-            <div class="settings-row">
-              <span class="settings-row-label">置顶聊天</span>
-              <label class="toggle-switch">
-                <input type="checkbox" :checked="isCurrentPinned" @change="togglePin(currentChat)" />
-                <span class="toggle-slider"></span>
-              </label>
+          </section>
+
+          <section v-if="isGroupOwnerOfCurrent && !(currentGroup && currentGroup.is_class_group)" class="settings-section" aria-labelledby="group-settings-actions">
+            <h3 id="group-settings-actions" class="settings-section-title">操作</h3>
+            <div class="settings-list">
+              <button class="settings-action-btn" @click="openTransferModal"><SystemSymbol name="arrow-up-right" :size="20" /><span class="settings-row-label">转让群聊</span><SystemSymbol name="chevron-right" :size="16" class="settings-chevron" /></button>
+              <button class="settings-danger-btn" @click="dissolveGroup"><SystemSymbol name="trash" :size="20" /><span class="settings-row-label">解散群聊</span></button>
             </div>
-          </div>
-          <!-- Owner actions -->
-          <div v-if="isGroupOwnerOfCurrent && !(currentGroup && currentGroup.is_class_group)" class="settings-section">
-            <button class="settings-action-btn" @click="openTransferModal"><i class="fa-solid fa-right-left"></i> 转让群聊</button>
-            <button class="settings-danger-btn" @click="dissolveGroup"><i class="fa-solid fa-trash"></i> 解散群聊</button>
-          </div>
-          <!-- Member actions -->
-          <div v-else-if="!(currentGroup && currentGroup.is_class_group)" class="settings-section">
-            <button class="settings-danger-btn" @click="leaveGroup"><i class="fa-solid fa-right-from-bracket"></i> 退出群聊</button>
-          </div>
+          </section>
+          <section v-else-if="!(currentGroup && currentGroup.is_class_group)" class="settings-section" aria-labelledby="group-settings-leave">
+            <h3 id="group-settings-leave" class="settings-section-title">操作</h3>
+            <div class="settings-list"><button class="settings-danger-btn" @click="leaveGroup"><SystemSymbol name="sign-out" :size="20" /><span class="settings-row-label">退出群聊</span></button></div>
+          </section>
         </div>
+      </div>
       </div>
     </transition>
 
     <!-- Private Chat Settings Panel -->
-    <transition name="slide-right">
-      <div v-if="showPrivateSettings" class="settings-panel settings-panel-sm">
+    <transition name="chat-inspector">
+      <div v-if="showPrivateSettings" class="settings-overlay" @click.self="showPrivateSettings = false">
+      <div class="settings-panel" ref="privateSettingsDialog" role="dialog" aria-modal="true" aria-labelledby="private-settings-title" tabindex="-1">
         <div class="settings-header">
-          <h3 class="settings-title">聊天设置</h3>
-          <button class="settings-close" @click="showPrivateSettings = false"><i class="fa-solid fa-xmark"></i></button>
+          <span class="settings-heading">聊天信息</span>
+          <button class="settings-close" aria-label="关闭聊天信息" @click="showPrivateSettings = false"><SystemSymbol name="close" :size="20" /></button>
         </div>
-        <div class="settings-body">
-          <div class="settings-section">
-            <div class="settings-user-card" v-if="currentPrivateContact">
-              <UserAvatar :user-id="currentChat" :name="getContactDisplayName(currentPrivateContact)" :size="56" class="settings-user-avatar" />
-              <div class="settings-user-info">
-                <div class="settings-user-name">
-                  {{ getContactDisplayName(currentPrivateContact) }}
-                  <span v-if="isRemoteUser(currentChat)" class="cc-badge">CC</span>
-                </div>
-                <div class="settings-user-status" :class="{ online: isUserOnline(currentChat) }">
+        <div class="settings-body scrollbar-thin">
+            <div class="settings-summary">
+              <UserAvatar :user-id="currentChat" :name="currentPrivateContact ? getContactDisplayName(currentPrivateContact) : (chatTitle || currentChat)" :size="64" class="settings-summary-avatar" />
+                <h2 id="private-settings-title" class="settings-title">{{ currentPrivateContact ? getContactDisplayName(currentPrivateContact) : (chatTitle || currentChat) }}</h2>
+                <p class="settings-summary-detail" :class="{ online: isUserOnline(currentChat) }">
                   {{ isUserOnline(currentChat) ? (isRemoteUser(currentChat) ? '跨班在线' : '在线') : '离线' }}
-                </div>
-                <div v-if="friendRemarks[currentChat]" class="settings-user-realname">{{ currentPrivateContact.net_name || currentPrivateContact.real_name }}</div>
-              </div>
+                  <span v-if="isRemoteUser(currentChat)" class="settings-remote-label"> · 跨班联系人</span>
+                </p>
+                <p v-if="currentPrivateContact && friendRemarks[currentChat]" class="settings-summary-detail">{{ currentPrivateContact.net_name || currentPrivateContact.real_name }}</p>
             </div>
+          <section class="settings-section" aria-labelledby="private-settings-contact">
+            <h3 id="private-settings-contact" class="settings-section-title">联系人</h3>
+            <div class="settings-list">
             <div class="settings-row">
+              <SystemSymbol name="person" :size="20" />
               <span class="settings-row-label">好友备注</span>
               <input
                 class="form-input settings-remark-input"
                 v-model="editingRemark"
+                aria-label="好友备注"
                 @change="saveCurrentRemark"
                 placeholder="添加备注..."
               />
             </div>
+            </div>
+          </section>
+          <section class="settings-section" aria-labelledby="private-settings-preferences">
+            <h3 id="private-settings-preferences" class="settings-section-title">偏好</h3>
+            <div class="settings-list">
             <div class="settings-row">
+              <SystemSymbol name="bell" :size="20" />
               <span class="settings-row-label">消息免打扰</span>
               <label class="toggle-switch">
-                <input type="checkbox" :checked="isCurrentDnd" @change="toggleDnd(currentChat, $event.target.checked)" />
+                <input type="checkbox" aria-label="消息免打扰" :checked="isCurrentDnd" @change="toggleDnd(currentChat, $event.target.checked)" />
                 <span class="toggle-slider"></span>
               </label>
             </div>
             <div class="settings-row">
+              <SystemSymbol name="pin" :size="20" />
               <span class="settings-row-label">置顶聊天</span>
               <label class="toggle-switch">
-                <input type="checkbox" :checked="isPinnedChat(currentChat)" @change="togglePin(currentChat, $event.target.checked)" />
+                <input type="checkbox" aria-label="置顶聊天" :checked="isPinnedChat(currentChat)" @change="togglePin(currentChat, $event.target.checked)" />
                 <span class="toggle-slider"></span>
               </label>
             </div>
-          </div>
-          <div class="settings-section">
-            <button class="settings-danger-btn" @click="clearPrivateChatHistory">
-              <i class="fa-solid fa-eraser"></i> 清除聊天记录
-            </button>
-          </div>
+            </div>
+          </section>
+          <section class="settings-section" aria-labelledby="private-settings-actions">
+            <h3 id="private-settings-actions" class="settings-section-title">操作</h3>
+            <div class="settings-list"><button class="settings-danger-btn" @click="clearPrivateChatHistory"><SystemSymbol name="trash" :size="20" /><span class="settings-row-label">清除聊天记录</span></button></div>
+          </section>
         </div>
+      </div>
       </div>
     </transition>
 
     <!-- Public Chat Settings Panel -->
-    <transition name="slide-right">
-      <div v-if="showPublicSettings" class="settings-panel settings-panel-sm">
+    <transition name="chat-inspector">
+      <div v-if="showPublicSettings" class="settings-overlay" @click.self="showPublicSettings = false">
+      <div class="settings-panel" ref="publicSettingsDialog" role="dialog" aria-modal="true" aria-labelledby="public-settings-title" tabindex="-1">
         <div class="settings-header">
-          <h3 class="settings-title">公共聊天室设置</h3>
-          <button class="settings-close" @click="showPublicSettings = false"><i class="fa-solid fa-xmark"></i></button>
+          <span class="settings-heading">聊天信息</span>
+          <button class="settings-close" aria-label="关闭聊天信息" @click="showPublicSettings = false"><SystemSymbol name="close" :size="20" /></button>
         </div>
-        <div class="settings-body">
-          <div class="settings-section">
+        <div class="settings-body scrollbar-thin">
+          <div class="settings-summary">
+            <div class="settings-summary-avatar settings-public-avatar" aria-hidden="true"><SystemSymbol name="people" :size="30" /></div>
+            <h2 id="public-settings-title" class="settings-title">{{ chatTitle }}</h2>
+            <p class="settings-summary-detail">公共会话</p>
+          </div>
+          <section class="settings-section" aria-labelledby="public-settings-preferences">
+            <h3 id="public-settings-preferences" class="settings-section-title">偏好</h3>
+            <div class="settings-list">
             <div class="settings-row">
+              <SystemSymbol name="bell" :size="20" />
               <span class="settings-row-label">消息免打扰</span>
               <label class="toggle-switch">
-                <input type="checkbox" :checked="isCurrentDnd" @change="toggleDnd('public', $event.target.checked)" />
+                <input type="checkbox" aria-label="消息免打扰" :checked="isCurrentDnd" @change="toggleDnd('public', $event.target.checked)" />
                 <span class="toggle-slider"></span>
               </label>
             </div>
             <div class="settings-row">
+              <SystemSymbol name="pin" :size="20" />
               <span class="settings-row-label">置顶聊天</span>
               <label class="toggle-switch">
-                <input type="checkbox" :checked="isPinnedChat('public')" @change="togglePin('public', $event.target.checked)" />
+                <input type="checkbox" aria-label="置顶聊天" :checked="isPinnedChat('public')" @change="togglePin('public', $event.target.checked)" />
                 <span class="toggle-slider"></span>
               </label>
             </div>
-          </div>
+            </div>
+          </section>
         </div>
+      </div>
       </div>
     </transition>
 
     <!-- Invite Modal -->
     <transition name="modal-fade">
       <div v-if="showInviteModal" class="modal-overlay" @click.self="showInviteModal = false">
-        <div class="modal-card">
+        <div class="modal-card" ref="inviteSettingsDialog" role="dialog" aria-modal="true" aria-label="邀请入群" tabindex="-1">
           <h3 class="modal-title">邀请入群</h3>
-          <input v-model="inviteSearch" class="form-input member-search-input" placeholder="搜索联系人姓名或 ID..." />
+          <input v-model="inviteSearch" class="form-input member-search-input" aria-label="搜索可邀请的联系人" placeholder="搜索联系人姓名或 ID..." />
           <div class="member-select-list scrollbar-thin" style="max-height: 300px;">
             <label v-for="contact in filteredInviteContacts" :key="contact.user_id" class="member-select-item">
               <input type="checkbox" :value="contact.user_id" v-model="inviteUserIds" />
@@ -811,19 +859,20 @@
     <!-- Transfer Modal -->
     <transition name="modal-fade">
       <div v-if="showTransferModal" class="modal-overlay" @click.self="showTransferModal = false">
-        <div class="modal-card">
+        <div class="modal-card" ref="transferSettingsDialog" role="dialog" aria-modal="true" aria-label="转让群聊" tabindex="-1">
           <h3 class="modal-title">转让群聊</h3>
           <p class="modal-desc">选择新的群主：</p>
           <div class="member-select-list scrollbar-thin" style="max-height: 300px;">
-            <div
+            <button
               v-for="member in transferableMembers"
               :key="member.user_id"
               class="member-select-item member-select-item-clickable"
+              type="button"
               @click="confirmTransfer(member.user_id)"
             >
               <UserAvatar :user-id="member.user_id" :name="member.net_name || member.real_name" :size="28" class="member-select-avatar" />
               <span class="member-select-name">{{ member.net_name || member.real_name || member.user_id }}</span>
-            </div>
+            </button>
             <div v-if="transferableMembers.length === 0" class="empty-hint">没有可转让的成员</div>
           </div>
           <div class="modal-actions">
@@ -836,9 +885,9 @@
     <!-- Confirm Dialog -->
     <transition name="modal-fade">
       <div v-if="confirmDialog" class="modal-overlay" @click.self="confirmDialog = null">
-        <div class="modal-card">
-          <h3 class="modal-title">{{ confirmDialog.title }}</h3>
-          <p class="modal-desc">{{ confirmDialog.message }}</p>
+        <div class="modal-card" ref="confirmSettingsDialog" role="alertdialog" aria-modal="true" aria-labelledby="chat-confirm-title" aria-describedby="chat-confirm-message" tabindex="-1">
+          <h3 id="chat-confirm-title" class="modal-title">{{ confirmDialog.title }}</h3>
+          <p id="chat-confirm-message" class="modal-desc">{{ confirmDialog.message }}</p>
           <div class="modal-actions">
             <button class="btn-cancel" @click="confirmDialog = null">取消</button>
             <button class="btn-confirm btn-confirm-danger" @click="onConfirmDialog">确认</button>
@@ -959,10 +1008,12 @@ import { packetSkinStyle, packetSkin } from '@/utils/packet-skins';
 // 时间戳归一化比较：created_at 有 SQLite/ISO 两种格式并存，裸 localeCompare 同日内必错序
 import { cmpTimeDesc } from '@/utils/time-compare';
 import EmojiPicker from '@/components/EmojiPicker.vue';
-import AppNavBar from '@/components/AppNavBar.vue';
+// v3 起聊天页不再使用导航栏:返回/动作为独立浮层玻璃胶囊(iOS 27 范式)
 import CloudImagePicker from '@/components/CloudImagePicker.vue';
 import ImagePreview from '@/components/ImagePreview.vue';
 import UserAvatar from '@/components/UserAvatar.vue';
+import SystemSymbol from '@/components/SystemSymbol.vue';
+import { bindControlledDialog, releaseControlledDialogs } from '@/utils/dialog-focus';
 import helpers from '@/utils/helpers';
 import wsManager from '@/utils/websocket';
 import { autoConnect } from '@/utils/websocket';
@@ -982,10 +1033,10 @@ export default {
   components: {
     ChatBubble: ChatBubble,
     EmojiPicker: EmojiPicker,
-    AppNavBar: AppNavBar,
     CloudImagePicker: CloudImagePicker,
     ImagePreview: ImagePreview,
     UserAvatar: UserAvatar,
+    SystemSymbol: SystemSymbol,
     PayPage: PayPage,
     PayPinPad: PayPinPad
   },
@@ -1027,6 +1078,7 @@ export default {
       wsConnecting: true,
       sending: false,
       showGroupSettings: false,
+      settingsMembersExpanded: false,
       showPrivateSettings: false,
       showPublicSettings: false,
       showInviteModal: false,
@@ -1119,6 +1171,14 @@ export default {
     };
   },
   computed: {
+    visibleSettingsMembers: function() {
+      return this.settingsMembersExpanded ? this.currentGroupMembers : this.currentGroupMembers.slice(0, 4);
+    },
+    // One batched watcher releases nested dialogs before their parent inspector.
+    settingsDialogState: function() {
+      return [this.showGroupSettings, this.showPrivateSettings, this.showPublicSettings,
+        this.showInviteModal, this.showTransferModal, !!this.confirmDialog].join(',');
+    },
     // 我装备的红包封（发红包表单的提示条用）
     myPacketSkinName: function () {
       return packetSkin(this.myPacketSkin).name;
@@ -1255,6 +1315,24 @@ export default {
         var realName = (c.real_name || '').toLowerCase();
         var userId = (c.user_id || '').toLowerCase();
         return displayName.indexOf(term) > -1 || realName.indexOf(term) > -1 || userId.indexOf(term) > -1;
+      });
+    },
+    // 侧栏搜索场(iOS 27 §3.5)对群聊的过滤:公共 tab 的班级群
+    filteredClassGroups: function() {
+      var self = this;
+      var q = (self.contactSearch || '').toLowerCase();
+      if (!q) return self.classGroups;
+      return self.classGroups.filter(function(g) {
+        return (g.group_name || '').toLowerCase().indexOf(q) > -1;
+      });
+    },
+    // 侧栏搜索场:群组 tab 的非班级群
+    filteredNonClassGroups: function() {
+      var self = this;
+      var q = (self.contactSearch || '').toLowerCase();
+      if (!q) return self.sortedNonClassGroups;
+      return self.sortedNonClassGroups.filter(function(g) {
+        return (g.group_name || '').toLowerCase().indexOf(q) > -1;
       });
     },
     groups: function() {
@@ -1675,6 +1753,33 @@ export default {
     }
   },
   watch: {
+    showPlusMenu: function(active) {
+      bindControlledDialog(this, 'composerPlus', active, 'composerPlus', function() { this.showPlusMenu = false; });
+    },
+    settingsDialogState: function() {
+      this.syncSettingsDialogFocus();
+    },
+    editingGroupName: function(active) {
+      if (active || !this.showGroupSettings) return;
+      this.$nextTick(function() {
+        if (this.showGroupSettings && this.$refs.groupNameEditButton) this.$refs.groupNameEditButton.focus();
+      });
+    },
+    showAnnouncementEditor: function(active) {
+      if (!this.showGroupSettings) return;
+      this.$nextTick(function() {
+        var target = active ? this.$refs.announcementInput : this.$refs.announcementEditButton;
+        if (this.showGroupSettings && target) target.focus();
+      });
+    },
+    '$route.query.chat': function(target) {
+      // 同一路由组件会被复用，应用内 toast 点击也需要立即切到对应会话。
+      if (typeof target !== 'string' || !target) return;
+      this.selectChat(target);
+      var query = Object.assign({}, this.$route.query);
+      delete query.chat;
+      this.$router.replace({ query: query }).catch(function() {});
+    },
     searchText: function() {
       // 搜索词变化后命中集合会重建，索引必须归零，否则会指向越界位置
       this.searchMatchIndex = 0;
@@ -1800,6 +1905,7 @@ export default {
     document.addEventListener('click', self.onDocumentClick);
   },
   beforeDestroy: function() {
+    releaseControlledDialogs(this);
     if (this.typingTimer) {
       clearTimeout(this.typingTimer);
     }
@@ -1825,6 +1931,55 @@ export default {
     }
   },
   methods: {
+    syncSettingsDialogFocus: function() {
+      var previous = this._settingsFocusStates || {};
+      var dialogs = [
+        ['showGroupSettings', 'groupSettingsDialog', function() {
+          if (this.editingGroupName) this.editingGroupName = false;
+          else if (this.showAnnouncementEditor) this.showAnnouncementEditor = false;
+          else this.closeGroupSettings();
+        }],
+        ['showPrivateSettings', 'privateSettingsDialog', function() { this.showPrivateSettings = false; }],
+        ['showPublicSettings', 'publicSettingsDialog', function() { this.showPublicSettings = false; }],
+        ['showInviteModal', 'inviteSettingsDialog', function() { this.showInviteModal = false; }],
+        ['showTransferModal', 'transferSettingsDialog', function() { this.showTransferModal = false; }],
+        ['confirmDialog', 'confirmSettingsDialog', function() { this.confirmDialog = null; }]
+      ];
+      var i;
+      for (i = dialogs.length - 1; i >= 0; i--) {
+        if (previous[dialogs[i][0]] && !this[dialogs[i][0]]) {
+          bindControlledDialog(this, dialogs[i][0], false, dialogs[i][1], dialogs[i][2]);
+        }
+      }
+      var next = {};
+      for (i = 0; i < dialogs.length; i++) {
+        var dialog = dialogs[i];
+        next[dialog[0]] = !!this[dialog[0]];
+        if (next[dialog[0]] && !previous[dialog[0]]) {
+          bindControlledDialog(this, dialog[0], true, dialog[1], dialog[2]);
+        }
+      }
+      this._settingsFocusStates = next;
+      this.$nextTick(function() {
+        if (this._isDestroyed || this._isBeingDestroyed) return;
+        // A live member update can remove the nested dialog's original button.
+        for (var index = dialogs.length - 1; index >= 0; index--) {
+          if (!this[dialogs[index][0]]) continue;
+          var target = this.$refs[dialogs[index][1]];
+          if (target && !target.contains(document.activeElement)) target.focus();
+          return;
+        }
+      });
+    },
+    // 浮层返回胶囊:沿用原 AppNavBar 的返回语义(history 回退,无历史则回桌面)
+    goBackFromFloat: function() {
+      if (this.sidebarOpen) { this.sidebarOpen = false; return; }
+      if (window.history.length > 1) {
+        this.$router.go(-1);
+      } else {
+        this.$router.push({ name: 'Desktop' });
+      }
+    },
     // 格式化预览内容：云盘媒体 URL 替换为 [图片]/[视频]/[音频]
     formatPreviewContent: function(content, type, senderId) {
       if (!content) return '';
@@ -2722,6 +2877,13 @@ export default {
       return true;
     },
     // ---- 加号菜单（转账 / 红包 / 云盘）----
+    emojiAnchor: function() {
+      return this.$refs.composerField;
+    },
+    toggleEmoji: function() {
+      this.showEmoji = !this.showEmoji;
+      if (this.showEmoji) this.showPlusMenu = false;
+    },
     togglePlusMenu: function() {
       this.showPlusMenu = !this.showPlusMenu;
       if (this.showPlusMenu) this.showEmoji = false;
@@ -3267,6 +3429,9 @@ export default {
     insertEmoji: function(emoji) {
       this.inputText += emoji;
       this.showEmoji = false;
+      this.$nextTick(function() {
+        if (this.$refs.composerInput) this.$refs.composerInput.focus();
+      });
     },
     onCloudImageSelect: function(file) {
       // 优先使用 mime_type 判断类型
@@ -3524,12 +3689,14 @@ export default {
       }
     },
     openGroupSettings: function() {
+      this.settingsMembersExpanded = false;
       this.showGroupSettings = true;
       this.$store.dispatch('chat/loadGroupMembers', this.currentChat);
     },
     closeGroupSettings: function() {
       this.showGroupSettings = false;
       this.showAnnouncementEditor = false;
+      this.editingGroupName = false;
     },
     openInviteModal: function() {
       this.inviteGroupId = this.currentChat;
@@ -4097,6 +4264,15 @@ export default {
       this.showSearch = false;
       this.searchText = '';
       this.searchMatchIndex = 0;
+      this.$nextTick(function() {
+        if (this.$refs.searchToggle) this.$refs.searchToggle.focus();
+      });
+    },
+    clearMessageSearch: function() {
+      this.searchText = '';
+      this.$nextTick(function() {
+        if (this.$refs.searchInput) this.$refs.searchInput.focus();
+      });
     },
     // 搜索结果导航（对齐 QQ：Enter 下一条 / Shift+Enter 上一条，循环）
     gotoNextMatch: function() {
@@ -4279,6 +4455,7 @@ export default {
           el.style.height = 'auto';
           el.style.height = Math.min(el.scrollHeight, 120) + 'px';
         }
+        if (self.showEmoji && self.$refs.emojiPicker) self.$refs.emojiPicker.updatePosition();
       });
     },
     // Reply system
@@ -4680,11 +4857,14 @@ export default {
 
 <style scoped>
 .chat-page {
+  --text-secondary: var(--ci-secondary-text, #62646e);
   width: 100%;
   height: 100%;
   display: flex;
   flex-direction: column;
   background: var(--bg-color);
+  /* 浮层胶囊(返回)的定位参照 */
+  position: relative;
 }
 
 .chat-body {
@@ -4703,7 +4883,8 @@ export default {
   min-height: 44px;
   width: 44px;
   height: 44px;
-  border-radius: var(--radius-md);
+  /* kit:bar 按钮一律胶囊 */
+  border-radius: var(--ios27-radius-pill, 9999px);
   color: var(--primary-color);
   transition: background var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
 }
@@ -4717,13 +4898,21 @@ export default {
   opacity: 0.7;
 }
 
-/* Sidebar */
+/* Sidebar —— iOS 27 侧栏(sidebars.md 实测):宽 320 / 侧距 10 / 行高 44;
+   背景材质 blur 80 + saturate 85%,亮 #DAE6F2@92% / 暗 #1C1C1E@92%(--ios27-sidebar-*) */
 .chat-sidebar {
-  width: 300px;
-  background: var(--sidebar-bg);
-  border-right: 0.5px solid var(--separator-color);
-  backdrop-filter: var(--glass-blur-container);
-  -webkit-backdrop-filter: var(--glass-blur-container);
+  /* 侧栏实测值钉在元素级:vendored 库的 [data-theme] 块携带 materials.json 旧侧栏
+     变量(0,0,0/0.8/40),div 祖先定义会按继承就近压过 :root —— 元素级必须再钉一次 */
+  --ios27-sidebar-rgb: 218, 230, 242;
+  --ios27-sidebar-alpha: 0.92;
+  --ios27-sidebar-blur: 80px;
+  --ios27-sidebar-saturate: 0.85;
+  /* iPadOS 27 侧栏:内缩浮动圆角面板(玻璃材质 radius 34),不再贴边通顶 */
+  width: var(--ios27-sidebar-width, 320px);
+  margin: 0;
+  border-radius: 0;
+  border-right: 1px solid var(--ci-divider);
+  background: var(--ci-sidebar-bg);
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
@@ -4731,73 +4920,113 @@ export default {
   overflow: hidden;
 }
 
+.chat-sidebar-title {
+  flex-shrink: 0;
+  order: 0;
+  margin: 68px 20px 12px;
+  font-size: 28px;
+  font-weight: 700;
+  line-height: 36px;
+  letter-spacing: 0;
+}
+
+/* 顶部过滤器:iOS 27 分段控件(上游 SegmentedControl.css)
+   容器 fill-tertiary + 2px 内距 + r10;item min-height 28 + r8;选中白底加投影 */
 .sidebar-tabs {
+  /* 分段控件视觉全来自库类 ios27-segmented,此处只管位置 */
+  order: 2;
+  margin: 0 12px 10px;
+  flex-shrink: 0;
+}
+
+.sidebar-tabs.ios27-segmented {
   display: flex;
-  border-bottom: 0.5px solid var(--separator-color);
-  padding: 0;
 }
 
-.sidebar-tab {
-  flex: 1;
-  padding: 14px 0;
-  min-height: 44px;
-  font-size: var(--font-size-footnote);
-  font-weight: var(--font-weight-medium);
-  color: var(--text-secondary);
-  text-align: center;
-  transition: color var(--duration-normal) var(--ease-standard), border-bottom-color var(--duration-normal) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
-  border-bottom: 2px solid transparent;
-}
 
-.sidebar-tab.active {
-  color: var(--primary-color);
-  border-bottom-color: var(--primary-color);
-}
-
-.sidebar-tab:active {
-  background: var(--border-color);
-}
 
 .sidebar-list {
+  order: 3;
   flex: 1;
   overflow-y: auto;
-  padding: 8px;
+  padding: 0 var(--ios27-sidebar-inset, 10px) var(--ios27-sidebar-inset, 10px);
 }
 
+/* iOS 27 侧栏搜索场(spec §3.5):44pt 高、pill、fill #787880@16%、内距 11 */
+.sidebar-search {
+  order: 1;
+  flex-shrink: 0;
+  padding: 0 12px 10px;
+}
+
+
+
+/* iOS 27 分区头(spec §3.6):Body 17/22 Regular、secondary、无大写、块高 54 */
+.sidebar-section-header {
+  padding: 13px 10px 7px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 22px;
+  color: var(--ci-secondary-text, #62646e);
+}
+
+/* 侧栏行(sidebars.md §3.3):高 44 / 左距 10 右距 8 / Leading↔Trailing 8;
+   选中 = 全宽 pill(--ios27-sidebar-selection,混合模式在 ::before,内容置上层);
+   行内符号恒定蓝 tint(§5.3),选中不变粗(§4) */
 .chat-item {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 12px;
-  min-height: 44px;
-  border-radius: var(--radius-md);
+  gap: var(--ios27-space-2, 8px);
+  padding: 0 var(--ios27-space-2, 8px) 0 var(--ios27-sidebar-inset, 10px);
+  min-height: var(--ios27-sidebar-row-height, 44px);
+  border-radius: var(--ci-radius-row, 12px);
   cursor: pointer;
   transition: background var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
   position: relative;
 }
 
-.chat-item:hover {
-  background: var(--bg-color);
+.chat-item::before {
+  content: "";
+  position: absolute;
+  /* Chrome 80 基线不支持 inset 简写（Chrome 87+） */
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  border-radius: inherit;
+  background: transparent;
+  pointer-events: none;
+  transition: background var(--duration-fast) var(--ease-standard);
 }
 
-.chat-item:active {
-  background: var(--border-color);
+.chat-item:hover::before {
+  background: var(--ios27-fill-quaternary, rgba(116, 116, 128, 0.08));
 }
 
-.chat-item.active {
-  background: rgba(var(--primary-rgb), 0.08);
+.chat-item:active::before {
+  background: var(--ios27-fill-tertiary, rgba(118, 118, 128, 0.12));
+}
+
+.chat-item.active::before {
+  background: var(--ci-sidebar-selected);
+  /* 暗色 0.28:kit 实测 #E0E0E0 全不透明在暗底上是白 pill 配白字(不可读) */
+  opacity: 1;
+}
+
+.chat-item > * {
+  position: relative;
+  z-index: 1;
 }
 
 .chat-item-icon {
-  width: 40px;
-  height: 40px;
-  border-radius: var(--radius-md);
-  background: var(--primary-light);
+  /* §3.3 符号盒 34×44;§5.3 恒定 tint,不随选中态变化 */
+  width: 34px;
+  height: 44px;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: var(--font-size-callout);
-  color: var(--primary-color);
+  font-size: var(--font-size-body);
+  color: var(--ios27-sidebar-symbol, #0088ff);
   flex-shrink: 0;
 }
 
@@ -4805,7 +5034,7 @@ export default {
   width: 40px;
   height: 40px;
   border-radius: 50%;
-  background: var(--primary-color);
+  background: var(--ci-action-fill);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -4838,16 +5067,17 @@ export default {
 }
 
 .chat-item-name {
-  font-size: var(--font-size-body);
-  font-weight: 500;
-  color: var(--text-primary);
+  font-size: 15px;
+  /* §4:行标题 17/22 Regular,选中不加粗 */
+  font-weight: 600;
+  color: var(--ios27-label-primary, #000);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .chat-item-preview {
-  font-size: var(--font-size-sm);
+  font-size: 13px;
   color: var(--text-secondary);
   white-space: nowrap;
   overflow: hidden;
@@ -4865,8 +5095,9 @@ export default {
 }
 
 .chat-item-time {
-  font-size: var(--font-size-caption2);
-  color: var(--text-tertiary);
+  /* 副标题档 13/18(kit 行 subtitle 实测) */
+  font-size: var(--font-size-footnote);
+  color: var(--ios27-label-tertiary, var(--text-tertiary));
   white-space: nowrap;
 }
 
@@ -4937,24 +5168,19 @@ export default {
 
 /* 新消息提示 / 回到底部浮动胶囊（对齐 QQ） */
 .scroll-to-bottom-btn {
+  /* 玻璃材质来自库类 ios27-liquid-glass-sm，此处只管布局 */
   position: absolute;
   right: 20px;
-  /* 停在输入区上方，并避开 iOS 安全区 */
   bottom: calc(88px + env(safe-area-inset-bottom, 0px));
   z-index: 6;
   display: inline-flex;
   align-items: center;
   gap: 6px;
   padding: 7px 14px;
-  border: 0.5px solid var(--separator-color);
-  border-radius: var(--radius-pill);
-  background: var(--card-bg);
-  color: var(--text-secondary);
+  color: var(--label-primary);
   font-size: var(--font-size-sm);
   font-family: inherit;
   cursor: pointer;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
-  transition: transform var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard);
 }
 
 .scroll-to-bottom-btn:hover {
@@ -4963,8 +5189,10 @@ export default {
 }
 
 .scroll-to-bottom-btn.has-new {
-  background: var(--primary-color);
-  border-color: var(--primary-color);
+  /* Prominent:kit 小玻璃白底 + 蓝 tint(color-burn) */
+  background: rgba(255, 255, 255, 0.94);
+  background-image: linear-gradient(rgba(0, 136, 255, 1), rgba(0, 136, 255, 1));
+  background-blend-mode: color-burn;
   color: #fff;
 }
 
@@ -4986,13 +5214,67 @@ export default {
   background: rgba(255, 255, 255, 0.28);
 }
 
-.chat-header {
-  padding: 16px 24px;
-  border-bottom: 0.5px solid var(--separator-color);
-  background: var(--card-bg);
+/* v3:导航栏容器已拆除。标题改为独立玻璃 pill 浮层(控件即玻璃,无条) */
+.chat-tools-float {
+  position: absolute;
+  top: var(--ci-chrome-top, 12px);
+  right: 16px;
+  display: flex;
+  padding: 0 4px;
+  height: 44px;
+  border: .5px solid var(--ci-glass-border);
+  border-radius: var(--ci-radius-control);
+  background: var(--ci-glass-fill);
+  -webkit-backdrop-filter: blur(var(--ci-glass-blur)) saturate(1.25);
+  backdrop-filter: blur(var(--ci-glass-blur)) saturate(1.25);
+  box-shadow: var(--ci-glass-shadow);
+  z-index: 30;
+}
+.chat-tool-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ci-radius-control);
+  background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.chat-tool-button:active { opacity: .65; }
+
+.chat-title-float {
+  /* 布局 only;材质来自库类 ios27-liquid-glass-me,字号 = 库令牌 --text-body(17) */
+  position: absolute;
+  top: var(--ci-chrome-top, 12px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 25;
+  height: 44px;
+  max-width: calc(100% - 248px);
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 8px;
+  padding: 0 18px;
+  font-size: 16px;
+  font-weight: var(--weight-semibold, 600);
+  color: var(--label-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.chat-title-float > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 竖屏抽屉开关:返回胶囊右侧相邻(仅窄屏显示,基类 display:none) */
+.chat-drawer-float {
+  top: var(--ci-chrome-top, 12px);
+  left: 72px;
 }
 
 .chat-title {
@@ -5067,6 +5349,8 @@ export default {
   gap: 10px;
   color: var(--text-secondary);
   font-size: var(--font-size-sm);
+  /* 顶部让出浮层工具栏 */
+  padding-top: calc(var(--ios27-safearea-top, 24px) + var(--ios27-space-2, 8px) + 48px + var(--ios27-space-3, 12px));
 }
 
 .chat-reconnecting-bar {
@@ -5089,6 +5373,13 @@ export default {
   justify-content: center;
   gap: 12px;
   color: var(--text-tertiary);
+  /* 顶部让出浮层工具栏(仅 .chat-main 直接子级;消息区内嵌空态不受影响) */
+  padding-top: calc(var(--ios27-safearea-top, 24px) + var(--ios27-space-2, 8px) + 48px + var(--ios27-space-3, 12px));
+}
+
+/* 消息区内部的空态(搜索无结果)居中即可,不吃浮层让位 */
+.chat-messages .chat-empty {
+  padding-top: 0;
 }
 
 .chat-empty-icon {
@@ -5132,7 +5423,8 @@ export default {
 .chat-messages {
   flex: 1;
   overflow-y: auto;
-  padding: 20px 24px;
+  /* 顶部让出浮层控件排(安全区24+8+48胶囊)+呼吸位;消息从玻璃下滚过 */
+  padding: 76px 22px 20px;
   display: flex;
   flex-direction: column;
   position: relative;
@@ -5171,11 +5463,26 @@ export default {
   opacity: 0.75;
 }
 
+/* 底板与弹层是兄弟层：祖先不模糊，避免第二次取样变成一块不透的磨砂。 */
 .chat-input-area {
-  padding: 16px 24px;
-  border-top: 0.5px solid var(--separator-color);
-  background: var(--card-bg);
+  position: relative;
+  z-index: 5;
+  flex-shrink: 0;
+  margin: 0 16px calc(12px + env(safe-area-inset-bottom, 0px));
+  padding: 0;
+  border-radius: var(--ci-radius-panel, 28px);
+  background: transparent;
+  border: 0;
+  box-shadow: none;
 }
+.chat-input-surface { position: absolute; top: 0; right: 0; bottom: 0; left: 0; border-radius: inherit; pointer-events: none; }
+.chat-input-area--popover { z-index: 110; }
+.chat-input-area .reply-preview-bar, .input-wrapper { position: relative; }
+.composer-tool { display: flex; align-items: center; justify-content: center; width: 44px; min-width: 44px; min-height: 44px; border-radius: 50%; background: transparent; color: var(--text-secondary); }
+.composer-tool:hover, .composer-tool[aria-expanded='true'] { background: var(--ci-control-fill, rgba(120, 120, 128, .12)); color: var(--text-primary); }
+.composer-popover-dismiss { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 40; }
+.composer-popover-enter-active, .composer-popover-leave-active { transition: transform var(--duration-fast) var(--ease-standard); transform-origin: bottom left; }
+.composer-popover-enter, .composer-popover-leave-to { transform: translateY(8px) scale(.96); }
 
 /* Reply preview bar */
 .reply-preview-bar {
@@ -5239,144 +5546,18 @@ export default {
 .input-wrapper {
   display: flex;
   align-items: center;
-  gap: 8px;
   position: relative;
 }
-
-.emoji-toggle {
-  font-size: var(--font-size-subheadline);
-  min-width: 44px;
-  min-height: 44px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 6px;
-  border-radius: var(--radius-md);
-  color: var(--text-secondary);
-  transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
-}
-
-.emoji-toggle:hover {
-  background: var(--bg-color);
-  color: var(--primary-color);
-}
-
-.emoji-toggle:active {
-  transform: scale(0.94);
-  opacity: 0.7;
-}
-
-.cloud-toggle {
-  font-size: var(--font-size-subheadline);
-  min-width: 44px;
-  min-height: 44px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 6px;
-  border-radius: var(--radius-md);
-  color: var(--text-secondary);
-  transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
-}
-
-.cloud-toggle:hover {
-  background: var(--bg-color);
-  color: var(--accent-ai);
-}
-
-.cloud-toggle:active {
-  transform: scale(0.94);
-  opacity: 0.7;
-}
-
-/* 加号菜单（转账 / 红包 / 云盘） */
-.plus-wrap {
-  position: relative;
-  display: flex;
-  align-items: center;
-}
-
-.plus-toggle {
-  font-size: var(--font-size-subheadline);
-  min-width: 44px;
-  min-height: 44px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 6px;
-  border-radius: var(--radius-md);
-  color: var(--text-secondary);
-  transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard);
-}
-
-.plus-toggle:hover,
-.plus-toggle.active {
-  background: var(--bg-color);
-  color: var(--primary-color);
-}
-
-.plus-toggle i {
-  transition: transform var(--duration-fast) var(--ease-standard);
-}
-
-.plus-toggle.active i {
-  transform: rotate(45deg);
-}
-
-.plus-overlay {
-  position: fixed;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  z-index: 40;
-}
-
-.plus-menu {
-  position: absolute;
-  bottom: 56px;
-  left: -6px;
-  z-index: 41;
-  display: flex;
-  flex-direction: column;
-  padding: 8px;
-  min-width: 132px;
-  background: var(--card-bg);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-lg, 14px);
-  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.16);
-}
-
-.plus-item {
-  display: flex;
-  align-items: center;
-  padding: 8px 10px;
-  border-radius: var(--radius-sm);
-  font-size: var(--font-size-subheadline);
-  color: var(--text-primary);
-  text-align: left;
-}
-
-.plus-item:hover {
-  background: var(--bg-color);
-}
-
-.plus-ico {
-  width: 26px;
-  height: 26px;
-  margin-right: 8px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 8px;
-  background: rgba(0, 0, 0, 0.04);
-  color: var(--text-secondary);
-}
-
-.plus-ico.red {
-  color: #E4574F;
-  background: rgba(228, 87, 79, 0.1);
-}
+.composer-field { position: relative; display: flex; align-items: flex-end; flex: 1; min-width: 0; margin-left: 10px; border-radius: var(--radius-2xl); padding: 2px 4px 2px 0; }
+.composer-field > .chat-input, .composer-field > .emoji-toggle, .composer-field > .send-btn { position: relative; flex-shrink: 0; }
+.plus-wrap { position: relative; display: flex; align-items: center; flex-shrink: 0; }
+.plus-toggle .system-symbol { transition: transform var(--duration-fast) var(--ease-standard); }
+.plus-toggle.active .system-symbol { transform: rotate(45deg); }
+.plus-menu { position: absolute; bottom: 60px; left: 0; z-index: 41; display: flex; flex-direction: column; box-sizing: border-box; width: 248px; max-width: calc(100vw - 32px); max-height: calc(100vh - 112px); overflow-y: auto; padding: 10px; border-radius: var(--ci-radius-panel, 30px); }
+.plus-item { display: flex; align-items: center; min-height: 56px; width: 100%; padding: 6px 12px; border-radius: var(--radius-xl); font-size: 17px; color: var(--text-primary); text-align: left; background: transparent; }
+.plus-item:hover { background: var(--ci-control-fill, rgba(120, 120, 128, .12)); }
+.plus-ico { display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; margin-right: 16px; flex-shrink: 0; color: currentColor; }
+.plus-menu:focus { outline: none; }
 
 /* 转账 / 红包弹窗 */
 .money-overlay {
@@ -5480,53 +5661,15 @@ export default {
   opacity: 0.6;
 }
 
-.chat-input {
-  flex: 1;
-  min-height: 44px;
-  height: 44px;
-  max-height: 120px;
-  padding: 8px 14px;
-  border: 0.5px solid var(--separator-color);
-  border-radius: var(--radius-xl);
-  font-size: var(--font-size-body);
-  color: var(--text-primary);
-  background: var(--bg-color);
-  transition: border-color var(--duration-normal) var(--ease-standard);
-  resize: none;
-  font-family: inherit;
-  line-height: 1.4;
-  box-sizing: border-box;
-  outline: none;
-}
-
-.chat-input:focus {
-  border-color: var(--primary-color);
-}
-
-.send-btn {
-  min-height: 44px;
-  padding: 8px 20px;
-  background: var(--primary-color);
-  color: #FFFFFF;
-  border-radius: var(--radius-pill);
-  font-size: var(--font-size-footnote);
-  font-weight: var(--font-weight-semibold);
-  transition: background var(--duration-normal) var(--ease-standard), transform var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
-}
-
-.send-btn:hover {
-  background: var(--primary-hover);
-}
-
-.send-btn:active {
-  transform: scale(0.94);
-  opacity: 0.7;
-}
-
-.send-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
+.composer-field > .chat-input { flex-shrink: 1; flex: 1; min-width: 0; min-height: 44px; height: 44px; max-height: 120px; padding: 10px 8px 10px 16px; border: 0; border-radius: var(--radius-2xl); font-size: 16px; line-height: 24px; color: var(--text-primary); background: transparent; resize: none; font-family: inherit; box-sizing: border-box; outline: none; }
+.chat-input:focus { background: transparent; box-shadow: none; }
+.send-btn { display: flex; align-items: center; justify-content: center; width: 44px; min-width: 44px; min-height: 44px; padding: 0; border-radius: 50%; background: transparent; }
+.send-glyph { display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 50%; background: var(--ci-action-fill); color: var(--ci-action-text, #fff); transition: transform var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard); }
+.send-btn:disabled { opacity: 1; cursor: default; }
+.send-btn:disabled .send-glyph { color: var(--text-secondary); background: var(--ci-control-fill, rgba(120, 120, 128, .12)); }
+.send-btn:not(:disabled):active .send-glyph { transform: scale(.9); }
+[data-no-motion='true'] .composer-popover-enter-active, [data-no-motion='true'] .composer-popover-leave-active { transition: none; transform: none; }
+@media (prefers-reduced-motion: reduce) { .composer-popover-enter-active, .composer-popover-leave-active, .send-glyph { transition: none; transform: none; } }
 
 /* Context Menu */
 .context-menu-overlay {
@@ -5708,7 +5851,7 @@ export default {
   font-size: var(--font-size-body);
   font-weight: var(--font-weight-semibold);
   color: #FFFFFF;
-  background: var(--primary-color);
+  background: var(--ci-action-fill);
   transition: background var(--duration-normal) var(--ease-standard), transform var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
 }
 
@@ -5756,7 +5899,7 @@ export default {
 
 .btn-confirm-sm {
   color: #FFFFFF;
-  background: var(--primary-color);
+  background: var(--ci-action-fill);
   font-weight: 600;
 }
 
@@ -5818,13 +5961,17 @@ export default {
 
 .member-select-item-clickable {
   cursor: pointer;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: inherit;
 }
 
 .member-select-avatar {
   width: 32px;
   height: 32px;
   border-radius: 50%;
-  background: var(--primary-color);
+  background: var(--ci-action-fill);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -5847,115 +5994,191 @@ export default {
   font-size: var(--font-size-sm);
 }
 
-/* Settings Panel */
-.settings-panel {
+/* Trailing inspector: only the shell uses the shared glass material. */
+.settings-overlay {
   position: fixed;
   top: 0;
   right: 0;
-  width: 360px;
-  height: 100%;
-  background: var(--card-bg);
-  border-left: 0.5px solid var(--separator-color);
+  bottom: 0;
+  left: 0;
   z-index: 1500;
-  display: flex;
-  flex-direction: column;
-  box-shadow: var(--shadow-lg);
+  background: rgba(0, 0, 0, 0.12);
 }
 
-.settings-panel-sm {
-  width: 300px;
+.settings-panel {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  bottom: 8px;
+  width: 360px;
+  max-width: calc(100% - 16px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: var(--text-primary);
+  background: var(--ci-glass-fill);
+  border: 0.5px solid var(--separator-color);
+  border-radius: var(--radius-2xl);
+  box-shadow: var(--ci-glass-shadow);
+  backdrop-filter: blur(var(--ci-glass-blur));
+  -webkit-backdrop-filter: blur(var(--ci-glass-blur));
 }
+.settings-panel:focus { outline: none; }
 
 .settings-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 20px 24px;
+  padding: 8px 12px 8px 20px;
   border-bottom: 0.5px solid var(--separator-color);
   flex-shrink: 0;
 }
 
-.settings-title {
-  font-size: var(--font-size-subheadline);
-  font-weight: var(--font-weight-semibold);
-  color: var(--text-primary);
-  margin: 0;
+.settings-heading {
+  font-size: var(--font-size-body);
+  font-weight: 600;
 }
+
+.settings-title {
+  margin: 0;
+  font-size: 22px;
+  line-height: 1.3;
+  font-weight: var(--font-weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.settings-summary {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 16px 8px 24px;
+  text-align: center;
+}
+
+.settings-summary-avatar {
+  border-radius: 50%;
+  overflow: hidden;
+  flex-shrink: 0;
+  margin-bottom: 12px;
+}
+
+.settings-public-avatar {
+  width: 64px;
+  height: 64px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--primary-color);
+  background: var(--ci-control-fill, var(--bg-color));
+}
+
+.settings-summary-detail {
+  margin: 5px 0 0;
+  font-size: var(--font-size-footnote);
+  line-height: 1.4;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.settings-summary-detail.online { color: var(--success-color); }
 
 .settings-close {
   min-width: 44px;
   min-height: 44px;
   width: 44px;
   height: 44px;
-  border-radius: var(--radius-md);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: var(--font-size-callout);
+  border-radius: 50%;
   color: var(--text-secondary);
-  transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
+  background: transparent;
+  transition: background var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
 }
 
-.settings-close:hover {
-  background: var(--bg-color);
-  color: var(--text-primary);
-}
-
-.settings-close:active {
-  transform: scale(0.94);
-  opacity: 0.7;
-}
+.settings-close:hover { background: var(--ci-control-fill, var(--bg-color)); }
+.settings-close:active { opacity: 0.7; }
 
 .settings-body {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  padding: 16px 24px;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 8px 20px max(20px, env(safe-area-inset-bottom));
 }
 
-.settings-section {
-  margin-bottom: 24px;
-}
+.settings-section { margin: 0 0 24px; }
 
 .settings-section-title {
-  font-size: var(--font-size-sm);
-  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0;
+  padding: 0 0 8px;
+  font-size: var(--font-size-footnote);
+  font-weight: 500;
   color: var(--text-secondary);
-  margin-bottom: 12px;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
 }
 
-/* Member list in settings */
-.member-list {
-  margin-bottom: 12px;
+.settings-list {
+  border-top: 0.5px solid var(--separator-color);
+  border-bottom: 0.5px solid var(--separator-color);
 }
+
+.settings-list > * + *,
+.member-item + .member-item { border-top: 0.5px solid var(--separator-color); }
+
+.settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 52px;
+  gap: 12px;
+  padding: 4px 0;
+}
+
+.settings-row-label {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--font-size-body);
+  color: inherit;
+}
+
+.settings-row-value {
+  max-width: 48%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-size-footnote);
+  color: var(--text-secondary);
+}
+
+.settings-chevron {
+  margin-left: auto;
+  flex-shrink: 0;
+  color: var(--text-tertiary);
+}
+
+.settings-panel button:focus,
+.settings-panel input:focus,
+.settings-panel textarea:focus,
+.member-select-item-clickable:focus {
+  outline: 2px solid var(--primary-color);
+  outline-offset: -2px;
+}
+
+.member-list { margin: 0; }
 
 .member-item {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 0;
+  min-height: 52px;
+  padding: 6px 0;
 }
 
-.member-avatar {
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  background: var(--primary-color);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: var(--font-size-body);
-  font-weight: 600;
-  color: #FFFFFF;
-  flex-shrink: 0;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', sans-serif;
-}
-
-.member-avatar-wrap {
-  position: relative;
-  flex-shrink: 0;
-}
+.member-avatar-wrap { position: relative; flex-shrink: 0; }
 
 .member-online-dot {
   position: absolute;
@@ -5969,39 +6192,18 @@ export default {
 }
 
 .member-name {
+  flex: 1;
+  min-width: 0;
   font-size: var(--font-size-body);
   color: var(--text-primary);
-  flex: 1;
-}
-
-.member-crown {
-  font-size: var(--font-size-caption);
-  color: var(--warning-color);
+  overflow-wrap: anywhere;
 }
 
 .member-role {
-  font-size: var(--font-size-caption2);
-  padding: 1px 6px;
-  border-radius: var(--radius-xs);
-  font-weight: 500;
   flex-shrink: 0;
-}
-
-.role-owner {
-  background: rgba(var(--warning-rgb), 0.12);
-  color: var(--warning-color);
-}
-
-.role-admin {
-  background: rgba(var(--primary-rgb), 0.12);
-  color: var(--info-color);
-}
-
-
-
-.role-member {
-  background: var(--bg-color);
-  color: var(--text-tertiary);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-secondary);
 }
 
 .member-kick-btn {
@@ -6009,216 +6211,78 @@ export default {
   min-height: 44px;
   width: 44px;
   height: 44px;
-  border-radius: var(--radius-md);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: var(--font-size-caption1);
-  color: var(--text-tertiary);
-  background: transparent;
-  transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
   flex-shrink: 0;
+  color: var(--text-secondary);
+  background: transparent;
 }
 
-.member-kick-btn:hover {
-  background: rgba(var(--danger-rgb), 0.1);
-  color: var(--danger-color);
-}
-
-.member-kick-btn:active {
-  transform: scale(0.94);
-  opacity: 0.7;
-}
-
-.editable-title {
-  cursor: pointer;
-  transition: color var(--duration-fast) var(--ease-standard);
-}
-
-.editable-title:hover {
-  color: var(--primary-color);
-}
-
-.title-edit-icon {
-  font-size: var(--font-size-caption);
-  color: var(--text-tertiary);
-  margin-left: 6px;
-  vertical-align: middle;
-}
-
-.editable-title:hover .title-edit-icon {
-  color: var(--primary-color);
-}
+.member-kick-btn:hover { color: var(--danger-color); }
 
 .group-name-edit-wrap {
   display: flex;
-  align-items: center;
+  flex-direction: column;
   gap: 8px;
-  flex: 1;
-  min-width: 0;
+  padding: 12px 0;
 }
 
-.group-name-edit-input {
-  flex: 1;
+.group-name-edit-input,
+.announcement-textarea {
+  width: 100%;
+  min-width: 0;
   min-height: 44px;
-  height: 44px;
-  padding: 0 10px;
-  border: 0.5px solid var(--primary-color);
-  border-radius: var(--radius-md);
-  font-size: var(--font-size-callout);
-  font-weight: var(--font-weight-semibold);
+  padding: 10px;
+  border: 0.5px solid var(--separator-color);
+  border-radius: var(--radius-sm);
+  font: inherit;
   color: var(--text-primary);
   background: var(--bg-color);
-  min-width: 0;
-  transition: border-color var(--duration-normal) var(--ease-standard);
 }
 
-.group-name-edit-input:focus {
-  outline: none;
-  border-color: var(--primary-color);
-}
-
-/* Announcement */
-.announcement-display {
-  background: var(--bg-color);
-  border-radius: var(--radius-md);
-  padding: 14px;
-}
+.announcement-textarea { resize: vertical; line-height: 1.5; }
+.announcement-display { background: transparent; }
+.announcement-display .settings-action-btn { border-top: 0.5px solid var(--separator-color); }
 
 .announcement-content {
-  font-size: var(--font-size-sm);
-  color: var(--text-primary);
+  padding: 12px 0;
+  font-size: var(--font-size-footnote);
   line-height: 1.6;
   white-space: pre-wrap;
-  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 .announcement-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 18px 0 6px;
-  font-size: var(--font-size-sm);
-  color: var(--text-tertiary);
-}
-
-.announcement-empty-icon {
-  font-size: 22px;
-  margin-bottom: 8px;
-  opacity: 0.6;
-}
-
-.announcement-editor {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.announcement-textarea {
-  width: 100%;
-  min-height: 44px;
-  padding: 12px 14px;
-  border: 0.5px solid var(--separator-color);
-  border-radius: var(--radius-md);
+  padding: 12px 0;
   font-size: var(--font-size-footnote);
-  color: var(--text-primary);
-  background: var(--bg-color);
-  resize: vertical;
-  font-family: inherit;
-  line-height: 1.5;
-  transition: border-color var(--duration-normal) var(--ease-standard);
+  color: var(--text-secondary);
 }
 
-.announcement-textarea:focus {
-  border-color: var(--primary-color);
-}
+.announcement-editor { padding: 12px 0; }
 
 .announcement-editor-actions {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+  margin-top: 8px;
 }
 
-/* Settings row */
-.settings-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 4px 0;
-}
-
-.settings-row-label {
-  font-size: var(--font-size-body);
-  color: var(--text-primary);
-}
-
-.settings-user-card {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 0;
-  border-bottom: 0.5px solid var(--separator-color);
-  margin-bottom: 8px;
-}
-
-.settings-user-avatar {
-  width: 48px;
-  height: 48px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #FFFFFF;
-  font-size: var(--font-size-headline);
-  font-weight: 600;
-  flex-shrink: 0;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', sans-serif;
-}
-
-.settings-user-info {
-  flex: 1;
-  min-width: 0;
-}
-
-.settings-user-name {
-  font-size: var(--font-size-callout);
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.settings-user-realname {
-  font-size: var(--font-size-sm);
-  color: var(--text-secondary);
-  margin-top: 2px;
-}
-
-/* 私聊设置里的在线/离线状态（对齐 QQ 的资料卡状态行） */
-.settings-user-status {
-  font-size: var(--font-size-sm);
-  color: var(--text-secondary);
-  margin-top: 2px;
-}
-
-.settings-user-status.online {
-  color: var(--success-color, #34c759);
-}
+.settings-panel .btn-cancel-sm,
+.settings-panel .btn-confirm-sm { min-height: 44px; }
 
 .settings-remark-input {
   flex: 1;
-  max-width: 180px;
+  min-width: 0;
+  max-width: 52%;
   min-height: 44px;
   padding: 4px 8px;
-  font-size: var(--font-size-footnote);
   text-align: right;
+  font-size: var(--font-size-footnote);
+  color: var(--text-primary);
   background: transparent;
   border: 0.5px solid transparent;
   border-radius: var(--radius-sm);
-  transition: border-color var(--duration-normal) var(--ease-standard), background var(--duration-normal) var(--ease-standard);
-}
-
-.settings-remark-input:focus {
-  border-color: var(--primary-color);
-  background: var(--bg-color);
 }
 
 .sidebar-search-bar {
@@ -6274,69 +6338,82 @@ export default {
   transform: translateX(20px);
 }
 
-/* Settings action buttons */
-.settings-action-btn {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-height: 44px;
-  padding: 10px 14px;
-  border-radius: var(--radius-md);
-  font-size: var(--font-size-footnote);
-  color: var(--primary-color);
-  background: var(--primary-light);
-  transition: background var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
-  margin-top: 8px;
-}
-
-.settings-action-btn:hover {
-  background: rgba(var(--primary-rgb), 0.14);
-}
-
-.settings-action-btn:active {
-  transform: scale(0.94);
-  opacity: 0.7;
-}
-
+/* Full-width list rows, never individual action cards. */
+.settings-action-btn,
 .settings-danger-btn {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
   width: 100%;
-  min-height: 44px;
-  padding: 10px 14px;
-  border-radius: var(--radius-md);
+  min-height: 52px;
+  margin: 0;
+  padding: 10px 0;
+  border-radius: 0;
+  color: var(--text-primary);
+  background: transparent;
+  text-align: left;
   font-size: var(--font-size-footnote);
-  color: var(--danger-color);
-  background: rgba(var(--danger-rgb), 0.08);
-  transition: background var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
-  margin-top: 8px;
+  transition: background var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
 }
 
-.settings-danger-btn:hover {
-  background: rgba(var(--danger-rgb), 0.14);
+.settings-danger-btn { color: var(--danger-color); }
+.settings-action-btn:hover,
+.settings-danger-btn:hover { background: var(--ci-control-fill, var(--bg-color)); }
+.settings-action-btn:active,
+.settings-danger-btn:active { opacity: 0.7; }
+
+/* The transparent switch input keeps a real hit box for Tab and focusDialog. */
+.settings-panel .toggle-switch { height: 44px; }
+
+.settings-panel .toggle-switch input {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  z-index: 1;
+  cursor: pointer;
 }
 
-.settings-danger-btn:active {
-  transform: scale(0.94);
-  opacity: 0.7;
+.settings-panel .toggle-slider { top: 6px; bottom: 7px; }
+.settings-panel .toggle-switch input:focus + .toggle-slider {
+  outline: 2px solid var(--primary-color);
+  outline-offset: 3px;
 }
 
-/* Transitions */
-/* 侧栏抽屉：大位移场景，用 normal（0.22s）。此前用 slow(0.35s) 明显拖沓。
-   曲线改用 decelerate（进场利落），离场走 accelerate。 */
-.slide-right-enter-active {
-  transition: transform var(--duration-normal) var(--ease-decelerate);
+/* 保持祖先 opacity=1；否则浏览器建立新的 backdrop root，运动中反而透出未模糊文字。 */
+.chat-inspector-enter-active { transition: background-color var(--duration-normal) var(--ease-decelerate); }
+.chat-inspector-enter-active .settings-panel { transition: transform var(--duration-normal) var(--ease-decelerate); }
+.chat-inspector-leave-active { transition: background-color var(--duration-fast) var(--ease-accelerate); pointer-events: none; }
+.chat-inspector-leave-active .settings-panel { transition: transform var(--duration-fast) var(--ease-accelerate); pointer-events: none; }
+.settings-overlay.chat-inspector-enter,
+.settings-overlay.chat-inspector-leave-to { background-color: transparent; }
+.chat-inspector-enter .settings-panel,
+.chat-inspector-leave-to .settings-panel { transform: translateX(100%); }
+
+@media (max-width: 600px) {
+  .settings-panel {
+    top: auto;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    max-width: 100%;
+    max-height: calc(100% - 16px);
+    border-radius: var(--radius-2xl) var(--radius-2xl) 0 0;
+  }
+
+  .settings-overlay { background: rgba(0, 0, 0, 0.24); }
+  .chat-inspector-enter .settings-panel,
+  .chat-inspector-leave-to .settings-panel { transform: translateY(100%); }
 }
 
-.slide-right-leave-active {
-  transition: transform var(--duration-fast) var(--ease-accelerate);
-}
-
-.slide-right-enter,
-.slide-right-leave-to {
-  transform: translateX(100%);
+@media (prefers-reduced-motion: reduce) {
+  .chat-inspector-enter-active,
+  .chat-inspector-leave-active,
+  .chat-inspector-enter-active .settings-panel,
+  .chat-inspector-leave-active .settings-panel { transition: none; }
 }
 
 /* Header actions */
@@ -6361,127 +6438,31 @@ export default {
 
 /* Search bar */
 .chat-search-bar {
+  position: absolute;
+  top: 76px;
+  left: 16px;
+  right: 16px;
+  z-index: 6;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  padding: 8px 24px;
-  border-bottom: 0.5px solid var(--separator-color);
-  background: var(--card-bg);
+  box-sizing: border-box;
+  padding: 6px;
+  border-radius: var(--ci-radius-panel);
 }
-
-/* 搜索导航：命中计数 + 上下条切换（对齐 QQ） */
-.search-nav {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  flex-shrink: 0;
-}
-
-.search-nav-count {
-  font-size: var(--font-size-sm);
-  color: var(--text-secondary);
-  min-width: 42px;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
-
-.search-nav-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  border: none;
-  background: transparent;
-  color: var(--text-secondary);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
-}
-
-.search-nav-btn:hover:not(:disabled) {
-  background: var(--bg-color);
-  color: var(--primary-color);
-}
-
-.search-nav-btn:disabled {
-  opacity: 0.35;
-  cursor: default;
-}
-
-.search-input-wrap {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  background: var(--bg-color);
-  border: 0.5px solid var(--separator-color);
-  border-radius: var(--radius-pill);
-  padding: 0 12px;
-  min-height: 44px;
-  height: 44px;
-  transition: border-color var(--duration-normal) var(--ease-standard);
-}
-
-.search-input-wrap:focus-within {
-  border-color: var(--primary-color);
-}
-
-.search-input-icon {
-  font-size: var(--font-size-footnote);
-  color: var(--text-tertiary);
-  flex-shrink: 0;
-}
-
-.search-input {
-  flex: 1;
-  border: none;
-  background: transparent;
-  font-size: var(--font-size-body);
-  color: var(--text-primary);
-  outline: none;
-  min-width: 0;
-}
-
-.search-clear {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 44px;
-  min-height: 44px;
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  font-size: var(--font-size-caption1);
-  color: var(--text-tertiary);
-  flex-shrink: 0;
-  transition: background var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
-}
-
-.search-clear:hover {
-  background: var(--border-color);
-}
-
-.search-clear:active {
-  transform: scale(0.94);
-  opacity: 0.7;
-}
-
-.search-close-btn {
-  min-height: 44px;
-  font-size: var(--font-size-footnote);
-  color: var(--primary-color);
-  padding: 6px 12px;
-  flex-shrink: 0;
-  transition: opacity var(--duration-fast) var(--ease-standard);
-}
-
-.search-close-btn:active {
-  transform: scale(0.94);
-  opacity: 0.7;
-}
-
-
+.search-input-wrap { flex: 1 1 160px; min-width: 0; display: flex; align-items: center; padding-left: 12px; min-height: 44px; background: transparent; border: 0; border-radius: var(--radius-2xl); }
+.search-input-icon { margin-right: 8px; color: var(--text-secondary); flex-shrink: 0; }
+.search-input { flex: 1; min-width: 0; width: 100%; height: 44px; border: 0; background: transparent; font-size: 16px; color: var(--text-primary); outline: none; }
+.search-input-wrap:focus-within { box-shadow: inset 0 0 0 1px var(--separator-color); }
+.search-nav { display: flex; align-items: center; flex-shrink: 0; margin-left: auto; }
+.search-nav-count { min-width: 48px; padding: 0 4px; color: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; text-align: center; }
+.search-nav-btn { display: flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 0; border-radius: 50%; background: transparent; color: var(--text-primary); }
+.search-nav-btn:hover:not(:disabled), .search-clear:hover { background: var(--ci-control-fill, rgba(120, 120, 128, .12)); }
+.search-nav-btn:disabled { opacity: .35; cursor: default; }
+.search-clear { display: flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 0; border-radius: 50%; color: var(--text-secondary); flex-shrink: 0; }
+.search-close-btn { min-width: 56px; min-height: 44px; padding: 0 12px; border-radius: var(--radius-2xl); color: var(--text-primary); font-size: 15px; background: transparent; flex-shrink: 0; }
+.search-close-btn:hover { background: var(--ci-control-fill, rgba(120, 120, 128, .12)); }
+@media (max-width: 440px) { .chat-search-bar { left: 12px; right: 12px; } .search-input-wrap { flex-basis: calc(100% - 64px); } .search-close-btn { order: 1; } .search-nav { order: 2; width: 100%; justify-content: flex-end; } }
 
 /* Unread divider */
 .unread-divider {
@@ -6638,7 +6619,7 @@ export default {
   font-size: var(--font-size-caption2);
   font-weight: 600;
   color: #FFFFFF;
-  background: var(--primary-color);
+  background: var(--ci-action-fill);
   border-radius: var(--radius-xs);
   padding: 1px 5px;
   margin-left: 6px;
@@ -6650,8 +6631,8 @@ export default {
   display: inline-block;
   font-size: var(--font-size-caption2);
   font-weight: 600;
-  color: #FFFFFF;
-  background: var(--accent-community);
+  color: #7c3900;
+  background: #fff0d6;
   border-radius: var(--radius-xs);
   padding: 1px 5px;
   margin-left: 6px;
@@ -6663,24 +6644,12 @@ export default {
   color: var(--primary-color);
 }
 
-/* Landscape tablet optimization */
+/* Landscape tablet optimization —— 侧栏几何随 iOS 27 规格(320/行 44/pill),
+   不再压缩;仅保留消息区/输入区的本地密度调整 */
 @media (min-width: 1024px) and (orientation: landscape) {
-  .chat-sidebar { width: 240px; }
-  .sidebar-tab { padding: 10px 0; font-size: var(--font-size-sm); }
-  .sidebar-list { padding: 6px; }
-  .chat-item { padding: 8px; gap: 8px; border-radius: var(--radius-md); }
-  .chat-item-icon { width: 36px; height: 36px; border-radius: var(--radius-md); font-size: var(--font-size-sm); }
-  .chat-item-avatar { width: 36px; height: 36px; font-size: var(--font-size-callout); }
-  .chat-item-name { font-size: var(--font-size-sm); }
-  .chat-item-preview { font-size: var(--font-size-caption); }
-  .chat-header { padding: 12px 20px; }
-  .chat-title { font-size: var(--font-size-callout); gap: 8px; }
-  .chat-messages { padding: 16px 20px; }
-  .chat-input-area { padding: 12px 20px; }
-  .settings-panel { width: 320px; }
-  .settings-panel-sm { width: 260px; }
-  .settings-header { padding: 14px 18px; }
-  .settings-body { padding: 12px 18px; }
+  .chat-title-float { max-width: calc(100% - 248px); }
+  .chat-messages { padding: calc(var(--ios27-safearea-top, 24px) + var(--ios27-space-2, 8px) + 48px + var(--ios27-space-3, 12px)) 20px 16px; }
+  .chat-input-area { padding: 0; }
 }
 
 /* ===== 竖屏 / 窄屏适配 =====
@@ -6703,14 +6672,23 @@ export default {
     bottom: 0;
     left: 0;
     z-index: 100;
-    width: min(300px, 84vw);
-    transform: translateX(-100%);
-    transition: transform var(--duration-normal) var(--ease-standard), box-shadow var(--duration-normal) var(--ease-standard);
+    width: min(var(--ios27-sidebar-width, 320px), 84vw);
+    transform: translateX(-110%);
+    visibility: hidden;
+    pointer-events: none;
+    transition: transform var(--duration-normal) var(--ease-standard), box-shadow var(--duration-normal) var(--ease-standard), visibility 0s linear var(--duration-normal);
   }
 
   .chat-sidebar.sidebar-open {
     transform: translateX(0);
+    visibility: visible;
+    pointer-events: auto;
+    transition-delay: 0s;
     box-shadow: var(--shadow-lg);
+  }
+
+  .chat-back-float {
+    z-index: 105;
   }
 
   .sidebar-toggle {
@@ -6732,18 +6710,18 @@ export default {
     width: 100%;
   }
 
-  .chat-header {
-    padding: 12px 16px;
-    gap: 8px;
+  .chat-title-float {
+    height: 44px;
+    padding: 0 14px;
+    max-width: calc(100% - 252px);
+    min-width: 0;
   }
 
   .chat-messages {
-    padding: 14px 16px;
+    padding: 76px 16px 16px;
   }
 
-  .chat-input-area {
-    padding: 12px 16px;
-  }
+  .chat-input-area { padding: 0; }
 }
 
 /* ===== 聊天内全屏支付（转账 / 红包 / 开红包） ===== */
@@ -6836,7 +6814,7 @@ export default {
 .pay-primary {
   width: 100%;
   height: 46px;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   background: #07C160;
   color: #fff;
   font-size: 16px;
@@ -6848,7 +6826,7 @@ export default {
   width: 100%;
   height: 44px;
   margin-bottom: 10px;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   background: var(--card-bg);
   border: 1px solid var(--border-color);
   color: var(--text-primary);
@@ -6904,7 +6882,7 @@ export default {
 .pk-detail-name em {
   margin-left: 6px;
   padding: 1px 5px;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: rgba(47, 124, 246, 0.12);
   color: #2F7CF6;
   font-size: 11px;
@@ -7352,7 +7330,7 @@ export default {
   max-height: 208px;
   overflow-y: auto;
   border: 1px solid var(--border-color);
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   margin: 8px 0 4px;
 }
 .people-item {
@@ -7412,7 +7390,7 @@ export default {
 .open-pk-phrase input {
   width: 100%;
   height: 44px;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   border: 1px solid rgba(255, 216, 118, 0.5);
   background: rgba(90, 12, 8, 0.22);
   color: #FFEDCB;

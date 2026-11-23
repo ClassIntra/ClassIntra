@@ -151,7 +151,7 @@
 import api from '@/utils/api';
 import { AUTH_WALLPAPER } from '@/utils/wallpaper-bg';
 
-// 品牌白色标识（锁屏深色玻璃上恒用白标，不随主题切换）。
+// 品牌白色标识（品牌区保留白标，表单内按主题调整对比度）。
 // 运行时字符串，避免打包器把绝对路径解析成模块路径。
 var BRAND_MARK_WHITE = '/resources/public/brand/logo-mark-white.png';
 
@@ -301,22 +301,22 @@ export default {
 <style scoped>
 /* ============================================================
    注册页：与登录页共用「系统锁屏」语言
-   全屏系统壁纸 + 影院级压暗蒙版 + 锁屏深色玻璃面板 + 白色品牌区
+   全屏系统壁纸 + 影院级压暗蒙版 + 随主题切换的实底表单面板 + 白色品牌区
    Chrome 80 基线：不使用 gap / inset / :is() / aspect-ratio
    ============================================================ */
 
 .register-page {
-  /* 锁屏深色玻璃的固定色板（与登录页完全一致，不随主题切换） */
-  --auth-text: #FFFFFF;
-  --auth-text-2: rgba(255, 255, 255, 0.72);
-  --auth-text-3: rgba(255, 255, 255, 0.48);
-  --auth-hairline: rgba(255, 255, 255, 0.16);
-  --auth-panel: rgba(16, 22, 38, 0.44);
-  --auth-panel-strong: rgba(18, 24, 40, 0.62);
-  --auth-field: rgba(255, 255, 255, 0.1);
-  --auth-field-strong: rgba(255, 255, 255, 0.16);
+  /* 表单语义色随主题切换，品牌壁纸保持原样 */
+  --auth-text: var(--text-primary);
+  --auth-text-2: var(--ci-secondary-text);
+  --auth-text-3: var(--ci-secondary-text);
+  --auth-hairline: var(--ci-divider);
+  --auth-panel: var(--card-bg);
+  --auth-panel-strong: var(--card-bg);
+  --auth-field: var(--bg-color);
+  --auth-field-strong: var(--ci-sidebar-bg);
   --auth-danger-rgb: var(--danger-rgb);
-  --auth-danger-text: #FF938C;
+  --auth-danger-text: var(--ci-danger-text, #b4232d);
 
   position: relative;
   width: 100%;
@@ -326,6 +326,8 @@ export default {
   /* 壁纸未就绪时的兜底：深色底，避免闪白 */
   background: #0B1220;
   isolation: isolate;
+  font-size: 16px;
+  line-height: 24px;
 }
 
 /* ---------- 壁纸层 + 蒙版（与登录页一致） ---------- */
@@ -386,31 +388,31 @@ export default {
   width: 100%;
   height: 100%;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
-  padding: 20px 20px;
+  padding: 24px 20px;
   box-sizing: border-box;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
 }
 
-/* ---------- 表单面板：锁屏深色玻璃 ---------- */
+/* ---------- 表单面板：清晰实底 ---------- */
 .auth-panel {
   width: 400px;
   max-width: 100%;
   padding: 24px 32px 20px;
   box-sizing: border-box;
   background: var(--auth-panel);
-  -webkit-backdrop-filter: var(--glass-blur-thick);
-  backdrop-filter: var(--glass-blur-thick);
   border: 1px solid var(--auth-hairline);
-  border-radius: var(--radius-2xl);
-  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.4);
+  border-radius: var(--ci-radius-panel);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.18);
   color: var(--auth-text);
   opacity: 0;
   transform: translateY(18px) scale(0.97);
   transition: opacity 0.5s var(--ease-decelerate, ease),
               transform 0.62s var(--ease-spring, cubic-bezier(0.34, 1.56, 0.64, 1)) 0.12s;
+  margin: auto 0;
+  flex-shrink: 0;
 }
 
 .register-page.page-enter .auth-panel {
@@ -429,7 +431,7 @@ export default {
   width: 56px;
   height: 46px;
   object-fit: contain;
-  filter: drop-shadow(0 4px 18px rgba(0, 0, 0, 0.3));
+  filter: brightness(0.25);
 }
 
 /* ---------- 面板标题区 ---------- */
@@ -440,10 +442,10 @@ export default {
 
 .panel-title {
   margin: 0;
-  font-size: 23px;
+  font-size: 24px;
   font-weight: 600;
-  line-height: 1.25;
-  letter-spacing: 0.2px;
+  line-height: 32px;
+  letter-spacing: 0;
   color: var(--auth-text);
 }
 
@@ -452,6 +454,7 @@ export default {
   font-size: 13px;
   font-weight: 400;
   color: var(--auth-text-3);
+  line-height: 20px;
 }
 
 /* ---------- 表单 ---------- */
@@ -476,16 +479,17 @@ export default {
   box-sizing: border-box;
   background: var(--auth-field);
   border: 1px solid var(--auth-hairline);
-  border-radius: var(--radius-md);
+  border-radius: var(--ci-radius-row);
   transition: border-color var(--duration-fast, 0.15s) var(--ease-standard, ease),
               background-color var(--duration-fast, 0.15s) var(--ease-standard, ease),
               box-shadow var(--duration-fast, 0.15s) var(--ease-standard, ease);
+  min-height: 46px;
 }
 
 .input-wrap.input-focused {
-  border-color: rgba(255, 255, 255, 0.32);
+  border-color: var(--ci-link-text);
   background: var(--auth-field-strong);
-  box-shadow: 0 0 0 3.5px rgba(var(--primary-rgb), 0.35);
+  box-shadow: 0 0 0 2px rgba(var(--primary-rgb), 0.2);
 }
 
 .input-wrap.input-error {
@@ -522,9 +526,11 @@ export default {
   background: transparent;
   box-shadow: none;
   border-radius: 0;
-  font-size: 15px;
+  font-size: 16px;
   color: var(--auth-text);
   -webkit-appearance: none;
+  min-width: 0;
+  line-height: 24px;
 }
 
 .form-input:focus {
@@ -542,22 +548,22 @@ export default {
 .form-input:-webkit-autofill,
 .form-input:-webkit-autofill:focus {
   -webkit-text-fill-color: var(--auth-text);
-  -webkit-box-shadow: 0 0 0 40px #1D2438 inset;
+  -webkit-box-shadow: 0 0 0 40px var(--auth-field) inset;
   transition: background-color 9999s ease-out 0s;
 }
 
 .password-toggle {
   flex-shrink: 0;
-  width: 42px;
-  height: 42px;
-  margin-right: 4px;
+  width: 44px;
+  height: 44px;
+  margin-right: 0;
   display: flex;
   align-items: center;
   justify-content: center;
   color: var(--auth-text-2);
   background: transparent;
   border: none;
-  border-radius: var(--radius-md);
+  border-radius: var(--ci-radius-row);
   transition: background-color var(--duration-fast, 0.15s) var(--ease-standard, ease),
               color var(--duration-fast, 0.15s) var(--ease-standard, ease);
 }
@@ -607,20 +613,21 @@ export default {
 .strength-text {
   min-width: 18px;
   margin-left: 10px;
-  font-size: 12px;
+  font-size: 13px;
   font-weight: 500;
   text-align: right;
   color: var(--auth-text-2);
+  line-height: 20px;
 }
 
 .password-strength.weak .strength-text {
-  color: #FF938C;
+  color: var(--ci-danger-text, #b4232d);
 }
 .password-strength.medium .strength-text {
-  color: #FFC46E;
+  color: var(--ci-warning-text, #7c3900);
 }
 .password-strength.strong .strength-text {
-  color: #7DE89B;
+  color: var(--ci-success-text, #17693a);
 }
 
 .strength-fade-enter-active {
@@ -682,25 +689,26 @@ export default {
   height: 50px;
   margin-top: 16px;
   border: none;
-  border-radius: var(--radius-md);
-  background: var(--primary-color);
+  border-radius: var(--ci-radius-control);
+  background: var(--ci-action-fill);
   color: #fff;
   font-size: 16px;
   font-weight: 600;
-  letter-spacing: 1px;
+  letter-spacing: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 8px 24px rgba(var(--primary-rgb), 0.35);
+  box-shadow: none;
   transition: background-color var(--duration-fast, 0.15s) var(--ease-standard, ease),
               transform var(--duration-fast, 0.15s) var(--ease-standard, ease),
               box-shadow var(--duration-fast, 0.15s) var(--ease-standard, ease);
+  min-height: 44px;
 }
 
 .btn-primary:hover {
   background: var(--primary-hover);
-  transform: translateY(-1px);
-  box-shadow: 0 10px 28px rgba(var(--primary-rgb), 0.42);
+  transform: none;
+  box-shadow: none;
 }
 
 .btn-primary:active {
@@ -731,9 +739,10 @@ export default {
 
 /* ---------- 页脚 ---------- */
 .register-footer {
-  margin-top: 16px;
+  margin-top: 12px;
   text-align: center;
   font-size: 13px;
+  line-height: 24px;
 }
 
 .footer-text {
@@ -743,10 +752,14 @@ export default {
 /* 锁屏语言下链接用白（与登录页一致） */
 .footer-link {
   margin-left: 6px;
-  color: var(--auth-text-2);
+  color: var(--ci-link-text);
   font-weight: 500;
   text-decoration: none;
   transition: color var(--duration-fast, 0.15s) var(--ease-standard, ease);
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 15px;
 }
 
 .footer-link:hover {
@@ -758,10 +771,6 @@ export default {
 }
 
 /* 键盘可达性：独立规则，避免与逗号选择器列表同规则（Chrome 80 不识别 :focus-visible 会整条失效） */
-.register-page button:focus-visible {
-  outline: 2px solid rgba(255, 255, 255, 0.7);
-  outline-offset: 2px;
-}
 
 /* ============================================================
    分屏布局：横屏且宽度足够时启用（与登录页一致）
@@ -795,8 +804,8 @@ export default {
 
   .brand-mark { transition-delay: 0.08s; }
   .brand-rule { transition-delay: 0.18s; }
-  .brand-name { transition-delay: 0.26s; }
-  .brand-tagline { transition-delay: 0.34s; }
+  .brand-name { transition-delay: 0.26s; font-size: 28px; line-height: 36px; color: #fff; letter-spacing: 0; }
+  .brand-tagline { transition-delay: 0.34s; font-size: 15px; line-height: 24px; color: rgba(255, 255, 255, 0.9); letter-spacing: 2px; }
 
   .register-page.page-enter .brand-mark,
   .register-page.page-enter .brand-rule,
@@ -824,20 +833,21 @@ export default {
 
   .brand-name {
     margin: 0;
-    font-size: 40px;
+    font-size: 28px;
     font-weight: 600;
-    line-height: 1.15;
-    letter-spacing: 0.2px;
-    color: var(--auth-text);
+    line-height: 36px;
+    letter-spacing: 0;
+    color: #fff;
     text-shadow: 0 2px 24px rgba(0, 0, 0, 0.35);
   }
 
   .brand-tagline {
     margin: 10px 0 0;
-    font-size: 14px;
+    font-size: 15px;
     font-weight: 400;
-    letter-spacing: 7px;
-    color: var(--auth-text-2);
+    letter-spacing: 2px;
+    color: rgba(255, 255, 255, 0.9);
+    line-height: 24px;
   }
 
   .brand-foot {
@@ -845,14 +855,16 @@ export default {
     bottom: 22px;
     left: 7vw;
     margin: 0;
-    font-size: 11px;
+    font-size: 13px;
     letter-spacing: 1.5px;
-    color: rgba(255, 255, 255, 0.34);
+    color: rgba(255, 255, 255, 0.85);
+    line-height: 20px;
   }
 
   .form-pane {
     flex: 1;
-    padding: 24px 5vw 24px 20px;
+    padding: 24px 20px;
+    align-items: flex-start;
   }
 
   .panel-brand {
@@ -861,6 +873,7 @@ export default {
 
   .auth-panel {
     width: 408px;
+    border-radius: var(--ci-radius-panel);
   }
 
   .panel-head {
@@ -874,12 +887,13 @@ export default {
    ============================================================ */
 @media (orientation: landscape) and (max-height: 700px) {
   .form-pane {
-    padding: 12px 20px;
+    padding: 24px 20px;
+    align-items: flex-start;
   }
   .auth-panel {
     width: 396px;
     padding: 16px 28px 14px;
-    border-radius: var(--radius-xl);
+    border-radius: var(--ci-radius-panel);
   }
   .panel-brand {
     margin-bottom: 8px;
@@ -892,31 +906,42 @@ export default {
     margin-bottom: 10px;
   }
   .panel-title {
-    font-size: 20px;
+    font-size: 24px;
+    line-height: 32px;
+    letter-spacing: 0;
   }
   .panel-subtitle {
     margin-top: 3px;
-    font-size: 12px;
+    font-size: 13px;
+    line-height: 20px;
   }
   .form-group + .form-group {
     margin-top: 8px;
   }
   .input-wrap {
     height: 44px;
+    min-height: 46px;
+    border-radius: var(--ci-radius-row);
   }
   .btn-primary {
     height: 44px;
     margin-top: 11px;
+    min-height: 44px;
+    border-radius: var(--ci-radius-control);
+    letter-spacing: 0;
+    box-shadow: none;
   }
   .register-footer {
-    margin-top: 10px;
-    font-size: 12px;
+    margin-top: 12px;
+    font-size: 13px;
+    line-height: 24px;
   }
 }
 
 @media (orientation: landscape) and (max-height: 560px) {
   .auth-panel {
     padding: 12px 24px 11px;
+    border-radius: var(--ci-radius-panel);
   }
   .panel-brand {
     display: none;
@@ -926,9 +951,13 @@ export default {
   }
   .panel-subtitle {
     display: none;
+    font-size: 13px;
+    line-height: 20px;
   }
   .input-wrap {
     height: 40px;
+    min-height: 46px;
+    border-radius: var(--ci-radius-row);
   }
   .form-group + .form-group {
     margin-top: 7px;
@@ -936,9 +965,15 @@ export default {
   .btn-primary {
     height: 41px;
     margin-top: 9px;
+    min-height: 44px;
+    border-radius: var(--ci-radius-control);
+    letter-spacing: 0;
+    box-shadow: none;
   }
   .register-footer {
-    margin-top: 7px;
+    margin-top: 12px;
+    font-size: 13px;
+    line-height: 24px;
   }
 }
 
@@ -956,9 +991,9 @@ export default {
    ============================================================ */
 @media (hover: none) {
   .btn-primary:hover {
-    background: var(--primary-color);
+    background: var(--ci-action-fill);
     transform: none;
-    box-shadow: 0 8px 24px rgba(var(--primary-rgb), 0.35);
+    box-shadow: none;
   }
   .footer-link:hover {
     color: var(--auth-text-2);
@@ -979,6 +1014,7 @@ export default {
   .auth-panel {
     transition: opacity var(--duration-fast, 0.15s) ease;
     transform: none !important;
+    border-radius: var(--ci-radius-panel);
   }
   .brand-mark,
   .brand-rule,
@@ -996,4 +1032,9 @@ export default {
     transform: none !important;
   }
 }
+[data-theme="dark"] .panel-brand-mark { filter: brightness(0) invert(1); }
+.register-page button:focus, .register-page a:focus { outline: 2px solid var(--ci-link-text); outline-offset: 2px; }
+@media (max-width: 480px) { .auth-panel { padding: 24px 20px 16px; } .form-pane { padding: 16px; } }
+[data-perf="low"] .auth-panel, [data-no-motion="true"] .auth-panel { transition: none; transform: none; }
+@media (max-height: 400px) { .form-pane { padding-top: 12px; padding-bottom: 12px; } .auth-panel { margin-top: 0; } }
 </style>

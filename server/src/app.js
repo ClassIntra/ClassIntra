@@ -147,6 +147,32 @@ app.use('/resources/botmedia', express.static(path.join(config.resourcesDir, 'cl
 //   2) 图片 ?w= 缩略转 webp：4MB 原图当 240px 缩略图用，弱网要转好几秒。
 var videoFaststart = require('./services/video-faststart');
 var imageThumb = require('./services/image-thumb');
+
+// ── /resources 敏感段护栏（2026-11-22）──
+// 此前整个 Resources 静态区对未登录完全可取，经公网隧道也一样裸奔。按顶层段拦截：
+//   - 内部/杂物段（app-data/engines/Pikafish/else/s/temporary 及点缓存目录）一律 403
+//   - cloud 段要求登录：auth 有 cookie 兜底（auth.js「替带不了头的请求兜底」），
+//     同源 <img>/<video> 自动带 cookie，旧消息媒体不受影响；botmedia 在上面已单独
+//     挂载，不经过这道闸；public/ 的品牌/壁纸资产登录页也要用，保持未登录可取
+var RESOURCE_INTERNAL_SEGMENTS = ['app-data', 'engines', 'pikafish', 'else', 's', 'temporary', '.cache', '.cdn-cache'];
+app.use('/resources', function(req, res, next) {
+  var seg1 = (req.path.split('/')[1] || '').toLowerCase();
+  if (RESOURCE_INTERNAL_SEGMENTS.indexOf(seg1) !== -1) {
+    return res.status(403).json({ code: 403, message: '禁止访问' });
+  }
+  if (seg1 === 'cloud' || seg1 === 'private') {
+    return require('./middleware/auth').requireAuth(req, res, function() {
+      // private 是班管私有区（不让学生看的内容 + 上线前过目）：
+      // 仅班管/系统管理员可取，学生拿到直链也看不了
+      if (seg1 === 'private' && !(req.user && req.user.is_admin === 1)) {
+        return res.status(403).json({ code: 403, message: '禁止访问' });
+      }
+      next();
+    });
+  }
+  next();
+});
+
 app.use('/resources', function(req, res, next) {
   var rel;
   try { rel = decodeURIComponent(req.path).replace(/^\/+/, ''); } catch (e) { return next(); }
@@ -199,6 +225,19 @@ app.use('/resources', express.static(config.resourcesDir, {
       res.setHeader('Cache-Control', 'public, max-age=0, stale-while-revalidate=86400, stale-if-error=86400');
       res.removeHeader('Pragma');
       res.removeHeader('Expires');
+    } else if (/[\\/]quickpages[\\/]/.test(filePath) || /[\\/]close-screen\.html$/i.test(filePath)) {
+      // 2026-11-24：「运营可更新内容」缓存区——quickpages（快页/游戏改版）与平板息屏页。
+      // HTML/配置每次协商：no-cache + ETag，内容没变 304 只要几百字节，变了立刻下发 ——
+      // 活动更新当天必生效；不能落进下面用户媒体的 1 天 SWR 缓存（那会让更新最长一天才到平板）。
+      // 页面资源（css/js/图/字体）给 5 分钟短缓存兜性能：一次页面加载就几个文件，LAN 下协商也快。
+      var qext = path.extname(filePath).substring(1).toLowerCase();
+      if (qext === 'html' || qext === 'htm' || qext === 'json') {
+        res.setHeader('Cache-Control', 'no-cache');
+      } else {
+        res.setHeader('Cache-Control', 'public, max-age=300, must-revalidate');
+      }
+      res.removeHeader('Pragma');
+      res.removeHeader('Expires');
     } else {
       // 2026-11-19：用户媒体（聊天图片/视频、bot 生图、旧照片）原来一律 no-store，
       // 结果每次进聊天室、每次往上翻历史，同一张图/同一段视频都要重新下载 ——
@@ -226,119 +265,10 @@ app.use('/resources', express.static(config.resourcesDir, {
   }
 }));
 
-// ===== 跨机媒体回源（AstrBot 生图等站内媒体）=====
-// 背景：AstrBot 生成的图片只落在「生成它的那台 CI」的 Resources/cloud/botmedia 下；
-// 中继只同步消息文本与云盘文件（preFetchCloudFiles 只认 /api/cloud/files/<hash>），
-// 不含 botmedia 二进制 → 另一班的 CI 上该文件不存在，客户端拿到相对 URL 后 404，
-// 表现就是「一个班用 AstrBot 生图，另一个班看不见」。
-// 这里在静态命中失败后向对端 CI 拉取一次并写回本地，后续请求直接命中静态。
-var httpMod = require('http');
-var httpsMod = require('https');
-var _botMediaInflight = {};
-
-function botMediaPeerBases() {
-  var bases = [];
-  var env = String(process.env.PEER_MEDIA_BASES || process.env.AB_PEER_STATIC_BASE || '').trim();
-  if (env) {
-    env.split(',').forEach(function(x) {
-      x = x.trim().replace(/\/+$/, '');
-      if (x) bases.push(x);
-    });
-  }
-  if (!bases.length) {
-    // 未显式配置时，复用中继的 RELAY_SERVERS（ws://host:port/relay）推导对端 HTTP 地址
-    var servers = (config.relay && config.relay.servers) || [];
-    servers.forEach(function(wsUrl) {
-      try {
-        var u = new URL(wsUrl);
-        var b = 'http://' + u.hostname + ':' + (config.port || 9001);
-        if (bases.indexOf(b) === -1) bases.push(b);
-      } catch (e) { /* 忽略非法 URL */ }
-    });
-  }
-  return bases;
-}
-
-// 回源内容防线：落盘前确认拿到的确实是媒体字节。
-// 对端若把 SPA 回退页（200 text/html）当媒体吐出来，绝不能写进 botmedia ——
-// 那份脏文件会被 Syncthing 同步回对端，覆盖掉唯一真身（31 个视频/音频毁于此）。
-function looksLikeHtml(buf) {
-  var head = buf.slice(0, 64).toString('utf8').replace(/^\uFEFF/, '').trim().toLowerCase();
-  return head.charAt(0) === '<' || head.indexOf('<!doctype html') === 0;
-}
-
-function fetchPeerMedia(url, dest, cb) {
-  var mod = url.indexOf('https://') === 0 ? httpsMod : httpMod;
-  var aborted = false;
-  var req = mod.get(url, { timeout: 20000 }, function(resp) {
-    if (resp.statusCode !== 200) { resp.resume(); return cb(new Error('HTTP ' + resp.statusCode)); }
-    var ctype = String(resp.headers['content-type'] || '');
-    if (/text\/html|application\/json/i.test(ctype)) {
-      resp.resume();
-      return cb(new Error('peer returned ' + ctype + ', not media'));
-    }
-    var chunks = [];
-    resp.on('data', function(c) {
-      if (aborted) return;
-      // 首块就嗅探：有的历史脏文件 content-type 仍是 video/mp4，只能靠字节认
-      if (chunks.length === 0 && looksLikeHtml(c)) {
-        aborted = true;
-        resp.destroy();
-        return cb(new Error('peer returned html for a media path'));
-      }
-      chunks.push(c);
-    });
-    resp.on('end', function() {
-      if (aborted) return;
-      try {
-        fs.mkdirSync(path.dirname(dest), { recursive: true });
-        fs.writeFileSync(dest, Buffer.concat(chunks));
-        cb(null);
-      } catch (e) { cb(e); }
-    });
-  });
-  req.on('error', function(e) { if (!aborted) cb(e); });
-  req.on('timeout', function() { req.destroy(new Error('timeout')); });
-}
-
-// 挂载在静态之后：只有静态没命中（=本地缺文件）才会走到这里
-function botMediaFallback(prefix, remotePrefix) {
-  return function(req, res, next) {
-    if (req.method !== 'GET' && req.method !== 'HEAD') return next();
-    if (req.path.indexOf(prefix) !== 0) return next();
-    var rel = req.path.substring(prefix.length);
-    // 安全：只接受不含穿越的相对路径
-    if (!rel || rel.indexOf('..') !== -1 || rel.indexOf('\\') !== -1 || rel.charAt(0) === '/') return next();
-    var dest = path.join(config.resourcesDir, 'cloud', 'botmedia', rel);
-    if (fs.existsSync(dest)) return next();
-    var bases = botMediaPeerBases();
-    if (!bases.length) return next();
-
-    // 同一文件的并发请求合并成一次回源，完成后统一交给静态处理
-    if (_botMediaInflight[rel]) {
-      _botMediaInflight[rel].push(next);
-      return;
-    }
-    _botMediaInflight[rel] = [next];
-    function settle() {
-      var waiters = _botMediaInflight[rel] || [];
-      delete _botMediaInflight[rel];
-      waiters.forEach(function(fn) { try { fn(); } catch (e) {} });
-    }
-    var idx = 0;
-    (function tryNext() {
-      if (idx >= bases.length) return settle();
-      var base = bases[idx++];
-      fetchPeerMedia(base + remotePrefix + rel, dest, function(err) {
-        if (err) return tryNext();
-        console.log('[BotMedia] 跨机回源成功: ' + rel + ' ← ' + base);
-        settle();
-      });
-    })();
-  };
-}
-app.use('/resources/botmedia', botMediaFallback('/', '/resources/botmedia/'));
-app.use('/resources', botMediaFallback('/cloud/botmedia/', '/resources/cloud/botmedia/'));
+// ===== botmedia 跨机回源（AstrBot 生图/生视频等站内媒体）=====
+// 实现已抽到 services/bot-media-fallback.js：9001 与 9443 两个入口共用，
+// 否则平板走局域网 https 入口时缺文件永远 404（2026-11-22 聊天视频修复）。
+require('./services/bot-media-fallback').register(app);
 
 // FontAwesome字体文件兼容路由 - 确保旧缓存CSS的字体请求也能正常返回
 var faFontDir = path.join(config.resourcesDir, 'public', 'fontawesome', 'webfonts');var faFontFiles = {
@@ -504,6 +434,9 @@ app.use('/api/xy', rateLimit({ max: 300, windowMs: 60000 }), require('./routes/l
 // Cluss 联动桥（只读）：供 Cluss 校验 ClassIntra 账号，实现跨系统账号互通
 // 未配置 RELAY_SECRET 时该路由自身返回 503，不影响任何现有功能
 app.use('/api/cluss-bridge', require('./routes/cluss-bridge'));
+// 班际通道（ClassIntra ↔ ClassIntra）：跨班公告摄取等，HMAC 签名鉴权
+// 信任域是「班联邦」（对端登记见 services/peers.js），与 Cluss 项目无关
+app.use('/api/interclass', require('./routes/interclass'));
 
 // ZW 设备启动器：把 server/public/zxw/ 下的启动页/负载页下发给设备端宿主并取证
 // （详见 docs/zxw-launcher.md；页面文件与适配配置不入库）。旧路径 /zx 永久重定向

@@ -1,24 +1,26 @@
 <template>
   <!-- 右键页点：页面管理菜单（对齐 iPadOS 长按页点），坐标透传给宿主的 ctxMenu -->
-  <div class="page-indicator" @click.stop @contextmenu.prevent.stop="$emit('page-menu', $event)">
+  <nav class="page-indicator" aria-label="桌面分页" @click.stop @contextmenu.prevent.stop="$emit('page-menu', $event)">
     <button
       v-for="i in total"
       :key="i"
+      type="button"
       class="page-dot"
       :class="{ 'page-dot--active': (i - 1) === current }"
-      :style="(i - 1) === current ? activeDotStyle : null"
       @click="onJump(i - 1)"
       :aria-label="'第 ' + i + ' 页'"
-    ></button>
+      :aria-current="(i - 1) === current ? 'page' : null"
+    ><span class="page-dot-mark" :style="(i - 1) === current ? activeDotStyle : null" aria-hidden="true"></span></button>
     <button
       v-if="total < maxPages"
+      type="button"
       class="page-add-btn"
       @click="$emit('add-page')"
       aria-label="添加桌面页"
     >
       <i class="fa-solid fa-plus"></i>
     </button>
-  </div>
+  </nav>
 </template>
 
 <script>
@@ -43,28 +45,30 @@ export default {
       // 边界页的越界方向没有目标点，不联动（首页右拖 / 末页左拖为橡皮筋阻尼）
       if ((this.current === 0 && p < 0) || (this.current === this.total - 1 && p > 0)) p = 0;
       if (!p) return null;
-      var shift = p * 22;  // 朝相邻点位移（点距 20px + 2px gap）
-      var stretch = 1 + Math.abs(p) * 0.5;
-      return { transform: 'translateX(' + shift.toFixed(1) + 'px) scaleX(' + stretch.toFixed(3) + ')' };
+      return this.progressStyle(p);
     }
   },
   methods: {
+    // 只移动视觉点，44px 原生命中区域始终留在原位。
+    progressStyle: function(p) {
+      var shift = p * 44;
+      var stretch = 3 + Math.abs(p) * 1.5;
+      return { transform: 'translate(-50%, -50%) translateX(' + shift.toFixed(1) + 'px) scaleX(' + stretch.toFixed(3) + ')' };
+    },
     onJump: function(pageIndex) {
       this.$emit('jump', pageIndex);
     },
     // 跟手进度直写 DOM（2026-11-02）：宿主不再为每一帧拖拽维护响应式 offset，
     // 避免整个桌面组件逐帧重渲染。语义与 activeDotStyle 完全一致，只是绕过 Vue。
     setDragProgress: function(p) {
-      var dot = this.$el && this.$el.querySelector('.page-dot--active');
+      var dot = this.$el && this.$el.querySelector('.page-dot--active .page-dot-mark');
       if (!dot) return;
       if ((this.current === 0 && p < 0) || (this.current === this.total - 1 && p > 0)) p = 0;
       if (!p) { dot.style.transform = ''; return; }
-      var shift = p * 22;  // 朝相邻点位移（点距 20px + 2px gap）
-      var stretch = 1 + Math.abs(p) * 0.5;
-      dot.style.transform = 'translateX(' + shift.toFixed(1) + 'px) scaleX(' + stretch.toFixed(3) + ')';
+      dot.style.transform = this.progressStyle(p).transform;
     },
     clearDragProgress: function() {
-      var dot = this.$el && this.$el.querySelector('.page-dot--active');
+      var dot = this.$el && this.$el.querySelector('.page-dot--active .page-dot-mark');
       if (dot) dot.style.transform = '';
     }
   }
@@ -74,36 +78,30 @@ export default {
 <style scoped>
 .page-indicator {
   position: absolute;
-  /* 124px = Dock 顶边（bottom 12 + 高 88）+ 24px 净间隙：
-     之前 160px 让页码点悬在半空，和 Dock 断了视觉联系（iPadOS 是紧贴 Dock 上方） */
-  bottom: 124px;
-  left: 0;
-  right: 0;
+  bottom: calc(var(--desktop-pager-bottom, 128px) + env(safe-area-inset-bottom, 0px));
+  left: 16px;
+  right: 16px;
+  width: max-content;
+  max-width: calc(100% - 32px);
+  margin: 0 auto;
   display: flex;
-  justify-content: center;
+  justify-content: flex-start;
   align-items: center;
-  gap: 2px;
+  overflow-x: auto;
+  overflow-y: hidden;
+  scrollbar-width: none;
+  border-radius: var(--radius-pill);
+  background: rgba(28, 28, 30, 0.34);
+  -webkit-overflow-scrolling: touch;
   z-index: 1000;
   -webkit-tap-highlight-color: transparent;
 }
-
-/* 小屏适配：Dock bottom 8px + 高 ~68px = 顶边 76px，108px 间隙充足 */
-@media (max-height: 400px), (max-width: 520px) {
-  .page-indicator {
-    bottom: 108px;
-  }
-}
-
-/* 横屏矮屏适配：横屏 Dock bottom 14px + 高 ~96px = 顶边 ~110px，124px 留出净间隙避免重叠 */
-@media (orientation: landscape) and (max-height: 600px) {
-  .page-indicator {
-    bottom: 124px;
-  }
-}
+.page-indicator::-webkit-scrollbar { display: none; }
 
 .page-dot {
-  width: 20px;
-  height: 20px;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
   border: none;
   padding: 0;
   cursor: pointer;
@@ -117,9 +115,8 @@ export default {
   transform: scale(0.85);
 }
 
-/* 视觉圆点（伪元素，保持 6px 视觉 + 24px 触摸目标） */
-.page-dot::before {
-  content: '';
+/* 视觉圆点与命中区分离，翻页全过程只更新 transform。 */
+.page-dot-mark {
   position: absolute;
   top: 50%;
   left: 50%;
@@ -129,36 +126,50 @@ export default {
   height: 6px;
   border-radius: var(--radius-pill);
   background: var(--indicator-dot, rgba(255, 255, 255, 0.4));
-  /* 规范例外（§5.5.2）：页面指示器由 6px 变 18px 长条，
-     改用 scaleX 会把 pill 圆角拉成椭圆，视觉错误；
-     元素极小（<100px²），重排代价可忽略，故保留 width 过渡。 */
-  transition: width var(--duration-normal) var(--ease-standard),
+  pointer-events: none;
+  transition: transform var(--duration-normal) var(--ease-standard),
               background-color var(--duration-normal) var(--ease-standard);
 }
 
-.page-dot--active::before {
-  width: 18px;
+.page-dot--active .page-dot-mark {
+  transform: translate(-50%, -50%) scaleX(3);
   background: var(--indicator-dot-active, #fff);
 }
 
 .page-add-btn {
-  width: 20px;
-  height: 20px;
+  flex: 0 0 44px;
+  position: relative;
+  width: 44px;
+  height: 44px;
   border-radius: var(--radius-pill);
-  border: 1px solid rgba(255, 255, 255, 0.6);
-  background: rgba(255, 255, 255, 0.15);
+  border: none;
+  background: transparent;
   color: #fff;
-  font-size: 10px;
+  font-size: 13px;
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
-  margin-left: 4px;
+  margin-left: 0;
   -webkit-tap-highlight-color: transparent;
   transition: transform var(--duration-fast) var(--ease-standard);
+}
+
+.page-add-btn::before {
+  content: '';
+  position: absolute;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  border: 1px solid rgba(255,255,255,.65);
+  pointer-events: none;
 }
 
 .page-add-btn:active {
   transform: scale(0.85);
 }
+.page-dot:focus, .page-add-btn:focus { outline: 2px solid #fff; outline-offset: -4px; border-radius: 50%; }
+@supports selector(:focus-visible) { .page-dot:focus:not(:focus-visible), .page-add-btn:focus:not(:focus-visible) { outline: none; } }
+[data-paging="1"] .page-dot-mark { transition: none; }
+@media (prefers-reduced-motion: reduce) { .page-dot, .page-dot-mark, .page-add-btn { transition: none; } }
 </style>

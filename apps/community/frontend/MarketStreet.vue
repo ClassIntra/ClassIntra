@@ -1,34 +1,26 @@
 <template>
   <div class="market-street">
-    <!-- ══════════ 牌楼：集市的第一眼 ══════════ -->
+    <!-- 商品是首屏主角；摆摊、订单和刷新只占一行工具区。 -->
     <header class="ms-gate">
-      <div class="ms-gate-eave"></div>
-      <button class="ms-refresh" type="button" @click="load" :disabled="loading">
-        <i class="fa-solid fa-rotate-right"></i>
-      </button>
       <div class="ms-gate-inner">
-        <div class="ms-gate-title-row">
-          <span class="ms-lamp"></span>
-          <h2 class="ms-title">班级集市</h2>
-          <span class="ms-lamp"></span>
-        </div>
-        <div class="ms-cry">{{ cryText }}</div>
-        <div class="ms-gate-stats">
-          <div class="ms-stat"><b>{{ goods.length }}</b><em>在售</em></div>
-          <div class="ms-stat"><b>{{ peerStalls.length }}</b><em>同学摊</em></div>
-          <div class="ms-stat"><b>{{ myGoods.length }}</b><em>我的货</em></div>
-        </div>
+        <h2 class="ms-title">在售好物</h2>
+        <p v-if="!loading && !loadError" class="ms-subtitle">{{ official.length + peerStalls.length }} 件在售 · {{ peerStalls.length }} 件来自同学摊位</p>
+      </div>
+      <div class="ms-tools">
+        <button class="ms-text-btn" type="button" @click="$refs.orders && $refs.orders.scrollIntoView({ block: 'start' })">我的订单</button>
+        <button class="ms-btn primary" type="button" @click="focusStand"><i class="fa-solid fa-plus" aria-hidden="true"></i> 摆摊</button>
+        <button class="ms-refresh" type="button" @click="load" :disabled="loading" aria-label="刷新集市" title="刷新集市"><i class="fa-solid fa-rotate-right"></i></button>
       </div>
     </header>
 
     <!-- 错误态：拉不到 ≠ 没有 -->
-    <div v-if="loadError" class="ms-state error">
+    <div v-if="loadError" class="ms-state error" role="alert">
       <div class="ms-state-icon">🌧</div>
       <div class="ms-state-title">集市没开成门</div>
       <div class="ms-state-sub">{{ loadError }}</div>
       <button class="ms-btn primary" type="button" @click="load">再敲一次门</button>
     </div>
-    <div v-else-if="loading" class="ms-state">
+    <div v-else-if="loading" class="ms-state" role="status" aria-busy="true">
       <div class="ms-state-icon">🎐</div>
       <div class="ms-state-title">正在开市…</div>
     </div>
@@ -37,10 +29,9 @@
       <!-- ══════════ 官铺 ══════════ -->
       <section class="ms-block">
         <div class="ms-head">
-          <span class="ms-head-icon official"><i class="fa-solid fa-building-columns"></i></span>
           <div class="ms-head-txt">
-            <b>官铺</b>
-            <em>班管上架，只能用充值学元兑换</em>
+            <h3>官方兑换</h3>
+            <p>班管上架，使用充值学元兑换</p>
           </div>
           <span class="ms-count">{{ official.length }}</span>
         </div>
@@ -53,15 +44,14 @@
             v-for="g in official" :key="'o' + g.id"
             class="ms-stall official" type="button" @click="openBuy(g)"
           >
-            <span class="ms-awning official"></span>
             <span v-if="g.cover" class="ms-cover">{{ g.cover }}</span>
+            <span v-else class="ms-cover ms-cover-placeholder"><i class="fa-solid fa-store" aria-hidden="true"></i></span>
             <span class="ms-stall-body">
               <span class="ms-stall-name">{{ g.name }}</span>
               <span v-if="g.description" class="ms-desc">{{ g.description }}</span>
               <span class="ms-stall-meta">
                 <span class="ms-tag">{{ kindLabel(g.kind) }}</span>
                 <span class="ms-stock">{{ stockLabel(g) }}</span>
-                <span class="ms-badge-off">官方</span>
               </span>
             </span>
             <span class="ms-price-tag"><b>{{ money(g.price_cent) }}</b><i>学元</i></span>
@@ -72,16 +62,14 @@
       <!-- ══════════ 同学摊位 ══════════ -->
       <section class="ms-block">
         <div class="ms-head">
-          <span class="ms-head-icon peer"><i class="fa-solid fa-store"></i></span>
           <div class="ms-head-txt">
-            <b>同学摊位</b>
-            <em>大家自己摆的摊，货款直接进卖家钱包</em>
+            <h3>同学摊位</h3>
+            <p>发现同学的手作、闲置与服务</p>
           </div>
           <span class="ms-count">{{ peerStalls.length }}</span>
         </div>
         <button v-if="!peerStalls.length" class="ms-vacant" type="button" @click="focusStand">
-          <span class="ms-vacant-awning"></span>
-          <span class="ms-vacant-mark">招 租</span>
+          <span class="ms-vacant-mark"><i class="fa-solid fa-store" aria-hidden="true"></i> 摊位开放中</span>
           <span class="ms-vacant-tip">这条街还空着<br>你来开第一摊</span>
           <span class="ms-vacant-cta">去摆摊 ↓</span>
         </button>
@@ -90,8 +78,8 @@
             v-for="g in peerStalls" :key="'p' + g.id"
             class="ms-stall peer" type="button" @click="openBuy(g)"
           >
-            <span class="ms-awning"></span>
             <span v-if="g.cover" class="ms-cover">{{ g.cover }}</span>
+            <span v-else class="ms-cover ms-cover-placeholder"><i class="fa-solid fa-store" aria-hidden="true"></i></span>
             <span class="ms-stall-body">
               <span class="ms-stall-name">{{ g.name }}</span>
               <span v-if="g.description" class="ms-desc">{{ g.description }}</span>
@@ -110,42 +98,43 @@
       </section>
 
       <!-- ══════════ 我的摊位 ══════════ -->
-      <section class="ms-block">
+      <section class="ms-block ms-management-block">
         <div class="ms-head">
-          <span class="ms-head-icon mine"><i class="fa-solid fa-basket-shopping"></i></span>
           <div class="ms-head-txt">
-            <b>我的摊位</b>
-            <em>摆一件东西，等同学来逛</em>
+            <h3>我的摊位</h3>
+            <p>发布商品，管理在售和交付</p>
           </div>
         </div>
 
         <div class="ms-stand" ref="stand">
+          <label class="ms-input-label" for="community-goods-name">商品名称</label>
           <input
-            v-model.trim="form.name" class="ms-name-input" type="text"
-            maxlength="20" placeholder="摊上卖什么？例如：手绘贴纸"
+            v-model.trim="form.name" id="community-goods-name" class="ms-name-input" type="text"
+            maxlength="20" placeholder="摊上卖什么？例如：手绘贴纸" aria-label="商品名称"
             @keyup.enter="createSale"
           />
+          <label class="ms-input-label" for="community-goods-description">商品说明 <span>可选</span></label>
           <input
-            v-model.trim="form.description" class="ms-name-input ms-desc-input" type="text"
-            maxlength="80" placeholder="一句话说明：颜色、尺寸、取货方式（可选）"
+            v-model.trim="form.description" id="community-goods-description" class="ms-name-input ms-desc-input" type="text"
+            maxlength="80" placeholder="一句话说明：颜色、尺寸、取货方式（可选）" aria-label="商品说明（可选）"
           />
           <div class="ms-stand-row">
             <label class="ms-field cover">
-              <input v-model.trim="form.cover" type="text" maxlength="2" placeholder="封面 emoji（可选）" />
+              <input v-model.trim="form.cover" type="text" maxlength="2" placeholder="封面表情" aria-label="封面表情（可选）" />
             </label>
             <label class="ms-field stock">
-              <input v-model="form.stock" type="number" min="0" step="1" placeholder="库存（空=不限量）" />
+              <input v-model="form.stock" type="number" min="0" step="1" placeholder="库存（空=不限量）" aria-label="库存，留空不限量" />
               <em>件</em>
             </label>
           </div>
           <div class="ms-stand-row">
             <label class="ms-field price">
-              <i>¥</i>
-              <input v-model="form.price" type="number" min="0" step="0.01" placeholder="售价" />
+              <i>售价</i>
+              <input v-model="form.price" type="number" inputmode="decimal" min="0" step="0.01" placeholder="售价" aria-label="售价（学元）" />
               <em>学元</em>
             </label>
             <label class="ms-field select">
-              <select v-model="form.kind">
+              <select v-model="form.kind" aria-label="商品类型">
                 <option value="digital">数字商品</option>
                 <option value="physical">实物</option>
                 <option value="service">服务</option>
@@ -162,7 +151,7 @@
 
         <div v-if="myGoods.length" class="ms-paper">
           <div class="ms-paper-head">我摆着的<em>{{ myGoods.length }}</em></div>
-          <div v-for="g in myGoods" :key="'m' + g.id" class="ms-line">
+          <div v-for="g in myGoods" :key="'m' + g.id" class="ms-line ms-goods-line">
             <span class="ms-line-name">{{ g.name }}</span>
             <span class="ms-line-price">{{ money(g.price_cent) }}</span>
             <span class="ms-chip" :class="g.status === 'on_shelf' ? 'on' : 'off'">
@@ -174,26 +163,31 @@
 
         <div v-if="sales.length" class="ms-paper">
           <div class="ms-paper-head">同学下的单<em>{{ sales.length }}</em></div>
-          <div v-for="o in sales" :key="'s' + o.id" class="ms-line">
+          <div v-for="o in sales" :key="'s' + o.id" class="ms-line ms-order-line">
+            <div class="ms-order-heading">
             <span class="ms-line-name">{{ o.goods_name || ('订单 #' + o.id) }}</span>
             <span class="ms-line-qty">× {{ o.qty || 1 }}</span>
-            <span v-if="o.note" class="ms-line-note">{{ o.note }}</span>
-            <span class="ms-line-price">{{ money(o.face_cent) }}</span>
+            </div>
+            <div class="ms-order-meta">
+            <span class="ms-line-price">{{ money(o.face_cent) }} <small>学元</small></span>
             <span class="ms-chip" :class="statusClass(o.status)">{{ statusLabel(o.status) }}</span>
+            </div>
+            <p v-if="o.note" class="ms-line-note">{{ o.note }}</p>
+            <div class="ms-order-actions">
             <button v-if="o.status === 'paid'" class="ms-mini-btn hot" type="button" @click="sellerAct(o, 'fulfill')">已交付</button>
             <button v-else-if="o.status === 'fulfilled'" class="ms-mini-btn hot" type="button" @click="sellerAct(o, 'settle')">收钱</button>
             <button v-else-if="o.status === 'refunding'" class="ms-mini-btn" type="button" @click="sellerAct(o, 'refund')">同意退款</button>
+            </div>
           </div>
         </div>
       </section>
 
       <!-- ══════════ 我的买单 ══════════ -->
-      <section class="ms-block">
+      <section class="ms-block" ref="orders">
         <div class="ms-head">
-          <span class="ms-head-icon bill"><i class="fa-solid fa-receipt"></i></span>
           <div class="ms-head-txt">
-            <b>我的买单</b>
-            <em>买过的东西都记在这张纸条上</em>
+            <h3>我的买单</h3>
+            <p>查看购买记录，确认收货或申请退款</p>
           </div>
           <span v-if="myOrders.length" class="ms-count">{{ myOrders.length }}</span>
         </div>
@@ -201,12 +195,17 @@
           <span class="ms-none-tip">还没买过东西，逛逛上面的摊吧</span>
         </div>
         <div v-else class="ms-paper flat">
-          <div v-for="o in myOrders" :key="'b' + o.id" class="ms-line">
+          <div v-for="o in myOrders" :key="'b' + o.id" class="ms-line ms-order-line">
+            <div class="ms-order-heading">
             <span class="ms-line-name">{{ o.goods_name || ('订单 #' + o.id) }}</span>
             <span class="ms-line-qty">× {{ o.qty || 1 }}</span>
-            <span v-if="o.note" class="ms-line-note">{{ o.note }}</span>
-            <span class="ms-line-price">{{ money(o.face_cent) }}</span>
+            </div>
+            <div class="ms-order-meta">
+            <span class="ms-line-price">{{ money(o.face_cent) }} <small>学元</small></span>
             <span class="ms-chip" :class="statusClass(o.status)">{{ statusLabel(o.status) }}</span>
+            </div>
+            <p v-if="o.note" class="ms-line-note">{{ o.note }}</p>
+            <div class="ms-order-actions">
             <button
               v-if="o.status === 'fulfilled'"
               class="ms-mini-btn hot" type="button" @click="buyerConfirm(o)"
@@ -215,6 +214,7 @@
               v-if="o.status === 'paid' || o.status === 'fulfilled'"
               class="ms-mini-btn" type="button" @click="askRefund(o)"
             >申请退款</button>
+            </div>
           </div>
         </div>
       </section>
@@ -222,11 +222,12 @@
 
     <!-- ══════════ 柜台：报价与结账 ══════════ -->
     <div v-if="quote" class="ms-counter-mask" @click.self="closeBuy">
-      <div class="ms-counter">
+      <div class="modal-box ms-counter" role="dialog" aria-modal="true" aria-label="集市结账">
         <div class="ms-counter-head">
-          <span>🧮 柜台结账</span>
-          <button class="ms-x" type="button" @click="closeBuy">✕</button>
+          <h3>确认订单</h3>
+          <button class="ms-x" type="button" @click="closeBuy" aria-label="关闭结账"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </div>
+        <div class="ms-counter-body">
         <div class="ms-counter-name">{{ quote.name }}</div>
         <p v-if="quote.description" class="ms-counter-desc">{{ quote.description }}</p>
         <div class="ms-counter-row">
@@ -240,18 +241,15 @@
         <div class="ms-counter-row">
           <span>数量</span>
           <span class="ms-qty">
-            <button type="button" class="ms-qty-btn" @click="changeQty(-1)">−</button>
+            <button type="button" class="ms-qty-btn" :disabled="busy || quote.qty <= 1" @click="changeQty(-1)" aria-label="减少数量">−</button>
             <b>{{ quote.qty }}</b>
-            <button type="button" class="ms-qty-btn" @click="changeQty(1)">+</button>
+            <button type="button" class="ms-qty-btn" :disabled="busy || (quote.stock_qty >= 0 && quote.qty >= quote.stock_qty)" @click="changeQty(1)" aria-label="增加数量">+</button>
           </span>
         </div>
-        <div class="ms-counter-row">
-          <span>合计</span>
-          <b>{{ money(quote.face_cent) }} <i>学元</i></b>
-        </div>
+        <label class="ms-input-label" for="community-buy-note">给卖家留言 <span>可选</span></label>
         <input
-          v-model.trim="buyNote" class="ms-note-input" type="text" maxlength="80"
-          placeholder="给卖家留言：取货地点/时间（可选）"
+          v-model.trim="buyNote" id="community-buy-note" class="ms-note-input" type="text" maxlength="80"
+          placeholder="给卖家留言：取货地点/时间（可选）" aria-label="给卖家留言（可选）"
         />
         <div class="ms-counter-row">
           <span>我的充值学元</span>
@@ -259,17 +257,24 @@
         </div>
         <p class="ms-counter-tip">只能用自己充值的学元买东西；赠送学元、炒股赚的买不了，但可以转账、发红包。</p>
         <p v-if="!quote.enough" class="ms-counter-tip no">还差 {{ money(quote.short_cent) }} 学元，找班管充值后再来。</p>
+        </div>
+        <div class="ms-counter-footer">
+        <div class="ms-counter-row ms-counter-total">
+          <span>合计</span>
+          <b>{{ money(quote.face_cent) }} <i>学元</i></b>
+        </div>
         <div class="ms-counter-actions">
           <button class="ms-btn" type="button" @click="closeBuy">再看看</button>
           <button class="ms-btn primary" type="button" :disabled="busy || !quote.enough || quote.stock_qty === 0" @click="confirmBuy">
             {{ busy ? '结账中…' : (quote.stock_qty === 0 ? '已售罄' : (quote.enough ? '付钱拿下' : '余额不足')) }}
           </button>
         </div>
+        </div>
       </div>
     </div>
 
     <transition name="ms-fade">
-      <div v-if="toastText" class="ms-toast">{{ toastText }}</div>
+      <div v-if="toastText" class="ms-toast" role="status">{{ toastText }}</div>
     </transition>
   </div>
 </template>
@@ -536,714 +541,152 @@ export default {
 </script>
 
 <style scoped>
-/* ══════════════════════════════════════════════════════════
-   集市配色：朱红 + 暖黄 + 米纸。
-   结构性颜色（牌楼/雨棚/价签）用固定暖色，明暗主题都成立；
-   文字、卡片底、边框一律走主题变量，避免暗色下瞎掉。
-   ══════════════════════════════════════════════════════════ */
-.market-street {
-  /* width:100% 不能省：父级是 flex column，margin:auto 会吃掉 stretch，
-     少了它整个集市会缩成内容的固有宽度（表现为只排 2 列、大片留白）。 */
-  width: 100%;
-  max-width: 1080px;
-  margin: 0 auto;
-  padding: 12px 18px 104px;
-  color: var(--text-primary);
-  box-sizing: border-box;
-}
-
-/* ── 牌楼 ───────────────────────────────────────────── */
-.ms-gate {
-  position: relative;
-  margin: 0 0 20px;
-  border-radius: var(--radius-lg);
-  overflow: hidden;
-  background: linear-gradient(135deg, #9C2A1D 0%, #BE3A2B 50%, #A9531F 100%);
-  box-shadow: 0 10px 26px rgba(120, 40, 20, 0.22);
-}
-/* 檐：瓦当纹，让牌楼有厚度 */
-.ms-gate-eave {
-  height: 12px;
-  background-image: repeating-linear-gradient(90deg,
-    #6E1E14 0, #6E1E14 13px,
-    #8E2B1C 13px, #8E2B1C 26px);
-  box-shadow: inset 0 -2px 0 rgba(0, 0, 0, 0.22);
-}
-.ms-gate-inner { padding: 15px 20px 17px; text-align: center; }
-.ms-gate-title-row { display: flex; align-items: center; justify-content: center; }
-/* 灯笼：CSS 画，不依赖 emoji 字体（校园平板字体不齐时 emoji 会变黑方块） */
-.ms-lamp {
-  position: relative;
-  display: inline-block;
-  width: 15px;
-  height: 19px;
-  margin: 0 15px;
-  border-radius: 50% / 46%;
-  background: radial-gradient(circle at 34% 30%, #FF8562 0%, #E0452C 46%, #A3271A 100%);
-  box-shadow: 0 0 14px rgba(255, 122, 62, 0.45), inset 0 -2px 4px rgba(60, 10, 4, 0.28);
-}
-.ms-lamp::before {
-  content: '';
-  position: absolute;
-  top: -6px;
-  left: 50%;
-  width: 1px;
-  height: 6px;
-  margin-left: -0.5px;
-  background: rgba(255, 232, 196, 0.5);
-}
-.ms-lamp::after {
-  content: '';
-  position: absolute;
-  bottom: -6px;
-  left: 50%;
-  width: 2px;
-  height: 6px;
-  margin-left: -1px;
-  border-radius: 1px;
-  background: #E8C078;
-  box-shadow: 0 0 6px rgba(255, 200, 120, 0.55);
-}
-.ms-title {
-  margin: 0;
-  font-size: 23px;
-  font-weight: 700;
-  letter-spacing: 10px;
-  text-indent: 10px;
-  color: #FFF6E4;
-  text-shadow: 0 2px 8px rgba(70, 16, 6, 0.42);
-}
-.ms-cry {
-  margin-top: 8px;
-  font-size: 11.5px;
-  line-height: 1.5;
-  color: rgba(255, 246, 228, 0.82);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.ms-gate-stats {
-  display: flex;
-  justify-content: center;
-  margin-top: 11px;
-}
-.ms-stat {
-  min-width: 68px;
-  margin: 0 5px;
-  padding: 6px 10px 5px;
-  border-radius: 10px;
-  background: rgba(255, 255, 255, 0.13);
-  border: 1px solid rgba(255, 236, 200, 0.22);
-  box-sizing: border-box;
-}
-.ms-stat b { display: block; font-size: 17px; line-height: 1.15; color: #FFF6E4; }
-.ms-stat em {
-  display: block;
-  margin-top: 1px;
-  font-style: normal;
-  font-size: 10px;
-  letter-spacing: 0.5px;
-  color: rgba(255, 246, 228, 0.7);
-}
-.ms-refresh {
-  position: absolute;
-  top: 20px;
-  right: 12px;
-  z-index: 2;
-  width: 28px;
-  height: 28px;
-  padding: 0;
-  border-radius: 50%;
-  border: 1px solid rgba(255, 236, 200, 0.35);
-  background: rgba(255, 255, 255, 0.14);
-  color: #FFF6E4;
-  font-size: 11px;
-  line-height: 1;
-  cursor: pointer;
-}
-.ms-refresh:hover { background: rgba(255, 255, 255, 0.26); }
-.ms-refresh:disabled { opacity: 0.5; cursor: default; }
-
-/* ── 状态 ───────────────────────────────────────────── */
-.ms-state { padding: 54px 16px; text-align: center; }
-.ms-state-icon { font-size: 34px; line-height: 1.2; }
-.ms-state-title { margin-top: 10px; font-size: 14px; font-weight: 600; }
-.ms-state-sub { margin: 6px 0 16px; font-size: 12px; opacity: 0.66; line-height: 1.6; }
-.ms-state.error .ms-state-title { color: #D9534F; }
-
-/* ── 区块头：木牌 ───────────────────────────────────── */
-.ms-block { margin: 0 0 22px; }
-.ms-head {
-  display: flex;
-  align-items: center;
-  padding: 0 2px 9px;
-  margin-bottom: 12px;
-  border-bottom: 1px solid var(--border-color);
-}
-.ms-head-icon {
-  flex: 0 0 auto;
-  width: 30px;
-  height: 30px;
-  margin-right: 10px;
-  border-radius: 9px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 14px;
-  line-height: 1;
-  background: rgba(192, 57, 43, 0.12);
-}
-.ms-head-icon.official { background: rgba(192, 57, 43, 0.12); }
-.ms-head-icon.peer { background: rgba(214, 138, 48, 0.16); }
-.ms-head-icon.mine { background: rgba(78, 154, 106, 0.14); }
-.ms-head-icon.bill { background: rgba(108, 123, 196, 0.14); }
+/* 与论坛共用内容尺度：商品双列、订单宽行，结账使用共享 Regular。 */
+.market-street { width: 100%; max-width: 1148px; margin: 0 auto; padding: 20px 24px 40px; color: var(--text-primary); font-size: 15px; line-height: 24px; box-sizing: border-box; }
+.market-street button, .market-street input, .market-street select { font: inherit; box-sizing: border-box; }
+.market-street button { cursor: pointer; min-height: 44px; }
+.market-street button:disabled { opacity: .45; cursor: default; }
+.market-street button:focus, .market-street input:focus, .market-street select:focus { outline: 2px solid var(--primary-color); outline-offset: -2px; }
+.market-street input::placeholder { color: var(--ci-secondary-text); opacity: 1; }
+.ms-gate { display: flex; align-items: center; justify-content: space-between; min-height: 64px; margin-bottom: 32px; }
+.ms-gate-inner { flex: 1; min-width: 0; margin-right: 16px; }
+.ms-title { margin: 0; font-size: 24px; line-height: 32px; font-weight: 700; }
+.ms-subtitle { margin: 4px 0 0; color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; }
+.ms-tools { display: flex; align-items: center; flex-shrink: 0; }
+.ms-tools > * + * { margin-left: 8px; }
+.ms-refresh, .ms-x { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 44px; height: 44px; padding: 0; border: 0; border-radius: var(--ci-radius-control); background: transparent; color: var(--ci-link-text); font-size: 18px; }
+.ms-text-btn { min-height: 44px; padding: 8px; border: 0; background: transparent; color: var(--ci-link-text); font-size: 15px; }
+.ms-state { padding: 64px 24px; text-align: center; }
+.ms-state-icon { margin-bottom: 16px; font-size: 36px; line-height: 44px; }
+.ms-state-title { margin-bottom: 8px; font-size: 20px; line-height: 28px; font-weight: 600; }
+.ms-state-sub { margin-bottom: 24px; color: var(--ci-secondary-text); overflow-wrap: anywhere; }
+.ms-state.error .ms-state-title { color: var(--ci-danger-text); }
+.ms-block { margin-bottom: 36px; scroll-margin-top: 20px; }
+.ms-head { display: flex; align-items: baseline; margin-bottom: 16px; }
 .ms-head-txt { flex: 1; min-width: 0; }
-.ms-head-txt b { display: block; font-size: 14.5px; font-weight: 600; letter-spacing: 0.2px; }
-.ms-head-txt em {
-  display: block;
-  margin-top: 1px;
-  font-style: normal;
-  font-size: 11px;
-  line-height: 1.5;
-  opacity: 0.58;
-}
-.ms-count {
-  flex: 0 0 auto;
-  min-width: 22px;
-  padding: 2px 7px;
-  border-radius: var(--radius-pill);
-  font-size: 11px;
-  text-align: center;
-  color: #8A4B12;
-  background: rgba(214, 138, 48, 0.2);
-}
-[data-theme="dark"] .ms-count { color: #E9B676; background: rgba(214, 138, 48, 0.18); }
-
-/* ── 摊位网格 ───────────────────────────────────────── */
-.ms-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(166px, 1fr));
-  grid-gap: 12px;
-  gap: 12px;
-}
-.ms-stall {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  padding: 0;
-  padding-top: 9px;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  background: var(--card-bg);
-  color: var(--text-primary);
-  font-family: inherit;
-  text-align: left;
-  overflow: hidden;
-  cursor: pointer;
-  transition: transform 0.16s ease, box-shadow 0.16s ease, border-color 0.16s ease;
-}
-.ms-stall:hover {
-  transform: translateY(-3px);
-  border-color: rgba(214, 138, 48, 0.55);
-  box-shadow: 0 10px 22px rgba(120, 60, 20, 0.16);
-}
-.ms-stall:active { transform: translateY(-1px); }
-/* 雨棚：市集最强的那个符号 */
-.ms-awning {
-  position: absolute;
-  top: 0; left: 0; right: 0;
-  height: 9px;
-  background-image: repeating-linear-gradient(90deg,
-    #D68A30 0, #D68A30 13px,
-    #F7E7CE 13px, #F7E7CE 26px);
-}
-.ms-awning.official {
-  background-image: repeating-linear-gradient(90deg,
-    #C0392B 0, #C0392B 13px,
-    #F7E7CE 13px, #F7E7CE 26px);
-}
-/* 卡片主体：名字吃掉剩余高度，让标签紧贴价签上方，等高卡片不会中间空一大块 */
-.ms-stall-body {
-  display: flex;
-  flex-direction: column;
-  flex: 0 0 auto;
-  padding: 9px 12px 10px;
-}
-.ms-stall-name {
-  flex: 1;
-  padding: 0;
-  font-size: 13.5px;
-  font-weight: 600;
-  line-height: 1.45;
-  min-height: 40px;
-  word-break: break-word;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-.ms-stall-meta {
-  display: flex;
-  align-items: center;
-  margin-top: 8px;
-  font-size: 10.5px;
-  overflow: hidden;
-}
-.ms-tag {
-  flex: 0 0 auto;
-  padding: 1px 7px;
-  border-radius: 5px;
-  color: #8A4B12;
-  background: rgba(214, 138, 48, 0.17);
-}
-.ms-badge-off { margin-left: 6px; color: #C0392B; font-weight: 600; }
-.ms-seller {
-  display: flex;
-  align-items: center;
-  margin-left: 8px;
-  min-width: 0;
-  opacity: 0.72;
-}
-.ms-dot {
-  flex: 0 0 auto;
-  width: 16px;
-  height: 16px;
-  margin-right: 4px;
-  border-radius: 50%;
-  color: #fff;
-  font-style: normal;
-  font-size: 10px;
-  line-height: 16px;
-  text-align: center;
-}
-/* 价签：暖黄贴纸。用实色而不是半透明——半透明叠在暗色卡上会变成一坨脏灰。 */
-.ms-price-tag {
-  display: flex;
-  align-items: baseline;
-  margin-top: auto;
-  padding: 7px 12px 8px;
-  border-top: 1px solid rgba(214, 138, 48, 0.22);
-  background: #FBF0DC;
-}
-.ms-price-tag b {
-  font-size: 19px;
-  font-weight: 700;
-  color: #A93226;
-  letter-spacing: -0.3px;
-}
-.ms-price-tag i {
-  margin-left: 3px;
-  font-style: normal;
-  font-size: 10px;
-  color: #9A6B2E;
-}
-[data-theme="dark"] .ms-price-tag { background: rgba(214, 138, 48, 0.16); border-top-color: rgba(214, 138, 48, 0.22); }
-[data-theme="dark"] .ms-price-tag b { color: #F5B96F; }
-[data-theme="dark"] .ms-price-tag i { color: #C79A63; }
-
-/* ── 空态：官铺「今日无货」牌 ─────────────────────────── */
-.ms-none {
-  display: flex;
-  align-items: center;
-  padding: 13px 15px;
-  border-radius: 11px;
-  border: 1px dashed var(--border-color);
-  background: rgba(214, 138, 48, 0.06);
-}
-.ms-none-mark {
-  flex: 0 0 auto;
-  margin-right: 12px;
-  padding: 3px 10px;
-  border-radius: 6px;
-  font-size: 11px;
-  letter-spacing: 1px;
-  color: #8A4B12;
-  background: rgba(214, 138, 48, 0.16);
-}
-.ms-none-tip { font-size: 11px; line-height: 1.6; opacity: 0.55; }
-.ms-none.slim { justify-content: center; padding: 14px 15px; }
-
-/* ── 空态：招租摊位（同学摊为 0 时的主画面） ───────────── */
-.ms-vacant {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  width: 100%;
-  padding: 26px 18px 20px;
-  border-radius: var(--radius-md);
-  border: 2px dashed rgba(214, 138, 48, 0.45);
-  background: rgba(214, 138, 48, 0.05);
-  color: var(--text-primary);
-  font-family: inherit;
-  cursor: pointer;
-  overflow: hidden;
-  box-sizing: border-box;
-  transition: border-color 0.16s ease, background 0.16s ease;
-}
-.ms-vacant:hover { border-color: rgba(192, 57, 43, 0.6); background: rgba(214, 138, 48, 0.09); }
-.ms-vacant-awning {
-  position: absolute;
-  top: 0; left: 0; right: 0;
-  height: 8px;
-  background-image: repeating-linear-gradient(90deg,
-    rgba(214, 138, 48, 0.5) 0, rgba(214, 138, 48, 0.5) 13px,
-    rgba(247, 231, 206, 0.45) 13px, rgba(247, 231, 206, 0.45) 26px);
-}
-.ms-vacant-mark {
-  padding: 4px 16px;
-  border-radius: 7px;
-  font-size: 15px;
-  font-weight: 700;
-  letter-spacing: 3px;
-  text-indent: 3px;
-  color: #A93226;
-  background: rgba(214, 138, 48, 0.2);
-  border: 1px solid rgba(192, 57, 43, 0.3);
-}
-.ms-vacant-tip {
-  margin-top: 12px;
-  font-size: 12px;
-  line-height: 1.75;
-  text-align: center;
-  opacity: 0.6;
-}
-.ms-vacant-cta { margin-top: 10px; font-size: 11.5px; color: #B4651F; }
-
-/* ── 摆摊台 ─────────────────────────────────────────── */
-.ms-stand {
-  padding: 14px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border-color);
-  background: var(--card-bg);
-}
-.ms-name-input {
-  width: 100%;
-  height: 38px;
-  margin-bottom: 10px;
-  padding: 0 11px;
-  border-radius: 9px;
-  border: 1px solid var(--border-color);
-  background: var(--bg-color);
-  color: var(--text-primary);
-  font-family: inherit;
-  font-size: 12.5px;
-  outline: none;
-  box-sizing: border-box;
-}
-.ms-name-input:focus { border-color: rgba(192, 57, 43, 0.6); }
-.ms-field {
-  display: flex;
-  align-items: center;
-  height: 38px;
-  padding: 0 11px;
-  border-radius: 9px;
-  border: 1px solid var(--border-color);
-  background: var(--bg-color);
-  box-sizing: border-box;
-}
-.ms-field input {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  padding: 0;
-  border: none;
-  outline: none;
-  background: transparent;
-  color: var(--text-primary);
-  font-family: inherit;
-  font-size: 12.5px;
-}
-.ms-field input::-webkit-outer-spin-button,
-.ms-field input::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
-.ms-field input[type=number] { -moz-appearance: textfield; }
-.ms-field.price { flex: 1 1 118px; min-width: 110px; margin: 0 8px 8px 0; }
-.ms-field.price i { font-style: normal; margin-right: 4px; font-size: 11px; opacity: 0.5; }
-.ms-field.price em { flex: 0 0 auto; font-style: normal; font-size: 10.5px; opacity: 0.5; }
-.ms-field.select { flex: 1 1 118px; min-width: 110px; margin: 0 8px 8px 0; padding: 0 8px; }
-.ms-field.select select {
-  flex: 1;
-  min-width: 0;
-  height: 100%;
-  border: none;
-  outline: none;
-  background: transparent;
-  color: var(--text-primary);
-  font-family: inherit;
-  font-size: 12.5px;
-}
-.ms-stand-row { display: flex; flex-wrap: wrap; align-items: center; }
-.ms-stand-row .grow-btn { flex: 1 1 130px; margin: 0 0 8px; }
-.ms-stand-tip {
-  margin: 2px 0 0;
-  font-size: 10.5px;
-  line-height: 1.65;
-  opacity: 0.5;
-}
-
-/* ── 纸条（列表） ───────────────────────────────────── */
-.ms-paper {
-  margin-top: 12px;
-  padding: 0 14px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--border-color);
-  background: var(--card-bg);
-}
+.ms-head-txt h3 { margin: 0; font-size: 20px; line-height: 28px; font-weight: 700; }
+.ms-head-txt p { margin: 4px 0 0; color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; }
+.ms-count { margin-left: 16px; color: var(--ci-secondary-text); font-size: 15px; font-variant-numeric: tabular-nums; }
+.ms-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); grid-gap: 20px; }
+.ms-stall { position: relative; display: grid; grid-template-columns: 64px minmax(0, 1fr); grid-template-rows: auto 1fr auto; min-width: 0; min-height: 228px; padding: 20px; border: 0; border-radius: var(--ci-radius-group); background: var(--card-bg); color: var(--text-primary); text-align: left; }
+.ms-stall:hover { box-shadow: var(--ci-content-shadow); }
+.ms-cover { grid-column: 1; grid-row: 1; display: flex; align-items: center; justify-content: center; width: 64px; height: 64px; margin-bottom: 20px; border-radius: var(--ci-radius-row); background: var(--bg-color); font-size: 36px; line-height: 44px; }
+.ms-cover-placeholder { color: var(--ci-secondary-text); font-size: 28px; }
+.ms-stall-body { grid-column: 1 / -1; grid-row: 2; display: flex; flex-direction: column; min-width: 0; }
+.ms-stall-name { font-size: 20px; line-height: 28px; font-weight: 600; overflow-wrap: anywhere; }
+.ms-desc { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; margin-top: 8px; color: var(--ci-secondary-text); font-size: 15px; line-height: 24px; overflow-wrap: anywhere; }
+.ms-stall-meta { display: flex; align-items: center; flex-wrap: wrap; margin: 16px 0 4px; color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; }
+.ms-stall-meta > * { margin: 0 10px 6px 0; }
+.ms-tag, .ms-stock { padding: 0; color: var(--ci-secondary-text); }
+.ms-seller { display: inline-flex; flex-basis: 100%; align-items: center; min-width: 0; overflow-wrap: anywhere; }
+.ms-dot { flex: 0 0 24px; height: 24px; margin-right: 8px; border-radius: 50%; color: #fff; font-size: 13px; line-height: 24px; text-align: center; font-style: normal; }
+.ms-price-tag { grid-column: 1 / -1; grid-row: 3; display: flex; align-items: baseline; margin-top: 12px; }
+.ms-price-tag b { color: var(--text-primary); font-size: 24px; line-height: 32px; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.ms-price-tag i { margin-left: 6px; color: var(--ci-secondary-text); font-size: 13px; font-style: normal; }
+.ms-none { padding: 24px 0; border-top: .5px solid var(--ci-divider); }
+.ms-none-mark { display: block; margin-bottom: 6px; font-weight: 600; }
+.ms-none-tip { color: var(--ci-secondary-text); font-size: 15px; line-height: 24px; }
+.ms-none.slim { padding: 24px 0; }
+.ms-vacant { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; width: 100%; padding: 24px; border: 0; border-radius: var(--ci-radius-group); background: var(--card-bg); color: var(--text-primary); text-align: left; }
+.ms-vacant-mark { margin-right: 16px; color: var(--text-primary); font-size: 17px; font-weight: 600; }
+.ms-vacant-mark i { margin-right: 8px; color: var(--ci-link-text); }
+.ms-vacant-tip { flex: 1; color: var(--ci-secondary-text); font-size: 15px; line-height: 24px; }
+.ms-vacant-tip br { display: none; }
+.ms-vacant-cta { margin-left: 16px; color: var(--ci-link-text); }
+.ms-management-block { padding-top: 28px; border-top: .5px solid var(--ci-divider); }
+.ms-stand { padding: 24px; border: 0; border-radius: var(--ci-radius-group); background: var(--card-bg); }
+.ms-input-label { display: block; margin-bottom: 8px; color: var(--text-primary); font-size: 15px; font-weight: 600; }
+.ms-input-label span { margin-left: 4px; color: var(--ci-secondary-text); font-size: 13px; font-weight: 400; }
+.ms-name-input, .ms-note-input { width: 100%; min-height: 44px; margin: 0 0 20px; padding: 10px 12px; border: .5px solid var(--ci-divider); border-radius: var(--ci-radius-row); background: var(--bg-color); color: var(--text-primary); }
+.ms-stand-row { display: flex; align-items: center; flex-wrap: wrap; margin-right: -12px; }
+.ms-field { display: flex; align-items: center; flex: 1 1 160px; min-width: 0; min-height: 44px; margin: 0 12px 16px 0; padding: 0 12px; border: .5px solid var(--ci-divider); border-radius: var(--ci-radius-row); background: var(--bg-color); }
+.ms-field input, .ms-field select { flex: 1; width: 100%; min-width: 0; height: 44px; padding: 0; border: 0; background: transparent; color: var(--text-primary); }
+.ms-field i, .ms-field em { flex-shrink: 0; margin: 0 4px; color: var(--ci-secondary-text); font-size: 13px; font-style: normal; }
+.ms-stand-row .grow-btn { flex: 0 1 auto; margin: 0 12px 16px 0; }
+.ms-stand-tip { margin: 0; color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; }
+.ms-paper { margin-top: 20px; padding: 0 24px; border: 0; border-radius: var(--ci-radius-group); background: var(--card-bg); }
 .ms-paper.flat { margin-top: 0; }
-.ms-paper-head {
-  display: flex;
-  align-items: center;
-  padding: 11px 0 8px;
-  font-size: 12px;
-  font-weight: 600;
-  border-bottom: 1px solid var(--border-color);
-}
-.ms-paper-head em {
-  margin-left: 6px;
-  padding: 0 6px;
-  border-radius: var(--radius-pill);
-  font-style: normal;
-  font-size: 10.5px;
-  font-weight: 400;
-  opacity: 0.62;
-  background: rgba(128, 128, 128, 0.14);
-}
-.ms-line {
-  display: flex;
-  align-items: center;
-  padding: 10px 0;
-  font-size: 12.5px;
-  border-bottom: 1px dashed var(--border-color);
-}
-.ms-line:last-child { border-bottom: none; }
-.ms-line-name {
-  flex: 1 1 auto;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.ms-line-price {
-  flex: 0 0 auto;
-  margin: 0 10px;
-  font-weight: 600;
-  color: #B23A22;
-}
-.ms-chip {
-  flex: 0 0 auto;
-  padding: 1px 8px;
-  border-radius: var(--radius-pill);
-  font-size: 10.5px;
-  background: rgba(128, 128, 128, 0.14);
-  opacity: 0.85;
-}
-.ms-chip.on { color: #8A4B12; background: rgba(214, 138, 48, 0.2); }
-.ms-chip.done { color: #2F7A52; background: rgba(78, 154, 106, 0.16); }
-.ms-chip.refund { color: #B03A2E; background: rgba(217, 83, 79, 0.16); }
-.ms-chip.off { opacity: 0.5; }
-[data-theme="dark"] .ms-chip { color: #C9C9CE; background: rgba(255, 255, 255, 0.08); }
-[data-theme="dark"] .ms-chip.on { color: #E9B676; background: rgba(214, 138, 48, 0.18); }
-[data-theme="dark"] .ms-chip.done { color: #7FC79B; background: rgba(78, 154, 106, 0.2); }
-[data-theme="dark"] .ms-chip.refund { color: #F08A80; background: rgba(217, 83, 79, 0.2); }
-.ms-mini-btn {
-  flex: 0 0 auto;
-  margin-left: 8px;
-  padding: 3px 10px;
-  border-radius: var(--radius-pill);
-  border: 1px solid rgba(214, 138, 48, 0.6);
-  background: transparent;
-  color: #B4651F;
-  font-family: inherit;
-  font-size: 10.5px;
-  cursor: pointer;
-}
-.ms-mini-btn:hover { background: rgba(214, 138, 48, 0.12); }
-.ms-mini-btn.hot {
-  color: #fff;
-  background: #C0392B;
-  border-color: #C0392B;
-}
-.ms-mini-btn.hot:hover { background: #A93226; }
-[data-theme="dark"] .ms-mini-btn { color: #E9B676; border-color: rgba(214, 138, 48, 0.5); }
-[data-theme="dark"] .ms-mini-btn.hot { color: #FFF6E4; background: #C0392B; border-color: #C0392B; }
-
-/* ── 按钮 ───────────────────────────────────────────── */
-.ms-btn {
-  padding: 0 16px;
-  height: 38px;
-  border-radius: 9px;
-  border: 1px solid var(--border-color);
-  background: var(--card-bg);
-  color: var(--text-primary);
-  font-family: inherit;
-  font-size: 12.5px;
-  cursor: pointer;
-}
-.ms-btn.primary {
-  border-color: #C0392B;
-  background: #C0392B;
-  color: #FFF6E4;
-  font-weight: 600;
-}
-.ms-btn.primary:hover { background: #A93226; }
-.ms-btn:disabled { opacity: 0.45; cursor: not-allowed; }
-
-/* ── 柜台 ───────────────────────────────────────────── */
-.ms-counter-mask {
-  position: fixed;
-  top: 0; right: 0; bottom: 0; left: 0;
-  z-index: 3000;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 20px;
-  background: rgba(24, 14, 8, 0.52);
-}
-.ms-counter {
-  width: 100%;
-  max-width: 340px;
-  max-height: 84vh;
-  overflow-y: auto;
-  padding: 18px;
-  border-radius: var(--radius-lg);
-  background: var(--card-bg);
-  color: var(--text-primary);
-  border: 1px solid rgba(214, 138, 48, 0.5);
-  box-shadow: 0 22px 56px rgba(30, 15, 5, 0.38);
-  box-sizing: border-box;
-}
-.ms-counter-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  font-size: 12.5px;
-  font-weight: 600;
-  opacity: 0.8;
-}
-.ms-x {
-  width: 24px;
-  height: 24px;
-  padding: 0;
-  border: none;
-  border-radius: 50%;
-  background: transparent;
-  color: inherit;
-  font-size: 12px;
-  opacity: 0.55;
-  cursor: pointer;
-}
-.ms-x:hover { opacity: 1; background: rgba(128, 128, 128, 0.14); }
-.ms-counter-name {
-  margin: 14px 0 12px;
-  font-size: 16px;
-  font-weight: 700;
-  line-height: 1.4;
-  word-break: break-word;
-}
-.ms-counter-row {
-  display: flex;
-  align-items: baseline;
-  justify-content: space-between;
-  padding: 9px 0;
-  font-size: 12px;
-  border-bottom: 1px dashed var(--border-color);
-  opacity: 0.9;
-}
-.ms-counter-row b { font-size: 15px; color: #B23A22; font-weight: 700; }
-.ms-counter-row b i { font-style: normal; font-size: 10px; font-weight: 400; opacity: 0.6; }
-.ms-counter-row b.no { color: #D9534F; }
-.ms-counter-tip {
-  margin: 12px 0 0;
-  font-size: 10.5px;
-  line-height: 1.7;
-  opacity: 0.55;
-}
-.ms-counter-tip.no { color: #D9534F; opacity: 1; }
-.ms-counter-actions {
-  display: flex;
-  justify-content: flex-end;
-  margin-top: 18px;
-}
-.ms-counter-actions .ms-btn { margin-left: 8px; }
-
-/* ── 提示条 ─────────────────────────────────────────── */
-.ms-toast {
-  position: fixed;
-  left: 50%;
-  bottom: 56px;
-  transform: translateX(-50%);
-  z-index: 3100;
-  max-width: 76vw;
-  padding: 10px 18px;
-  border-radius: var(--radius-pill);
-  background: rgba(38, 24, 14, 0.94);
-  color: #FFF6E4;
-  font-size: 12px;
-  line-height: 1.5;
-  box-shadow: 0 8px 22px rgba(0, 0, 0, 0.28);
-}
-.ms-fade-enter-active, .ms-fade-leave-active { transition: opacity 0.2s ease; }
-.ms-fade-enter, .ms-fade-leave-to { opacity: 0; }
-
-/* ── 窄屏 ───────────────────────────────────────────── */
-@media (max-width: 720px) {
-  .market-street { padding: 10px 12px 96px; }
-  .ms-title { font-size: 21px; letter-spacing: 7px; text-indent: 7px; }
-  .ms-grid { grid-template-columns: repeat(auto-fill, minmax(180px, 1fr)); grid-gap: 10px; gap: 10px; }
-  .ms-stall-body { padding: 8px 10px 9px; }
-  .ms-stall-name { font-size: 12.5px; min-height: 36px; }
-  .ms-stall-meta { margin-top: 6px; }
-  .ms-price-tag { padding: 6px 10px 7px; }
-  .ms-price-tag b { font-size: 17px; }
-  .ms-stat { min-width: 66px; margin: 0 4px; padding: 5px 8px 4px; }
-  .ms-counter { max-width: 320px; }
+.ms-paper-head { display: flex; align-items: center; min-height: 60px; padding: 16px 0; border-bottom: .5px solid var(--ci-divider); font-size: 17px; font-weight: 600; box-sizing: border-box; }
+.ms-paper-head em { margin-left: 8px; color: var(--ci-secondary-text); font-size: 13px; font-style: normal; font-weight: 400; }
+.ms-line { padding: 20px 0; min-height: 64px; box-sizing: border-box; }
+.ms-line + .ms-line { border-top: .5px solid var(--ci-divider); }
+.ms-goods-line { display: flex; align-items: center; flex-wrap: wrap; }
+.ms-line-name { flex: 1; min-width: 0; margin-right: 12px; font-size: 16px; line-height: 24px; font-weight: 600; overflow-wrap: anywhere; }
+.ms-line-price { margin-right: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.ms-line-price small { color: var(--ci-secondary-text); font-size: 13px; font-weight: 400; }
+.ms-line-qty { color: var(--ci-secondary-text); font-size: 13px; white-space: nowrap; }
+.ms-order-heading { display: flex; align-items: baseline; margin-bottom: 8px; }
+.ms-order-meta { display: flex; align-items: center; flex-wrap: wrap; }
+.ms-line-note { margin: 8px 0 0; color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.ms-order-actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; }
+.ms-order-actions:empty { display: none; }
+.ms-chip { color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; }
+.ms-chip.on { color: var(--ci-link-text); }
+.ms-chip.done { color: var(--ci-success-text); }
+.ms-chip.refund { color: var(--ci-danger-text); }
+.ms-mini-btn, .ms-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 10px 16px; border: 0; border-radius: var(--ci-radius-control); color: var(--ci-link-text); background: transparent; font-size: 15px; line-height: 24px; }
+.ms-mini-btn { margin: 8px 0 0 8px; }
+.ms-goods-line .ms-mini-btn { margin-top: 0; }
+.ms-btn.primary, .ms-mini-btn.hot { color: #fff; background: var(--ci-action-fill); font-weight: 600; }
+.ms-btn i { margin-right: 6px; }
+.ms-counter-mask { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: var(--z-modal, 10001); display: flex; align-items: center; justify-content: center; padding: 20px; background: var(--overlay-bg, rgba(0, 0, 0, .32)); box-sizing: border-box; }
+.ms-counter { display: flex; flex-direction: column; width: 100%; max-width: 480px; max-height: 100%; min-width: 0; overflow: hidden; border: .5px solid var(--ci-glass-border); border-radius: var(--ci-radius-panel); background: var(--ci-panel-fill); color: var(--text-primary); box-shadow: var(--ci-glass-shadow); }
+.ms-counter-head { display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; padding: 12px 20px; border-bottom: .5px solid var(--ci-divider); }
+.ms-counter-head h3 { margin: 0; font-size: 17px; line-height: 24px; font-weight: 600; }
+.ms-x { color: var(--ci-secondary-text); }
+.ms-counter-body { flex: 1; min-height: 0; padding: 20px 24px; overflow-y: auto; }
+.ms-counter-name { margin-bottom: 8px; font-size: 24px; line-height: 32px; font-weight: 700; overflow-wrap: anywhere; }
+.ms-counter-desc { margin: 0 0 16px; color: var(--ci-secondary-text); font-size: 15px; line-height: 24px; overflow-wrap: anywhere; }
+.ms-counter-row { display: flex; align-items: center; justify-content: space-between; min-height: 48px; padding: 10px 0; border-bottom: .5px solid var(--ci-divider); }
+.ms-counter-row > span:first-child { margin-right: 16px; color: var(--ci-secondary-text); font-size: 15px; }
+.ms-counter-row b { color: var(--text-primary); font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; overflow-wrap: anywhere; }
+.ms-counter-row b i { color: var(--ci-secondary-text); font-size: 13px; font-style: normal; font-weight: 400; }
+.ms-counter-row b.no, .ms-counter-tip.no { color: var(--ci-danger-text); }
+.ms-counter-body .ms-input-label { margin-top: 20px; }
+.ms-note-input { margin-bottom: 8px; }
+.ms-counter-tip { margin: 16px 0 0; color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; }
+.ms-counter-footer { flex-shrink: 0; padding: 12px 24px 20px; border-top: .5px solid var(--ci-divider); }
+.ms-counter-total { padding: 0 0 16px; border: 0; }
+.ms-counter-total b { font-size: 30px; line-height: 40px; }
+.ms-counter-actions { display: flex; align-items: center; }
+.ms-counter-actions .ms-btn { flex: 1; min-width: 0; }
+.ms-counter-actions .ms-btn + .ms-btn { margin-left: 12px; }
+.ms-qty { display: inline-flex; align-items: center; }
+.ms-qty b { min-width: 44px; text-align: center; }
+.ms-qty-btn { width: 44px; height: 44px; padding: 0; border: 0; border-radius: var(--ci-radius-control); background: var(--ci-sidebar-selected); color: var(--ci-link-text); font-size: 20px; }
+.ms-toast { position: fixed; left: 50%; bottom: 24px; z-index: 11000; transform: translateX(-50%); max-width: calc(100% - 48px); padding: 12px 20px; border: .5px solid var(--ci-glass-border); border-radius: var(--ci-radius-control); background: var(--ci-panel-fill); color: var(--text-primary); box-shadow: var(--ci-glass-shadow); font-size: 15px; line-height: 24px; box-sizing: border-box; -webkit-backdrop-filter: blur(var(--ci-panel-blur)); backdrop-filter: blur(var(--ci-panel-blur)); }
+.ms-fade-enter-active, .ms-fade-leave-active { transition: transform var(--duration-fast) var(--ease-standard); }
+.ms-fade-enter, .ms-fade-leave-to { transform: translate(-50%, 8px); }
+@media (max-width: 759px) {
+  .market-street { padding: 16px 16px 32px; }
+  .ms-gate { flex-wrap: wrap; margin-bottom: 28px; }
+  .ms-gate-inner { flex-basis: 100%; margin: 0 0 12px; }
+  .ms-tools { width: 100%; }
+  .ms-tools .ms-refresh { margin-left: auto; }
+  .ms-grid { grid-gap: 16px; }
+  .ms-stall { padding: 20px 16px; }
+  .ms-stand, .ms-paper { padding-left: 20px; padding-right: 20px; }
+  .ms-counter-mask { padding: 12px; }
 }
 @media (max-width: 460px) {
-  .ms-grid { grid-template-columns: repeat(2, 1fr); }
-  .ms-title { font-size: 19px; letter-spacing: 5px; text-indent: 5px; }
-  .ms-lamp { margin: 0 10px; }
+  .ms-grid { grid-template-columns: minmax(0, 1fr); }
+  .ms-stall { grid-template-columns: 64px minmax(0, 1fr); grid-template-rows: 1fr auto; min-height: 160px; }
+  .ms-cover { margin: 0 16px 0 0; }
+  .ms-stall-body { grid-column: 2; grid-row: 1; padding-left: 16px; }
+  .ms-price-tag { grid-column: 2; grid-row: 2; padding-left: 16px; }
+  .ms-vacant { align-items: flex-start; flex-direction: column; padding: 20px; }
+  .ms-vacant-tip { margin-top: 8px; }
+  .ms-vacant-cta { margin: 12px 0 0; }
+  .ms-stand-row .grow-btn { flex-basis: 100%; }
+  .ms-counter-body { padding: 16px 20px; }
+  .ms-counter-footer { padding-left: 20px; padding-right: 20px; }
 }
-
-/* ── 商品详情 / 库存 / 数量 ─────────────────────────── */
-.ms-cover {
-  position: absolute; top: 6px; right: 8px; z-index: 2;
-  font-size: 22px; line-height: 1;
-  filter: drop-shadow(0 2px 2px rgba(90, 45, 10, 0.25));
+@media (max-height: 450px) {
+  .ms-counter-mask { padding: 8px; }
+  .ms-counter-head { padding-top: 4px; padding-bottom: 4px; }
+  .ms-counter-footer { padding-top: 8px; padding-bottom: 8px; }
+  .ms-counter-total { padding-bottom: 8px; }
 }
-.ms-desc {
-  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2;
-  overflow: hidden; margin-top: 3px;
-  font-size: 10.5px; line-height: 1.45;
-  color: rgba(120, 70, 30, 0.78);
-}
-.ms-stock {
-  padding: 1px 5px; border-radius: 4px;
-  font-size: 9.5px; color: #8a5a1f;
-  background: rgba(200, 120, 40, 0.14);
-}
-.ms-line-qty { font-size: 10px; color: rgba(120, 70, 30, 0.7); }
-.ms-line-note {
-  max-width: 34%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
-  font-size: 10px; color: rgba(120, 70, 30, 0.6);
-}
-.ms-desc-input { margin-top: 7px; font-size: 12px; }
-.ms-field.cover { flex: 0 0 92px; margin: 0 8px 8px 0; }
-.ms-field.cover input { width: 100%; text-align: center; font-size: 18px; }
-.ms-field.stock { flex: 1.4; }
-.ms-counter-desc { margin: 4px 0 6px; font-size: 11px; line-height: 1.5; color: rgba(120, 70, 30, 0.8); }
-.ms-qty { display: inline-flex; align-items: center; }
-.ms-qty b { min-width: 34px; text-align: center; font-size: 14px; }
-.ms-qty-btn {
-  width: 28px; height: 28px; border-radius: 8px;
-  border: 1px solid rgba(140, 80, 30, 0.28);
-  background: rgba(255, 248, 232, 0.9); color: #6b3f16;
-  font-size: 16px; line-height: 1; cursor: pointer;
-}
-.ms-note-input {
-  width: 100%; margin: 8px 0 4px; padding: 7px 9px;
-  border-radius: var(--radius-sm); border: 1px solid rgba(140, 80, 30, 0.22);
-  background: rgba(255, 252, 244, 0.95); color: #4a2c12;
-  font-size: 11.5px; font-family: inherit;
-  box-sizing: border-box;
-}
+@media (prefers-reduced-motion: reduce) { .market-street * { transition: none; scroll-behavior: auto; } }
+@media (prefers-reduced-transparency: reduce) { .ms-toast { background: var(--card-bg); -webkit-backdrop-filter: none; backdrop-filter: none; } }
 </style>

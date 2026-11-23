@@ -1,6 +1,7 @@
 <template>
   <div class="integration-page">
-    <AppNavBar title="集成管理" :show-back="false" />
+    <AppNavBar title="集成管理" />
+    <div class="integration-scroll">
     <div class="page-header">
       <p class="page-subtitle">管理外部系统与 ClassIntra 的集成连接</p>
     </div>
@@ -19,16 +20,16 @@
         </h2>
         <div class="form-grid">
           <div class="form-item">
-            <label>名称</label>
-            <input v-model="newIntegration.name" type="text" placeholder="如：学校官网" />
+            <label for="integration-name">名称</label>
+            <input id="integration-name" v-model="newIntegration.name" type="text" placeholder="如：学校官网" />
           </div>
           <div class="form-item">
-            <label>Webhook URL</label>
-            <input v-model="newIntegration.webhookUrl" type="text" placeholder="https://example.com/webhook" />
+            <label for="integration-webhook">Webhook URL</label>
+            <input id="integration-webhook" v-model="newIntegration.webhookUrl" type="text" placeholder="https://example.com/webhook" />
           </div>
           <div class="form-item form-item-full">
-            <label>Origin 白名单（每行一个）</label>
-            <textarea v-model="newIntegration.originsText" rows="3" placeholder="https://school.example.com"></textarea>
+            <label for="integration-origins">Origin 白名单（每行一个）</label>
+            <textarea id="integration-origins" v-model="newIntegration.originsText" rows="3" placeholder="https://school.example.com"></textarea>
           </div>
           <div class="form-item form-item-full">
             <label>权限范围</label>
@@ -40,8 +41,8 @@
             </div>
           </div>
           <div class="form-item">
-            <label>有效期（天）</label>
-            <input v-model.number="newIntegration.ttlDays" type="number" min="1" max="365" />
+            <label for="integration-ttl">有效期（天）</label>
+            <input id="integration-ttl" v-model.number="newIntegration.ttlDays" type="number" min="1" max="365" />
           </div>
         </div>
         <button class="btn-primary" @click="issueToken" :disabled="issuing">
@@ -131,6 +132,7 @@
           </div>
         </div>
       </section>
+    </div>
     </div>
   </div>
 </template>
@@ -268,13 +270,19 @@ export default {
 
 <style scoped>
 .integration-page {
-  max-width: 960px;
-  margin: 0 auto;
-  padding: 0 20px 40px;
+  position: relative;
   width: 100%;
   background: var(--bg-color);
-  min-height: 100%;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  --text-secondary: var(--ci-secondary-text);
+  font-size: 15px;
+  line-height: 1.5;
 }
+.integration-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 12px var(--ci-app-gutter) 32px; }
+.integration-content, .page-header { max-width: 1040px; margin-left: auto; margin-right: auto; }
 
 .page-header {
   margin-bottom: 24px;
@@ -310,13 +318,13 @@ export default {
 
 .section-card {
   background: var(--card-bg);
-  border-radius: var(--radius-lg);
-  padding: 24px;
+  border-radius: var(--ci-radius-group);
+  padding: 22px;
   margin-bottom: 20px;
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--ci-content-shadow);
 }
 .section-title {
-  font-size: 18px;
+  font-size: 20px;
   font-weight: 600;
   color: var(--text-primary);
   margin: 0 0 20px;
@@ -351,9 +359,10 @@ export default {
 .form-item textarea {
   background: var(--bg-color);
   border: 1px solid var(--border-color);
-  border-radius: var(--radius-sm);
+  border-radius: var(--ci-radius-row);
+  min-height: 44px;
   padding: 10px 14px;
-  font-size: 14px;
+  font-size: 16px;
   color: var(--text-primary);
   font-family: inherit;
   resize: vertical;
@@ -377,7 +386,8 @@ export default {
   font-size: 13px;
   color: var(--text-secondary);
   cursor: pointer;
-  padding: 4px 8px;
+  min-height: 44px;
+  padding: 8px 12px;
   border-radius: var(--radius-xs);
   background: var(--bg-color);
 }
@@ -497,9 +507,9 @@ export default {
   border-top: 1px solid var(--border-color);
 }
 .btn-icon {
-  width: 36px;
-  height: 36px;
-  border-radius: var(--radius-sm);
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-pill);
   background: var(--primary-light);
   color: var(--primary-color);
   border: none;
@@ -525,4 +535,9 @@ export default {
     grid-template-columns: 1fr;
   }
 }
+
+/* 顶部摘要就是内容，滚动视口不扣除导航高度。 */
+.page-header { min-height: 44px; display: flex; align-items: center; padding-left: 56px; box-sizing: border-box; }
+.page-subtitle { margin-top: 0; margin-bottom: 0; }
+
 </style>

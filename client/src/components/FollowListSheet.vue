@@ -1,10 +1,10 @@
 <template>
   <div class="fl-overlay" @click.self="$emit('close')">
-    <div class="fl-sheet" @click.stop>
+    <div class="fl-sheet" role="dialog" aria-modal="true" :aria-label="direction === 'followers' ? '粉丝列表' : '关注列表'" @click.stop>
       <div class="fl-header">
         <span class="fl-title">{{ direction === 'followers' ? '粉丝' : '关注' }}</span>
         <span v-if="total" class="fl-count">{{ total }}</span>
-        <button class="fl-close" @click="$emit('close')" title="关闭"><i class="fa-solid fa-xmark"></i></button>
+        <button class="fl-close" aria-label="关闭关注列表" @click="$emit('close')" title="关闭"><i class="fa-solid fa-xmark"></i></button>
       </div>
 
       <div class="fl-body scrollbar-thin" ref="body" @scroll="onScroll">
@@ -24,7 +24,8 @@
           <div
             v-for="u in users"
             :key="u.user_id"
-            class="fl-row"
+            class="fl-row" role="link" tabindex="0"
+            @keydown.enter.self="goProfile(u.user_id)"
             @click="goProfile(u.user_id)"
           >
             <UserAvatar
@@ -45,6 +46,8 @@
               class="fl-btn"
               :class="{ followed: u.is_following, busy: u._busy }"
               :disabled="u._busy"
+              :aria-label="(u.is_following ? '取消关注 ' : '关注 ') + u.net_name"
+              :aria-pressed="!!u.is_following"
               @click.stop="toggle(u)"
             >
               <i :class="u.is_following ? 'fa-solid fa-check' : 'fa-solid fa-plus'"></i>
@@ -171,57 +174,69 @@ export default {
   background: rgba(0, 0, 0, 0.4);
   z-index: 10002;
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: center;
+  padding: 12px;
+  box-sizing: border-box;
 }
 
 .fl-sheet {
   width: 100%;
   max-width: 560px;
-  max-height: 80vh;
+  max-height: 100%;
   display: flex;
   flex-direction: column;
   background: var(--card-bg);
-  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-  animation: flSlideUp 0.3s ease;
+  border-radius: var(--ci-radius-panel);
+  animation: flSlideUp var(--duration-normal) var(--ease-decelerate);
+  overflow: hidden;
+  border: 1px solid var(--ci-divider);
+  font-size: 16px;
+  line-height: 24px;
 }
 
 @keyframes flSlideUp {
-  from { transform: translateY(100%); opacity: 0; }
-  to { transform: translateY(0); opacity: 1; }
+  from { transform: translateY(24px); }
+  to { transform: translateY(0); }
 }
 
 .fl-header {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 14px 20px;
+  padding: 12px 16px;
   border-bottom: 1px solid var(--border-color);
   flex-shrink: 0;
+  border-color: var(--ci-divider);
+}
+
+.fl-header > * + * {
+  margin-left: 8px;
 }
 
 .fl-title {
   flex: 1;
-  text-align: center;
-  font-size: 17px;
+  text-align: left;
+  font-size: 22px;
   font-weight: 600;
   color: var(--text-primary);
+  line-height: 28px;
 }
 
 .fl-count {
   flex-shrink: 0;
-  font-size: var(--font-size-caption2);
-  color: var(--text-tertiary);
+  font-size: 13px;
+  color: var(--ci-secondary-text);
   margin-right: 4px;
+  line-height: 20px;
 }
 
 .fl-close {
-  width: 32px;
-  height: 32px;
+  width: 44px;
+  height: 44px;
   border: 0;
-  border-radius: var(--radius-sm, 8px);
-  background: transparent;
-  color: var(--text-secondary);
+  border-radius: var(--ci-radius-control);
+  background: var(--ci-sidebar-bg);
+  color: var(--ci-secondary-text);
   font-size: 15px;
   cursor: pointer;
 }
@@ -238,33 +253,41 @@ export default {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
   padding: 44px 20px;
-  color: var(--text-tertiary);
-  font-size: var(--font-size-caption1);
+  color: var(--ci-secondary-text);
+  font-size: 15px;
   text-align: center;
+  line-height: 24px;
+}
+
+.fl-state > * + * {
+  margin-top: 10px;
 }
 .fl-state i { font-size: 24px; }
 
 .fl-retry {
   margin-top: 4px;
-  min-height: 34px;
+  min-height: 44px;
   padding: 0 16px;
   border: 0.5px solid var(--separator-color);
-  border-radius: var(--radius-md, 10px);
+  border-radius: var(--ci-radius-control);
   background: transparent;
-  color: var(--text-secondary);
-  font-size: var(--font-size-footnote);
+  color: var(--ci-link-text);
+  font-size: 15px;
   cursor: pointer;
 }
 
 .fl-row {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 10px 20px;
+  padding: 12px 16px;
   cursor: pointer;
   transition: background var(--duration-fast) var(--ease-standard);
+  min-height: 68px;
+}
+
+.fl-row > * + * {
+  margin-left: 12px;
 }
 .fl-row:hover { background: var(--primary-lighter); }
 
@@ -273,60 +296,81 @@ export default {
 .fl-name {
   display: flex;
   align-items: center;
-  gap: 6px;
-  font-size: var(--font-size-footnote, 14px);
+  font-size: 16px;
   font-weight: var(--font-weight-medium);
   color: var(--text-primary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  line-height: 24px;
+}
+
+.fl-name > * + * {
+  margin-left: 6px;
 }
 
 .fl-self {
   padding: 0 5px;
   border-radius: var(--radius-xs, 4px);
   background: var(--primary-lighter);
-  color: var(--primary-color);
-  font-size: var(--font-size-caption2);
+  color: var(--ci-link-text);
+  font-size: 13px;
   font-weight: var(--font-weight-regular, 400);
+  line-height: 20px;
 }
 
 .fl-sign {
   margin-top: 2px;
-  font-size: var(--font-size-caption2);
-  color: var(--text-tertiary);
+  font-size: 13px;
+  color: var(--ci-secondary-text);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  line-height: 20px;
 }
 
 .fl-btn {
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  min-height: 32px;
-  padding: 0 13px;
+  min-height: 44px;
+  padding: 8px 12px;
   border: 0.5px solid var(--primary-color);
   border-radius: var(--radius-pill, 999px);
-  background: var(--primary-color);
+  background: var(--ci-action-fill);
   color: #fff;
-  font-size: var(--font-size-caption1);
+  font-size: 15px;
   font-weight: var(--font-weight-medium);
   cursor: pointer;
   transition: opacity var(--duration-fast) var(--ease-standard);
+  line-height: 24px;
+}
+
+.fl-btn > * + * {
+  margin-left: 5px;
 }
 .fl-btn.followed {
   background: transparent;
-  border-color: var(--separator-color);
-  color: var(--text-secondary);
+  border-color: var(--ci-divider);
+  color: var(--ci-secondary-text);
 }
 .fl-btn.busy { opacity: 0.55; cursor: default; }
 
 .fl-more, .fl-end {
   padding: 14px 20px 6px;
   text-align: center;
-  font-size: var(--font-size-caption2);
-  color: var(--text-tertiary);
+  font-size: 13px;
+  color: var(--ci-secondary-text);
+  line-height: 20px;
 }
+
+[data-perf="low"] .fl-sheet, [data-no-motion="true"] .fl-sheet { animation: none; }
+
+@media (prefers-reduced-motion: reduce) { .fl-sheet { animation: none; } }
+
+.fl-sheet button:focus, .fl-sheet [role="button"]:focus, .fl-sheet input:focus, .fl-sheet textarea:focus, .fl-sheet a:focus { outline: 2px solid var(--ci-link-text, #0057b8); outline-offset: 2px; }
+
+[data-perf="low"] .fl-sheet, [data-no-motion="true"] .fl-sheet { --duration-fast: 0s; --duration-normal: 0s; }
+
+@media (prefers-reduced-motion: reduce) { .fl-sheet { --duration-fast: 0s; --duration-normal: 0s; }  }
 </style>

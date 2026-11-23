@@ -21,13 +21,13 @@
 
 import { getPerfPolicy } from '@/core/perf-policy';
 
-// ===== 总开关（2026-11-20 恢复）=====
-// 11-01 性能救急时置 true，同时把 launchApp 的 250ms 图标脉冲等待一起关掉。
-// 现在两头解耦：导航仍然「点下即进」（不再等脉冲），容器变换改到路由完成后以
-// WAAPI 后置播放（不阻塞导航），并用 transform-origin + 等比 scale 代替
-// translate+scale（少一次矩阵分解、去掉 borderRadius 每帧重绘）。
-// 真机上若再次出现掉帧，把这里改回 true 即可，两条消费路径自动跟随。
-var DISABLED = false;
+// ===== 总开关（2026-11-23 关闭）=====
+// 11-01 性能救急时置 true，11-20 恢复；11-23 按用户要求再次关闭：
+// 真机（Chrome 80 WebView）上整页缩放/侧移的每一帧都要重绘整屏内容，
+// 与「滑动要跟手」直接冲突。关掉后 open / home / push / pop 四种路由过渡全停
+//（App.vue 的 watcher 在 enabled() 为 false 时直接 return），导航本身不受影响。
+// 需要恢复时把这里改回 false 即可，两条消费路径自动跟随。
+var DISABLED = true;
 
 var _pendingOrigin = null; // 本次打开的图标 rect（enter 时消费）
 var _lastOrigin = null;    // 最近一次打开的图标 rect（返回收缩用）

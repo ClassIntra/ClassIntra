@@ -1,16 +1,19 @@
 <template>
   <div class="admin-page">
-    <AppNavBar title="管控中心" />
+    <aside class="admin-sidebar" aria-label="管控中心导航">
+    <AppNavBar title="管控中心" class="admin-nav" :show-title="true" :floating="false" />
     <!-- Tab Navigation -->
-    <div class="admin-tabs">
+    <nav class="admin-tabs" aria-label="管理分类">
       <button
         v-for="tab in visibleTabs"
         :key="tab.key"
         class="admin-tab"
         :class="{ active: activeTab === tab.key }"
+        :aria-current="activeTab === tab.key ? 'page' : null"
         @click="switchTab(tab.key)"
       >{{ tab.label }}</button>
-    </div>
+    </nav>
+    </aside>
     <!-- Content Area with Transition -->
     <div class="admin-content scrollbar-thin">
       <transition name="tab-fade" mode="out-in">
@@ -22,21 +25,22 @@
               <input
                 v-model="userSearch"
                 class="search-input"
+                aria-label="搜索用户"
                 placeholder="搜索用户..."
                 @input="onUserSearchInput"
               />
-              <select v-model="userRoleFilter" class="filter-select" @change="applyUserFilters">
+              <select v-model="userRoleFilter" class="filter-select" aria-label="用户角色" @change="applyUserFilters">
                 <option value="">全部角色</option>
                 <option value="admin">管理员</option>
                 <option value="officer">班干</option>
                 <option value="user">普通用户</option>
               </select>
-              <select v-model="userStatusFilter" class="filter-select" @change="applyUserFilters">
+              <select v-model="userStatusFilter" class="filter-select" aria-label="用户状态" @change="applyUserFilters">
                 <option value="">全部状态</option>
                 <option value="active">正常</option>
                 <option value="disabled">已禁用</option>
               </select>
-              <select v-model="userClassFilter" class="filter-select" @change="loadUsers">
+              <select v-model="userClassFilter" class="filter-select" aria-label="所属班级" @change="loadUsers">
                 <option value="">全部班级</option>
                 <option v-for="cls in availableClasses" :key="cls.id" :value="cls.id">{{ cls.name }}</option>
               </select>
@@ -91,11 +95,20 @@
           </div>
 
           <!-- User Table -->
-          <div v-else class="data-table-wrapper">
-            <table class="data-table">
+          <div v-else class="data-table-wrapper users-table-wrapper">
+            <table class="data-table users-table">
+              <colgroup>
+                <col class="users-col-check" />
+                <col class="users-col-id" />
+                <col />
+                <col class="users-col-real" />
+                <col class="users-col-role" />
+                <col class="users-col-status" />
+                <col class="users-col-actions" />
+              </colgroup>
               <thead>
                 <tr>
-                  <th class="col-checkbox"><input type="checkbox" :checked="isAllSelected" @change="toggleSelectAll" /></th>
+                  <th class="col-checkbox"><label class="users-select"><input type="checkbox" aria-label="选择全部用户" :checked="isAllSelected" @change="toggleSelectAll" /></label></th>
                   <th>用户ID</th>
                   <th>网名</th>
                   <th>真实姓名</th>
@@ -111,27 +124,27 @@
                   :class="{ 'expanded-row': expandedUserId === user.user_id, 'row-even': index % 2 === 0 }"
                   @click="toggleUserDetail(user)"
                 >
-                  <td class="col-checkbox" @click.stop>
-                    <input type="checkbox" :value="user.user_id" v-model="selectedUsers" :disabled="user.is_class_admin" />
+                  <td class="col-checkbox" data-label="选择用户" @click.stop>
+                    <label class="users-select"><input type="checkbox" :aria-label="'选择用户 ' + user.net_name" :value="user.user_id" v-model="selectedUsers" :disabled="user.is_class_admin" /></label>
                   </td>
-                  <td>{{ user.user_id }}</td>
-                  <td>
+                  <td data-label="用户ID"><span class="users-value">{{ user.user_id }}</span></td>
+                  <td data-label="网名"><span class="users-value">
                     <strong>{{ user.net_name }}</strong>
                     <span v-if="user.is_admin" class="role-badge admin-badge">班管</span>
-
-                  </td>
-                  <td>{{ user.real_name || '-' }}</td>
-                  <td>
+                  </span></td>
+                  <td data-label="真实姓名"><span class="users-value">{{ user.real_name || '-' }}</span></td>
+                  <td data-label="角色"><span class="users-value">
                     <span v-if="user.is_admin" class="role-badge admin-badge">班管</span>
 
                     <span v-else class="role-badge user-badge">用户</span>
-                  </td>
-                  <td>
+                  </span></td>
+                  <td data-label="状态"><span class="users-value">
                     <span class="status-badge" :class="user.status === 'disabled' ? 'disabled' : 'active'">
                       {{ user.status === 'disabled' ? '已禁用' : '正常' }}
                     </span>
-                  </td>
-                  <td class="action-cell" @click.stop>
+                  </span></td>
+                  <td class="action-cell" data-label="操作" @click.stop>
+                    <div class="users-actions">
                     <template v-if="!user.is_class_admin">
                       <button v-if="isAdmin" class="table-btn sm edit" @click="editUserDetail(user)">编辑</button>
                       <button v-if="isAdmin" class="table-btn sm" @click="resetUserPassword(user)">重置密码</button>
@@ -145,11 +158,12 @@
                       <!-- 班管行原本无任何操作入口：班管自己忘记密码同样需要找回，故保留重置密码 -->
                       <button v-if="isAdmin" class="table-btn sm" @click="resetUserPassword(user)">重置密码</button>
                     </template>
+                    </div>
                   </td>
                 </tr>
                 <!-- User Detail Expanded Row -->
                 <tr v-if="expandedUserId && expandedUserDetail && expandedUserId === expandedUserDetail.user_id" class="detail-row">
-                  <td colspan="9">
+                  <td colspan="7">
                     <div class="user-detail-panel">
                       <div class="detail-grid">
                         <div class="detail-item">
@@ -852,27 +866,94 @@
         </div>
 
         <div v-if="activeTab === 'announcements'" key="announcements" class="admin-section">
+          <div class="ann-admin-cols">
           <div class="ann-admin-form">
-            <h3 class="sub-title">发布公告 / 作业</h3>
+            <h3 class="sub-title">发布 公告 / 作业 / 活动</h3>
             <div class="form-group">
               <label class="form-label">类型</label>
               <select v-model="newAnnType" class="form-input">
                 <option value="notice">公告</option>
                 <option value="homework">作业</option>
+                <option value="activity">活动</option>
               </select>
             </div>
             <div class="form-group">
+              <label class="form-label">发送范围</label>
+              <div class="qp-pick-list">
+                <button type="button" class="qp-pick-chip" :class="{ selected: newAnnAudience === 'all' }" @click="setNewAnnAudience('all')">
+                  <i class="fa-solid fa-users" aria-hidden="true"></i> 全班
+                </button>
+                <button type="button" class="qp-pick-chip" :class="{ selected: newAnnAudience === 'users' }" @click="setNewAnnAudience('users')">
+                  <i class="fa-solid fa-user-check" aria-hidden="true"></i> 指定人员
+                </button>
+              </div>
+              <div v-if="newAnnAudience === 'users'" class="ann-audience-pick">
+                <input v-model="audienceSearch" class="search-input-sm" placeholder="搜索姓名 / 学号..." />
+                <div v-if="filteredAudienceUsers.length" class="ann-audience-list">
+                  <button v-for="u in filteredAudienceUsers" :key="u.user_id" type="button" class="qp-pick-chip" :class="{ selected: newAnnAudienceIds.indexOf(u.user_id) !== -1 }" @click="toggleNewAnnAudienceUser(u.user_id)">
+                    {{ u.name }}
+                  </button>
+                </div>
+                <p v-else class="ann-field-hint">没有匹配的同学</p>
+                <p class="ann-field-hint">已选 {{ newAnnAudienceIds.length }} 人{{ audienceUsers.length ? ' / 共 ' + audienceUsers.length + ' 人' : '' }}</p>
+              </div>
+            </div>
+            <div class="form-group">
               <label class="form-label">标题</label>
-              <input v-model="newAnnTitle" class="form-input" placeholder="输入标题..." />
+              <input v-model="newAnnTitle" class="form-input" maxlength="60" :placeholder="newAnnType === 'activity' ? '留空则自动使用活动页标题' : '输入标题...'" />
+              <p class="ann-field-hint" v-if="newAnnType !== 'activity'">{{ newAnnTitle.length }}/60</p>
             </div>
             <div class="form-group">
               <label class="form-label">内容</label>
-              <textarea v-model="newAnnContent" class="form-input" rows="4" placeholder="输入内容..."></textarea>
+              <textarea v-model="newAnnContent" class="form-input" rows="4" maxlength="1000" :placeholder="newAnnType === 'activity' ? '选填：留空则只发活动卡片' : '输入内容...'"></textarea>
+              <p class="ann-field-hint" v-if="newAnnType === 'activity'">单发活动：可以只有卡片没有正文，卡片封面就是页面真实内容</p>
+              <p class="ann-field-hint" v-else>{{ newAnnContent.length }}/1000 · 学生列表截 4 行，全文在详情弹窗</p>
             </div>
-            <button class="btn-primary" @click="createAnnouncement" :disabled="!newAnnTitle.trim() || !newAnnContent.trim()">发布</button>
+            <div class="form-group">
+              <label class="form-label">截止时间（可选）</label>
+              <div class="qp-pick-list">
+                <input type="datetime-local" v-model="newAnnDeadline" class="ann-deadline-input" aria-label="截止时间" />
+                <button type="button" class="qp-pick-chip" @click="setNewAnnDeadlinePreset(20, 0)">今晚 20:00</button>
+                <button type="button" class="qp-pick-chip" @click="setNewAnnDeadlinePreset(20, 1)">明晚 20:00</button>
+                <button type="button" class="qp-pick-chip" @click="setNewAnnDeadlinePreset(20, 7)">一周后</button>
+                <button type="button" class="qp-pick-chip" v-if="newAnnDeadline" @click="newAnnDeadline = ''">清除</button>
+              </div>
+              <p class="ann-field-hint">截止后学生卡片显示「已截止」，公告保留可查</p>
+            </div>
+            <div class="form-group">
+              <label class="form-label">定时发布（可选）</label>
+              <div class="qp-pick-list">
+                <input type="datetime-local" v-model="newAnnPublishAt" class="ann-deadline-input" aria-label="定时发布时间" />
+                <button type="button" class="qp-pick-chip" @click="setNewAnnPublishPreset(8, 1)">明早 08:00</button>
+                <button type="button" class="qp-pick-chip" v-if="newAnnPublishAt" @click="newAnnPublishAt = ''">清除</button>
+              </div>
+              <p class="ann-field-hint">填未来时间 = 到点自动上线（学生到点才可见）；留空 = 立即发布。定时+跨班的同步结果看服务端日志</p>
+            </div>
+            <div class="form-group">
+              <label class="form-label">活动页{{ newAnnType === 'activity' ? '（必选，可多选）' : '（可选，可多选）' }}</label>
+              <div v-if="quickpageOptions.length" class="qp-pick-list">
+                <button v-for="p in quickpageOptions" :key="p.name" type="button" class="qp-pick-chip" :class="{ selected: newAnnQuickpages.indexOf(p.name) !== -1 }" @click="toggleNewQp(p.name)">
+                  <i class="fa-regular" :class="newAnnQuickpages.indexOf(p.name) !== -1 ? 'fa-square-check' : 'fa-square'" aria-hidden="true"></i>
+                  {{ p.title }} · {{ quickpageStatus(p) }}
+                </button>
+              </div>
+              <p v-else class="ann-field-hint">还没有活动页：在「资源管控」进入 quickpages 文件夹，新建子文件夹并上传 index.html，即可出现在这里</p>
+              <p class="ann-field-hint">把含 index.html 的文件夹放进 Resources/quickpages/ 即会出现在上方列表（零配置）；要配时间窗/标题，在文件夹内放 page.json（title/start/end）</p>
+            </div>
+            <div class="form-group">
+              <label class="form-label">跨班</label>
+              <div class="qp-pick-list">
+                <button type="button" class="qp-pick-chip" :class="{ selected: newAnnCross }" @click="newAnnCross = !newAnnCross">
+                  <i class="fa-solid fa-tower-broadcast" aria-hidden="true"></i> 同步到对端班级
+                </button>
+              </div>
+              <p class="ann-field-hint">勾选后公告会推送到已登记的对端班（对端一律全班可见，作者会标注来源班）；失败会在发布提示里逐班报告</p>
+            </div>
+            <button class="btn-primary" @click="createAnnouncement" :disabled="!canPublishAnn">{{ newAnnType === 'activity' ? '发布活动' : '发布' }}</button>
           </div>
 
-          <h3 class="sub-title" style="margin-top: 24px;">已发布公告</h3>
+          <div class="ann-admin-side">
+          <h3 class="sub-title">已发布公告</h3>
           <div v-if="adminAnnouncements.length === 0" class="perm-empty">
             <p>暂无公告</p>
           </div>
@@ -881,8 +962,18 @@
               <div class="ann-admin-item-header">
                 <div class="ann-admin-item-badges">
                   <span v-if="item.pinned" class="ann-badge pin-badge"><i class="fa-solid fa-thumbtack"></i> 置顶</span>
-                  <span class="ann-badge" :class="item.type === 'homework' ? 'hw-badge' : 'notice-badge'">
-                    {{ item.type === 'homework' ? '作业' : '公告' }}
+                  <span class="ann-badge" :class="item.type === 'homework' ? 'hw-badge' : item.type === 'activity' ? 'qp-badge-live' : 'notice-badge'">
+                    {{ typeLabel(item) }}
+                  </span>
+                  <span v-if="item.status === 'scheduled'" class="ann-badge notice-badge">
+                    <i class="fa-solid fa-clock" aria-hidden="true"></i> 定时 {{ (item.publish_at || '').replace('T', ' ') }}
+                  </span>
+                  <span v-if="item.audience === 'users'" class="ann-badge qp-badge-ended">
+                    <i class="fa-solid fa-user-check" aria-hidden="true"></i> 定向 {{ audienceCount(item) }} 人
+                  </span>
+                  <span v-if="item.deadline" class="ann-badge" :class="deadlineBadgeCls(item)">{{ deadlineLabel(item) }}</span>
+                  <span v-if="item.quickpage" class="ann-badge" :class="quickpageBadgeCls(item)">
+                    <i class="fa-solid fa-bolt" aria-hidden="true"></i> {{ quickpageLabel(item) }}
                   </span>
                 </div>
                 <span class="ann-admin-item-time">{{ item.created_at }}</span>
@@ -892,6 +983,10 @@
               <div class="ann-admin-item-footer">
                 <span class="ann-admin-item-author">{{ item.author_name }}</span>
                 <div class="ann-admin-item-actions">
+                  <button class="table-btn sm" v-if="item.status !== 'scheduled'" @click="openReadsModal(item)">
+                    已读 {{ item.read_count || 0 }}/{{ readTotal(item) }}
+                  </button>
+                  <button class="table-btn sm" @click="reuseAnnouncement(item)">再发</button>
                   <button class="table-btn sm" @click="startEditAnnouncement(item)">编辑</button>
                   <button class="table-btn sm" @click="togglePinAnnouncement(item.id, item.pinned)">
                     {{ item.pinned ? '取消置顶' : '置顶' }}
@@ -900,6 +995,8 @@
                 </div>
               </div>
             </div>
+          </div>
+          </div>
           </div>
         </div>
 
@@ -1728,6 +1825,8 @@
               <option value="date_asc">日期 ↑</option>
             </select>
             <button class="action-btn" @click="showCreateFolder = true">新建文件夹</button>
+            <button class="action-btn" @click="pickResourceUpload" title="上传到 quickpages 页面文件夹">上传文件</button>
+            <input ref="resourceUploadInput" type="file" multiple accept=".html,.htm,.css,.js,.mjs,.json,.png,.jpg,.jpeg,.svg,.webp,.gif,.ico,.woff,.woff2,.ttf,.mp3,.mp4,.ogg,.wav,.txt,.md" style="display:none" @change="onResourceUploadPicked" />
             <button class="action-btn" @click="goResourceBack" :disabled="resourcePath === '/'">返回上级</button>
             <label class="toggle-switch-sm">
               <input type="checkbox" v-model="videoFolderVisible" @change="toggleVideoFolderVisible" />
@@ -2034,7 +2133,8 @@
           <p class="modal-desc">{{ confirmDialog.message }}</p>
           <div class="modal-actions">
             <button class="btn-cancel" @click="cancelConfirmDialog">取消</button>
-            <button class="btn-confirm btn-confirm-danger" @click="onConfirmDialog">确认</button>
+            <!-- danger 缺省视为 true（历史调用都是删除类）；confirmText 可定制按钮文案 -->
+            <button class="btn-confirm" :class="confirmDialog.danger === false ? '' : 'btn-confirm-danger'" @click="onConfirmDialog">{{ confirmDialog.confirmText || '确认' }}</button>
           </div>
         </div>
       </div>
@@ -2050,19 +2150,99 @@
             <select v-model="editAnnType" class="form-input">
               <option value="notice">公告</option>
               <option value="homework">作业</option>
+              <option value="activity">活动</option>
             </select>
           </div>
           <div class="form-group">
             <label class="form-label">标题</label>
-            <input v-model="editAnnTitle" class="form-input" placeholder="输入标题..." />
+            <input v-model="editAnnTitle" class="form-input" maxlength="60" :placeholder="editAnnType === 'activity' ? '留空则自动使用活动页标题' : '输入标题...'" />
+            <p class="ann-field-hint" v-if="editAnnType !== 'activity'">{{ editAnnTitle.length }}/60</p>
           </div>
           <div class="form-group">
             <label class="form-label">内容</label>
-            <textarea v-model="editAnnContent" class="form-input" rows="4" placeholder="输入内容..."></textarea>
+            <textarea v-model="editAnnContent" class="form-input" rows="4" maxlength="1000" :placeholder="editAnnType === 'activity' ? '选填：留空则只发活动卡片' : '输入内容...'"></textarea>
+            <p class="ann-field-hint" v-if="editAnnType === 'activity'">单发活动：正文选填</p>
+            <p class="ann-field-hint" v-else>{{ editAnnContent.length }}/1000</p>
+          </div>
+          <div class="form-group">
+            <label class="form-label">发送范围</label>
+            <div class="qp-pick-list">
+              <button type="button" class="qp-pick-chip" :class="{ selected: editAnnAudience === 'all' }" @click="setEditAnnAudience('all')">
+                <i class="fa-solid fa-users" aria-hidden="true"></i> 全班
+              </button>
+              <button type="button" class="qp-pick-chip" :class="{ selected: editAnnAudience === 'users' }" @click="setEditAnnAudience('users')">
+                <i class="fa-solid fa-user-check" aria-hidden="true"></i> 指定人员
+              </button>
+            </div>
+            <div v-if="editAnnAudience === 'users'" class="ann-audience-pick">
+              <input v-model="audienceSearch" class="search-input-sm" placeholder="搜索姓名 / 学号..." />
+              <div v-if="filteredAudienceUsers.length" class="ann-audience-list">
+                <button v-for="u in filteredAudienceUsers" :key="u.user_id" type="button" class="qp-pick-chip" :class="{ selected: editAnnAudienceIds.indexOf(u.user_id) !== -1 }" @click="toggleEditAnnAudienceUser(u.user_id)">
+                  {{ u.name }}
+                </button>
+              </div>
+              <p v-else class="ann-field-hint">没有匹配的同学</p>
+              <p class="ann-field-hint">已选 {{ editAnnAudienceIds.length }} 人</p>
+            </div>
+          </div>
+          <div class="form-group">
+            <label class="form-label">截止时间（可选）</label>
+            <div class="qp-pick-list">
+              <input type="datetime-local" v-model="editAnnDeadline" class="ann-deadline-input" aria-label="截止时间" />
+              <button type="button" class="qp-pick-chip" @click="setEditAnnDeadlinePreset(20, 0)">今晚 20:00</button>
+              <button type="button" class="qp-pick-chip" v-if="editAnnDeadline" @click="editAnnDeadline = ''">清除</button>
+            </div>
+          </div>
+          <div class="form-group" v-if="editAnnStatus === 'scheduled'">
+            <label class="form-label">定时发布</label>
+            <div class="qp-pick-list">
+              <input type="datetime-local" v-model="editAnnPublishAt" class="ann-deadline-input" aria-label="定时发布时间" />
+              <button type="button" class="qp-pick-chip" @click="editAnnPublishAt = ''">立即发布</button>
+            </div>
+            <p class="ann-field-hint">改时间 = 重排；点「立即发布」马上上线</p>
+          </div>
+          <div class="form-group">
+            <label class="form-label">活动页{{ editAnnType === 'activity' ? '（必选，可多选）' : '（可选，可多选）' }}</label>
+            <div v-if="quickpageOptions.length" class="qp-pick-list">
+              <button v-for="p in quickpageOptions" :key="p.name" type="button" class="qp-pick-chip" :class="{ selected: editAnnQuickpages.indexOf(p.name) !== -1 }" @click="toggleEditQp(p.name)">
+                <i class="fa-regular" :class="editAnnQuickpages.indexOf(p.name) !== -1 ? 'fa-square-check' : 'fa-square'" aria-hidden="true"></i>
+                {{ p.title }} · {{ quickpageStatus(p) }}
+              </button>
+            </div>
+            <p v-else class="ann-field-hint">还没有活动页</p>
           </div>
           <div class="modal-actions">
             <button class="btn-cancel" @click="showEditAnnouncementModal = false">取消</button>
-            <button class="btn-confirm" @click="saveEditAnnouncement" :disabled="!editAnnTitle.trim() || !editAnnContent.trim()">保存</button>
+            <button class="btn-confirm" @click="saveEditAnnouncement" :disabled="!canSaveEditAnn">保存</button>
+          </div>
+        </div>
+      </div>
+    </transition>
+
+    <!-- Announcement Reads Modal（已读名单，2026-11-24） -->
+    <transition name="modal-fade">
+      <div v-if="showReadsModal" class="modal-overlay" @click.self="showReadsModal = null">
+        <div class="modal-card" @click.stop>
+          <h3 class="modal-title">已读名单 · {{ showReadsModal.title }}</h3>
+          <p class="modal-desc">已读 {{ showReadsModal.data.read_count }} / {{ showReadsModal.data.total }} 人</p>
+          <div class="reads-cols">
+            <div class="reads-col">
+              <p class="sub-title" style="margin-top:0">已读</p>
+              <p v-if="!showReadsModal.data.readers.length" class="ann-field-hint">还没有人读过</p>
+              <div class="qp-pick-list">
+                <span v-for="r in showReadsModal.data.readers" :key="r.user_id" class="qp-pick-chip selected">{{ r.name }}</span>
+              </div>
+            </div>
+            <div class="reads-col">
+              <p class="sub-title" style="margin-top:0">未读</p>
+              <p v-if="!showReadsModal.data.unread.length" class="ann-field-hint">全部已读 ✓</p>
+              <div class="qp-pick-list">
+                <span v-for="u in showReadsModal.data.unread" :key="u.user_id" class="qp-pick-chip">{{ u.name }}</span>
+              </div>
+            </div>
+          </div>
+          <div class="modal-actions">
+            <button class="btn-cancel" @click="showReadsModal = null">关闭</button>
           </div>
         </div>
       </div>
@@ -2491,11 +2671,31 @@ export default {
       newAnnTitle: '',
       newAnnContent: '',
       newAnnType: 'notice',
+      // 快页（活动页）注册表缓存：服务端动态发现 quickpages 文件夹；公告存 name 数组
+      quickpageOptions: [],
+      newAnnQuickpages: [],
+      // 受众与截止（2026-11-24）：all=全班 / users=定向选人；deadline 本地时间串
+      newAnnAudience: 'all',
+      newAnnAudienceIds: [],
+      newAnnDeadline: '',
+      newAnnCross: false,
+      newAnnPublishAt: '',
+      audienceUsers: [],
+      audienceSearch: '',
+      // 已读回执（2026-11-24）：read_count 走列表 SQL，名单走「已读名单」弹窗
+      totalUsers: 0,
+      showReadsModal: null,
       showEditAnnouncementModal: false,
       editAnnId: null,
       editAnnTitle: '',
       editAnnContent: '',
       editAnnType: 'notice',
+      editAnnQuickpages: [],
+      editAnnAudience: 'all',
+      editAnnAudienceIds: [],
+      editAnnDeadline: '',
+      editAnnStatus: 'published',
+      editAnnPublishAt: '',
       // Monitor
       serverStats: { cpu: 0, memory: 0, disk: 0, online_users: 0, uptime: '-', version: '1.0.0', total_users: 0, storage_used: '0 MB', last_user_login: '-', group_count: 0, _loaded: false },
       monitorTimer: null,
@@ -4181,33 +4381,245 @@ export default {
       this.editingPermissions = [];
       this.editingOfficerTitle = '';
     },
+    // ── 活动页引用的状态与徽标 ──
+    // 公告的快页引用名单：quickpages JSON 数组优先，回落旧单名列（兼容 v48 存量）
+    annQpNames: function(item) {
+      if (!item) return [];
+      if (item.quickpages) {
+        try {
+          var arr = JSON.parse(item.quickpages);
+          if (Array.isArray(arr) && arr.length) return arr;
+        } catch (e) {}
+      }
+      return item.quickpage ? [item.quickpage] : [];
+    },
+    toggleNewQp: function(name) {
+      var idx = this.newAnnQuickpages.indexOf(name);
+      if (idx === -1) this.newAnnQuickpages.push(name);
+      else this.newAnnQuickpages.splice(idx, 1);
+    },
+    toggleEditQp: function(name) {
+      var idx = this.editAnnQuickpages.indexOf(name);
+      if (idx === -1) this.editAnnQuickpages.push(name);
+      else this.editAnnQuickpages.splice(idx, 1);
+    },
+    quickpageStatus: function(p) {
+      if (!p) return '';
+      var now = Date.now();
+      if (p.end && new Date(p.end).getTime() < now) return '已结束';
+      if (p.start && new Date(p.start).getTime() > now) return '未开始';
+      if (!p.start && !p.end) return '长期';
+      return '进行中';
+    },
+    quickpageByName: function(name) {
+      for (var i = 0; i < this.quickpageOptions.length; i++) {
+        if (this.quickpageOptions[i].name === name) return this.quickpageOptions[i];
+      }
+      return null;
+    },
+    quickpageLabel: function(item) {
+      var names = this.annQpNames(item);
+      if (!names.length) return '';
+      var p = this.quickpageByName(names[0]);
+      // 注册表里已删掉的页面：公告还在，入口实体没了
+      if (!p) return '活动页缺失';
+      var label = (p.title || p.name) + ' · ' + this.quickpageStatus(p);
+      if (names.length > 1) label += ' 等' + names.length + '个';
+      return label;
+    },
+    quickpageBadgeCls: function(item) {
+      var names = this.annQpNames(item);
+      var p = names.length ? this.quickpageByName(names[0]) : null;
+      if (!p) return 'qp-badge-missing';
+      return this.quickpageStatus(p) === '已结束' ? 'qp-badge-ended' : 'qp-badge-live';
+    },
+    typeLabel: function(item) {
+      if (item.type === 'homework') return '作业';
+      if (item.type === 'activity') return '活动';
+      return '公告';
+    },
+    // 活动类（单发活动）：只需选至少一个页面，标题/正文都可空（服务端会兜底页面标题）
+    canPublishAnn: function() {
+      if (this.newAnnType === 'activity') return this.newAnnQuickpages.length > 0;
+      return !!(this.newAnnTitle.trim() && this.newAnnContent.trim());
+    },
+    canSaveEditAnn: function() {
+      if (this.editAnnType === 'activity') return this.editAnnQuickpages.length > 0;
+      return !!(this.editAnnTitle.trim() && this.editAnnContent.trim());
+    },
+    // ── 受众选人（2026-11-24）──
+    filteredAudienceUsers: function() {
+      var q = this.audienceSearch.trim().toLowerCase();
+      if (!q) return this.audienceUsers;
+      return this.audienceUsers.filter(function(u) {
+        return u.name.toLowerCase().indexOf(q) !== -1 || u.user_id.indexOf(q) !== -1;
+      });
+    },
+    setNewAnnAudience: function(v) {
+      this.newAnnAudience = v;
+      if (v === 'users' && !this.audienceUsers.length) this.loadAudienceUsers();
+    },
+    setEditAnnAudience: function(v) {
+      this.editAnnAudience = v;
+      if (v === 'users' && !this.audienceUsers.length) this.loadAudienceUsers();
+    },
+    loadAudienceUsers: function() {
+      var self = this;
+      api.get('/admin/users').then(function(response) {
+        var rows = (response.data && response.data.data) || [];
+        self.audienceUsers = rows.map(function(u) {
+          return { user_id: String(u.user_id), name: u.net_name || u.real_name || u.account || String(u.user_id) };
+        });
+      }).catch(function() {
+        self.audienceUsers = [];
+      });
+    },
+    toggleNewAnnAudienceUser: function(uid) {
+      var idx = this.newAnnAudienceIds.indexOf(uid);
+      if (idx === -1) this.newAnnAudienceIds.push(uid);
+      else this.newAnnAudienceIds.splice(idx, 1);
+    },
+    toggleEditAnnAudienceUser: function(uid) {
+      var idx = this.editAnnAudienceIds.indexOf(uid);
+      if (idx === -1) this.editAnnAudienceIds.push(uid);
+      else this.editAnnAudienceIds.splice(idx, 1);
+    },
+    // ── 截止时间便捷预设 ──
+    toLocalInput: function(d) {
+      var p = function(x) { return (x < 10 ? '0' : '') + x; };
+      return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + 'T' + p(d.getHours()) + ':' + p(d.getMinutes());
+    },
+    setNewAnnDeadlinePreset: function(hour, dayOffset) {
+      var d = new Date();
+      d.setDate(d.getDate() + (dayOffset || 0));
+      d.setHours(hour, 0, 0, 0);
+      this.newAnnDeadline = this.toLocalInput(d);
+    },
+    setEditAnnDeadlinePreset: function(hour, dayOffset) {
+      var d = new Date();
+      d.setDate(d.getDate() + (dayOffset || 0));
+      d.setHours(hour, 0, 0, 0);
+      this.editAnnDeadline = this.toLocalInput(d);
+    },
+    setNewAnnPublishPreset: function(hour, dayOffset) {
+      var d = new Date();
+      d.setDate(d.getDate() + (dayOffset || 0));
+      d.setHours(hour, 0, 0, 0);
+      this.newAnnPublishAt = this.toLocalInput(d);
+    },
+    // ── 列表徽标：定向人数 / 截止状态 ──
+    audienceCount: function(item) {
+      try {
+        var a = JSON.parse(item.audience_ids || '[]');
+        return Array.isArray(a) ? a.length : 0;
+      } catch (e) { return 0; }
+    },
+    annAudienceIdsOf: function(item) {
+      try {
+        var a = JSON.parse(item.audience_ids || '[]');
+        return Array.isArray(a) ? a : [];
+      } catch (e) { return []; }
+    },
+    readTotal: function(item) {
+      // 定向公告的分母是名单人数；全班公告的分母是账号总数（近似值，含镜像/机器人账号）
+      return item.audience === 'users' ? this.audienceCount(item) : this.totalUsers;
+    },
+    deadlineLabel: function(item) {
+      if (!item.deadline) return '';
+      var t = new Date(item.deadline);
+      if (isNaN(t.getTime())) return '';
+      var p = function(x) { return (x < 10 ? '0' : '') + x; };
+      var base = p(t.getMonth() + 1) + '-' + p(t.getDate()) + ' ' + p(t.getHours()) + ':' + p(t.getMinutes());
+      return Date.now() > t.getTime() ? '已截止 ' + base : '截止 ' + base;
+    },
+    deadlineBadgeCls: function(item) {
+      if (!item.deadline) return '';
+      var t = new Date(item.deadline).getTime();
+      if (isNaN(t)) return '';
+      return Date.now() > t.getTime() ? 'qp-badge-missing' : 'qp-badge-live';
+    },
     loadAdminAnnouncements: function() {
       var self = this;
       api.get('/admin/announcements').then(function(response) {
-        self.adminAnnouncements = response.data.data || [];
+        self.adminAnnouncements = (response.data.data || []).map(function(a) {
+          // 服务端 read_count 是 COUNT 子查询返回数字；audience_ids 是 JSON 串
+          a.read_count = a.read_count || 0;
+          return a;
+        });
+        var meta = (response.data && response.data.meta) || {};
+        self.totalUsers = meta.total_users || 0;
       }).catch(function() {
         self.adminAnnouncements = [];
+      });
+      // 快页注册表：服务端动态发现 quickpages 文件夹（班管放文件即出现）。
+      // 不过滤时间窗——允许提前发公告预热未开始的页面
+      api.get('/resources/quickpages').then(function(response) {
+        var data = (response.data && response.data.data) || {};
+        self.quickpageOptions = Array.isArray(data.pages) ? data.pages : [];
+      }).catch(function() {
+        self.quickpageOptions = [];
       });
     },
     createAnnouncement: function() {
       var self = this;
-      if (!self.newAnnTitle.trim() || !self.newAnnContent.trim()) {
+      if (self.newAnnType === 'activity' && !self.newAnnQuickpages.length) {
+        self.$store.commit('toast/SHOW_TOAST', { message: '活动类公告需要至少选择一个活动页', type: 'warning' });
+        return;
+      }
+      if (self.newAnnAudience === 'users' && !self.newAnnAudienceIds.length) {
+        self.$store.commit('toast/SHOW_TOAST', { message: '指定人员发送至少选择一位同学', type: 'warning' });
+        return;
+      }
+      if (self.newAnnType !== 'activity' && (!self.newAnnTitle.trim() || !self.newAnnContent.trim())) {
         self.$store.commit('toast/SHOW_TOAST', { message: '标题和内容不能为空', type: 'warning' });
         return;
       }
-      api.post('/admin/announcements', {
-        title: self.newAnnTitle.trim(),
-        content: self.newAnnContent.trim(),
-        type: self.newAnnType
-      }).then(function() {
-        self.newAnnTitle = '';
-        self.newAnnContent = '';
-        self.newAnnType = 'notice';
-        self.$store.commit('toast/SHOW_TOAST', { message: '公告发布成功', type: 'success' });
-        self.loadAdminAnnouncements();
-      }).catch(function() {
-        self.$store.commit('toast/SHOW_TOAST', { message: '发布失败', type: 'error' });
-      });
+      // 发布是实时推送的高可见动作，加一道确认；受众/活动/截止/跨班都在确认里点名
+      var qp = self.quickpageByName(self.newAnnQuickpages[0]);
+      var isActivity = self.newAnnType === 'activity';
+      var n = self.newAnnQuickpages.length;
+      var msg = '发布后将实时推送给' + (self.newAnnAudience === 'users' ? '选定的 ' + self.newAnnAudienceIds.length + ' 位同学' : '全班');
+      if (n === 1 && qp) msg += '，并展示「' + (qp.title || qp.name) + '」活动卡片';
+      else if (n > 1) msg += '，并展示「' + ((qp && qp.title) || self.newAnnQuickpages[0]) + '」等 ' + n + ' 个活动卡片';
+      if (self.newAnnDeadline) msg += '，截止 ' + self.newAnnDeadline.replace('T', ' ');
+      var isScheduled = !!self.newAnnPublishAt;
+      if (isScheduled) msg += '，到 ' + self.newAnnPublishAt.replace('T', ' ') + ' 自动发布';
+      if (self.newAnnCross) msg += '，并同步到对端班级';
+      msg += '。确认发布？';
+      self.confirmDialog = {
+        title: isActivity ? '发布活动' : '发布公告',
+        message: msg,
+        confirmText: isScheduled ? '定时发布' : (isActivity ? '发布活动' : '发布'),
+        danger: false,
+        onConfirm: function() {
+          api.post('/admin/announcements', {
+            title: self.newAnnTitle.trim(),
+            content: self.newAnnContent.trim(),
+            type: self.newAnnType,
+            quickpages: self.newAnnQuickpages.slice(),
+            audience: self.newAnnAudience,
+            audience_ids: self.newAnnAudienceIds.slice(),
+            deadline: self.newAnnDeadline,
+            publish_at: self.newAnnPublishAt,
+            cross_class: self.newAnnCross === true
+          }).then(function(response) {
+            var msg2 = (response.data && response.data.message) || '公告发布成功';
+            self.$store.commit('toast/SHOW_TOAST', { message: msg2, type: 'success' });
+            self.newAnnTitle = '';
+            self.newAnnContent = '';
+            self.newAnnType = 'notice';
+            self.newAnnQuickpages = [];
+            self.newAnnAudience = 'all';
+            self.newAnnAudienceIds = [];
+            self.newAnnDeadline = '';
+            self.newAnnPublishAt = '';
+            self.newAnnCross = false;
+            self.loadAdminAnnouncements();
+          }).catch(function() {
+            self.$store.commit('toast/SHOW_TOAST', { message: '发布失败', type: 'error' });
+          });
+        }
+      };
     },
     togglePinAnnouncement: function(id, pinned) {
       var self = this;
@@ -4238,18 +4650,65 @@ export default {
       this.editAnnTitle = item.title;
       this.editAnnContent = item.content;
       this.editAnnType = item.type || 'notice';
+      this.editAnnQuickpages = this.annQpNames(item);
+      this.editAnnAudience = item.audience === 'users' ? 'users' : 'all';
+      this.editAnnAudienceIds = this.annAudienceIdsOf(item);
+      this.editAnnDeadline = item.deadline || '';
+      this.editAnnStatus = item.status || 'published';
+      this.editAnnPublishAt = item.publish_at || '';
+      if (this.editAnnAudience === 'users' && !this.audienceUsers.length) this.loadAudienceUsers();
       this.showEditAnnouncementModal = true;
+    },
+    // 一键再发布（2026-11-24）：复制旧公告全部内容到发布表单；
+    // 截止/定时/跨班不带走（每次发布重新意图），置顶不带走。
+    reuseAnnouncement: function(item) {
+      this.newAnnTitle = item.title;
+      this.newAnnContent = item.content || '';
+      this.newAnnType = item.type || 'notice';
+      this.newAnnQuickpages = this.annQpNames(item);
+      this.newAnnAudience = item.audience === 'users' ? 'users' : 'all';
+      this.newAnnAudienceIds = this.annAudienceIdsOf(item);
+      this.newAnnDeadline = '';
+      this.newAnnPublishAt = '';
+      this.newAnnCross = false;
+      if (this.newAnnAudience === 'users' && !this.audienceUsers.length) this.loadAudienceUsers();
+      this.$store.commit('toast/SHOW_TOAST', { message: '已复制到发布表单，改改就能再发', type: 'success' });
+    },
+    // 已读名单弹窗（2026-11-24）
+    openReadsModal: function(item) {
+      var self = this;
+      api.get('/admin/announcements/' + item.id + '/reads').then(function(response) {
+        self.showReadsModal = {
+          title: item.title,
+          data: (response.data && response.data.data) || { total: 0, read_count: 0, readers: [], unread: [] }
+        };
+      }).catch(function() {
+        self.$store.commit('toast/SHOW_TOAST', { message: '读取已读名单失败', type: 'error' });
+      });
     },
     saveEditAnnouncement: function() {
       var self = this;
-      if (!self.editAnnTitle.trim() || !self.editAnnContent.trim()) {
+      if (self.editAnnType === 'activity' && !self.editAnnQuickpages.length) {
+        self.$store.commit('toast/SHOW_TOAST', { message: '活动类公告需要至少选择一个活动页', type: 'warning' });
+        return;
+      }
+      if (self.editAnnAudience === 'users' && !self.editAnnAudienceIds.length) {
+        self.$store.commit('toast/SHOW_TOAST', { message: '指定人员发送至少选择一位同学', type: 'warning' });
+        return;
+      }
+      if (self.editAnnType !== 'activity' && (!self.editAnnTitle.trim() || !self.editAnnContent.trim())) {
         self.$store.commit('toast/SHOW_TOAST', { message: '标题和内容不能为空', type: 'warning' });
         return;
       }
       api.put('/admin/announcements/' + self.editAnnId, {
         title: self.editAnnTitle.trim(),
         content: self.editAnnContent.trim(),
-        type: self.editAnnType
+        type: self.editAnnType,
+        quickpages: self.editAnnQuickpages.slice(),
+        audience: self.editAnnAudience,
+        audience_ids: self.editAnnAudienceIds.slice(),
+        deadline: self.editAnnDeadline,
+        publish_at: self.editAnnStatus === 'scheduled' ? self.editAnnPublishAt : undefined
       }).then(function() {
         self.showEditAnnouncementModal = false;
         self.$store.commit('toast/SHOW_TOAST', { message: '公告已更新', type: 'success' });
@@ -5071,6 +5530,32 @@ export default {
       this.showCreateFolder = false;
       this.newFolderName = '';
     },
+    // ── 快页自助上传（2026-11-23）：只放行 quickpages/ 子文件夹，服务端同样限制 ──
+    pickResourceUpload: function() {
+      if (this.resourcePath.indexOf('/quickpages/') !== 0) {
+        this.$store.commit('toast/SHOW_TOAST', { message: '请先进入 quickpages 下的页面文件夹再上传', type: 'warning' });
+        return;
+      }
+      this.$refs.resourceUploadInput.click();
+    },
+    onResourceUploadPicked: function(ev) {
+      var self = this;
+      var files = ev.target.files;
+      if (!files || !files.length) return;
+      var fd = new FormData();
+      for (var i = 0; i < files.length; i++) fd.append('files', files[i]);
+      fd.append('path', self.resourcePath);
+      api.post('/resources/upload', fd).then(function(response) {
+        var data = (response.data && response.data.data) || {};
+        var msg = response.data.message || '上传成功';
+        if (data.skipped && data.skipped.length) msg += '：' + data.skipped.join('；');
+        self.$store.commit('toast/SHOW_TOAST', { message: msg, type: 'success' });
+        self.loadResources();
+      }).catch(function() {
+        self.$store.commit('toast/SHOW_TOAST', { message: '上传失败', type: 'error' });
+      });
+      ev.target.value = '';
+    },
     createFolder: function() {
       var self = this;
       if (!self.newFolderName.trim()) {
@@ -5563,21 +6048,47 @@ export default {
 <style scoped>
 /* ====== Base Layout ====== */
 .admin-page {
+  position: relative;
   width: 100%;
   height: 100%;
   display: flex;
-  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  --text-secondary: var(--ci-secondary-text);
+  font-size: 15px;
+  line-height: 1.5;
   background: var(--bg-color);
 }
+
+.admin-sidebar {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  min-height: 0;
+  width: 224px;
+  background: var(--ci-sidebar-bg);
+  border-right: 1px solid var(--ci-divider);
+}
+.admin-nav { min-height: 88px; padding: 22px 12px 22px 70px; }
+.admin-nav >>> .anb-spacer { display: none; }
+.admin-nav >>> .anb-back { top: 22px; left: 14px; width: 44px; padding: 0; }
+.admin-nav >>> .anb-title-pill {
+  position: static; transform: none; max-width: none; height: 44px;
+  padding: 0; border: 0; background: transparent; box-shadow: none;
+  -webkit-backdrop-filter: none; backdrop-filter: none;
+}
+.admin-nav >>> .anb-title { font-size: 23px; line-height: 32px; font-weight: 700; }
 
 /* ====== Tabs ====== */
 .admin-tabs {
   display: flex;
   gap: 0;
-  padding: 0 32px;
-  background: var(--card-bg);
-  border-bottom: 0.5px solid var(--separator-color);
-  overflow-x: auto;
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  padding: 0 12px 16px;
+  background: transparent;
+  overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   scrollbar-width: none;
 }
@@ -5587,23 +6098,26 @@ export default {
 }
 
 .admin-tab {
-  padding: 14px 24px;
-  min-height: 44px;
-  font-size: var(--font-size-body);
+  padding: 12px 16px;
+  margin-bottom: 4px;
+  min-height: 48px;
+  font-size: 15px;
   font-weight: var(--font-weight-medium);
   color: var(--text-secondary);
-  border-bottom: 2px solid transparent;
+  border: 0;
+  border-radius: var(--ci-radius-row);
   transition: color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
   white-space: nowrap;
   flex-shrink: 0;
   display: inline-flex;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
 }
 
 .admin-tab.active {
-  color: var(--primary-color);
-  border-bottom-color: var(--primary-color);
+  color: var(--ci-link-text);
+  background: var(--ci-sidebar-selected);
+  font-weight: 600;
 }
 
 .admin-tab:hover {
@@ -5611,7 +6125,7 @@ export default {
 }
 
 .admin-tab:active {
-  transform: scale(0.94);
+  transform: scale(0.98);
   opacity: 0.7;
 }
 
@@ -5619,7 +6133,8 @@ export default {
 .admin-content {
   flex: 1;
   overflow-y: auto;
-  padding: 24px 32px;
+  min-width: 0;
+  padding: 24px;
   min-height: 0;
   /* 触摸滚动：本容器只负责纵向手势，横向手势留给表格 wrapper。
      注意：真正「吞掉」纵向手势的不是 touch-action，而是 global.scss 里
@@ -5630,6 +6145,7 @@ export default {
 
 .admin-section {
   max-width: 1100px;
+  margin: 0 auto;
 }
 
 /* AI 用量：给仪表盘小组件一个确定高度（组件内部 height:100%） */
@@ -5684,12 +6200,13 @@ export default {
 }
 
 .search-input {
-  width: 260px;
+  width: 224px;
+  max-width: 100%;
   height: 44px;
   padding: 0 14px;
   border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  font-size: var(--font-size-sm);
+  border-radius: var(--radius-pill);
+  font-size: 15px;
   color: var(--text-primary);
   background: var(--card-bg);
   transition: border-color var(--duration-fast) var(--ease-standard);
@@ -5751,7 +6268,7 @@ export default {
      本行改为 auto 后中间 +733px。 */
   overscroll-behavior-y: auto;
   touch-action: pan-x pan-y;
-  border-radius: var(--radius-lg);
+  border-radius: var(--ci-radius-group);
   background: var(--card-bg);
   border: 0.5px solid var(--separator-color);
   box-shadow: var(--shadow-sm);
@@ -5765,7 +6282,7 @@ export default {
 .data-table th {
   padding: 12px 16px;
   text-align: left;
-  font-size: var(--font-size-sm);
+  font-size: 13px;
   font-weight: var(--font-weight-semibold);
   color: var(--text-secondary);
   background: var(--bg-color);
@@ -5777,7 +6294,7 @@ export default {
 
 .data-table td {
   padding: 12px 16px;
-  font-size: var(--font-size-sm);
+  font-size: 14px;
   color: var(--text-primary);
   border-bottom: 0.5px solid var(--separator-color);
   vertical-align: middle;
@@ -5905,6 +6422,54 @@ export default {
   display: flex;
   gap: 6px;
 }
+
+/* Keep the users table readable at the 960px tablet width without shrinking
+   labels into vertical text. The cell remains part of the table formatting
+   context; only its inner action group lays out buttons. */
+.users-table {
+  table-layout: fixed;
+  min-width: 660px;
+}
+.users-col-check { width: 44px; }
+.users-col-id { width: 100px; }
+.users-col-real { width: 80px; }
+.users-col-role { width: 64px; }
+.users-col-status { width: 68px; }
+.users-col-actions { width: 144px; }
+.users-table th,
+.users-table td { padding: 12px 10px; }
+.users-table th { white-space: nowrap; }
+.users-table .col-checkbox { padding: 0; }
+.users-select {
+  display: inline-flex;
+  width: 44px;
+  min-height: 44px;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+}
+.users-table .users-select input[type="checkbox"] {
+  width: 20px;
+  height: 20px;
+  min-width: 20px;
+  min-height: 20px;
+  margin: 0;
+}
+.users-value {
+  min-width: 0;
+  overflow-wrap: break-word;
+  word-break: break-word;
+}
+.users-table .action-cell { display: table-cell; }
+.users-actions {
+  display: grid;
+  grid-template-columns: minmax(44px, 1fr) minmax(72px, 1fr);
+  gap: 6px;
+  align-items: center;
+}
+.users-table .table-btn { white-space: nowrap; }
+.users-table .role-badge,
+.users-table .status-badge { white-space: nowrap; padding: 4px 8px; }
 
 .table-btn {
   padding: 5px 12px;
@@ -6168,7 +6733,7 @@ export default {
 
 .count-badge {
   display: inline-block;
-  background: var(--primary-color);
+  background: var(--ci-action-fill);
   color: var(--card-bg);
   font-size: var(--font-size-caption);
   padding: 1px 8px;
@@ -6182,12 +6747,12 @@ export default {
   padding: 8px 16px;
   min-height: 44px;
   border: none;
-  border-radius: var(--radius-md);
-  font-size: var(--font-size-sm);
+  border-radius: var(--radius-pill);
+  font-size: 14px;
   font-weight: var(--font-weight-medium);
   cursor: pointer;
-  background: var(--primary-color);
-  color: var(--card-bg);
+  background: var(--ci-action-fill);
+  color: #fff;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -6200,7 +6765,7 @@ export default {
 }
 
 .action-btn:active:not(:disabled) {
-  transform: scale(0.94);
+  transform: scale(0.97);
   opacity: 0.7;
 }
 
@@ -6489,6 +7054,15 @@ export default {
   margin-bottom: 16px;
 }
 
+/* 公告管理双列：横屏平板（真实姿态）下表单左、已发布右，不用来回滚 */
+.ann-admin-cols { display: grid; grid-template-columns: minmax(0, 1fr); gap: 0; }
+.ann-admin-side .sub-title { margin-top: 24px; }
+@media (orientation: landscape) and (min-width: 1000px) {
+  .ann-admin-cols { grid-template-columns: minmax(340px, 2fr) 3fr; gap: 28px; align-items: start; }
+  .ann-admin-form { margin-bottom: 0; }
+  .ann-admin-side .sub-title { margin-top: 0; }
+}
+
 .ann-admin-list {
   display: flex;
   flex-direction: column;
@@ -6516,6 +7090,120 @@ export default {
 .ann-admin-item-badges {
   display: flex;
   gap: 6px;
+}
+
+/* ── 公告徽标：Admin 里此前只有类名没有样式，一直是裸文本 ── */
+.ann-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 9px;
+  border-radius: var(--radius-sm);
+  font-size: var(--font-size-caption);
+  line-height: 18px;
+  font-weight: 600;
+  border: 1px solid var(--separator-color);
+  color: var(--text-secondary);
+  background: var(--bg-color);
+}
+.ann-badge.notice-badge {
+  color: var(--primary-color);
+  border-color: rgba(var(--primary-rgb), 0.35);
+  background: rgba(var(--primary-rgb), 0.08);
+}
+.ann-badge.hw-badge {
+  color: var(--warning-color);
+  border-color: rgba(var(--warning-rgb), 0.35);
+  background: rgba(var(--warning-rgb), 0.08);
+}
+.ann-badge.pin-badge {
+  color: var(--danger-color);
+  border-color: rgba(var(--danger-rgb), 0.35);
+  background: rgba(var(--danger-rgb), 0.08);
+}
+/* 活动页引用徽标：进行中绿 / 已结束灰 / 注册表缺失红 */
+.ann-badge.qp-badge-live {
+  color: var(--success-color);
+  border-color: rgba(var(--success-rgb), 0.35);
+  background: rgba(var(--success-rgb), 0.08);
+}
+.ann-badge.qp-badge-ended {
+  color: var(--text-tertiary);
+  border-color: var(--separator-color);
+  background: var(--bg-color);
+}
+.ann-badge.qp-badge-missing {
+  color: var(--danger-color);
+  border-color: rgba(var(--danger-rgb), 0.35);
+  background: rgba(var(--danger-rgb), 0.08);
+}
+
+/* 表单字段下的浅灰说明与计数 */
+.ann-field-hint {
+  font-size: var(--font-size-caption);
+  color: var(--text-tertiary);
+  margin: 4px 0 0;
+}
+
+/* 活动页多选 chips：一公告可挂多个活动页 */
+.qp-pick-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.qp-pick-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 36px;
+  padding: 4px 14px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--card-bg);
+  color: var(--text-secondary);
+  font-size: var(--font-size-sm);
+  cursor: pointer;
+  transition: transform var(--duration-fast) var(--ease-standard),
+              border-color var(--duration-fast) var(--ease-standard),
+              color var(--duration-fast) var(--ease-standard);
+}
+.qp-pick-chip:active { transform: scale(0.96); }
+.qp-pick-chip.selected {
+  color: var(--primary-color);
+  border-color: rgba(var(--primary-rgb), 0.4);
+  background: rgba(var(--primary-rgb), 0.08);
+  font-weight: 600;
+}
+
+/* 选人器：搜索 + 可滚动名单（一个班约几十人） */
+.ann-audience-pick { margin-top: 8px; }
+.ann-audience-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  max-height: 200px;
+  overflow-y: auto;
+  padding: 8px;
+  margin-top: 8px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--bg-color);
+}
+
+/* 已读名单弹窗：已读 | 未读 两列 */
+.reads-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+.reads-col { min-width: 0; max-height: 300px; overflow-y: auto; }
+
+/* 截止时间输入 */
+.ann-deadline-input {
+  min-height: 36px;
+  padding: 4px 10px;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius-md);
+  background: var(--card-bg);
+  color: var(--text-primary);
+  font: inherit;
+  font-size: var(--font-size-sm);
 }
 
 .ann-admin-item-time {
@@ -6633,7 +7321,7 @@ export default {
   color: var(--text-primary);
   font-size: var(--font-size-sm);
   cursor: pointer;
-  transition: all 0.15s ease;
+  transition: color var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard);
 }
 
 .bt-chip:hover {
@@ -6641,7 +7329,7 @@ export default {
 }
 
 .bt-chip.active {
-  background: var(--primary-color);
+  background: var(--ci-action-fill);
   border-color: var(--primary-color);
   color: #fff;
 }
@@ -7072,7 +7760,7 @@ export default {
   padding: 10px 24px;
   min-height: 44px;
   border: none;
-  background: var(--primary-color);
+  background: var(--ci-action-fill);
   color: var(--card-bg);
   border-radius: var(--radius-md);
   font-size: var(--font-size-body);
@@ -7308,7 +7996,7 @@ export default {
   padding: 2px 0;
 }
 .pm2-log-error { color: var(--danger-color); }
-.action-btn.active { background: var(--primary-color); color: var(--card-bg); }
+.action-btn.active { background: var(--ci-action-fill); color: var(--card-bg); }
 
 /* ====== Resources ====== */
 .resource-toolbar {
@@ -7453,8 +8141,6 @@ export default {
   width: 100%;
   height: 100%;
   background: rgba(0, 0, 0, 0.45);
-  backdrop-filter: var(--glass-blur-overlay);
-  -webkit-backdrop-filter: var(--glass-blur-overlay);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -7466,8 +8152,10 @@ export default {
   width: 420px;
   max-width: 95vw;
   background: var(--card-bg);
-  border-radius: var(--radius-2xl);
-  padding: 28px;
+  border-radius: var(--ci-radius-panel);
+  max-height: calc(100vh - 40px);
+  overflow-y: auto;
+  padding: 24px;
   box-shadow: var(--shadow-xl);
   animation: modalIn var(--duration-normal) var(--ease-decelerate);
 }
@@ -7776,7 +8464,7 @@ export default {
   font-size: var(--font-size-body);
   font-weight: var(--font-weight-semibold);
   color: var(--card-bg);
-  background: var(--primary-color);
+  background: var(--ci-action-fill);
   cursor: pointer;
   display: inline-flex;
   align-items: center;
@@ -7910,13 +8598,24 @@ export default {
 
 /* ====== Responsive: Mobile (<768px) ====== */
 @media (max-width: 768px) {
+  .admin-page { flex-direction: column; }
+  .admin-sidebar { width: 100%; flex-shrink: 0; border-right: 0; border-bottom: 1px solid var(--ci-divider); }
+  .admin-nav { min-height: 68px; padding: 12px 16px 12px 72px; }
+  .admin-nav >>> .anb-back { top: 12px; }
   .admin-tabs {
-    padding: 0 12px;
+    flex-direction: row;
+    flex: none;
+    max-height: 60px;
+    padding: 0 12px 8px;
+    overflow-x: auto;
+    overflow-y: hidden;
   }
 
   .admin-tab {
-    padding: 12px 16px;
-    font-size: var(--font-size-sm);
+    min-height: 44px;
+    padding: 10px 14px;
+    margin: 0 4px 0 0;
+    font-size: 14px;
   }
 
   .admin-content {
@@ -8008,6 +8707,51 @@ export default {
     margin-top: 8px;
     padding-top: 8px;
     border-top: 0.5px solid var(--separator-color);
+  }
+
+  .users-table { min-width: 0; }
+  .users-table colgroup { display: none; }
+  .users-table-wrapper {
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    box-shadow: none;
+    overflow: visible;
+  }
+  .users-table tbody { display: block; }
+  .users-table tbody tr {
+    margin-bottom: 12px;
+    padding: 8px 16px 16px;
+    border: 0.5px solid var(--separator-color);
+    border-radius: var(--ci-radius-group);
+  }
+  .users-table td {
+    padding: 10px 0;
+    align-items: flex-start;
+  }
+  .users-table td::before { padding-top: 2px; }
+  .users-table .users-value {
+    flex: 1;
+    text-align: right;
+    line-height: 1.5;
+  }
+  /* In normal flow, the checkbox and its 44px label belong to this card,
+     never to the page's navigation corner. */
+  .users-table .col-checkbox {
+    position: static;
+    display: flex;
+    width: auto;
+    padding: 0;
+    align-items: center;
+    text-align: left;
+  }
+  .users-table .col-checkbox::before { padding: 0; }
+  .users-table .action-cell { display: flex; flex-wrap: wrap; }
+  .users-table .action-cell::before { align-self: center; }
+  .users-actions {
+    flex: 1;
+    grid-template-columns: repeat(2, minmax(72px, 1fr));
+    min-width: 156px;
   }
 
   /* Stats cards stack on mobile */
@@ -8889,7 +9633,7 @@ export default {
   cursor: pointer;
 }
 .view-chip.active {
-  background: var(--primary-color);
+  background: var(--ci-action-fill);
   border-color: var(--primary-color);
   color: #fff;
 }
@@ -9025,4 +9769,9 @@ export default {
 .xy-status.paid { color: var(--success-color); background: rgba(46, 158, 91, 0.12); }
 .xy-status.rejected { color: var(--danger-color); background: rgba(228, 87, 79, 0.12); }
 .xy-status.cancelled { color: var(--text-tertiary); background: rgba(127, 127, 127, 0.12); }
+
+/* 本地侧栏标题不再形成贯穿主内容的顶栏。 */
+.admin-nav { min-height: 64px; padding-top: 10px; padding-bottom: 10px; }
+.admin-nav >>> .anb-back { top: 10px; }
+
 </style>

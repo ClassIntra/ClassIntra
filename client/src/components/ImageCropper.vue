@@ -13,13 +13,13 @@
 
     <!-- 第二步：裁选（同样底部滑出，保持同一套视觉语言） -->
     <div v-else class="ic-overlay" @click.self="$emit('close')">
-      <div class="ic-sheet" :style="{ maxWidth: (stageW + 64) + 'px' }" @click.stop>
+      <div class="ic-sheet" role="dialog" aria-modal="true" :aria-label="cropTitle" :style="{ maxWidth: (stageW + 64) + 'px' }" @click.stop>
         <div class="ic-header">
-          <button class="ic-back" @click="step = 'pick'" title="重新选择">
+          <button class="ic-back" aria-label="重新选择图片" @click="step = 'pick'" title="重新选择">
             <i class="fa-solid fa-chevron-left"></i>
           </button>
           <span class="ic-title">{{ cropTitle }}</span>
-          <button class="ic-close" @click="$emit('close')" title="关闭">
+          <button class="ic-close" aria-label="关闭裁剪" @click="$emit('close')" title="关闭">
             <i class="fa-solid fa-xmark"></i>
           </button>
         </div>
@@ -36,7 +36,7 @@
           >
             <img
               ref="image"
-              class="ic-img"
+              class="ic-img" alt="待裁剪图片"
               :src="imageUrl"
               :style="imageStyle"
               draggable="false"
@@ -49,7 +49,7 @@
 
           <div class="ic-zoom-row">
             <i class="fa-solid fa-image"></i>
-            <input v-model.number="zoom" class="ic-zoom" type="range" :min="1" :max="maxZoom" step="0.01" />
+            <input v-model.number="zoom" class="ic-zoom" aria-label="缩放图片" type="range" :min="1" :max="maxZoom" step="0.01" />
             <i class="fa-solid fa-up-right-and-down-left-from-center"></i>
           </div>
           <p class="ic-tip">{{ tip }}</p>
@@ -107,15 +107,20 @@ export default {
       naturalWidth: 0,
       naturalHeight: 0,
       saving: false,
-      pointers: {}
+      pointers: {},
+      viewportWidth: window.innerWidth
     };
   },
   computed: {
+    // 显示尺寸和裁切坐标共用同一基准，窄屏不通过 CSS 压缩而改变保存结果。
+    stageSize: function() {
+      return Math.min(this.stageBase, Math.max(1, this.viewportWidth - 64));
+    },
     stageW: function() {
-      return this.aspect >= 1 ? this.stageBase : Math.round(this.stageBase * this.aspect);
+      return this.aspect >= 1 ? this.stageSize : Math.round(this.stageSize * this.aspect);
     },
     stageH: function() {
-      return this.aspect >= 1 ? Math.round(this.stageBase / this.aspect) : this.stageBase;
+      return this.aspect >= 1 ? Math.round(this.stageSize / this.aspect) : this.stageSize;
     },
     ringStyle: function() {
       // 圆环取舞台短边的 92%，留一点边让用户看到"超出的部分会被裁掉"
@@ -142,6 +147,7 @@ export default {
     }
   },
   mounted: function() {
+    window.addEventListener('resize', this.onViewportResize);
     // 只有显式要求「直接调裁切」且确实已有图时才跳过选图
     if (this.startAt === 'crop' && this.initialHash) {
       this.file = { hash: this.initialHash, url: '/api/cloud/files/' + this.initialHash };
@@ -150,7 +156,13 @@ export default {
       this.step = 'crop';
     }
   },
+  beforeDestroy: function() {
+    window.removeEventListener('resize', this.onViewportResize);
+  },
   methods: {
+    onViewportResize: function() {
+      this.viewportWidth = window.innerWidth;
+    },
     onPick: function(file) {
       if (!file) return;
       this.file = file;
@@ -241,57 +253,71 @@ export default {
   background: rgba(0, 0, 0, 0.4);
   z-index: 10002;
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: center;
+  padding: 12px;
+  box-sizing: border-box;
 }
 
 .ic-sheet {
   width: 100%;
-  max-height: 85vh;
+  max-height: 100%;
   display: flex;
   flex-direction: column;
   background: var(--card-bg);
-  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-  animation: icSlideUp 0.3s ease;
+  border-radius: var(--ci-radius-panel);
+  animation: icSlideUp var(--duration-normal) var(--ease-decelerate);
+  overflow: hidden;
+  border: 1px solid var(--ci-divider);
+  font-size: 16px;
+  line-height: 24px;
 }
 
 @keyframes icSlideUp {
-  from { transform: translateY(100%); opacity: 0; }
-  to { transform: translateY(0); opacity: 1; }
+  from { transform: translateY(24px); }
+  to { transform: translateY(0); }
 }
 
 .ic-header {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 14px 20px;
+  padding: 12px 16px;
   border-bottom: 1px solid var(--border-color);
   flex-shrink: 0;
+  border-color: var(--ci-divider);
+}
+
+.ic-header > * + * {
+  margin-left: 8px;
 }
 
 .ic-title {
   flex: 1;
-  font-size: 17px;
+  font-size: 22px;
   font-weight: 600;
   color: var(--text-primary);
   text-align: center;
+  line-height: 28px;
+  min-width: 0;
 }
 
 .ic-back, .ic-close {
-  width: 32px;
-  height: 32px;
+  width: 44px;
+  height: 44px;
   border: 0;
-  border-radius: var(--radius-sm, 8px);
-  background: transparent;
-  color: var(--text-secondary);
+  border-radius: var(--ci-radius-control);
+  background: var(--ci-sidebar-bg);
+  color: var(--ci-secondary-text);
   font-size: 15px;
   cursor: pointer;
+  min-width: 44px;
 }
 .ic-back:hover, .ic-close:hover { background: var(--primary-lighter); color: var(--text-primary); }
 
 .ic-body {
-  padding: 18px 20px 4px;
+  padding: 16px 20px 12px;
   overflow-y: auto;
+  min-height: 0;
 }
 
 .ic-stage {
@@ -299,7 +325,7 @@ export default {
   margin: 0 auto;
   overflow: hidden;
   background: #000;
-  border-radius: var(--radius-md, 10px);
+  border-radius: var(--ci-radius-row);
   /* 关键：别让浏览器把拖图当成"拖动图片"原生行为 */
   touch-action: none;
   -webkit-user-select: none;
@@ -348,72 +374,96 @@ export default {
 .ic-zoom-row {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin-top: 16px;
-  color: var(--text-tertiary);
-  font-size: 13px;
+  margin-top: 8px;
+  color: var(--ci-secondary-text);
+  font-size: 15px;
+}
+
+.ic-zoom-row > * + * {
+  margin-left: 10px;
 }
 
 .ic-zoom {
   flex: 1;
   -webkit-appearance: none;
   appearance: none;
-  height: 4px;
+  height: 44px;
   /* 2px 归到 --radius-xs（规范：等距取小） */
   border-radius: var(--radius-xs, 2px);
-  background: var(--primary-lighter);
-  outline: none;
+  background: transparent;
+  min-width: 0;
 }
 
 .ic-zoom::-webkit-slider-thumb {
   -webkit-appearance: none;
   appearance: none;
-  width: 20px;
-  height: 20px;
+  width: 28px;
+  height: 28px;
   border-radius: 50%;
-  background: var(--primary-color);
+  background: var(--ci-action-fill);
   cursor: pointer;
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
 }
 
 .ic-tip {
-  margin: 10px 0 0;
-  font-size: var(--font-size-caption2);
-  color: var(--text-tertiary);
-  line-height: 1.6;
+  margin: 4px 0 0;
+  font-size: 13px;
+  color: var(--ci-secondary-text);
+  line-height: 20px;
   text-align: center;
 }
 
 .ic-actions {
   display: flex;
   justify-content: flex-end;
-  gap: 10px;
-  padding: 12px 20px 16px;
+  padding: 12px 20px;
   border-top: 1px solid var(--border-color);
   flex-shrink: 0;
+  border-color: var(--ci-divider);
+  background: var(--card-bg);
+}
+
+.ic-actions > * + * {
+  margin-left: 10px;
 }
 
 .ic-btn {
-  min-height: 40px;
+  min-height: 44px;
   padding: 0 18px;
   border: 0.5px solid var(--separator-color);
-  border-radius: var(--radius-md, 10px);
+  border-radius: var(--ci-radius-control);
   background: transparent;
-  color: var(--text-secondary);
-  font-size: var(--font-size-sm);
+  color: var(--ci-link-text);
+  font-size: 15px;
   font-weight: var(--font-weight-medium);
   cursor: pointer;
+  line-height: 24px;
+  border-color: var(--ci-divider);
 }
 
 .ic-btn:hover { background: var(--primary-lighter); color: var(--text-primary); }
 
 .ic-btn-primary {
-  background: var(--primary-color);
+  background: var(--ci-action-fill);
   border-color: var(--primary-color);
   color: #fff;
 }
 
-.ic-btn-primary:hover { background: var(--primary-color); color: #fff; opacity: 0.9; }
+.ic-btn-primary:hover { background: var(--ci-action-fill); color: #fff; opacity: 0.9; }
 
 .ic-btn:disabled { opacity: 0.5; cursor: default; }
+
+.ic-zoom::-webkit-slider-runnable-track { height: 4px; border-radius: var(--ci-radius-control); background: var(--ci-sidebar-selected); }
+
+.ic-zoom::-webkit-slider-thumb { margin-top: -12px; width: 28px; height: 28px; }
+
+[data-perf="low"] .ic-sheet, [data-no-motion="true"] .ic-sheet { animation: none; }
+
+@media (prefers-reduced-motion: reduce) { .ic-sheet { animation: none; } }
+
+.ic-sheet button:focus, .ic-sheet [role="button"]:focus, .ic-sheet input:focus, .ic-sheet textarea:focus, .ic-sheet a:focus { outline: 2px solid var(--ci-link-text, #0057b8); outline-offset: 2px; }
+
+[data-perf="low"] .ic-sheet, [data-no-motion="true"] .ic-sheet { --duration-fast: 0s; --duration-normal: 0s; }
+
+@media (prefers-reduced-motion: reduce) { .ic-sheet { --duration-fast: 0s; --duration-normal: 0s; }  }
 </style>

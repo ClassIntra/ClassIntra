@@ -2,22 +2,24 @@
   <!-- 文件夹展开形态：全屏遮罩 + 卡片（槽位形态见 DesktopFolderTile.vue）。
        单根组件，直接作为 Desktop.vue 中 folder-expand transition 的根。 -->
   <div class="folder-expanded-overlay desktop-folder" @click.self="onClose">
-    <div class="folder-expanded-card">
+    <div ref="dialog" v-optical-glass="{ variant: 'regular' }" class="folder-expanded-card" role="dialog" aria-modal="true" tabindex="-1" :aria-label="folder.name || '文件夹'">
       <div class="folder-expanded-header">
         <input
           ref="nameInput"
+          aria-label="文件夹名称"
           class="folder-name-input"
           :value="folder.name"
           :readonly="!renaming"
+          :tabindex="renaming ? 0 : -1"
           :placeholder="'文件夹'"
           @dblclick="startRename"
           @blur="commitRename"
           @keyup.enter="commitRename"
         />
-        <button v-if="editing && !renaming" class="folder-rename-btn" @click.stop="startRename" aria-label="重命名">
+        <button v-if="editing && !renaming" type="button" class="folder-rename-btn" @click.stop="startRename" aria-label="重命名">
           <i class="fa-solid fa-pen"></i>
         </button>
-        <button class="folder-close-btn" @click="onClose" aria-label="关闭">
+        <button type="button" class="folder-close-btn" @click="onClose" aria-label="关闭文件夹">
           <i class="fa-solid fa-xmark"></i>
         </button>
       </div>
@@ -40,12 +42,12 @@
             @launch="onLaunchApp"
           />
         </div>
-        <div v-if="visibleApps.length === 0" class="folder-empty-hint">
-          文件夹为空
+        <div v-if="visibleApps.length === 0" class="folder-empty-hint" role="status">
+          <p>文件夹为空</p>
         </div>
       </div>
       <div v-if="editing" class="folder-expanded-footer">
-        <button class="folder-action-btn" @click="onRemove">
+        <button type="button" class="folder-action-btn" @click="onRemove">
           <i class="fa-solid fa-trash"></i> 解散文件夹
         </button>
       </div>
@@ -55,6 +57,7 @@
 
 <script>
 import AppIcon from '@/components/AppIcon.vue';
+import { focusDialog } from '@/utils/dialog-focus';
 
 export default {
   name: 'DesktopFolderExpanded',
@@ -69,6 +72,19 @@ export default {
     return {
       renaming: false
     };
+  },
+  mounted: function() {
+    var self = this;
+    this.$nextTick(function() {
+      if (self._isDestroyed) return;
+      self._releaseFocus = focusDialog(self.$refs.dialog, function() {
+        if (self.renaming) self.cancelRename();
+        else self.onClose();
+      });
+    });
+  },
+  beforeDestroy: function() {
+    if (this._releaseFocus) this._releaseFocus();
   },
   computed: {
     // 过滤禁用应用后的可见列表（对接应用管控）。
@@ -115,6 +131,13 @@ export default {
       if (newName && newName !== this.folder.name) {
         this.$emit('rename', { folder: this.folder, name: newName });
       }
+    },
+    cancelRename: function() {
+      this.renaming = false;
+      if (this.$refs.nameInput) {
+        this.$refs.nameInput.value = this.folder.name || '';
+        this.$refs.nameInput.blur();
+      }
     }
   }
 };
@@ -135,53 +158,64 @@ export default {
   justify-content: center;
   z-index: 1000;
   -webkit-tap-highlight-color: transparent;
-  /* 遮罩淡入：与卡片 folderExpand 弹性浮现同步 */
-  animation: folderOverlayIn 0.25s var(--ease-standard, ease) both;
 }
 
-@keyframes folderOverlayIn {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
 
-/* 无卡片（iPadOS 式）：内容容器透明，图标直接浮在强模糊壁纸上。
-   保留 .folder-expanded-card 类名——openFolder 的原点写入与收起动画依赖它 */
+/* 独立内容面保证图标与文件夹标题清晰，保留类名供宿主展开动画定位。 */
 .folder-expanded-card {
-  width: 86%;
+  position: relative;
+  width: calc(100% - 32px);
   max-width: 560px;
-  background: transparent;
+  background: var(--card-bg);
   animation: folderExpand 0.3s var(--ease-spring) forwards;
+  max-height: calc(100% - 24px);
+  border: 1px solid var(--ci-glass-border);
+  border-radius: var(--ci-radius-panel);
+  box-shadow: var(--ci-content-shadow);
+  padding: 16px 20px 20px;
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  --text-on-wallpaper: var(--text-primary);
+  --text-shadow-wallpaper: none;
 }
 
 @keyframes folderExpand {
-  0% { opacity: 0; transform: scale(0.92) translateY(8px); }
-  100% { opacity: 1; transform: scale(1) translateY(0); }
+  0% { transform: scale(0.92) translateY(8px); }
+  100% { transform: scale(1) translateY(0); }
 }
 
 .folder-expanded-header {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 0 4px 20px;
+  padding: 0 0 12px;
+  flex-shrink: 0;
+}
+
+.folder-expanded-header > * + * {
+  margin-left: 8px;
 }
 
 .folder-name-input {
   flex: 1;
   border: none;
   background: transparent;
-  font-size: 26px;
-  font-weight: 700;
-  color: var(--text-on-wallpaper, #fff);
-  text-shadow: var(--text-shadow-wallpaper, 0 2px 8px rgba(0, 0, 0, 0.45));
-  text-align: center;
+  font-size: 22px;
+  font-weight: 600;
+  color: var(--text-primary);
+  text-shadow: none;
+  text-align: left;
   outline: none;
   padding: 4px 8px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--ci-radius-row);
   transition: background var(--duration-fast) var(--ease-standard);
+  min-width: 0;
+  min-height: 44px;
+  line-height: 32px;
 }
 
 .folder-name-input:focus {
-  background: rgba(255, 255, 255, 0.14);
+  background: var(--ci-sidebar-bg);
 }
 
 .folder-name-input[readonly] {
@@ -190,39 +224,43 @@ export default {
 
 /* 重命名按钮（编辑态显示，移动端可发现） */
 .folder-rename-btn {
-  width: 30px;
-  height: 30px;
+  width: 44px;
+  height: 44px;
   border-radius: var(--radius-pill);
-  background: rgba(255, 255, 255, 0.16);
-  color: var(--text-on-wallpaper, #fff);
+  background: var(--ci-sidebar-bg);
+  color: var(--text-primary);
   border: none;
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 12px;
+  font-size: 15px;
   margin-left: 4px;
   -webkit-tap-highlight-color: transparent;
   transition: transform var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard);
+  min-width: 44px;
+  flex-shrink: 0;
 }
 .folder-rename-btn:active {
   transform: scale(0.94);
 }
 
 .folder-close-btn {
-  width: 30px;
-  height: 30px;
+  width: 44px;
+  height: 44px;
   border-radius: var(--radius-pill);
   border: none;
-  background: rgba(255, 255, 255, 0.16);
-  color: var(--text-on-wallpaper, #fff);
-  font-size: 14px;
+  background: var(--ci-sidebar-bg);
+  color: var(--ci-secondary-text);
+  font-size: 16px;
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
   -webkit-tap-highlight-color: transparent;
   transition: background var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard);
+  min-width: 44px;
+  flex-shrink: 0;
 }
 
 .folder-close-btn:active {
@@ -231,50 +269,76 @@ export default {
 }
 
 .folder-expanded-body {
-  padding: 8px 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 22px;
-  justify-content: center;
-  align-items: flex-start;
-  max-height: 56vh;
+  padding: 12px 4px;
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-auto-rows: minmax(calc(var(--app-icon-size, 60px) + 24px), auto);
+  grid-gap: 20px 8px;
+  align-content: start;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
   overscroll-behavior-y: contain;
+  min-height: 0;
+  margin: 0 -4px;
+  flex: 0 1 auto;
 }
 
 .folder-item {
-  flex: 0 0 auto;
-  width: 84px;
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  min-width: 0;
 }
 
 .folder-empty-hint {
+  grid-column: 1 / -1;
   width: 100%;
   text-align: center;
-  color: var(--text-on-wallpaper, #fff);
-  opacity: 0.85;
-  font-size: var(--font-size-sm);
-  padding: 40px 0;
+  color: var(--ci-secondary-text);
+  font-size: 15px;
+  padding: 24px 0;
+  line-height: 24px;
 }
+.folder-empty-hint p { margin: 0; }
 
 .folder-expanded-footer {
   padding: 22px 0 0;
   text-align: center;
+  padding-top: 16px;
+  flex-shrink: 0;
 }
 
 .folder-action-btn {
   border: none;
-  background: rgba(255, 255, 255, 0.14);
-  color: #FF6B6B;
-  font-size: var(--font-size-sm);
+  background: var(--ci-sidebar-bg);
+  color: var(--ci-danger-text, #b4232d);
+  font-size: 15px;
   font-weight: var(--font-weight-medium);
   padding: 8px 18px;
   border-radius: var(--radius-pill);
   cursor: pointer;
   -webkit-tap-highlight-color: transparent;
+  min-height: 44px;
+  line-height: 24px;
+  transition: transform var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard);
 }
 
 .folder-action-btn:active {
-  opacity: 0.6;
+  transform: scale(0.97);
 }
+@media (max-width: 520px) {
+  .folder-expanded-card { padding: 12px 16px 16px; }
+  .folder-expanded-body { grid-template-columns: repeat(3, minmax(0, 1fr)); grid-gap: 16px 4px; }
+}
+
+/* 宿主离场动画也命中卡片，低动态必须明确覆盖，不能在关闭时重新缩放。 */
+[data-perf="low"] .folder-expanded-overlay, [data-perf="low"] .folder-expanded-card, [data-no-motion="true"] .folder-expanded-overlay, [data-no-motion="true"] .folder-expanded-card { animation: none !important; }
+
+@media (prefers-reduced-motion: reduce) { .folder-expanded-overlay, .folder-expanded-card { animation: none !important; } }
+
+.folder-expanded-card button:focus, .folder-expanded-card [role="button"]:focus, .folder-expanded-card input:focus, .folder-expanded-card textarea:focus, .folder-expanded-card a:focus { outline: 2px solid var(--ci-link-text, #0057b8); outline-offset: 2px; }
+
+[data-perf="low"] .folder-expanded-card, [data-no-motion="true"] .folder-expanded-card { --duration-fast: 0s; --duration-normal: 0s; }
+
+@media (prefers-reduced-motion: reduce) { .folder-expanded-card { --duration-fast: 0s; --duration-normal: 0s; }  }
 </style>

@@ -68,12 +68,14 @@ ThemeEngine.prototype.setTheme = function(id) {
   var previousTheme = this._currentTheme;
   this._currentTheme = id;
 
-  // 1. 触发 CSS 切换（旧机制）
+  // 1. 同步启动脚本写入的 html/body 标记，避免浅色内容被旧深色祖先选择器再次染色。
   var root = document.documentElement;
   if (id === 'light') {
     root.removeAttribute('data-theme');
+    if (document.body) document.body.removeAttribute('data-theme');
   } else {
     root.setAttribute('data-theme', id);
+    if (document.body) document.body.setAttribute('data-theme', id);
   }
 
   // 2. 写入 --ci-* 新变量

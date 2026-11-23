@@ -442,6 +442,175 @@ ok(shareRes && ['clipboard', 'app', 'cancelled', 'share'].indexOf(shareRes.chann
 ok(shareRes && (shareRes.channel === 'clipboard' || shareRes.channel === 'cancelled'),
   '无接收方时退回复制/取消，不会误报成功');
 
+section('11. SDK 1.8.0 新增：表单 / 图像 / 订阅 / 常亮 / 全屏');
+
+// 11.1 表单与反馈组件：真实渲染 + 取值 / update 联动
+const formProbe = await evalJS(`(function () {
+  try {
+    var ctx = __ciLastContext;
+    var got = [];
+    var name = ctx.ui.input({
+      label: '昵称', placeholder: '输入名字', maxLength: 8,
+      onInput: function (v) { got.push(v); }
+    });
+    var av = ctx.ui.avatar({ name: '林晞', size: 44, badge: '队长' });
+    var bar = ctx.ui.progress({ value: 30, label: '上传中', showValue: true });
+    var sk = ctx.ui.skeleton({ lines: 3, avatar: true });
+    var tip = ctx.ui.banner({ variant: 'warning', title: '提示', message: '说明', actionLabel: '知道了', onAction: function () {} });
+    [name, av, bar, sk, tip].forEach(function (f) { document.body.appendChild(f.root); });
+
+    var field = name.root.querySelector('input');
+    field.value = '探针';
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+    name.update(function () { return { placeholder: '已改' }; });
+    bar.update(function () { return { value: 72 }; });
+
+    var out = {
+      hasInput: !!field,
+      typed: name.value(),
+      inputEvents: got.length > 0 && got[got.length - 1] === '探针',
+      placeholderUpdated: field.placeholder === '已改',
+      avatarText: av.root.innerText.trim().length > 0,
+      avatarBadge: av.root.innerText.indexOf('队长') !== -1,
+      progressWidth: (bar.root.querySelector('.ios-progress-bar') || {}).style ? bar.root.querySelector('.ios-progress-bar').style.width : '',
+      progressText: bar.root.innerText.indexOf('72') !== -1,
+      skeletonLines: sk.root.querySelectorAll('.ios-skeleton-line').length,
+      bannerText: tip.root.innerText.indexOf('提示') !== -1 && tip.root.innerText.indexOf('知道了') !== -1,
+      bannerWarning: tip.root.className.indexOf('warning') !== -1
+    };
+    name.destroy(); av.destroy(); bar.destroy(); sk.destroy(); tip.destroy();
+    out.cleaned = document.body.innerHTML.indexOf('ios-banner') === -1;
+    return out;
+  } catch (e) { return { error: e && e.message }; }
+})()`);
+ok(formProbe && !formProbe.error, '五个新组件可用', formProbe);
+ok(formProbe && formProbe.hasInput && formProbe.typed === '探针' && formProbe.inputEvents, 'input 取值 / onInput / value() 生效', formProbe);
+ok(formProbe && formProbe.placeholderUpdated === true, 'input.update 局部刷新占位符', formProbe);
+ok(formProbe && formProbe.avatarText && formProbe.avatarBadge, 'avatar 首字兜底 + 角标', formProbe);
+ok(formProbe && formProbe.progressWidth === '72%' && formProbe.progressText, 'progress.update 推进并刷新文案', formProbe);
+ok(formProbe && formProbe.skeletonLines === 3, 'skeleton 渲染 3 行占位', formProbe);
+ok(formProbe && formProbe.bannerText && formProbe.bannerWarning, 'banner 语义色 + 动作按钮', formProbe);
+ok(formProbe && formProbe.cleaned === true, 'destroy() 从 DOM 移除干净', formProbe);
+
+// 11.2 图像：imageInfo 预检 → compressImage 缩小（合成 PNG，不落盘不上传）
+const imgProbe = await evalJS(`(function () {
+  return new Promise(function (resolve) {
+    var c = document.createElement('canvas');
+    c.width = 64; c.height = 32;
+    var g = c.getContext('2d');
+    g.fillStyle = '#3a7bd5'; g.fillRect(0, 0, 64, 32);
+    g.fillStyle = '#fff'; g.fillRect(8, 8, 24, 16);
+    c.toBlob(function (blob) {
+      if (!blob) { resolve({ error: 'canvas.toBlob 失败' }); return; }
+      var file = new File([blob], 'probe.png', { type: 'image/png' });
+      __ciLastContext.device.imageInfo(file).then(function (info) {
+        return __ciLastContext.device.compressImage(file, { maxWidth: 16, maxHeight: 16, type: 'image/png' })
+          .then(function (small) {
+            return __ciLastContext.device.imageInfo(small).then(function (sinfo) {
+              resolve({
+                info: info, smallType: small.type, smallSize: small.size,
+                smallW: sinfo.width, smallH: sinfo.height, origSize: file.size
+              });
+            });
+          });
+      }).catch(function (e) { resolve({ error: e && e.message }); });
+    }, 'image/png');
+  });
+})()`);
+ok(imgProbe && !imgProbe.error, 'imageInfo / compressImage 全链路可用', imgProbe);
+ok(imgProbe && imgProbe.info && imgProbe.info.width === 64 && imgProbe.info.height === 32 && imgProbe.info.type === 'image/png',
+  'imageInfo 返回真实尺寸与类型', imgProbe && imgProbe.info);
+ok(imgProbe && imgProbe.smallW === 16 && imgProbe.smallH === 8, 'compressImage 按上限等比缩小（64x32 → 16x8）', imgProbe);
+ok(imgProbe && imgProbe.smallType === 'image/png' && imgProbe.smallSize > 0, 'PNG 源保持 PNG 且非空', imgProbe);
+const imgReject = await evalJS(`__ciLastContext.device.compressImage(new File(['x'], 'a.txt', { type: 'text/plain' }))
+  .then(function () { return { rejected: false }; })
+  .catch(function (e) { return { rejected: true, msg: e && e.message }; })`);
+ok(imgReject && imgReject.rejected === true, '非图片文件明确 reject', imgReject);
+
+// 11.3 视口订阅：改尺寸 → rAF 去抖后回调收到新尺寸
+// 注意：先挂监听（promise 不 await），再改视口——await 完再改就收不到真实 resize 了
+const resizeProbePromise = evalJS(`(function () {
+  return new Promise(function (resolve) {
+    var hits = [];
+    var stop = __ciLastContext.device.onResize(function (size) { hits.push(size); });
+    if (typeof stop !== 'function') { resolve({ error: 'onResize 未返回退订函数' }); return; }
+    setTimeout(function () {
+      stop();
+      resolve({ hits: hits });
+    }, 1200);
+  });
+})()`);
+await send('Emulation.setDeviceMetricsOverride', { width: VW + 60, height: VH, deviceScaleFactor: 2, mobile: true });
+await sleep(500);
+const resizeProbe = await resizeProbePromise;
+const resizeAfter = await evalJS(`(function(){
+  return new Promise(function(resolve){
+    var hits = [];
+    var stop = __ciLastContext.device.onResize(function (size) { hits.push(size); });
+    window.dispatchEvent(new Event('resize'));
+    setTimeout(function () {
+      var stopType = typeof stop;
+      stop(); stop();  // 幂等
+      resolve({ hits: hits, stopType: stopType, width: window.innerWidth });
+    }, 500);
+  });
+})()`);
+await send('Emulation.setDeviceMetricsOverride', { width: VW, height: VH, deviceScaleFactor: 2, mobile: true });
+ok(resizeProbe && !resizeProbe.error && resizeProbe.hits.length >= 1 && resizeProbe.hits[0].width > 0,
+  'onResize 回调收到视口尺寸', resizeProbe && resizeProbe.hits[0]);
+ok(resizeAfter && resizeAfter.stopType === 'function' && resizeAfter.hits.length >= 1 &&
+   resizeAfter.hits[resizeAfter.hits.length - 1].width === resizeAfter.width,
+  'onResize 返回幂等 stop() 且尺寸一致', resizeAfter && { last: resizeAfter.hits[resizeAfter.hits.length - 1], innerWidth: resizeAfter.width });
+
+// 11.4 网络订阅：合成 offline / online 事件 → 回调收到网络快照
+const netProbe = await evalJS(`(function () {
+  return new Promise(function (resolve) {
+    var hits = [];
+    var stop = __ciLastContext.device.onNetworkChange(function (net) { hits.push(net); });
+    if (typeof stop !== 'function') { resolve({ error: 'onNetworkChange 未返回退订函数' }); return; }
+    try { window.dispatchEvent(new Event('offline')); } catch (e) {}
+    try { window.dispatchEvent(new Event('online')); } catch (e) {}
+    setTimeout(function () {
+      stop();
+      resolve({
+        hits: hits.map(function (n) { return { online: n.online, type: typeof n.type }; }),
+        stopType: typeof stop
+      });
+    }, 400);
+  });
+})()`);
+ok(netProbe && !netProbe.error && netProbe.hits.length >= 1, 'onNetworkChange 收到网络快照', netProbe);
+ok(netProbe && netProbe.stopType === 'function' && netProbe.hits.every(function (h) { return typeof h.online === 'boolean' && h.type === 'string'; }),
+  '网络快照字段完整且退订可用', netProbe && netProbe.hits);
+
+// 11.5 屏幕常亮：支持则返回 { release() }，不支持返回 null —— 都不许抛
+const awakeProbe = await evalJS(`__ciLastContext.device.keepAwake()
+  .then(function (g) {
+    var shape = g === null ? 'null' : (typeof g.release === 'function' ? 'guard' : 'bad');
+    if (g) { g.release(); g.release(); }
+    return { shape: shape, wakeLock: typeof navigator.wakeLock };
+  })
+  .catch(function (e) { return { error: e && e.message }; })`);
+ok(awakeProbe && !awakeProbe.error, 'keepAwake 不抛错', awakeProbe);
+ok(awakeProbe && (awakeProbe.shape === 'null' || awakeProbe.shape === 'guard'), 'keepAwake 契约：guard 或 null', awakeProbe);
+
+// 11.6 全屏：契约恒为 Promise<boolean>；headless 无用户手势 → false 也算通过
+const fsProbe = await evalJS(`(function () {
+  var fs = __ciLastContext.system.fullscreen;
+  var supported = fs.isSupported();
+  var before = fs.isFullscreen();
+  return fs.enter().then(function (r) {
+    var mid = fs.isFullscreen();
+    return fs.exit().then(function (r2) {
+      return { supported: supported, before: before, enter: r, mid: mid, exit: r2, after: fs.isFullscreen() };
+    });
+  }).catch(function (e) { return { error: e && e.message }; });
+})()`);
+ok(fsProbe && !fsProbe.error, 'fullscreen.enter/exit 不 reject', fsProbe);
+ok(fsProbe && fsProbe.supported === true, 'fullscreen.isSupported 为 true', fsProbe && fsProbe.supported);
+ok(fsProbe && typeof fsProbe.enter === 'boolean' && typeof fsProbe.exit === 'boolean' && fsProbe.before === false && fsProbe.after === false,
+  '全屏布尔契约与状态读取', fsProbe);
+
 console.log('\n' + '='.repeat(52));
 console.log('结果：通过 ' + pass + '，失败 ' + fail);
 try { ws.close(); } catch (e) {}

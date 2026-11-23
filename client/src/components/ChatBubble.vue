@@ -34,7 +34,7 @@
         />
       </div>
       <div class="bubble-main">
-      <div v-if="!isOwn && message.recalled !== 1" class="bubble-sender">{{ message.sender_name }}<span v-if="senderRole === 'admin'" class="admin-badge-inline">管理</span><img v-if="showLevel && senderLevel >= 0" :src="'/resources/public/level/Lv' + senderLevel + '.svg'" class="level-icon-chat" /></div>
+      <div v-if="!isOwn && message.recalled !== 1" class="bubble-sender">{{ message.sender_name }}<span v-if="senderRole === 'admin'" class="admin-badge-inline">管理</span><img v-if="showLevel && senderLevel >= 0" :src="'/resources/public/level/Lv' + senderLevel + '.svg'" :alt="'等级 ' + senderLevel" class="level-icon-chat" /></div>
       <div v-if="message.recalled === 1" class="bubble-recalled">该消息已撤回</div>
       <div v-else-if="message.type === 'community_forward'" class="bubble-content bubble-forward" @click="onForwardClick">
         <div class="forward-label"><i class="fa-solid fa-share-from-square"></i> 社区帖子 · {{ forwardTypeLabel }}</div>
@@ -81,13 +81,13 @@
         @click="onAppCardClick"
       >
         <div class="forward-label">
-          <img v-if="appCardView.icon" class="app-card-label-icon" :src="appCardView.icon" alt="" />
+          <img v-if="appCardView.icon" class="app-card-label-icon" :src="appCardView.icon" alt="" decoding="async" />
           <i v-else class="fa-solid fa-puzzle-piece"></i>
           {{ appCardView.label }}<span v-if="appCardView.badge" class="app-card-badge">{{ appCardView.badge }}</span>
         </div>
         <div class="forward-card forward-card-app">
           <div class="app-card-tile" :style="appCardView.color ? { background: appCardView.color } : null">
-            <img v-if="appCardView.icon" :src="appCardView.icon" alt="" />
+            <img v-if="appCardView.icon" :src="appCardView.icon" alt="" decoding="async" />
             <span v-else class="app-card-tile-text">{{ appCardView.fallbackChar }}</span>
           </div>
           <div class="forward-music-info">
@@ -531,6 +531,7 @@ export default {
     this.$nextTick(function() {
       self.audioManager.initBars(self.$el);
       self.initVideoDurations(self.$el);
+      self.initVideoErrorStates(self.$el);
       self.initImageRatios(self.$el);
     });
   },
@@ -540,6 +541,7 @@ export default {
     this.$nextTick(function() {
       self.audioManager.initBars(self.$el);
       self.initVideoDurations(self.$el);
+      self.initVideoErrorStates(self.$el);
       self.initImageRatios(self.$el);
     });
   },
@@ -562,6 +564,39 @@ export default {
       for (var i = 0; i < vids.length; i++) {
         this._watchVideoDuration(vids[i]);
       }
+    },
+    // 视频源失效（bot 旧视频被清理 404 / 跨班字节未同步）时，原生的黑块 + 播放键
+    // 会一直挂着假装能播。这里给包裹器换成明确的失效卡片；点按仍会走全屏预览，
+    // 那里有独立的「重试」，跨机回源补到字节后还能救回来。
+    initVideoErrorStates: function(rootEl) {
+      if (!rootEl || !rootEl.querySelectorAll) return;
+      var vids = rootEl.querySelectorAll('video.msg-video:not([data-err-init])');
+      for (var i = 0; i < vids.length; i++) {
+        this._watchVideoError(vids[i]);
+      }
+    },
+    _watchVideoError: function(v) {
+      if (!v || v.getAttribute('data-err-init') === '1') return;
+      v.setAttribute('data-err-init', '1');
+      var self = this;
+      if (v.error) { self._markVideoDead(v); return; }
+      v.addEventListener('error', function() { self._markVideoDead(v); });
+    },
+    _markVideoDead: function(v) {
+      var wrap = v.parentNode;
+      if (!wrap || !wrap.classList || wrap.classList.contains('msg-video-dead')) return;
+      wrap.classList.add('msg-video-dead');
+      var overlay = wrap.querySelector('.msg-media-play');
+      if (overlay) overlay.parentNode.removeChild(overlay);
+      var badge = wrap.querySelector('.msg-video-duration');
+      if (badge && badge.parentNode) badge.parentNode.removeChild(badge);
+      var dead = document.createElement('div');
+      dead.className = 'msg-video-dead-body';
+      dead.innerHTML =
+        '<i class="fa-solid fa-film" aria-hidden="true"></i>' +
+        '<span class="msg-video-dead-title">视频无法加载</span>' +
+        '<span class="msg-video-dead-hint">文件可能已被清理 · 点按重试</span>';
+      wrap.appendChild(dead);
     },
     // 长截图（聊天记录拼接、作业长图）在聊天里只会显示成一条几十像素的缝，
     // 看图的人得点开才知道内容。给它固定成卡片尺寸、从顶部裁切，点开再看原图。
@@ -877,7 +912,7 @@ export default {
    排除 pay-card：红包/转账卡有自己的固定色 —— 这条规则曾把它们压成灰，
    导致红包卡自上线以来在聊天里从没红过。 */
 [data-theme="dark"] .chat-bubble:not(.own-bubble) .bubble-main .bubble-content:not(.pay-card) {
-  background: #2C2C2E;
+  background: var(--fill-primary);
 }
 
 .bubble-avatar {
@@ -945,16 +980,19 @@ export default {
 /* 气泡底色规则一律排除 pay-card：红包/转账卡有固定品牌色，
    不随气泡（蓝底/白底）与主题走 —— 排除前它们一直被这两条规则压成灰/蓝 */
 .own-bubble .bubble-content:not(.pay-card) {
-  background: var(--primary-color);
-  color: #fff;
+  /* iMessage 发出泡:iOS 27 蓝(库令牌)+ 白字 */
+  background: var(--color-blue);
+  color: #ffffff;
+  border-radius: 18px;
   border-bottom-right-radius: 6px;
 }
 
 .chat-bubble:not(.own-bubble) .bubble-content:not(.pay-card) {
-  background: var(--card-bg);
-  color: var(--text-primary);
+  /* iMessage 收到泡:系统填充档(库令牌)+ label 字色 */
+  background: var(--fill-secondary);
+  color: var(--label-primary);
+  border-radius: 18px;
   border-bottom-left-radius: 6px;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
 }
 
 /* 长文本折叠：一段作业讨论能占满整屏。收到 260px，底部渐隐 + 展开按钮。 */
@@ -1572,6 +1610,50 @@ export default {
   line-height: 16px;
   pointer-events: none;
   font-variant-numeric: tabular-nums;
+}
+
+/* 视频失效态：源 404 后不再展示死黑视频块，换成明确的失效卡片。
+   点按仍触发全屏预览的重试路径（跨机回源补到字节即可恢复）。 */
+.chat-bubble >>> .msg-video-wrapper.msg-video-dead {
+  width: 280px;
+  max-width: 100%;
+  height: 132px;
+  background: linear-gradient(135deg, #33333a, #1c1c22);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.chat-bubble >>> .msg-video-wrapper.msg-video-dead .msg-video {
+  display: none;
+}
+
+.chat-bubble >>> .msg-video-dead-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  pointer-events: none;
+  padding: 0 16px;
+  text-align: center;
+}
+
+.chat-bubble >>> .msg-video-dead-body i {
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 22px;
+  /* Chrome 80 基线不支持 flex gap，用 margin 拉开行距 */
+  margin-bottom: 6px;
+}
+
+.chat-bubble >>> .msg-video-dead-title {
+  color: #fff;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.chat-bubble >>> .msg-video-dead-hint {
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 11px;
+  line-height: 15px;
 }
 
 /* 语音条 UI（微信式） */

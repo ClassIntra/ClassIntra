@@ -1,12 +1,13 @@
 <template>
   <div class="tools-tab">
     <!-- 二级切换 -->
-    <div class="tool-seg">
+    <div class="tool-seg" role="group" aria-label="专业工具">
       <button
         v-for="t in toolDefs"
         :key="t.value"
         class="tool-seg-btn"
         :class="{ active: subTab === t.value }"
+        :aria-pressed="subTab === t.value ? 'true' : 'false'"
         @click="subTab = t.value"
       >
         <i :class="t.icon"></i>{{ t.label }}
@@ -17,8 +18,8 @@
       <!-- ============ 解方程 ============ -->
       <div v-if="subTab === 'solver'" class="tool-block">
         <div class="tool-mode-row">
-          <button class="tool-mode-btn" :class="{ active: solverMode === 'quadratic' }" @click="solverMode = 'quadratic'">一元二次</button>
-          <button class="tool-mode-btn" :class="{ active: solverMode === 'free' }" @click="solverMode = 'free'">任意方程</button>
+          <button class="tool-mode-btn" :class="{ active: solverMode === 'quadratic' }" :aria-pressed="solverMode === 'quadratic' ? 'true' : 'false'" @click="solverMode = 'quadratic'">一元二次</button>
+          <button class="tool-mode-btn" :class="{ active: solverMode === 'free' }" :aria-pressed="solverMode === 'free' ? 'true' : 'false'" @click="solverMode = 'free'">任意方程</button>
         </div>
 
         <!-- 结构化二次方程 -->
@@ -26,17 +27,18 @@
           <div class="solver-inputs">
             <div class="solver-field">
               <label>a</label>
-              <input v-model="quad.a" type="text" inputmode="text" spellcheck="false" placeholder="1" />
+              <input v-model="quad.a" aria-label="二次项系数 a" type="text" inputmode="text" spellcheck="false" placeholder="1" />
             </div>
             <div class="solver-field">
               <label>b</label>
-              <input v-model="quad.b" type="text" spellcheck="false" placeholder="-3" />
+              <input v-model="quad.b" aria-label="一次项系数 b" type="text" spellcheck="false" placeholder="-3" />
             </div>
             <div class="solver-field">
               <label>c</label>
-              <input v-model="quad.c" type="text" spellcheck="false" placeholder="2" />
+              <input v-model="quad.c" aria-label="常数项 c" type="text" spellcheck="false" placeholder="2" />
             </div>
           </div>
+          <div class="free-error" role="alert" v-if="quadResult.type === 'invalid'">请输入有效的系数或表达式</div>
           <div class="solver-equation" v-if="quadResult.type !== 'invalid'">
             {{ quadEquationText }}
           </div>
@@ -82,7 +84,7 @@
         <div v-else class="tool-card">
           <div class="free-solver-row">
             <input
-              v-model="freeEquation"
+              v-model="freeEquation" aria-label="待求解方程"
               class="free-input"
               placeholder="如 x^3-2x-5=0 或 sin(x)=0.5"
               spellcheck="false"
@@ -90,7 +92,7 @@
             />
             <button class="tool-primary-btn" @click="solveFree">求解</button>
           </div>
-          <div v-if="freeResult.error" class="free-error">{{ freeResult.error }}</div>
+          <div v-if="freeResult.error" class="free-error" role="alert">{{ freeResult.error }}</div>
           <div v-else-if="freeResult.roots.length" class="free-roots">
             <div class="sr-badge ok">找到 {{ freeResult.roots.length }} 个实根</div>
             <div class="free-root" v-for="(r, idx) in freeResult.roots" :key="idx">
@@ -106,7 +108,7 @@
       <div v-else-if="subTab === 'stats'" class="tool-block">
         <div class="tool-card">
           <textarea
-            v-model="statsInput"
+            v-model="statsInput" aria-label="统计数据"
             class="stats-input"
             rows="3"
             placeholder="输入一组数据（空格/逗号/换行分隔）：&#10;85 90 78 92 88"
@@ -138,9 +140,9 @@
         <div class="tool-card">
           <div class="tc-title"><i class="fa-solid fa-calendar-days"></i> 两日期相差</div>
           <div class="date-pair">
-            <input type="date" v-model="dateA" class="date-input" />
+            <input type="date" v-model="dateA" aria-label="开始日期" class="date-input" />
             <span class="date-sep">→</span>
-            <input type="date" v-model="dateB" class="date-input" />
+            <input type="date" v-model="dateB" aria-label="结束日期" class="date-input" />
           </div>
           <div v-if="dateDiffResult" class="date-result">
             <div class="sr-line">相差 <b>{{ dateDiffResult.days }}</b> 天（{{ dateDiffResult.weeks }} 周 + {{ dateDiffResult.remainDays }} 天）</div>
@@ -151,13 +153,13 @@
         <div class="tool-card">
           <div class="tc-title"><i class="fa-solid fa-calendar-plus"></i> 日期推算</div>
           <div class="date-shift-row">
-            <input type="date" v-model="dateS" class="date-input" />
-            <select v-model="shiftUnit" class="shift-select">
+            <input type="date" v-model="dateS" aria-label="推算起始日期" class="date-input" />
+            <select v-model="shiftUnit" aria-label="推算单位" class="shift-select">
               <option value="day">天</option>
               <option value="week">周</option>
               <option value="month">月</option>
             </select>
-            <input type="number" v-model="shiftAmount" class="shift-num" />
+            <input type="number" v-model="shiftAmount" aria-label="推算数量" class="shift-num" />
           </div>
           <div class="tool-hint">负数表示往前推（如 -7 = 7 天前）</div>
           <div v-if="shiftResult" class="date-result">
@@ -175,6 +177,7 @@
             <span class="base-label">{{ b.label }}<sub>{{ b.radix }}</sub></span>
             <input
               v-model="b.value"
+              :aria-label="b.label + '数值'"
               class="base-input"
               :spellcheck="false"
               :placeholder="b.radix === 10 ? '如 255' : '如 ' + b.sample"
@@ -389,383 +392,90 @@ function fmtCoef(n) {
 </script>
 
 <style scoped>
-.tools-tab {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  background: var(--bg-color);
-  overflow: hidden;
-}
-/* 二级切换 */
-.tool-seg {
-  display: flex;
-  gap: 6px;
-  padding: 12px 16px 8px;
-  flex-shrink: 0;
-}
-.tool-seg-btn {
-  flex: 1;
-  border: 1px solid var(--separator-color);
-  background: var(--card-bg);
-  color: var(--text-secondary);
-  font-size: 13px;
-  font-weight: 600;
-  padding: 7px 0;
-  border-radius: var(--radius-lg);
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 5px;
-  transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard);
-}
-.tool-seg-btn i { font-size: 12px; }
-.tool-seg-btn.active {
-  background: var(--primary-color);
-  border-color: var(--primary-color);
-  color: #fff;
-}
-
-.tool-body {
-  flex: 1;
-  overflow-y: auto;
-  padding: 4px 16px 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-  max-width: 620px;
-  width: 100%;
-  margin: 0 auto;
-}
-.tool-block {
-  display: flex;
-  flex-direction: column;
-  gap: 12px;
-}
-.tool-card {
-  background: var(--card-bg);
-  border-radius: var(--radius-xl);
-  border: 1px solid var(--separator-color);
-  padding: 16px;
-  box-shadow: var(--shadow-sm);
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-.tc-title {
-  font-size: 14px;
-  font-weight: 700;
-  color: var(--text-primary);
-  display: flex;
-  align-items: center;
-  gap: 7px;
-}
-.tc-title i { color: var(--primary-color); font-size: 13px; }
-.tool-hint {
-  font-size: 11px;
-  color: var(--text-tertiary);
-}
-.tool-empty {
-  text-align: center;
-  padding: 36px 0;
-  color: var(--text-tertiary);
-}
-.tool-empty i { font-size: 30px; opacity: 0.4; margin-bottom: 8px; display: block; }
-.tool-empty p { font-size: 13px; margin: 0; }
-
-/* ===== 解方程 ===== */
-.tool-mode-row {
-  display: flex;
-  gap: 6px;
-}
-.tool-mode-btn {
-  flex: 1;
-  border: none;
-  background: rgba(120, 120, 128, 0.1);
-  color: var(--text-secondary);
-  font-size: 13px;
-  font-weight: 600;
-  padding: 7px 0;
-  border-radius: var(--radius-lg);
-  cursor: pointer;
-  transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
-}
-.tool-mode-btn.active {
-  background: var(--primary-color);
-  color: #fff;
-}
-.solver-inputs {
-  display: flex;
-  gap: 10px;
-}
-.solver-field {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-.solver-field label {
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--text-secondary);
-  font-style: italic;
-}
-.solver-field input {
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  padding: 10px 12px;
-  font-size: 16px;
-  color: var(--text-primary);
-  background: var(--bg-color);
-  outline: none;
-  font-family: 'SF Mono', 'Menlo', monospace;
-  transition: border-color var(--duration-fast) var(--ease-standard);
-}
-.solver-field input:focus { border-color: var(--primary-color); }
-.solver-equation {
-  font-size: 15px;
-  font-weight: 600;
-  color: var(--text-secondary);
-  text-align: center;
-  font-family: 'SF Mono', 'Menlo', monospace;
-}
-.solver-result {
-  background: var(--bg-color);
-  border-radius: var(--radius-lg);
-  padding: 12px 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.sr-badge {
-  align-self: flex-start;
-  font-size: 12px;
-  font-weight: 600;
-  padding: 3px 10px;
-  border-radius: var(--radius-pill);
-  background: rgba(120, 120, 128, 0.12);
-  color: var(--text-secondary);
-}
-.sr-badge.ok { background: rgba(var(--success-rgb), 0.14); color: var(--success-color); }
-.sr-badge.warn { background: rgba(var(--warning-rgb), 0.14); color: var(--warning-color); }
-.sr-line {
-  font-size: 15px;
-  color: var(--text-primary);
-  font-family: 'SF Mono', 'Menlo', monospace;
-}
-.sr-line b { font-size: 17px; color: var(--primary-color); }
-.sr-divider {
-  height: 0.5px;
-  background: var(--separator-color);
-  margin: 4px 0;
-}
-.sr-extra {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  font-size: 12px;
-  color: var(--text-tertiary);
-}
-
-/* 任意方程 */
-.free-solver-row {
-  display: flex;
-  gap: 8px;
-}
-.free-input {
-  flex: 1;
-  min-width: 0;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  padding: 10px 12px;
-  font-size: 15px;
-  color: var(--text-primary);
-  background: var(--bg-color);
-  outline: none;
-  font-family: 'SF Mono', 'Menlo', monospace;
-  transition: border-color var(--duration-fast) var(--ease-standard);
-}
-.free-input:focus { border-color: var(--primary-color); }
-.tool-primary-btn {
-  border: none;
-  border-radius: var(--radius-md);
-  background: var(--primary-color);
-  color: #fff;
-  font-size: 14px;
-  font-weight: 600;
-  padding: 0 18px;
-  cursor: pointer;
-  transition: opacity var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard);
-}
-.tool-primary-btn:hover { opacity: 0.9; }
-.tool-primary-btn:active { transform: scale(0.96); }
-.free-error {
-  font-size: 12px;
-  color: var(--danger-color);
-}
-.free-roots {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.free-root {
-  font-size: 14px;
-  font-family: 'SF Mono', 'Menlo', monospace;
-  color: var(--text-primary);
-}
-.free-root b { color: var(--primary-color); font-size: 15px; }
-.free-none {
-  font-size: 13px;
-  color: var(--text-secondary);
-}
-
-/* ===== 统计 ===== */
-.stats-input {
-  width: 100%;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  padding: 10px 12px;
-  font-size: 15px;
-  color: var(--text-primary);
-  background: var(--bg-color);
-  outline: none;
-  resize: vertical;
-  font-family: 'SF Mono', 'Menlo', monospace;
-  box-sizing: border-box;
-  transition: border-color var(--duration-fast) var(--ease-standard);
-}
-.stats-input:focus { border-color: var(--primary-color); }
-.stats-invalid {
-  font-size: 12px;
-  color: var(--warning-color);
-}
-.stats-grid {
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  gap: 8px;
-}
-.stat-item {
-  background: var(--bg-color);
-  border-radius: var(--radius-md);
-  padding: 10px 12px;
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-.stat-item.highlight {
-  background: rgba(var(--primary-rgb), 0.08);
-}
-.stat-label {
-  font-size: 11px;
-  color: var(--text-tertiary);
-}
-.stat-value {
-  font-size: 17px;
-  font-weight: 700;
-  color: var(--text-primary);
-  font-family: 'SF Mono', 'Menlo', monospace;
-  word-break: break-all;
-}
-.stat-item.highlight .stat-value { color: var(--primary-color); }
-
-/* ===== 日期 ===== */
-.date-pair {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-}
-.date-input {
-  flex: 1;
-  min-width: 0;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  padding: 9px 10px;
-  font-size: 14px;
-  color: var(--text-primary);
-  background: var(--bg-color);
-  outline: none;
-  transition: border-color var(--duration-fast) var(--ease-standard);
-}
-.date-input:focus { border-color: var(--primary-color); }
-.date-sep { color: var(--text-tertiary); font-weight: 700; }
-.date-result {
-  background: var(--bg-color);
-  border-radius: var(--radius-lg);
-  padding: 12px 14px;
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.date-shift-row {
-  display: flex;
-  gap: 8px;
-  align-items: center;
-}
-.shift-select {
-  width: 72px;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  padding: 8px 8px;
-  font-size: 14px;
-  color: var(--text-primary);
-  background: var(--bg-color);
-  outline: none;
-  cursor: pointer;
-}
-.shift-num {
-  width: 88px;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  padding: 9px 10px;
-  font-size: 15px;
-  color: var(--text-primary);
-  background: var(--bg-color);
-  outline: none;
-  font-family: 'SF Mono', 'Menlo', monospace;
-  transition: border-color var(--duration-fast) var(--ease-standard);
-}
-.shift-num:focus { border-color: var(--primary-color); }
-
-/* ===== 进制 ===== */
-.base-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-}
-.base-label {
-  width: 76px;
-  flex-shrink: 0;
-  font-size: 13px;
-  font-weight: 600;
-  color: var(--text-secondary);
-}
-.base-label sub { font-size: 10px; color: var(--text-tertiary); }
-.base-input {
-  flex: 1;
-  min-width: 0;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  padding: 10px 12px;
-  font-size: 15px;
-  color: var(--text-primary);
-  background: var(--bg-color);
-  outline: none;
-  font-family: 'SF Mono', 'Menlo', 'Consolas', monospace;
-  transition: border-color var(--duration-fast) var(--ease-standard);
-}
-.base-input:focus { border-color: var(--primary-color); }
-.binary-grouped {
-  font-size: 12px;
-  color: var(--text-tertiary);
-  font-family: 'SF Mono', 'Menlo', monospace;
-  word-break: break-all;
-}
-
-@media (max-width: 480px) {
-  .tool-seg { padding: 10px 12px 6px; }
-  .tool-seg-btn { font-size: 12px; }
+.tools-tab, .tools-tab * { box-sizing: border-box; }
+.tools-tab { width: 100%; height: 100%; display: flex; flex-direction: column; overflow: hidden; background: var(--bg-primary, var(--bg-color)); color: var(--text-primary); letter-spacing: 0; }
+.tools-tab button { min-height: 44px; font-family: inherit; cursor: pointer; transition: transform .16s ease, opacity .16s ease; }
+.tools-tab button:focus, .tools-tab input:focus, .tools-tab textarea:focus, .tools-tab select:focus { outline: 2px solid var(--ci-link-text); outline-offset: -2px; }
+.tools-tab button:disabled { opacity: .5; cursor: default; }
+.tool-seg { display: flex; flex-shrink: 0; padding: 4px 20px 12px; overflow-x: auto; }
+.tool-seg-btn { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; padding: 8px 16px; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-control, 999px); background: var(--card-bg); color: var(--ci-secondary-text); font-size: 15px; font-weight: 500; white-space: nowrap; }
+.tool-seg-btn + .tool-seg-btn { margin-left: 8px; }
+.tool-seg-btn i { margin-right: 8px; font-size: 14px; }
+.tool-seg-btn.active { color: var(--ci-link-text); background: var(--ci-sidebar-selected); border-color: transparent; font-weight: 600; }
+.tool-body { flex: 1; min-height: 0; width: 100%; max-width: 820px; margin: 0 auto; overflow-y: auto; padding: 4px 20px 20px; -webkit-overflow-scrolling: touch; }
+.tool-block { min-width: 0; }
+/* 专业工具采用分组工作面：输入有边界、结果以分隔线区分，避免逐层套卡。 */
+.tool-card { min-width: 0; padding: 16px 20px; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-group, 20px); background: var(--card-bg); }
+.tool-card + .tool-card { margin-top: 12px; }
+.tool-card > * + * { margin-top: 12px; }
+.tc-title { display: flex; align-items: center; font-size: 17px; line-height: 24px; font-weight: 600; }
+.tc-title i { color: var(--ci-link-text); margin-right: 8px; font-size: 16px; }
+.tool-hint, .sr-extra, .binary-grouped { color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; overflow-wrap: break-word; }
+.tool-empty { text-align: center; padding: 28px 16px; color: var(--ci-secondary-text); }
+.tool-empty i { display: block; margin-bottom: 10px; font-size: 32px; color: var(--ci-link-text); }
+.tool-empty p { margin: 0; font-size: 15px; line-height: 24px; }
+.tool-mode-row { display: flex; padding: 4px; margin-bottom: 12px; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-control, 999px); background: var(--ci-sidebar-bg); }
+.tool-mode-btn { flex: 1; min-width: 0; padding: 8px 12px; border: 0; border-radius: var(--ci-radius-control, 999px); background: transparent; color: var(--ci-secondary-text); font-size: 15px; font-weight: 600; }
+.tool-mode-btn + .tool-mode-btn { margin-left: 4px; }
+.tool-mode-btn.active { color: var(--ci-link-text); background: var(--card-bg); box-shadow: 0 2px 6px rgba(25, 35, 50, .06); }
+.solver-inputs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-gap: 12px; }
+.solver-field { min-width: 0; }
+.solver-field label { display: block; margin-bottom: 6px; font-size: 15px; line-height: 20px; color: var(--ci-secondary-text); font-weight: 600; }
+.tools-tab input, .tools-tab select, .tools-tab textarea { min-width: 0; min-height: 44px; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-row, 12px); padding: 10px 12px; background: var(--bg-secondary, var(--bg-color)); color: var(--text-primary); font: 16px/24px 'SF Mono', 'Menlo', 'Consolas', monospace; }
+.tools-tab input::placeholder, .tools-tab textarea::placeholder { color: var(--ci-secondary-text); opacity: 1; }
+.solver-field input { width: 100%; }
+.solver-equation { font: 17px/28px 'SF Mono', 'Menlo', monospace; font-weight: 600; text-align: center; overflow-wrap: break-word; }
+.solver-result, .date-result { border-top: 1px solid var(--ci-divider); padding-top: 14px; }
+.solver-result > * + *, .date-result > * + * { margin-top: 8px; }
+.sr-badge { display: inline-block; border-radius: var(--ci-radius-control, 999px); padding: 4px 10px; font-size: 13px; line-height: 20px; font-weight: 600; background: var(--ci-sidebar-bg); color: var(--ci-secondary-text); }
+.sr-badge.ok { color: var(--ci-link-text); background: var(--ci-sidebar-selected); }
+.sr-badge.warn { color: var(--text-primary); background: rgba(var(--warning-rgb), .12); }
+.sr-line, .free-root { font: 16px/28px 'SF Mono', 'Menlo', monospace; overflow-wrap: anywhere; word-break: break-word; }
+.sr-line b, .free-root b { color: var(--ci-link-text); font-size: 20px; font-weight: 600; }
+.sr-divider { height: 1px; background: var(--ci-divider); }
+.sr-extra { display: flex; flex-direction: column; }
+.sr-extra span + span { margin-top: 4px; }
+.free-solver-row { display: flex; }
+.free-input { flex: 1; width: 0; }
+.tool-primary-btn { margin-left: 8px; flex-shrink: 0; padding: 8px 18px; border: 0; border-radius: var(--ci-radius-control, 999px); background: var(--ci-action-fill); color: #fff; font-size: 15px; font-weight: 600; }
+.tool-primary-btn:active { transform: scale(.97); }
+.free-error, .stats-invalid { font-size: 13px; line-height: 20px; color: var(--danger-color); overflow-wrap: break-word; }
+.free-roots > * + * { margin-top: 8px; }
+.free-none { color: var(--ci-secondary-text); font-size: 15px; line-height: 24px; }
+.stats-input { width: 100%; resize: vertical; }
+/* 统计结果为平整数据网格，保留专业信息密度。 */
+.tool-card.stats-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-gap: 0; padding: 0 12px; }
+.stat-item { min-width: 0; margin: 0; padding: 12px 8px; border-bottom: 1px solid var(--ci-divider); display: flex; flex-direction: column; }
+.stat-item.highlight { background: var(--ci-sidebar-bg); }
+.stat-label { color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; }
+.stat-value { margin-top: 4px; font: 19px/28px 'SF Mono', 'Menlo', monospace; font-weight: 600; word-break: break-all; }
+.stat-item.highlight .stat-value { color: var(--ci-link-text); }
+.date-pair { display: flex; align-items: center; }
+.date-input { flex: 1; width: 0; }
+.date-sep { margin: 0 12px; color: var(--ci-secondary-text); }
+.date-shift-row { display: flex; align-items: center; }
+.shift-select { width: 76px; margin-left: 8px; }
+.shift-num { width: 100px; margin-left: 8px; }
+.base-row { display: flex; align-items: center; }
+.base-label { width: 88px; flex-shrink: 0; color: var(--ci-secondary-text); font-size: 15px; font-weight: 600; }
+.base-label sub { margin-left: 3px; font-size: 12px; }
+.base-input { flex: 1; width: 0; }
+.binary-grouped { font-family: 'SF Mono', 'Menlo', monospace; word-break: break-all; }
+@media (max-width: 600px) {
+  .tool-seg { padding: 4px 12px 12px; }
+  .tool-seg-btn { padding: 8px 12px; }
   .tool-body { padding: 4px 12px 16px; }
-  .stats-grid { grid-template-columns: repeat(2, 1fr); }
+  .tool-card { padding: 14px; }
+  .tool-card.stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); padding: 0 8px; }
+  .solver-inputs { grid-gap: 8px; }
+  .date-pair { flex-wrap: wrap; }
+  .date-pair .date-input { flex-basis: 100%; width: 100%; }
+  .date-sep { margin: 4px auto; transform: rotate(90deg); }
+  .date-shift-row { flex-wrap: wrap; }
+  .date-shift-row .date-input { flex-basis: 100%; width: 100%; margin-bottom: 8px; }
+  .shift-select { flex: 1; margin-left: 0; }
+  .shift-num { flex: 1; }
+  .base-label { width: 80px; font-size: 14px; }
 }
+@media (prefers-reduced-motion: reduce) { .tools-tab button { transition: none; } .tool-primary-btn:active { transform: none; } }
 </style>

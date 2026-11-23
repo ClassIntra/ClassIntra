@@ -4,6 +4,9 @@
     :class="{ 'ios-switch-on': value, 'ios-switch-disabled': disabled }"
     :style="switchStyle"
     :disabled="disabled"
+    role="switch"
+    :aria-checked="value ? 'true' : 'false'"
+    :aria-label="label"
     @click="toggle"
   >
     <span class="ios-switch-thumb"></span>
@@ -16,7 +19,8 @@ export default {
   props: {
     value: { type: Boolean, default: false },
     disabled: { type: Boolean, default: false },
-    color: { type: String, default: '' }
+    color: { type: String, default: '' },
+    label: { type: String, default: '开关' }
   },
   computed: {
     switchStyle: function() {
@@ -50,6 +54,7 @@ export default {
   transition: background var(--duration-normal) var(--ease-standard);
   -webkit-tap-highlight-color: transparent;
 }
+.ios-switch::before { content: ''; position: absolute; top: -7px; right: 0; bottom: -7px; left: 0; border-radius: inherit; }
 
 .ios-switch-on {
   background: var(--success-color);

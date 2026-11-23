@@ -1,5 +1,6 @@
 <template>
   <div class="cluss-page">
+      <AppNavBar title="Cluss" />
       <!-- 主内容区：内嵌 Cluss（独立部署，默认同机 9003 端口），全屏无标题栏 -->
       <div class="cluss-content">
         <iframe
@@ -7,6 +8,7 @@
           ref="clussFrame"
           :src="clussUrl"
           class="cluss-iframe"
+          title="Cluss 学习空间"
           @load="frameLoaded = true"
         ></iframe>
 
@@ -37,6 +39,7 @@
 </template>
 
 <script>
+import AppNavBar from '@/components/AppNavBar.vue';
 // Cluss 联动应用：把独立部署的 Cluss（引导式 AI 解题）以全屏 iframe 嵌入。
 //
 // 两条链路，按当前协议二选一：
@@ -60,6 +63,7 @@ var PROBE_TIMEOUT_MS = 6000;
 
 export default {
   name: 'Cluss',
+  components: { AppNavBar: AppNavBar },
   data: function() {
     return {
       clussUrl: '',
@@ -173,6 +177,8 @@ export default {
   display: flex;
   flex-direction: column;
   background: var(--card-bg);
+  color: var(--text-primary);
+  --text-secondary: var(--ci-secondary-text);
   z-index: 9999;
 }
 
@@ -204,8 +210,9 @@ export default {
   justify-content: center;
   gap: 16px;
   padding: 24px;
-  color: var(--text-tertiary);
-  font-size: 14px;
+  color: var(--ci-secondary-text);
+  font-size: 16px;
+  line-height: 24px;
   text-align: center;
 }
 .cluss-fallback i {
@@ -222,7 +229,8 @@ export default {
 }
 
 .cluss-open-btn {
-  height: 40px;
+  min-height: 44px;
+  border-radius: var(--radius-pill);
   padding: 0 20px;
 }
 
@@ -250,4 +258,8 @@ export default {
 .cluss-fade-leave-to {
   opacity: 0;
 }
+
+/* iframe画面到达顶部，返回仅覆盖自身44px圆形区域。 */
+.cluss-content { min-height: 0; width: 100%; }
+
 </style>

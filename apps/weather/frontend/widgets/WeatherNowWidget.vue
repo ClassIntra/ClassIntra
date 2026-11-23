@@ -1,23 +1,24 @@
 <template>
   <div class="weather-now-widget">
     <!-- 加载 -->
-    <div v-if="loading" class="wn-state">
-      <div class="wn-spinner"></div>
+    <div v-if="loading" class="wn-state" role="status" aria-label="正在加载天气">
+      <div class="wn-spinner" aria-hidden="true"></div>
+      <span>正在获取天气</span>
     </div>
     <!-- 错误：外部 API / 服务不可用 -->
-    <div v-else-if="error" class="wn-state">
+    <div v-else-if="error" class="wn-state" role="status">
       <i class="fa-solid fa-cloud-showers-heavy"></i>
       <span>天气服务暂不可用</span>
     </div>
     <!-- 无数据 -->
-    <div v-else-if="!now" class="wn-state">
+    <div v-else-if="!now" class="wn-state" role="status">
       <i class="fa-solid fa-cloud"></i>
       <span>暂无天气数据</span>
     </div>
     <!-- 内容 -->
     <div v-else class="wn-content" :class="{ 'wn-content--wide': isWide }">
       <div class="wn-main">
-        <i class="wn-icon" :class="iconFa"></i>
+        <i class="wn-icon" :class="iconFa" aria-hidden="true"></i>
         <div class="wn-temp">{{ now.temp }}°</div>
       </div>
       <div class="wn-info">
@@ -125,32 +126,35 @@ export default {
 <style scoped>
 .weather-now-widget {
   height: 100%;
-  border-radius: var(--radius-2xl);
+  box-sizing: border-box;
+  border-radius: var(--ci-radius-group, 20px);
   overflow: hidden;
   background: var(--card-bg);
-  border: 1px solid var(--separator-color);
-  box-shadow: var(--shadow-sm);
+  border: 1px solid var(--ci-divider);
+  color: var(--text-primary);
+  box-shadow: 0 3px 12px rgba(24, 32, 48, 0.06);
 }
-
 .wn-state {
   height: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  color: var(--text-tertiary);
-  font-size: var(--font-size-caption);
+  padding: 12px;
+  box-sizing: border-box;
+  color: var(--ci-secondary-text);
+  font-size: 13px;
+  line-height: 20px;
+  text-align: center;
 }
-
-.wn-state i { font-size: 22px; }
-
+.wn-state > * + * { margin-top: 8px; }
+.wn-state i { font-size: 24px; color: var(--ci-link-text); }
 .wn-spinner {
   width: 24px;
   height: 24px;
   border-radius: 50%;
-  border: 2px solid var(--separator-color);
-  border-top-color: var(--primary-color);
+  border: 2px solid var(--ci-divider);
+  border-top-color: var(--ci-link-text);
   animation: wn-spin 0.9s linear infinite;
 }
 @keyframes wn-spin { to { transform: rotate(360deg); } }
@@ -158,58 +162,46 @@ export default {
 .wn-content {
   height: 100%;
   display: flex;
-  align-items: center;
-  gap: 12px;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
   padding: 12px 16px;
+  box-sizing: border-box;
 }
-
-.wn-main {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  flex-shrink: 0;
-}
-
-.wn-icon {
-  font-size: 34px;
-  color: var(--primary-color);
-}
-
+.wn-main { display: flex; align-items: center; flex-shrink: 0; }
+.wn-icon { font-size: 30px; color: var(--ci-link-text); margin-right: 10px; }
 .wn-temp {
-  font-size: 38px;
-  font-weight: 700;
+  font-size: 40px;
+  font-weight: 500;
   color: var(--text-primary);
   font-variant-numeric: tabular-nums;
-  line-height: 1;
+  line-height: 1.1;
   white-space: nowrap;
 }
-
-.wn-info {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-}
-
+.wn-info { min-width: 0; max-width: 100%; margin-top: 8px; }
 .wn-text {
-  font-size: var(--font-size-body);
-  font-weight: var(--font-weight-medium);
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 600;
   color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-
 .wn-extra {
-  font-size: var(--font-size-caption);
-  color: var(--text-secondary);
+  margin-top: 2px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ci-secondary-text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-
-/* 加宽（4×2）：加大图标与温度 */
-.wn-content--wide .wn-icon { font-size: 44px; }
+.wn-content--wide { flex-direction: row; align-items: center; justify-content: flex-start; }
+.wn-content--wide .wn-icon { font-size: 36px; }
 .wn-content--wide .wn-temp { font-size: 48px; }
-.wn-content--wide .wn-info { gap: 5px; }
+.wn-content--wide .wn-info { margin-top: 0; margin-left: 16px; }
+@media (prefers-reduced-motion: reduce) {
+  .wn-spinner { animation: none; }
+}
 </style>

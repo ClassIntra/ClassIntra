@@ -108,6 +108,11 @@ function requireAuth(req, res, next) {
     if (dbRow) {
       req.dbUser = dbRow;
       req.user.role = dbRow.role || 'user';
+      // teacher 角色视同班管级（spec §6.1：合规版老师身份；尾号 00 班管判定向后兼容不变）。
+      // 放在 is_admin 派生之前，保证派生口径一致。
+      if (req.user.role === 'teacher') {
+        req.user.is_class_admin = true;
+      }
       req.user.officer_permissions = dbRow.officer_permissions || '[]';
       req.user.officer_title = dbRow.officer_title || '';
       req.user.is_admin = (dbRow.is_admin === 1 || req.user.is_class_admin) ? 1 : 0;
@@ -157,7 +162,7 @@ function requireAdmin(req, res, next) {
   try {
     var row = db.prepare('SELECT is_admin, role, officer_permissions FROM users WHERE user_id = ?').get(req.user.user_id);
     if (row) {
-      if (row.is_admin === 1 || constants.isClassAdmin(req.user.user_id)) {
+      if (row.is_admin === 1 || row.role === 'teacher' || constants.isClassAdmin(req.user.user_id)) {
         req.user.is_admin = 1;
         req.user.is_class_admin = true;
         return next();
@@ -198,9 +203,33 @@ function requirePermission(permission) {
   };
 }
 
+// requireTeacher：教师层（teacher / 班管 / 系统管理员）。
+// 与 requireAdmin 的差别：不放行 officer（班干的细粒度授权走 requirePermission）。
+// Atrium 合规版中「应用管理 / 市场安装」类路由应挂这一层（spec §6.2）；
+// standard 版路由请继续用 requireAdmin，历史行为不变。
+function requireTeacher(req, res, next) {
+  if (!req.user) {
+    return res.status(401).json({ code: 401, message: '未登录' });
+  }
+  if (req.user.is_class_admin || req.user.is_admin === 1 || req.user.role === 'teacher') {
+    return next();
+  }
+  try {
+    var row = db.prepare('SELECT is_admin, role FROM users WHERE user_id = ?').get(req.user.user_id);
+    if (row && (row.is_admin === 1 || row.role === 'teacher' || constants.isClassAdmin(req.user.user_id))) {
+      if (row.role === 'teacher') req.user.role = 'teacher';
+      return next();
+    }
+  } catch (e) {
+    console.error('Teacher check DB error:', e.message);
+  }
+  return res.status(403).json({ code: 403, message: '无权限访问' });
+}
+
 module.exports = {
   requireAuth: requireAuth,
   requireAdmin: requireAdmin,
+  requireTeacher: requireTeacher,
   requirePermission: requirePermission,
   setAuthCookie: setAuthCookie,
   clearAuthCookie: clearAuthCookie,

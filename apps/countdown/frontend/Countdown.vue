@@ -15,7 +15,7 @@
 
     <div class="countdown-body scrollbar-thin">
       <!-- 加载中 -->
-      <div v-if="loading && !events.length" class="state-block">
+      <div v-if="loading && !events.length && !linkedCalendarEvents.length" class="state-block" role="status">
         <div class="state-spinner"></div>
         <p class="state-text">加载中...</p>
       </div>
@@ -28,7 +28,7 @@
       </div>
 
       <!-- 空状态 -->
-      <div v-else-if="!events.length" class="state-block">
+      <div v-else-if="!events.length && !linkedCalendarEvents.length" class="state-block">
         <i class="fa-solid fa-hourglass-half state-icon empty-icon"></i>
         <p class="state-text">还没有倒数日</p>
         <p class="state-sub">点击右上角 + 添加第一个倒数日</p>
@@ -43,49 +43,61 @@
             v-model="searchQuery"
             placeholder="搜索标题或备注"
             class="search-input"
+            aria-label="搜索倒数日标题或备注"
           />
           <button v-if="searchQuery" class="search-clear" @click="searchQuery = ''" aria-label="清除搜索">
             <i class="fa-solid fa-xmark"></i>
           </button>
         </div>
 
-        <!-- ========== 置顶卡片轮播 ========== -->
+        <!-- 置顶内容跟随搜索与分类，单项使用完整阅读宽度。 -->
         <div v-if="pinnedEvents.length" class="pinned-section">
           <div class="section-label">
             <i class="fa-solid fa-thumbtack"></i>
-            <span>置顶</span>
+            <h2>置顶日程</h2>
+            <span class="section-count">{{ pinnedEvents.length }} 项</span>
           </div>
-          <div class="pinned-scroll scrollbar-thin">
+          <div class="pinned-scroll" :class="{ 'single-pinned': pinnedEvents.length === 1 }">
             <div
               v-for="ev in pinnedEvents"
               :key="ev.id"
               class="pinned-card"
+              role="button"
+              tabindex="0"
+              :aria-label="'编辑倒数日：' + ev.title"
               :style="{ '--card-color': getEventColor(ev) }"
               @click="openEditor(ev)"
+              @keydown.enter.self.prevent="openEditor(ev)"
+              @keydown.space.self.prevent="openEditor(ev)"
             >
               <div class="pc-header">
-                <span class="pc-icon">{{ getEventIcon(ev) }}</span>
+                <div class="pc-identity">
+                  <span class="pc-icon">{{ getEventIcon(ev) }}</span>
+                  <span class="pc-category">{{ getCategoryLabel(ev) }}</span>
+                </div>
                 <div class="pc-header-right">
                   <span v-if="isRepeat(ev)" class="pc-repeat" title="重复事件">
                     <i class="fa-solid fa-arrows-rotate"></i>
                   </span>
-                  <button class="pc-unpin-btn" @click.stop="togglePin(ev)" title="取消置顶">
+                  <button class="pc-unpin-btn" @click.stop="togglePin(ev)" title="取消置顶" :aria-label="'取消置顶：' + ev.title">
                     <i class="fa-solid fa-thumbtack"></i>
                   </button>
                 </div>
               </div>
-              <div class="pc-title">{{ ev.title }}</div>
-              <div class="pc-countdown" :class="getCountdown(ev).status">
-                <template v-if="getCountdown(ev).status === 'today'">
-                  <span class="pc-days-num">今天</span>
-                </template>
-                <template v-else>
-                  <span class="pc-days-num">{{ getCountdown(ev).days }}</span>
-                  <span class="pc-days-unit">{{ getCountdown(ev).status === 'future' ? '天后' : '天前' }}</span>
-                </template>
+              <div class="pc-content">
+                <div class="pc-summary">
+                  <h3 class="pc-title">{{ ev.title }}</h3>
+                  <div class="pc-date">{{ formatPinnedDate(getEffectiveDate(ev)) }}{{ repeatLabel(ev) }}</div>
+                  <p class="pc-note" v-if="ev.note">{{ ev.note }}</p>
+                </div>
+                <div class="pc-countdown" :class="getCountdown(ev).status">
+                  <span class="pc-countdown-label">{{ getCountdown(ev).status === 'past' ? '已经过去' : (getCountdown(ev).status === 'today' ? '就是今天' : '还有') }}</span>
+                  <div class="pc-number-line">
+                    <span class="pc-days-num">{{ getCountdown(ev).status === 'today' ? '今天' : getCountdown(ev).days }}</span>
+                    <span v-if="getCountdown(ev).status !== 'today'" class="pc-days-unit">天</span>
+                  </div>
+                </div>
               </div>
-              <div class="pc-date">{{ formatDateLabel(getEffectiveDate(ev)) }}</div>
-              <div class="pc-note" v-if="ev.note">{{ ev.note }}</div>
             </div>
           </div>
         </div>
@@ -95,6 +107,7 @@
           <button
             class="filter-chip"
             :class="{ active: activeCategory === 'all' }"
+            :aria-pressed="activeCategory === 'all' ? 'true' : 'false'"
             @click="activeCategory = 'all'"
           >全部</button>
           <button
@@ -102,6 +115,7 @@
             :key="cat.value"
             class="filter-chip"
             :class="{ active: activeCategory === cat.value }"
+            :aria-pressed="activeCategory === cat.value ? 'true' : 'false'"
             :style="{ '--chip-color': cat.color }"
             @click="activeCategory = cat.value"
           >
@@ -127,7 +141,7 @@
                 :style="{ '--row-color': getEventColor(ev) }"
               >
                 <div class="er-icon" :style="{ background: getEventColor(ev) }">{{ getEventIcon(ev) }}</div>
-                <div class="er-main" @click="openEditor(ev)">
+                <div class="er-main" role="button" tabindex="0" :aria-label="'编辑倒数日：' + ev.title" @click="openEditor(ev)" @keydown.enter.prevent="openEditor(ev)" @keydown.space.prevent="openEditor(ev)">
                   <div class="er-title">
                     {{ ev.title }}
                     <span v-if="isRepeat(ev)" class="er-repeat" title="重复事件"><i class="fa-solid fa-arrows-rotate"></i></span>
@@ -162,7 +176,7 @@
                 :style="{ '--row-color': getEventColor(ev) }"
               >
                 <div class="er-icon" :style="{ background: getEventColor(ev) }">{{ getEventIcon(ev) }}</div>
-                <div class="er-main" @click="openEditor(ev)">
+                <div class="er-main" role="button" tabindex="0" :aria-label="'编辑倒数日：' + ev.title" @click="openEditor(ev)" @keydown.enter.prevent="openEditor(ev)" @keydown.space.prevent="openEditor(ev)">
                   <div class="er-title">
                     {{ ev.title }}
                     <span v-if="isRepeat(ev)" class="er-repeat" title="重复事件"><i class="fa-solid fa-arrows-rotate"></i></span>
@@ -184,12 +198,12 @@
 
           <!-- 已过 -->
           <div v-if="pastEvents.length" class="group-block">
-            <div class="group-header past-header past-toggle" @click="togglePastCollapsed">
+            <button class="group-header past-header past-toggle" @click="togglePastCollapsed" :aria-expanded="pastCollapsed ? 'false' : 'true'">
               <i class="fa-solid fa-history"></i>
               <span>已过</span>
               <span class="group-count">{{ pastEvents.length }}</span>
               <i class="fa-solid collapse-arrow" :class="pastCollapsed ? 'fa-chevron-down' : 'fa-chevron-up'"></i>
-            </div>
+            </button>
             <div class="event-list" v-show="!pastCollapsed">
               <div
                 v-for="ev in pastEvents"
@@ -198,7 +212,7 @@
                 :style="{ '--row-color': getEventColor(ev) }"
               >
                 <div class="er-icon" :style="{ background: getEventColor(ev) }">{{ getEventIcon(ev) }}</div>
-                <div class="er-main" @click="openEditor(ev)">
+                <div class="er-main" role="button" tabindex="0" :aria-label="'编辑倒数日：' + ev.title" @click="openEditor(ev)" @keydown.enter.prevent="openEditor(ev)" @keydown.space.prevent="openEditor(ev)">
                   <div class="er-title">
                     {{ ev.title }}
                     <span v-if="isRepeat(ev)" class="er-repeat" title="重复事件"><i class="fa-solid fa-arrows-rotate"></i></span>
@@ -219,9 +233,10 @@
           </div>
 
           <!-- 筛选无结果 -->
-          <div v-if="!todayEvents.length && !futureEvents.length && !pastEvents.length" class="empty-filter">
+          <div v-if="!pinnedEvents.length && !todayEvents.length && !futureEvents.length && !pastEvents.length" class="empty-filter" role="status">
             <i class="fa-solid fa-filter-circle-xmark"></i>
             <p>{{ emptyFilterText }}</p>
+            <button class="empty-filter-reset" @click="searchQuery = ''; activeCategory = 'all'">查看全部日程</button>
           </div>
         </div>
       </template>
@@ -229,19 +244,19 @@
 
     <!-- ========== 编辑弹窗 ========== -->
     <div v-if="editor.open" class="editor-mask" @click.self="closeEditor">
-      <div class="editor">
+      <div class="editor" ref="editorDialog" role="dialog" aria-modal="true" aria-labelledby="countdown-editor-title" @keydown.esc.stop="closeEditor" @keydown.tab="trapEditorFocus">
         <div class="editor-header">
-          <span class="editor-title">{{ editor.id ? '编辑倒数日' : '新建倒数日' }}</span>
-          <button class="editor-close" @click="closeEditor"><i class="fa-solid fa-xmark"></i></button>
+          <span class="editor-title" id="countdown-editor-title">{{ editor.id ? '编辑倒数日' : '新建倒数日' }}</span>
+          <button class="editor-close" @click="closeEditor" aria-label="关闭倒数日编辑"><i class="fa-solid fa-xmark"></i></button>
         </div>
         <div class="editor-body scrollbar-thin">
           <div class="form-row">
             <label>标题</label>
-            <input v-model="editor.form.title" class="form-input" placeholder="如：期末考试" maxlength="50" />
+            <input v-model="editor.form.title" class="form-input" placeholder="如：期末考试" maxlength="50" aria-label="标题" />
           </div>
           <div class="form-row">
             <label>目标日期</label>
-            <input type="date" v-model="editor.form.target_date" class="form-input" />
+            <input type="date" v-model="editor.form.target_date" class="form-input" aria-label="目标日期" />
             <div class="quick-dates">
               <button
                 v-for="q in quickDates"
@@ -260,6 +275,7 @@
                 :key="cat.value"
                 class="category-btn"
                 :class="{ active: editor.form.category === cat.value }"
+                :aria-pressed="editor.form.category === cat.value ? 'true' : 'false'"
                 :style="{ '--cat-color': cat.color }"
                 @click="editor.form.category = cat.value"
               >
@@ -269,7 +285,7 @@
           </div>
           <div class="form-row">
             <label>图标（emoji，留空用分类默认）</label>
-            <input v-model="editor.form.icon" class="form-input" placeholder="如：🎉" maxlength="4" />
+            <input v-model="editor.form.icon" class="form-input" placeholder="如：🎉" maxlength="4" aria-label="自定义图标" />
           </div>
           <div class="form-row">
             <label>颜色（留空用分类默认）</label>
@@ -277,6 +293,8 @@
               <button
                 class="color-btn"
                 :class="{ active: !editor.form.color }"
+                :aria-pressed="!editor.form.color ? 'true' : 'false'"
+                aria-label="使用分类默认颜色"
                 @click="editor.form.color = ''"
                 title="默认"
               >
@@ -287,6 +305,8 @@
                 :key="c"
                 class="color-btn"
                 :class="{ active: editor.form.color === c }"
+                :aria-pressed="editor.form.color === c ? 'true' : 'false'"
+                :aria-label="'选择颜色 ' + c"
                 @click="editor.form.color = c"
               >
                 <span class="color-dot" :style="{ background: c }"></span>
@@ -296,7 +316,7 @@
           <div class="form-row-inline">
             <div class="form-row half">
               <label>重复</label>
-              <select v-model="editor.form.repeat_type" class="form-input">
+              <select v-model="editor.form.repeat_type" class="form-input" aria-label="重复">
                 <option value="none">不重复</option>
                 <option value="weekly">每周</option>
                 <option value="monthly">每月</option>
@@ -305,7 +325,7 @@
             </div>
             <div class="form-row half">
               <label>提醒</label>
-              <select v-model="editor.form.reminder_minutes" class="form-input">
+              <select v-model="editor.form.reminder_minutes" class="form-input" aria-label="提醒">
                 <option v-for="r in reminderOptions" :key="r.value" :value="r.value">{{ r.label }}</option>
               </select>
             </div>
@@ -318,7 +338,7 @@
           </div>
           <div class="form-row">
             <label>备注</label>
-            <textarea v-model="editor.form.note" class="form-input" placeholder="备注（可选）" rows="2" maxlength="100"></textarea>
+            <textarea v-model="editor.form.note" class="form-input" placeholder="备注（可选）" rows="2" maxlength="100" aria-label="备注"></textarea>
           </div>
           <div class="form-row">
             <label class="checkbox-label">
@@ -463,6 +483,25 @@ export default {
         .sort(function(a, b) { return b._countdown.days - a._countdown.days; });
     }
   },
+  watch: {
+    'editor.open': function(open) {
+      var self = this;
+      if (open) {
+        self._editorReturnFocus = document.activeElement;
+        self.$nextTick(function() {
+          var dialog = self.$refs.editorDialog;
+          var field = dialog && dialog.querySelector('input');
+          if (field && self.editor.open) field.focus();
+        });
+      } else {
+        self.$nextTick(function() {
+          var previous = self._editorReturnFocus;
+          if (previous && previous.isConnected && previous.focus) previous.focus();
+          self._editorReturnFocus = null;
+        });
+      }
+    }
+  },
   mounted: function() {
     // 恢复"已过"折叠状态
     try { this.pastCollapsed = localStorage.getItem('classintra_countdown_past_collapsed') === '1'; } catch (e) {}
@@ -473,6 +512,23 @@ export default {
     this.loadData();
   },
   methods: {
+    // Tab 在当前弹窗内循环，关闭后回到原操作入口。
+    trapEditorFocus: function(e) {
+      var dialog = this.$refs.editorDialog;
+      if (!dialog) return;
+      var nodes = dialog.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex="0"]');
+      var controls = Array.prototype.filter.call(nodes, function(node) { return node.offsetWidth || node.offsetHeight; });
+      if (!controls.length) return;
+      var first = controls[0];
+      var last = controls[controls.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    },
     // 轻量提示 toast
     toast: function(message, type) {
       this.$store.commit('toast/SHOW_TOAST', { message: message, type: type || 'info' });
@@ -571,6 +627,14 @@ export default {
       if (ev.icon) return ev.icon;
       return findCategory(ev.category).icon;
     },
+    getCategoryLabel: function(ev) {
+      return findCategory(ev.category).label;
+    },
+    // 主内容日期保留年份，跨年倒数不依赖用户猜测。
+    formatPinnedDate: function(dateStr) {
+      if (!dateStr) return '';
+      return dateStr.split('-')[0] + '年' + this.formatDateLabel(dateStr);
+    },
     // 格式化日期标签
     formatDateLabel: function(dateStr) {
       if (!dateStr) return '';
@@ -588,7 +652,8 @@ export default {
     goToToday: function() {
       var el = this.$refs.todayGroup;
       if (el) {
-        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        var reduceMotion = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+        el.scrollIntoView({ behavior: reduceMotion ? 'auto' : 'smooth', block: 'center' });
       } else {
         // 没有今天的事件，提示
         this.toast('今天没有倒数日');
@@ -613,7 +678,8 @@ export default {
           pinned: !!event.pinned,
           repeat_type: event.repeat_type || 'none',
           reminder_minutes: event.reminder_minutes || 0,
-          note: event.note || ''
+          note: event.note || '',
+          show_in_calendar: !!event.show_in_calendar
         };
       } else {
         // 新建
@@ -627,7 +693,8 @@ export default {
           pinned: false,
           repeat_type: 'none',
           reminder_minutes: 0,
-          note: ''
+          note: '',
+          show_in_calendar: false
         };
       }
       self.editor.open = true;
@@ -712,593 +779,155 @@ export default {
 </script>
 
 <style scoped>
+.countdown-page, .countdown-page * { box-sizing: border-box; }
 .countdown-page {
-  display: flex;
-  flex-direction: column;
-  height: 100%;
-  background: var(--bg-color);
-}
-
-.nav-actions {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-}
-.nav-btn {
-  width: 34px;
-  height: 34px;
-  border-radius: var(--radius-md);
-  border: none;
-  background: var(--surface-elevated);
-  color: var(--text-primary);
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 15px;
-  transition: transform var(--duration-normal) var(--ease-spring), background var(--duration-normal) var(--ease-standard);
-}
-.nav-btn:hover { background: var(--primary-lighter); transform: scale(1.06); }
-.nav-btn:active { transform: scale(0.94); }
-.add-nav-btn { background: var(--primary-color); color: #fff; }
-.add-nav-btn:hover { background: var(--primary-color); opacity: 0.9; }
-
-.countdown-body {
-  flex: 1;
-  overflow-y: auto;
-  padding: 16px;
-  max-width: 960px;
-  margin: 0 auto;
-  width: 100%;
-  box-sizing: border-box;
-}
-
-/* ========== 状态块 ========== */
-.state-block {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  padding: 80px 20px;
-  gap: 12px;
-  color: var(--text-secondary);
-}
-.state-spinner {
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  border: 3px solid var(--separator-color);
-  border-top-color: var(--primary-color);
-  animation: spin 0.9s linear infinite;
-}
-@keyframes spin { to { transform: rotate(360deg); } }
-.state-icon { font-size: 44px; color: var(--text-tertiary); }
-.empty-icon { color: var(--primary-color); opacity: 0.5; }
-.state-text { font-size: var(--font-size-body); color: var(--text-primary); margin: 0; }
-.state-sub { font-size: var(--font-size-caption); color: var(--text-tertiary); margin: 0; }
-.state-retry {
-  margin-top: 8px;
-  padding: 8px 20px;
-  border-radius: var(--radius-md);
-  border: none;
-  background: var(--primary-color);
-  color: #fff;
-  font-size: var(--font-size-body);
-  cursor: pointer;
-  transition: transform var(--duration-normal) var(--ease-standard), opacity var(--duration-normal) var(--ease-standard);
-}
-.state-retry:hover { opacity: 0.9; }
-.state-retry:active { transform: scale(0.96); }
-
-/* ========== 搜索 ========== */
-.search-bar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  background: var(--card-bg);
-  border: 1px solid var(--separator-color);
-  border-radius: var(--radius-lg);
-  padding: 8px 12px;
-  margin-bottom: 14px;
-  box-shadow: var(--shadow-sm);
-}
-.search-bar i { color: var(--text-tertiary); font-size: 13px; }
-.search-input {
-  flex: 1;
-  min-width: 0;
-  border: none;
-  outline: none;
-  background: transparent;
-  color: var(--text-primary);
-  font-size: var(--font-size-body);
-}
-.search-input::placeholder { color: var(--text-tertiary); }
-.search-clear {
-  width: 24px;
-  height: 24px;
-  border: none;
-  border-radius: 50%;
-  background: var(--surface-elevated);
-  color: var(--text-tertiary);
-  font-size: 12px;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: background-color var(--duration-normal) var(--ease-standard), color var(--duration-normal) var(--ease-standard);
-}
-.search-clear:hover { background: var(--separator-color); color: var(--text-primary); }
-
-/* ========== 置顶卡片轮播 ========== */
-.pinned-section { margin-bottom: 18px; }
-.section-label {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--font-size-caption);
-  color: var(--text-tertiary);
-  margin-bottom: 10px;
-  padding: 0 4px;
-}
-.section-label i { font-size: 11px; }
-
-.pinned-scroll {
-  display: flex;
-  gap: 12px;
-  overflow-x: auto;
-  padding: 4px 4px 8px;
-  scroll-snap-type: x mandatory;
-}
-.pinned-card {
-  flex: 0 0 200px;
-  background: var(--card-bg);
-  border-radius: var(--radius-xl);
-  padding: 16px;
-  cursor: pointer;
-  scroll-snap-align: start;
-  border: 1px solid var(--separator-color);
-  box-shadow: var(--shadow-sm);
-  position: relative;
-  overflow: hidden;
-  transition: transform var(--duration-normal) var(--ease-spring), box-shadow var(--duration-normal) var(--ease-standard);
-}
-.pinned-card::before {
-  content: '';
-  position: absolute;
-  top: 0; left: 0; right: 0;
-  height: 4px;
-  background: var(--card-color);
-}
-.pinned-card:hover { transform: translateY(-3px); box-shadow: var(--shadow-md); }
-.pinned-card:active { transform: scale(0.98); }
-
-.pc-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  margin-bottom: 6px;
-}
-.pc-icon { font-size: 24px; }
-.pc-header-right { display: flex; align-items: center; gap: 8px; }
-.pc-repeat { color: var(--text-tertiary); font-size: 12px; }
-.pc-unpin-btn {
-  width: 24px; height: 24px;
-  border-radius: 50%;
-  border: none;
-  background: var(--surface-elevated);
-  color: var(--text-tertiary);
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 11px;
-  transition: background-color var(--duration-normal) var(--ease-standard), border-color var(--duration-normal) var(--ease-standard), color var(--duration-normal) var(--ease-standard), transform var(--duration-normal) var(--ease-standard), opacity var(--duration-normal) var(--ease-standard), box-shadow var(--duration-normal) var(--ease-standard);
-  -webkit-tap-highlight-color: transparent;
-}
-.pc-unpin-btn:hover { background: var(--danger-color); color: #fff; transform: scale(1.1); }
-.pc-unpin-btn:active { transform: scale(0.9); }
-.pc-title {
-  font-size: var(--font-size-body);
-  font-weight: 600;
-  color: var(--text-primary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  margin-bottom: 8px;
-}
-.pc-countdown {
-  display: flex;
-  align-items: baseline;
-  gap: 4px;
-  margin-bottom: 6px;
-}
-.pc-countdown.future .pc-days-num { color: var(--primary-color); }
-.pc-countdown.past .pc-days-num { color: var(--text-tertiary); }
-.pc-countdown.today .pc-days-num { color: var(--warning-color); }
-.pc-days-num {
-  font-size: 36px;
-  font-weight: 700;
-  line-height: 1;
-}
-.pc-days-unit {
-  font-size: var(--font-size-caption);
-  color: var(--text-secondary);
-}
-.pc-date {
-  font-size: var(--font-size-caption);
-  color: var(--text-secondary);
-}
-.pc-note {
-  font-size: 11px;
-  color: var(--text-tertiary);
-  margin-top: 6px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* ========== 分类筛选 ========== */
-.filter-bar {
-  display: flex;
-  gap: 8px;
-  overflow-x: auto;
-  padding: 6px 4px 14px;
-  margin-bottom: 4px;
-}
-.filter-chip {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  padding: 6px 14px;
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--separator-color);
-  background: var(--card-bg);
-  color: var(--text-secondary);
-  font-size: var(--font-size-caption);
-  cursor: pointer;
-  transition: background-color var(--duration-normal) var(--ease-standard), border-color var(--duration-normal) var(--ease-standard), color var(--duration-normal) var(--ease-standard), transform var(--duration-normal) var(--ease-standard), opacity var(--duration-normal) var(--ease-standard), box-shadow var(--duration-normal) var(--ease-standard);
-}
-.filter-chip:hover { background: var(--surface-elevated); }
-.filter-chip.active {
-  background: var(--chip-color, var(--primary-color));
-  color: #fff;
-  border-color: transparent;
-}
-.chip-icon { font-size: 12px; }
-
-/* ========== 事件列表 ========== */
-.list-section { display: flex; flex-direction: column; gap: 18px; }
-
-.group-block {}
-.group-header {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--font-size-caption);
-  color: var(--text-tertiary);
-  margin-bottom: 10px;
-  padding: 0 4px;
-}
-.group-header i { font-size: 11px; }
-.group-header.today-header { color: var(--warning-color); }
-.group-header.past-header { color: var(--text-tertiary); }
-.past-toggle { cursor: pointer; user-select: none; }
-.past-toggle:hover { opacity: 0.8; }
-.collapse-arrow {
-  margin-left: auto;
-  font-size: 11px;
-  transition: transform var(--duration-normal) var(--ease-standard);
-}
-.group-count {
-  background: var(--surface-elevated);
-  color: var(--text-secondary);
-  border-radius: var(--radius-md);
-  padding: 1px 8px;
-  font-size: 11px;
-}
-
-.event-list {
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-}
-.event-row {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 14px;
-  background: var(--card-bg);
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--separator-color);
-  box-shadow: var(--shadow-sm);
-  transition: transform var(--duration-normal) var(--ease-standard), box-shadow var(--duration-normal) var(--ease-standard);
-}
-.event-row:hover { box-shadow: var(--shadow-md); }
-.event-row.past { opacity: 0.72; }
-
-.er-icon {
-  width: 40px;
-  height: 40px;
-  border-radius: var(--radius-md);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 20px;
-  flex-shrink: 0;
-}
-.er-main {
-  flex: 1;
-  min-width: 0;
-  cursor: pointer;
-}
-.er-title {
-  font-size: var(--font-size-body);
-  font-weight: 600;
-  color: var(--text-primary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-}
-.er-repeat { color: var(--text-tertiary); font-size: 11px; }
-.er-date {
-  font-size: var(--font-size-caption);
-  color: var(--text-secondary);
-  margin-top: 2px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.er-days {
-  font-size: 20px;
-  font-weight: 700;
-  flex-shrink: 0;
-  min-width: 50px;
-  text-align: right;
-}
-.er-days.future { color: var(--primary-color); }
-.er-days.today { color: var(--warning-color); font-size: var(--font-size-body); }
-.er-days.past { color: var(--text-tertiary); }
-.er-unit { font-size: var(--font-size-caption); font-weight: 400; margin-left: 2px; }
-
-.er-actions {
-  display: flex;
-  gap: 4px;
-  flex-shrink: 0;
-}
-.er-btn {
-  width: 30px;
-  height: 30px;
-  border-radius: var(--radius-sm);
-  border: none;
-  background: transparent;
-  color: var(--text-tertiary);
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 13px;
-  transition: background-color var(--duration-normal) var(--ease-standard), border-color var(--duration-normal) var(--ease-standard), color var(--duration-normal) var(--ease-standard), transform var(--duration-normal) var(--ease-standard), opacity var(--duration-normal) var(--ease-standard), box-shadow var(--duration-normal) var(--ease-standard);
-}
-.er-btn:hover { background: var(--surface-elevated); color: var(--text-primary); }
-.er-btn.danger:hover { color: var(--danger-color); background: rgba(var(--danger-rgb), 0.1); }
-
-/* ========== 空筛选 ========== */
-.empty-filter {
-  text-align: center;
-  padding: 40px 20px;
-  color: var(--text-tertiary);
-}
-.empty-filter i { font-size: 32px; margin-bottom: 8px; }
-.empty-filter p { font-size: var(--font-size-body); margin: 0; }
-
-/* ========== 编辑弹窗 ========== */
-.editor-mask {
-  position: fixed;
-  top: 0; left: 0; right: 0; bottom: 0;
-  background: rgba(0, 0, 0, 0.5);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  z-index: 1000;
-  animation: fadeIn 0.2s ease;
-}
-@keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
-
-.editor {
-  width: 90%;
-  max-width: 460px;
-  max-height: 85vh;
-  background: var(--bg-color);
-  border-radius: var(--radius-xl);
-  display: flex;
-  flex-direction: column;
-  box-shadow: var(--shadow-xl);
-  animation: slideUp 0.25s cubic-bezier(0.34, 1.56, 0.64, 1);
-  overflow: hidden;
-}
-@keyframes slideUp { from { transform: translateY(20px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
-
-.editor-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-  padding: 16px 20px;
-  border-bottom: 1px solid var(--separator-color);
-}
-.editor-title {
-  font-size: var(--font-size-body);
-  font-weight: 600;
-  color: var(--text-primary);
-}
-.editor-close {
-  width: 28px;
-  height: 28px;
-  border-radius: var(--radius-sm);
-  border: none;
-  background: var(--surface-elevated);
-  color: var(--text-secondary);
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.editor-close:hover { background: var(--separator-color); color: var(--text-primary); }
-
-.editor-body {
-  padding: 16px 20px;
-  overflow-y: auto;
-  flex: 1;
-}
-.form-row {
-  margin-bottom: 14px;
-}
-.form-row.half { flex: 1; }
-.form-row label {
-  display: block;
-  font-size: var(--font-size-caption);
-  color: var(--text-secondary);
-  margin-bottom: 6px;
-}
-.form-input {
-  width: 100%;
-  padding: 10px 12px;
-  border-radius: var(--radius-md);
-  border: 1px solid var(--separator-color);
-  background: var(--card-bg);
-  color: var(--text-primary);
-  font-size: var(--font-size-body);
-  box-sizing: border-box;
-  font-family: inherit;
-}
-.form-input:focus {
-  outline: none;
-  border-color: var(--primary-color);
-}
-.quick-dates {
-  display: flex;
-  gap: 6px;
-  margin-top: 8px;
-  flex-wrap: wrap;
-}
-.quick-date-btn {
-  border: 1px solid var(--separator-color);
-  background: var(--card-bg);
-  color: var(--text-secondary);
-  font-size: var(--font-size-caption);
-  padding: 4px 12px;
-  border-radius: var(--radius-lg);
-  cursor: pointer;
-  transition: background-color var(--duration-normal) var(--ease-standard), color var(--duration-normal) var(--ease-standard), border-color var(--duration-normal) var(--ease-standard);
-}
-.quick-date-btn:hover { background: var(--primary-lighter); color: var(--primary-color); border-color: rgba(var(--primary-rgb), 0.3); }
-.quick-date-btn:active { transform: scale(0.95); }
+  position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: hidden; background: var(--bg-primary, var(--bg-color)); color: var(--text-primary); letter-spacing: 0; }
+.countdown-page button { min-height: 44px; min-width: 44px; font-family: inherit; cursor: pointer; transition: transform .16s ease, opacity .16s ease; }
+.countdown-page button:focus, .countdown-page input:focus, .countdown-page select:focus, .countdown-page textarea:focus, .countdown-page [tabindex]:focus { outline: 2px solid var(--ci-link-text); outline-offset: -2px; }
+.countdown-page button:disabled { opacity: .5; cursor: default; }
+.nav-actions { display: flex; align-items: center; }
+.nav-btn { width: 44px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--ci-link-text); font-size: 17px; }
+.nav-btn + .nav-btn { margin-left: 8px; }
+.add-nav-btn { background: var(--ci-action-fill); color: #fff; }
+.countdown-body { flex: 1; min-height: 0; width: 100%; max-width: 1040px; margin: 0 auto; overflow-y: auto; padding: 8px 24px 28px; -webkit-overflow-scrolling: touch; }
+.state-block { min-height: 320px; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 32px 20px; color: var(--ci-secondary-text); text-align: center; }
+.state-spinner { width: 32px; height: 32px; border: 3px solid var(--ci-divider); border-top-color: var(--ci-link-text); border-radius: 50%; animation: countdown-spin .9s linear infinite; }
+@keyframes countdown-spin { to { transform: rotate(360deg); } }
+.state-icon { margin-bottom: 12px; font-size: 36px; color: var(--ci-link-text); }
+.state-text { font-size: 17px; line-height: 24px; font-weight: 600; margin: 8px 0 0; color: var(--text-primary); }
+.state-sub { font-size: 13px; line-height: 20px; margin: 8px 0 0; }
+.state-retry { margin-top: 16px; padding: 8px 20px; border: 0; border-radius: var(--ci-radius-control, 999px); background: var(--ci-action-fill); color: #fff; font-size: 15px; font-weight: 600; }
+.search-bar { display: flex; align-items: center; min-height: 48px; margin-bottom: 20px; padding: 2px 6px 2px 16px; border: 1px solid var(--ci-glass-border); border-radius: var(--ci-radius-control, 999px); background: var(--ci-glass-fill); box-shadow: var(--ci-glass-shadow); -webkit-backdrop-filter: blur(var(--ci-glass-blur)); backdrop-filter: blur(var(--ci-glass-blur)); }
+.search-bar > i { margin-right: 10px; color: var(--ci-secondary-text); font-size: 15px; }
+.search-input { flex: 1; min-width: 0; min-height: 44px; padding: 8px 4px; border: 0; border-radius: var(--ci-radius-row, 12px); background: transparent; color: var(--text-primary); font-family: inherit; font-size: 16px; line-height: 24px; }
+.search-input::placeholder { color: var(--ci-secondary-text); opacity: 1; }
+.search-clear { flex-shrink: 0; width: 44px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--ci-secondary-text); font-size: 14px; }
+/* 事件色仅作装饰，正文和数字使用语义色，兼顾自选浅色与深色主题。 */
+.pinned-section { margin-bottom: 20px; }
+.section-label { display: flex; align-items: center; padding: 0 2px 12px; color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; }
+.section-label i { margin-right: 8px; font-size: 12px; }
+.section-label h2 { margin: 0; color: var(--text-primary); font-size: 17px; line-height: 24px; font-weight: 600; }
+.section-count { margin-left: auto; font-variant-numeric: tabular-nums; }
+.pinned-scroll { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); grid-gap: 16px; }
+.pinned-card { min-width: 0; min-height: 248px; position: relative; overflow: hidden; padding: 20px; border: 1px solid var(--ci-divider); border-radius: 24px; background: var(--card-bg); cursor: pointer; }
+.pinned-card::before { content: ''; position: absolute; top: 0; right: 0; left: 0; height: 4px; background: var(--card-color); }
+.pinned-card:hover { border-color: var(--card-color); }
+.pinned-card:active { transform: scale(.99); }
+.pc-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+.pc-identity { display: flex; align-items: center; min-width: 0; }
+.pc-icon { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin-right: 10px; border-radius: 14px; background: var(--bg-secondary, var(--bg-color)); font-size: 26px; line-height: 32px; }
+.pc-category { color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; }
+.pc-header-right { display: flex; align-items: center; }
+.pc-repeat { margin-right: 4px; font-size: 13px; color: var(--ci-secondary-text); }
+.pc-unpin-btn { width: 44px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--ci-secondary-text); font-size: 13px; }
+.pc-unpin-btn:hover { background: var(--ci-sidebar-bg); }
+.pc-title { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; word-break: break-word; margin: 0; font-size: 22px; line-height: 30px; font-weight: 600; letter-spacing: -.4px; }
+.pc-countdown { margin-top: 20px; min-width: 0; }
+.pc-countdown-label { display: block; color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; }
+.pc-number-line { display: flex; align-items: baseline; min-width: 0; margin-top: 4px; }
+.pc-days-num { font-size: 64px; line-height: 1.1; font-weight: 600; letter-spacing: -2.4px; font-variant-numeric: tabular-nums; color: var(--text-primary); overflow-wrap: anywhere; }
+.pc-countdown.past .pc-days-num { color: var(--ci-secondary-text); }
+.pc-countdown.today .pc-days-num { font-size: 44px; letter-spacing: -1px; }
+.pc-days-unit { margin-left: 8px; color: var(--ci-secondary-text); font-size: 17px; line-height: 24px; }
+.pc-date, .pc-note { color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; }
+.pc-date { margin-top: 8px; }
+.pc-note { margin: 8px 0 0; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; word-break: break-word; }
+.pinned-scroll.single-pinned .pinned-card { min-height: 264px; padding: 24px 28px; }
+.single-pinned .pc-header { margin-bottom: 28px; }
+.single-pinned .pc-content { display: grid; grid-template-columns: minmax(0, 1fr) minmax(180px, auto); grid-column-gap: 32px; align-items: center; }
+.single-pinned .pc-countdown { margin-top: 0; padding-left: 32px; border-left: 1px solid var(--ci-divider); }
+.single-pinned .pc-title { font-size: 28px; line-height: 36px; }
+.single-pinned .pc-days-num { font-size: 84px; letter-spacing: -3px; }
+.single-pinned .pc-countdown.today .pc-days-num { font-size: 60px; }
+.single-pinned .pc-date { margin-top: 12px; font-size: 15px; line-height: 24px; }
+.filter-bar { display: flex; overflow-x: auto; padding: 2px 2px 12px; margin-bottom: 4px; }
+.filter-chip { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; padding: 8px 14px; border: 1px solid transparent; border-radius: var(--ci-radius-control, 999px); background: transparent; color: var(--ci-secondary-text); font-size: 15px; line-height: 24px; }
+.filter-chip + .filter-chip { margin-left: 8px; }
+.filter-chip.active { border-color: transparent; background: var(--ci-sidebar-selected); color: var(--ci-link-text); font-weight: 600; }
+.chip-icon { margin-right: 6px; font-size: 14px; }
+.list-section { min-width: 0; }
+.group-block + .group-block { margin-top: 16px; }
+.group-header { display: flex; align-items: center; min-height: 32px; margin: 0 0 8px; padding: 0 4px; color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; font-weight: 600; }
+.group-header > i:first-child { margin-right: 6px; font-size: 12px; }
+.group-header.today-header { color: var(--ci-link-text); }
+.past-toggle { width: 100%; padding: 6px 12px; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-row, 12px); background: var(--ci-sidebar-bg); text-align: left; }
+.collapse-arrow { margin-left: auto; font-size: 12px; }
+.group-count { margin-left: 8px; padding: 2px 8px; border-radius: var(--ci-radius-control, 999px); background: var(--ci-sidebar-bg); color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; }
+/* 列表使用连续分组面与细分隔线，保留紧凑信息密度。 */
+.event-list { min-width: 0; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-group, 20px); background: var(--card-bg); overflow: hidden; }
+.event-row { display: flex; align-items: center; min-width: 0; padding: 10px 12px; }
+.event-row + .event-row { border-top: 1px solid var(--ci-divider); }
+.er-icon { flex-shrink: 0; display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; margin-right: 12px; border-radius: var(--ci-radius-row, 12px); font-size: 20px; color: #fff; }
+.er-main { flex: 1; min-width: 0; min-height: 44px; padding: 2px 4px; border-radius: 8px; cursor: pointer; }
+.er-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; line-height: 24px; font-weight: 600; }
+.er-repeat { margin-left: 4px; color: var(--ci-secondary-text); font-size: 12px; }
+.er-date { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; font-size: 13px; line-height: 20px; color: var(--ci-secondary-text); }
+.er-days { flex-shrink: 0; min-width: 56px; margin-left: 12px; color: var(--ci-link-text); font-size: 24px; line-height: 32px; font-weight: 600; text-align: right; font-variant-numeric: tabular-nums; }
+.er-days.today { font-size: 16px; line-height: 24px; }
+.er-days.past { color: var(--ci-secondary-text); }
+.er-unit { margin-left: 3px; color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; font-weight: 400; }
+.er-actions { flex-shrink: 0; display: flex; margin-left: 12px; }
+.er-btn { width: 44px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--ci-link-text); font-size: 14px; }
+.er-btn.danger { color: var(--danger-color); }
+.er-btn:hover { background: var(--ci-sidebar-bg); }
+.empty-filter { padding: 28px 16px; text-align: center; color: var(--ci-secondary-text); }
+.empty-filter i { font-size: 32px; color: var(--ci-link-text); margin-bottom: 10px; }
+.empty-filter p { margin: 0; font-size: 15px; line-height: 24px; }
+.empty-filter-reset { margin-top: 12px; padding: 8px 16px; border: 0; border-radius: var(--ci-radius-control, 999px); background: var(--ci-sidebar-selected); color: var(--ci-link-text); font-size: 15px; }
+.editor-mask { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 1000; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0, 0, 0, .38); }
+.editor { width: 100%; max-width: 520px; max-height: 100%; min-height: 0; display: flex; flex-direction: column; overflow: hidden; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-panel, 28px); background: var(--card-bg); box-shadow: 0 16px 56px rgba(0, 0, 0, .2); }
+.editor-header { display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; padding: 10px 12px 10px 20px; border-bottom: 1px solid var(--ci-divider); }
+.editor-title { font-size: 22px; line-height: 28px; font-weight: 600; }
+.editor-close { width: 44px; padding: 0; border: 0; border-radius: 50%; background: var(--ci-sidebar-bg); color: var(--ci-secondary-text); font-size: 18px; }
+.editor-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 16px 20px 4px; -webkit-overflow-scrolling: touch; }
+.form-row { min-width: 0; margin-bottom: 14px; }
+.form-row label { display: block; margin-bottom: 6px; font-size: 13px; line-height: 20px; color: var(--ci-secondary-text); }
+.form-input { display: block; width: 100%; min-width: 0; min-height: 44px; padding: 10px 12px; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-row, 12px); background: var(--bg-secondary, var(--bg-color)); color: var(--text-primary); font-family: inherit; font-size: 16px; line-height: 24px; }
+.form-input::placeholder { color: var(--ci-secondary-text); opacity: 1; }
 textarea.form-input { resize: vertical; }
-.form-row-inline {
-  display: flex;
-  gap: 12px;
-}
-
-.category-picker {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.category-btn {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  padding: 6px 12px;
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--separator-color);
-  background: var(--card-bg);
-  color: var(--text-secondary);
-  font-size: var(--font-size-caption);
-  cursor: pointer;
-  transition: background-color var(--duration-normal) var(--ease-standard), border-color var(--duration-normal) var(--ease-standard), color var(--duration-normal) var(--ease-standard), transform var(--duration-normal) var(--ease-standard), opacity var(--duration-normal) var(--ease-standard), box-shadow var(--duration-normal) var(--ease-standard);
-}
-.category-btn .cat-icon { font-size: 13px; }
-.category-btn.active {
-  border-color: var(--cat-color);
-  color: var(--text-primary);
-  background: rgba(var(--primary-rgb), 0.08);
-}
-
-.color-picker {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.color-btn {
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  border: 2px solid transparent;
-  background: var(--card-bg);
-  cursor: pointer;
-  padding: 2px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: transform var(--duration-normal) var(--ease-standard);
-}
-.color-btn:hover { transform: scale(1.1); }
-.color-btn.active { border-color: var(--text-primary); }
-.color-dot {
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 11px;
-  color: #fff;
-}
-.color-dot.auto { background: var(--separator-color); color: var(--text-secondary); }
-
-.checkbox-label {
-  display: flex !important;
-  align-items: center;
-  gap: 8px;
-  cursor: pointer;
-  margin-bottom: 0 !important;
-  color: var(--text-primary) !important;
-}
-.checkbox-label input { width: 18px; height: 18px; cursor: pointer; }
-
-.editor-actions {
-  display: flex;
-  gap: 10px;
-  padding: 14px 20px;
-  border-top: 1px solid var(--separator-color);
-}
-.ea-save, .ea-cancel {
-  flex: 1;
-  padding: 11px;
-  border-radius: var(--radius-md);
-  border: none;
-  font-size: var(--font-size-body);
-  font-weight: 500;
-  cursor: pointer;
-  transition: transform var(--duration-normal) var(--ease-standard), opacity var(--duration-normal) var(--ease-standard);
-}
-.ea-save { background: var(--primary-color); color: #fff; }
-.ea-save:hover { opacity: 0.9; }
-.ea-cancel { background: var(--surface-elevated); color: var(--text-primary); }
-.ea-cancel:hover { background: var(--separator-color); }
-.ea-save:active, .ea-cancel:active { transform: scale(0.97); }
-
-/* ========== 响应式 ========== */
+.form-row-inline { display: flex; }
+.form-row.half { flex: 1; min-width: 0; }
+.form-row.half + .form-row.half { margin-left: 12px; }
+.quick-dates { display: flex; flex-wrap: wrap; margin: 5px -3px -3px; }
+.quick-date-btn { padding: 8px 12px; margin: 3px; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-control, 999px); background: var(--card-bg); color: var(--ci-link-text); font-size: 13px; line-height: 20px; }
+.category-picker { display: flex; flex-wrap: wrap; margin: -3px; }
+.category-btn { display: inline-flex; align-items: center; padding: 8px 12px; margin: 3px; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-control, 999px); background: var(--card-bg); color: var(--ci-secondary-text); font-size: 15px; }
+.category-btn.active { background: var(--ci-sidebar-selected); color: var(--ci-link-text); border-color: var(--ci-link-text); }
+.cat-icon { margin-right: 6px; font-size: 15px; }
+.color-picker { display: flex; flex-wrap: wrap; margin: -2px; }
+.color-btn { display: flex; align-items: center; justify-content: center; width: 44px; padding: 0; margin: 2px; border: 2px solid transparent; border-radius: 50%; background: transparent; }
+.color-btn.active { border-color: var(--ci-link-text); }
+.color-dot { width: 26px; height: 26px; display: flex; align-items: center; justify-content: center; border-radius: 50%; }
+.color-dot.auto { background: var(--ci-sidebar-bg); color: var(--ci-secondary-text); font-size: 14px; }
+.form-row .checkbox-label { display: flex; align-items: center; min-height: 44px; margin: 0; color: var(--text-primary); font-size: 15px; line-height: 24px; cursor: pointer; }
+.checkbox-label input { flex-shrink: 0; width: 20px; height: 20px; margin: 0 10px 0 0; }
+.editor-actions { flex-shrink: 0; display: flex; padding: 12px 20px 16px; border-top: 1px solid var(--ci-divider); }
+.ea-save, .ea-cancel { flex: 1; padding: 10px 16px; border: 0; border-radius: var(--ci-radius-control, 999px); background: var(--ci-action-fill); color: #fff; font-size: 15px; font-weight: 600; }
+.ea-cancel { margin-left: 12px; background: var(--ci-sidebar-bg); color: var(--ci-link-text); }
 @media (max-width: 600px) {
-  .countdown-body { padding: 12px; }
-  .pinned-card { flex: 0 0 170px; padding: 14px; }
-  .pc-days-num { font-size: 30px; }
-  .event-row { padding: 10px 12px; gap: 10px; }
-  .er-icon { width: 36px; height: 36px; font-size: 18px; }
-  .er-days { font-size: 18px; min-width: 42px; }
-  .er-btn { width: 28px; height: 28px; }
+  .countdown-body { padding: 4px 16px 20px; }
+  .pinned-scroll { grid-template-columns: minmax(0, 1fr); grid-row-gap: 12px; }
+  .pinned-card, .pinned-scroll.single-pinned .pinned-card { min-height: 240px; padding: 20px; }
+  .single-pinned .pc-header { margin-bottom: 16px; }
+  .single-pinned .pc-content { display: block; }
+  .single-pinned .pc-countdown { margin-top: 20px; padding-left: 0; border-left: 0; }
+  .single-pinned .pc-title { font-size: 24px; line-height: 32px; }
+  .single-pinned .pc-days-num { font-size: 64px; }
+  .event-row { display: grid; grid-template-columns: 32px minmax(0, 1fr) auto; grid-column-gap: 8px; padding: 10px; }
+  .er-icon { width: 32px; height: 32px; margin-right: 0; font-size: 18px; }
+  .er-main { padding: 0; }
+  .er-days { min-width: 44px; margin-left: 0; font-size: 22px; }
+  .er-actions { grid-column: 2 / -1; justify-content: flex-end; margin: 4px 0 0; }
+  .editor-mask { padding: 10px; }
+  .editor-body { padding-right: 16px; padding-left: 16px; }
 }
+[data-glass='flat'] .search-bar, [data-perf='low'] .search-bar, [data-glass-transparency='fully-tinted'] .search-bar { background: var(--card-bg); -webkit-backdrop-filter: none; backdrop-filter: none; }
+@media (prefers-reduced-transparency: reduce) { .search-bar { background: var(--card-bg); -webkit-backdrop-filter: none; backdrop-filter: none; } }
+@media (max-height: 420px) { .state-block { min-height: 200px; } .editor-mask { padding-top: 8px; padding-bottom: 8px; } .editor-header { padding-top: 6px; padding-bottom: 6px; } .editor-actions { padding-top: 8px; padding-bottom: 8px; } }
+@media (prefers-reduced-motion: reduce) { .countdown-page button { transition: none; } .pinned-card:active { transform: none; } .state-spinner { animation: none; } }
+
+/* 搜索属于正文滚动面，首屏使用返回与工具之间的可用空间。 */
+.countdown-body > .search-bar { margin-left: 52px; margin-right: 112px; min-height: 44px; }
+@media (max-width: 600px) { .countdown-body > .search-bar { margin-left: 56px; margin-right: 100px; } }
+
 </style>

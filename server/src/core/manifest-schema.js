@@ -25,6 +25,8 @@ var FIELD_DEFS = {
   capabilities: { type: 'array', required: false, default: [], description: '能力披露清单（仅展示，不拦截）' },
   layout: { type: 'object', required: false, description: '布局偏好：mode(fullscreen/sheet/window) / navbar(provided/custom/none) / resizable / minWidth / minHeight' },
   visibleRoles: { type: 'array', required: false, default: [], description: '可见角色白名单（空数组=所有角色可见）：classAdmin / admin / officer / student' },
+  eduVisible: { type: 'boolean', required: false, default: false, description: '是否可在 ClassIntra Atrium 合规版（EDITION=edu）的市场目录显示与安装。选入制：缺省 false=未过审，合规版不显示不可装；仅影响合规版，主版行为不变' },
+  eduNote: { type: 'string', required: false, description: '合规说明（≤100 字）：一句话说明为什么适合校园，主仓审核参考 + 合规版老师端「合规」列展示' },
   config: { type: 'array', required: false, default: [], description: '配置项声明 [{key,label,type,required,default,description}]：安装时引导管理员填写，值存数据库 app_config 表（读取回退：DB → process.env → default）' },
   shareTarget: { type: 'object', required: false, description: '接收分享声明 { title, accept: ["text","url"] }：让本应用出现在宿主的分享面板里' }
 };
@@ -43,7 +45,9 @@ var CONFIG_TYPES = ['string', 'number', 'boolean', 'secret'];
 //   ① 每次启动刷 warning（apps/market 声明的正是 visibleRoles: ["classAdmin"]）；
 //   ② 更严重 —— market-service.js 对同一字段按 errors 处理，任何声明 classAdmin 的
 //      市场应用会被判不合格、装不上（前后端两份 schema 分叉，见下方「必须同步」说明）。
-var KNOWN_ROLES = ['classAdmin', 'admin', 'officer', 'student'];
+var KNOWN_ROLES = ['classAdmin', 'admin', 'officer', 'student', 'teacher'];
+// teacher：合规版老师身份（users.role 新枚举值，迁移 v52）。
+// Desktop.vue 的 isVisibleForUser 对该令牌的映射 = role==='teacher' 或班管。
 
 // 当前 SDK 主版本（与 client/src/core/market-sdk.js 的 context.version 对齐）
 var CURRENT_SDK_VERSION = '1';
@@ -299,6 +303,14 @@ function validateManifest(m) {
     }
   }
 
+  // ---- eduVisible/eduNote：合规版（Atrium）市场准入（选入制，缺省 false）----
+  if (m.eduVisible !== undefined && typeof m.eduVisible !== 'boolean') {
+    warnings.push('eduVisible 应为布尔类型，已按 false 处理');
+  }
+  if (m.eduNote !== undefined && typeof m.eduNote !== 'string') {
+    warnings.push('eduNote 应为字符串类型，已忽略');
+  }
+
   // ---- config 字段：配置项声明 ----
   // 声明了 config 但格式非法时阻断（errors）——静默丢弃会让管理员错过必要配置。
   var config = [];
@@ -353,8 +365,13 @@ function validateManifest(m) {
     sdk: sdk,
     capabilities: capabilities,
     visibleRoles: visibleRoles,
-    config: config
+    config: config,
+    // 合规版（Atrium）市场准入标记：显式归一化，缺省 false（选入制，manifest 未声明 = 未过审）
+    eduVisible: m.eduVisible === true
   });
+  if (typeof m.eduNote === 'string' && m.eduNote) {
+    normalized.eduNote = m.eduNote;
+  }
   if (layout) {
     normalized.layout = layout;
   } else if (layoutWasInvalid) {

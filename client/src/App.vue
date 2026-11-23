@@ -13,7 +13,7 @@
          应用打开动画不挂在这里 —— 由 appOpenTransition 在导航完成后以 WAAPI 播放
          （后置动画不可能阻塞导航；此前挂在 transition 钩子上曾导致真机卡死） -->
     <transition name="page-fade" mode="out-in">
-      <ErrorBoundary ref="pageBoundary">
+      <ErrorBoundary ref="pageBoundary" :class="{ 'ci-system-app': isSystemSurface }">
         <router-view></router-view>
       </ErrorBoundary>
     </transition>
@@ -56,72 +56,25 @@ import { syncOverlays, setOverlaysVisible, setActiveRoute } from '@/core/market-
 import { syncMarketWidgets } from '@/core/widget-aggregator';
 import { syncMarketThemes } from '@/core/theme-market';
 import appOpenTransition from '@/core/app-open-transition';
+import { createPageMotion } from '@/core/page-motion';
 import { initEdgeSwipeBack } from '@/core/edge-swipe-back';
 import { WALLPAPER_MAP, isVideoWallpaper, resolveStaticWallpaper } from '@/utils/wallpaper-bg';
 
-// 应用容器缩放转场（iPadOS zoom 语义）
-// ------------------------------------------------------------
-// 与旧实现的区别：
-//   1. transform-origin 钉在图标中心 + 等比 scale —— 只做一次矩阵插值，内容不会被压扁
-//      （旧实现是 translate + 非等比 scale，视觉上像把页面「拉」出来）
-//   2. 不做 borderRadius 逐帧动画：每帧重绘全屏层的圆角是这类转场最大的掉帧源；
-//      圆角交给容器常驻样式
-//   3. 结束后清 transform-origin，不常驻合成层（不做 will-change 长期挂载）
-//   4. ⚠️ transition 是 mode="out-in"：watcher 里 $nextTick 时旧页还在 leave，
-//      $refs.pageBoundary.$el 指向「即将被移除的旧页」——直接 animate 等于把动画
-//      播在废元素上（表现为「打开时没有任何展开效果」）。必须 rAF 轮询到带
-//      *-enter-active 的新根元素再播。
-function playZoomTransitionEl(pageEl, rect, mode) {
-  if (!pageEl || !pageEl.animate) return;
-  var vw = window.innerWidth || 1;
-  var from = Math.min(1, Math.max(0.12, rect.w / vw));
-  pageEl.style.transformOrigin = (rect.x + rect.w / 2) + 'px ' + (rect.y + rect.h / 2) + 'px';
-  // 打开 300ms / 返回 240ms：返回要更利落（退出不占用注意力）
-  var duration = mode === 'close' ? 240 : 300;
-  try {
-    var anim = pageEl.animate([
-      { transform: 'scale(' + from.toFixed(3) + ')', opacity: 0.35 },
-      { transform: 'scale(1)', opacity: 1 }
-    ], { duration: duration, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' });
-    if (anim && anim.onfinish !== undefined) {
-      anim.onfinish = function() { pageEl.style.transformOrigin = ''; };
-    }
-  } catch (e) {
-    pageEl.style.transformOrigin = '';
-  }
-}
-
-// 应用内页面切换（push/pop）：整页容器的短位移 + 淡入
-// 为什么不用 <transition> 的 CSS 过渡：#app 里的 transition 直接子节点是
-// ErrorBoundary 组件（它自身不销毁），router-view 的变化发生在它的 slot 内部，
-// 所以 .page-fade-* 的 class 从来没有被加上过 —— 那套 CSS 实际是死代码。
-// 这里用 WAAPI 直接作用在 ErrorBoundary 的根元素上，方向由 popstate 标记决定。
-// iPadOS push 的位移比 pop 略大：进新页要有「推入」的份量，返回要利落。
-function playSlideTransitionEl(pageEl, back) {
-  if (!pageEl || !pageEl.animate) return;
-  var offset = back ? -28 : 40;
-  try {
-    pageEl.animate([
-      { transform: 'translateX(' + offset + 'px)', opacity: 0.4 },
-      { transform: 'translateX(0px)', opacity: 1 }
-    ], { duration: back ? 220 : 280, easing: 'cubic-bezier(0.32, 0.72, 0, 1)' });
-  } catch (e) {}
-}
-
-// 等新页面渲染出内容再播：应用组件是懒加载的，路由切换那一帧可能还是空容器，
-// 此时播动画会看到「空白页放大/滑入 → 内容突然出现」。
-// 只等「出现任意子元素」（AppShell 的 loading 骨架也算），最多约 0.5s。
-// zoom 与 slide 共用：此前只有缩放转场走了等待，应用内 push/pop 直接在 $nextTick 播，
-// 懒加载页会露出空容器先滑入的破绽。
-function waitPageReady(vm, callback, tries) {
+// 等待懒加载页面就绪，但只允许当前这次导航播放；不持有路由完成回调。
+function waitPageReady(vm, callback, tries, epoch, routeKey) {
+  if (vm._isDestroyed || vm._isBeingDestroyed || vm._routeMotionEpoch !== epoch ||
+      !vm.$route || (vm.$route.fullPath || vm.$route.path) !== routeKey) return;
   var boundary = vm.$refs.pageBoundary;
   var el = boundary && boundary.$el;
   if (el && (el.querySelector('*') || tries >= 30)) {
+    vm._pageReadyFrame = null;
     callback(el);
     return;
   }
-  window.requestAnimationFrame(function() {
-    waitPageReady(vm, callback, tries + 1);
+  if (tries >= 30) return;
+  vm._pageReadyFrame = window.requestAnimationFrame(function() {
+    vm._pageReadyFrame = null;
+    waitPageReady(vm, callback, tries + 1, epoch, routeKey);
   });
 }
 
@@ -150,6 +103,7 @@ export default {
       // 悬浮层门禁：登录/注册/封禁页、未登录、账号被封 —— 必须整体隐藏。
       // 放在动画分支之前：后面有 early return，漏在这里就会「登录页上还蹲着桌宠」。
       this.syncOverlayGate(to);
+      this.cancelRouteMotion();
       var fromDesktop = !!from && (from.name === 'Desktop' || from.path === '/');
       var toDesktop = !to || to.name === 'Desktop' || to.path === '/';
       // 应用内前进/后退方向（iPadOS push 从右入、pop 从左入）
@@ -159,23 +113,17 @@ export default {
       if (fromDesktop && !toDesktop && appOpenTransition.hasPendingOrigin()) {
         var o = appOpenTransition.consumeOrigin(to.path);
         if (!o) return;
-        this.$nextTick(function() {
-          waitPageReady(self, function(el) { playZoomTransitionEl(el, o, 'open'); }, 0);
-        });
+        this.scheduleRouteMotion('open', o);
       } else if (!fromDesktop && toDesktop && appOpenTransition.canCollapse(from && from.path)) {
-        // 返回收缩（与打开动画镜像）：桌面从最近展开的图标 rect 弹回全屏。
+        // 返回桌面保留壁纸原尺寸，不再把整屏缩成小图标然后放大。
         // 取后即清；应用与打开时不一致（深链/管控重定向到别的应用）由 canCollapse 拦下走普通 fade
         var origin = appOpenTransition.getLastOrigin();
         appOpenTransition.clearLast();
         if (!origin) return;
-        this.$nextTick(function() {
-          waitPageReady(self, function(el) { playZoomTransitionEl(el, origin, 'close'); }, 0);
-        });
+        this.scheduleRouteMotion('home');
       } else if (!fromDesktop && !toDesktop && from && to && from.path !== to.path) {
         // 应用内页面切换：push 从右侧滑入、pop 从左侧滑入
-        this.$nextTick(function() {
-          waitPageReady(self, function(el) { playSlideTransitionEl(el, back); }, 0);
-        });
+        this.scheduleRouteMotion(back ? 'pop' : 'push');
       }
     },
     // 登录 / 登出 / 被封禁（WS 推送改 user.status）时也要立即生效，不必等路由跳转
@@ -183,6 +131,13 @@ export default {
     '$store.state.auth.user': function() { this.syncOverlayGate(); }
   },
   computed: {
+    // 共享视觉契约只作用于宿主应用，不重绘市场游戏、用户桌面或认证页。
+    isSystemSurface: function() {
+      var route = this.$route || {};
+      var meta = route.meta || {};
+      if (!route.path || route.path === '/' || meta.market) return false;
+      return !!meta.appName || ['/announcements', '/browser', '/dev/runtime', '/dev/perf'].indexOf(route.path) !== -1;
+    },
     theme: function() {
       return this.$store.state.settings.theme;
     },
@@ -215,6 +170,36 @@ export default {
     }
   },
   methods: {
+    installRouteMotionPolicy: function() {
+      var self = this;
+      this._routePolicyChanged = function() { if (!appOpenTransition.enabled()) self.cancelRouteMotion(); };
+      this._routePolicyObserver = new window.MutationObserver(this._routePolicyChanged);
+      this._routePolicyObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-perf', 'data-no-motion'] });
+      this._routeMotionMedia = window.matchMedia('(prefers-reduced-motion: reduce)');
+      if (this._routeMotionMedia.addListener) this._routeMotionMedia.addListener(this._routePolicyChanged);
+    },
+    cancelRouteMotion: function() {
+      this._routeMotionEpoch = (this._routeMotionEpoch || 0) + 1;
+      if (this._pageReadyFrame) window.cancelAnimationFrame(this._pageReadyFrame);
+      this._pageReadyFrame = null;
+      if (this._routeMotion) this._routeMotion.cancel();
+    },
+    scheduleRouteMotion: function(kind, origin) {
+      var self = this;
+      var epoch = this._routeMotionEpoch;
+      var routeKey = this.$route.fullPath || this.$route.path;
+      if (!this._routeMotion) this._routeMotion = createPageMotion(function(active) {
+        if (active) document.documentElement.setAttribute('data-page-moving', 'true');
+        else document.documentElement.removeAttribute('data-page-moving');
+      });
+      this.$nextTick(function() {
+        waitPageReady(self, function(el) {
+          if (!appOpenTransition.enabled()) return;
+          self._routeMotion.play(el, kind, origin, window.innerWidth, window.innerHeight);
+        }, 0, epoch, routeKey);
+      });
+    },
+
     // 带 link 的 toast：整条可点，跳到 link.route —— 通知的最后一公里
     goToastLink: function() {
       var link = this.toast && this.toast.link;
@@ -509,6 +494,7 @@ export default {
     }
   },
   mounted: function() {
+    this.installRouteMotionPolicy();
     var self = this;
     this.syncOverlayGate();
     // 调试/探针钩子：直接切悬浮层门禁（登录页 / 封禁页两条路径由路由驱动，
@@ -900,6 +886,9 @@ export default {
     }
   },
   beforeDestroy: function() {
+    this.cancelRouteMotion();
+    if (this._routePolicyObserver) this._routePolicyObserver.disconnect();
+    if (this._routeMotionMedia && this._routeMotionMedia.removeListener) this._routeMotionMedia.removeListener(this._routePolicyChanged);
     try { delete window.__ciOverlayGate; } catch (e) { window.__ciOverlayGate = null; }
     reminderChecker.stop();
     if (this._onLockRequest) {

@@ -17,10 +17,13 @@ export default {
   justify-content: space-between;
   gap: var(--spacing-sm);
   padding: var(--spacing-sm) var(--spacing-md);
-  background: var(--nav-bg);
-  backdrop-filter: var(--glass-blur-container);
-  -webkit-backdrop-filter: var(--glass-blur-container);
-  border-top: 0.5px solid var(--separator-color);
-  min-height: 44px;
+  margin: 8px 12px 12px;
+  border-radius: var(--ci-radius-panel);
+  background: var(--ci-glass-fill);
+  backdrop-filter: blur(var(--ci-glass-blur));
+  -webkit-backdrop-filter: blur(var(--ci-glass-blur));
+  border: 1px solid var(--ci-glass-border);
+  box-shadow: var(--ci-glass-shadow);
+  min-height: 56px;
 }
 </style>
