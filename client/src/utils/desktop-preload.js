@@ -164,6 +164,51 @@ export function warmAppIcons(apps) {
   return preloadIconUrls(urls, { concurrency: 3 });
 }
 
+// 从本地布局缓存里收集首屏真正会用到的应用名（Dock、固定区、各页图标、文件夹内）
+function collectCachedLayoutNames() {
+  var names = [];
+  var seen = {};
+  function push(name) {
+    if (name && !seen[name]) { seen[name] = true; names.push(name); }
+  }
+  try {
+    var layout = JSON.parse(localStorage.getItem('classintra_desktop_layout') || 'null');
+    if (!layout) return [];
+    if (Array.isArray(layout.dock)) layout.dock.forEach(push);
+    if (Array.isArray(layout.pinnedApps)) layout.pinnedApps.forEach(push);
+    var folders = layout.folders || {};
+    if (Array.isArray(layout.pages)) {
+      layout.pages.forEach(function(page) {
+        if (!page || !Array.isArray(page.slots)) return;
+        page.slots.forEach(function(slot) {
+          if (!slot) return;
+          if (slot.type === 'app') push(slot.name);
+          else if (slot.type === 'folder' && folders[slot.id] && Array.isArray(folders[slot.id].apps)) {
+            folders[slot.id].apps.forEach(push);
+          }
+        });
+      });
+    }
+  } catch (e) {}
+  return names;
+}
+
+// 启动屏阶段立即预热首屏图标：只拉本地布局实际用到的那些；
+// 新设备/没有本地布局时退回全部官方图标（WebP 缩略图总量很小）。
+// 与 warmAppIcons 共用 URL 去重，重复调用不会多拉。
+export function warmDesktopFirstScreenIcons() {
+  if (typeof window === 'undefined' || !allowPrefetch()) return Promise.resolve();
+  var names = collectCachedLayoutNames();
+  if (!names.length) return warmAppIcons();
+  var byName = {};
+  for (var i = 0; i < APP_REGISTRY.length; i++) byName[APP_REGISTRY[i].name] = APP_REGISTRY[i];
+  var apps = [];
+  for (var j = 0; j < names.length; j++) {
+    if (byName[names[j]]) apps.push(byName[names[j]]);
+  }
+  return warmAppIcons(apps.length ? apps : null);
+}
+
 // 空闲时预热一套桌面资源；返回 Promise 仅供调试，调用方可忽略
 export function scheduleDesktopWarmup(apps, timeout) {
   if (typeof window === 'undefined') return;

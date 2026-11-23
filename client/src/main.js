@@ -138,7 +138,7 @@ import { registerOverlayDefinition, syncOverlays } from '@/core/market-overlay-h
 import { syncMarketWidgets } from '@/core/widget-aggregator';
 import { syncMarketThemes } from '@/core/theme-market';
 import { ROUTE_APP_MAP } from '@/core/router-aggregator';
-import { scheduleDesktopWarmup, warmWallpaper } from '@/utils/desktop-preload';
+import { scheduleDesktopWarmup, warmDesktopFirstScreenIcons, warmWallpaper } from '@/utils/desktop-preload';
 import '@fortawesome/fontawesome-free/css/all.min.css';
 import './styles/global.scss';
 // iOS 27 组件库 vendored CSS(唯一样式来源,顺序即级联;见 styles/ios27-lib/)
@@ -565,8 +565,9 @@ boot.onStage('mount', 'mountApp', function() {
 
 // ---------- 桌面资源预热（不阻塞启动）----------
 // 壁纸在启动屏阶段就开始并行拉取：<img>/背景图请求优先级低于脚本，不会抢 boot 带宽；
-// 图标放到空闲时段（最多 1.5s 后）再限并发预热，登录页/其它页面期间即可进缓存。
+// 首屏图标按本地布局立即预热（只拉真正用到的），其余图标放到空闲时段（最多 1.5s 后）再补。
 warmWallpaper();
+warmDesktopFirstScreenIcons();
 scheduleDesktopWarmup(null, 1500);
 
 // ---------- 执行编排 ----------

@@ -70,6 +70,32 @@
       to { opacity: 1; }
     }
 
+    /* 壁纸底：启动屏直接铺用户壁纸（静态图或动态壁纸的本机首帧）。
+       启动屏淡出时与桌面衔接，避免「黑屏 → 渐变 → 壁纸」的观感跳变。 */
+    #app-loading .al-bg {
+      position: absolute;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      left: 0;
+      background-size: cover;
+      background-position: center;
+      background-repeat: no-repeat;
+      opacity: 0;
+      transition: opacity 0.85s ease;
+      pointer-events: none;
+    }
+    #app-loading .al-bg.al-bg-ready { opacity: 1; }
+    #app-loading .al-bg::after {
+      content: '';
+      position: absolute;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      left: 0;
+      background: linear-gradient(180deg, rgba(0, 0, 0, 0.52) 0%, rgba(0, 0, 0, 0.72) 100%);
+    }
+
     /* 舞台：就绪时整体上浮 + 淡出 */
     #app-loading .al-stage {
       position: relative;
@@ -241,7 +267,7 @@
       }
       #app-loading .al-mark-glow { opacity: 0.4 !important; }
       #app-loading .al-progress-bar { transition: none !important; width: 76% !important; }
-      #app-loading .al-stage { transition: none !important; }
+      #app-loading .al-stage, #app-loading .al-bg { transition: none !important; }
     }
   </style>
   <script>(function(){window.__ciBootStart=Date.now();try{var u=JSON.parse(localStorage.getItem('user')||'null');if(u&&u.info&&u.info.dev===true)localStorage.setItem('_ci_dev_user','1');else localStorage.removeItem('_ci_dev_user');}catch(e){localStorage.removeItem('_ci_dev_user');}})();</script>
@@ -282,6 +308,7 @@
   <!-- 系统启动动画：Vue 就绪后由 __onVueReady 冲线（al-complete）再淡出移除
        标识用品牌白标位图（Resources/public/brand/logo-mark-white.png），纯白 + 透明底（横向 ≈1.25:1） -->
   <div id="app-loading">
+    <div class="al-bg" aria-hidden="true"></div>
     <div class="al-stars" aria-hidden="true"></div>
     <div class="al-stage">
       <div class="al-mark-wrap">
@@ -296,6 +323,28 @@
     </div>
   </div>
   <script>(function(){var el=document.getElementById('app-loading');if(!el)return;(window.requestAnimationFrame||function(f){setTimeout(f,16)})(function(){el.classList.add('al-boot');});})();</script>
+  <!-- 启动屏壁纸底：静态壁纸用图片本身，动态壁纸用本机缓存的首帧；
+       解码完成后再淡入，避免先亮后闪。图片在前面的 <head> 里已预热。 -->
+  <script>(function(){try{
+    var c=navigator.connection;
+    if(c&&(c.saveData||c.effectiveType==='slow-2g'||c.effectiveType==='2g'))return;
+    var wp=localStorage.getItem('wallpaper')||'';
+    if(!wp)return;
+    var url='';
+    if(/^data:image\/(?:jpeg|png|webp);base64,/i.test(wp)) url=wp;
+    else if(/\.(png|jpe?g|webp|gif|bmp)(?:[?#].*)?$/i.test(wp)) url=(wp.indexOf('http')===0||wp.charAt(0)==='/')?wp:('/resources/public/wallpaper/'+wp);
+    else if(/\.(mp4|webm|mov)(?:[?#].*)?$/i.test(wp)){
+      var h=5381;for(var i=0;i<wp.length;i++){h=((h<<5)+h+wp.charCodeAt(i))>>>0;}
+      var poster=localStorage.getItem('ci_wp_poster_v2_'+h.toString(36));
+      if(poster&&/^data:image\/(?:jpeg|png|webp);base64,/i.test(poster)) url=poster;
+    }
+    if(!url)return;
+    var bg=document.querySelector('#app-loading .al-bg');
+    if(!bg)return;
+    var img=new Image();
+    img.onload=function(){bg.style.backgroundImage='url("'+url.replace(/"/g,'%22')+'")';bg.classList.add('al-bg-ready');};
+    img.src=url;
+  }catch(e){}})();</script>
   <div id="app"></div>
   <noscript>请启用 JavaScript 以正常使用本系统</noscript>
   <script type="module" src="/src/main.js"></script>
