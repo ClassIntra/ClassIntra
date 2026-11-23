@@ -59,6 +59,7 @@ import appOpenTransition from '@/core/app-open-transition';
 import { createPageMotion } from '@/core/page-motion';
 import { initEdgeSwipeBack } from '@/core/edge-swipe-back';
 import { WALLPAPER_MAP, isVideoWallpaper, resolveStaticWallpaper } from '@/utils/wallpaper-bg';
+import { scheduleDesktopWarmup, warmWallpaper } from '@/utils/desktop-preload';
 
 // 等待懒加载页面就绪，但只允许当前这次导航播放；不持有路由完成回调。
 function waitPageReady(vm, callback, tries, epoch, routeKey) {
@@ -128,7 +129,9 @@ export default {
     },
     // 登录 / 登出 / 被封禁（WS 推送改 user.status）时也要立即生效，不必等路由跳转
     '$store.state.auth.token': function() { this.syncOverlayGate(); },
-    '$store.state.auth.user': function() { this.syncOverlayGate(); }
+    '$store.state.auth.user': function() { this.syncOverlayGate(); },
+    // 壁纸变更（设置页切换 / 服务端水合）后立刻预热：用户还在其它页面时图片已进缓存
+    '$store.state.settings.wallpaper': function(wp) { warmWallpaper(wp); }
   },
   computed: {
     // 共享视觉契约只作用于宿主应用，不重绘市场游戏、用户桌面或认证页。
@@ -306,6 +309,8 @@ export default {
           // 全局悬浮层 + 市场小组件随清单同步（安装/卸载/启停/更新都会走到这里）
           syncOverlays(apps);
           syncMarketWidgets(apps);
+          // 市场应用图标在空闲时进缓存：回到桌面不出现字标占位
+          scheduleDesktopWarmup(apps, 1200);
           return self.$store.dispatch('desktop/loadDesktopLayout', enabledApps).then(function() {
             var currentApp = self.$route.meta && self.$route.meta.appName;
             if ((!enabled || action === 'uninstalled') && currentApp === appName) {

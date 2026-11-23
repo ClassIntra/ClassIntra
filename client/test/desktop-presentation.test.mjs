@@ -18,7 +18,8 @@ var apps = {
   calendar: { name: 'calendar', label: '日历', icon: '/resources/public/icons/Calendar.png', route: '/calendar' }
 };
 var iconSource = readFileSync(new URL('../src/utils/icon-resolver.js', import.meta.url), 'utf8');
-var resolveAppIcon = Function(iconSource.replace(/^import .*;\s*$/gm, '').replace(/^export /gm, '') + '; return resolveAppIcon;')();
+var iconModule = Function(iconSource.replace(/^import .*;\s*$/gm, '').replace(/^export /gm, '') + '; return { resolveAppIcon: resolveAppIcon, preloadIconUrls: preloadIconUrls };')();
+var resolveAppIcon = iconModule.resolveAppIcon;
 var dependencies = {
   resolveAppIcon: resolveAppIcon, api: {}, readState: {}, updateChecker: {},
   AppIcon: {}, DesktopFolderTile: {}, DesktopFolderExpanded: {}, DesktopPageIndicator: {},
@@ -118,24 +119,51 @@ test('六个真实 Vue2 模板、脚本与 scoped CSS 编译，并保持 Chrome8
   });
 });
 
-test('图标慢加载显示应用字标，缩略图失败尝试原图，最终失败仍可识别且不循环请求', async function() {
+test('图标预加载限并发、同 URL 去重，失败静默不阻塞', async function() {
+  var OriginalImage = globalThis.Image;
+  var requested = [];
+  globalThis.Image = function() {
+    var self = this;
+    self.decode = function() { return Promise.resolve(); };
+    self.onload = null;
+    self.onerror = null;
+    Object.defineProperty(self, 'src', {
+      set: function(value) {
+        requested.push(value);
+        setTimeout(function() { if (self.onload) self.onload(); }, 0);
+      }
+    });
+  };
+  try {
+    await iconModule.preloadIconUrls(['/icons/a.png', '/icons/a.png', '/icons/b.png', '/icons/c.png'], { concurrency: 2 });
+    assert.deepEqual(requested, ['/icons/a.png', '/icons/b.png', '/icons/c.png'], '重复地址只请求一次，且按并发窗口依次发出');
+  } finally {
+    globalThis.Image = OriginalImage;
+  }
+});
+
+test('图标加载中显示中性占位（不再露字标），缩略图失败尝试原图，最终失败才回退字标', async function() {
   var vm = harness('AppIcon', { app: apps.chat });
   try {
-    assert.equal(textOf(find(vm._render(), 'app-icon-fallback')), '消');
+    assert.ok(find(vm._render(), 'app-icon-placeholder'), '首帧是中性占位块');
+    assert.equal(walk(vm._render(), function(node) { return hasClass(node, 'app-icon-fallback'); }).length, 0, '加载中不露文字');
     var image = walk(vm._render(), function(node) { return node.tag === 'img'; })[0];
     assert.notEqual(image.data.attrs.src, apps.chat.icon);
     image.data.on.error(event());
     image = walk(vm._render(), function(node) { return node.tag === 'img'; })[0];
     assert.equal(image.data.attrs.src, apps.chat.icon);
+    assert.ok(find(vm._render(), 'app-icon-placeholder'), '回退原图期间仍用占位');
     image.data.on.error(event());
     assert.equal(walk(vm._render(), function(node) { return node.tag === 'img'; }).length, 0);
     assert.equal(textOf(find(vm._render(), 'app-icon-fallback')), '消');
+    assert.equal(walk(vm._render(), function(node) { return hasClass(node, 'app-icon-placeholder'); }).length, 0, '最终失败不再显示占位');
     vm.app = apps.calendar;
     await Vue.nextTick();
     image = walk(vm._render(), function(node) { return node.tag === 'img'; })[0];
     assert.ok(image);
     image.data.on.load(event());
-    assert.equal(walk(vm._render(), function(node) { return hasClass(node, 'app-icon-fallback'); }).length, 0);
+    var placeholder = find(vm._render(), 'app-icon-placeholder');
+    assert.ok(placeholder.data.class && placeholder.data.class['app-icon-placeholder--hidden'], '加载完成后占位淡出');
   } finally { vm.$destroy(); }
 });
 
@@ -272,7 +300,8 @@ test('Dock 保留 Clear、内部滚动、原生启动与所有拖拽标识，失
     ['data-dst-type', 'data-dst-dock', 'data-src-type', 'data-src-dock', 'data-src-app', 'data-flip-key'].forEach(function(key) { assert.ok(Object.prototype.hasOwnProperty.call(slot.data.attrs, key), key); });
     assert.equal(find(tree, 'dock-launch').tag, 'button');
     assert.equal(rule('Desktop', '.dock-items')['overflow-x'], 'auto');
-    assert.equal(textOf(find(tree, 'dock-icon-fallback')), '消');
+    assert.ok(find(tree, 'dock-icon-placeholder'), 'Dock 图标加载中先用中性占位');
+    assert.equal(walk(tree, function(node) { return hasClass(node, 'dock-icon-fallback'); }).length, 0, '加载中不露文字');
     var image = walk(find(tree, 'dock-icon'), function(node) { return node.tag === 'img'; })[0];
     image.data.on.error(event());
     image = walk(find(vm._render(), 'dock-icon'), function(node) { return node.tag === 'img'; })[0];
@@ -280,6 +309,7 @@ test('Dock 保留 Clear、内部滚动、原生启动与所有拖拽标识，失
     image.data.on.error(event());
     assert.equal(walk(find(vm._render(), 'dock-icon'), function(node) { return node.tag === 'img'; }).length, 0);
     assert.equal(textOf(find(vm._render(), 'dock-icon-fallback')), '消');
+    assert.equal(walk(find(vm._render(), 'dock-icon'), function(node) { return hasClass(node, 'dock-icon-placeholder'); }).length, 0, '最终失败不再显示占位');
   } finally { vm.$destroy(); }
 });
 

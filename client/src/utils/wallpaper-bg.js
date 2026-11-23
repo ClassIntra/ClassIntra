@@ -88,10 +88,35 @@ export function resolveStaticWallpaper(wp) {
   return { background: WALLPAPER_MAP['default'] };
 }
 
+/**
+ * 预热静态壁纸图片（启动屏 / 其它页面空闲时调用）。
+ * 进桌面时 CSS background 直接命中缓存，不再先露渐变再跳成图片。
+ * 渐变壁纸零资源；data URL 已在内存；视频壁纸由 index.html 的 <link preload> 负责。
+ */
+export function preloadWallpaper(wp) {
+  var value = wp || 'default';
+  if (typeof window === 'undefined' || typeof Image === 'undefined') return Promise.resolve();
+  if (isVideoWallpaper(value) || /^data:image\//i.test(value)) return Promise.resolve();
+  var url = '';
+  if (value.indexOf('/') === 0 || value.indexOf('http') === 0) url = value;
+  else if (isImageWallpaper(value)) url = '/resources/public/wallpaper/' + value;
+  if (!url) return Promise.resolve();
+  return new Promise(function(resolve) {
+    var img = new Image();
+    img.onload = function() {
+      if (img.decode) img.decode().then(resolve, resolve);
+      else resolve();
+    };
+    img.onerror = function() { resolve(); };
+    img.src = url;
+  });
+}
+
 export default {
   AUTH_WALLPAPER: AUTH_WALLPAPER,
   WALLPAPER_MAP: WALLPAPER_MAP,
   isVideoWallpaper: isVideoWallpaper,
   isImageWallpaper: isImageWallpaper,
-  resolveStaticWallpaper: resolveStaticWallpaper
+  resolveStaticWallpaper: resolveStaticWallpaper,
+  preloadWallpaper: preloadWallpaper
 };

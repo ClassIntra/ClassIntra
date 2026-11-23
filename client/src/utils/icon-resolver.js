@@ -63,6 +63,53 @@ export function resolveAppIcon(app) {
   return resolveIconPath(app.icon);
 }
 
+// 批量预热图标到浏览器 HTTP 缓存：桌面/其它页面空闲时调用，进桌面时 <img> 直接命中。
+// 约束：默认 3 并发、同一 URL 只请求一次、单张失败静默；图片请求优先级低于脚本，
+// 不会与启动 bundle 抢带宽（调用方再用 requestIdleCallback 错峰）。
+var _preloadedIcons = {};
+
+export function preloadIconUrls(urls, options) {
+  var opts = options || {};
+  var limit = Math.max(1, Math.min(6, opts.concurrency || 3));
+  var queue = [];
+  for (var i = 0; i < (urls || []).length; i++) {
+    var url = urls[i];
+    if (!url || _preloadedIcons[url]) continue;
+    _preloadedIcons[url] = true;
+    queue.push(url);
+  }
+  return new Promise(function(resolve) {
+    var index = 0;
+    var active = 0;
+    function next() {
+      if (index >= queue.length && active === 0) { resolve(); return; }
+      while (active < limit && index < queue.length) {
+        (function(target) {
+          active++;
+          var img = new Image();
+          var settled = false;
+          var timer = setTimeout(finish, 8000);  // 单个图标卡网时不长期占用并发槽
+          function finish() {
+            if (settled) return;
+            settled = true;
+            clearTimeout(timer);
+            active--;
+            next();
+          }
+          img.onload = function() {
+            // 顺带预热解码缓存，避免进桌面时第一帧解码卡顿
+            if (img.decode) img.decode().then(finish, finish);
+            else finish();
+          };
+          img.onerror = finish;
+          img.src = target;
+        })(queue[index++]);
+      }
+    }
+    next();
+  });
+}
+
 // 预留：批量预加载主题图标（未来实现）
 export function preloadThemeIcons(themeId) {
   // 阶段2：根据主题预加载图标到缓存

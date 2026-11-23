@@ -5,8 +5,14 @@
   >
     <button type="button" class="app-icon-launch" :aria-label="'打开' + (app.label || app.name)" :title="app.label || app.name" @click="onClick">
     <div class="app-icon-img-wrap">
-      <!-- 字标来自真实应用名称，慢网和最终失败时都不留下空白格。 -->
-      <span v-if="!iconLoaded || iconFailed || !iconSrc" class="app-icon-fallback" aria-hidden="true">{{ fallbackLabel }}</span>
+      <!-- 加载中：中性玻璃占位（不再露文字）；只有真正失败才回退到应用字标 -->
+      <span
+        v-if="iconSrc && !iconFailed"
+        class="app-icon-placeholder"
+        :class="{ 'app-icon-placeholder--hidden': iconLoaded }"
+        aria-hidden="true"
+      ></span>
+      <span v-if="!iconSrc || iconFailed" class="app-icon-fallback" aria-hidden="true">{{ fallbackLabel }}</span>
       <img v-if="iconSrc && !iconFailed" :key="iconSrc" :src="iconSrc" alt="" :class="{ 'app-icon-image--ready': iconLoaded }" loading="eager" decoding="async" draggable="false" @load="onIconLoad" @error="onIconError" />
       <span v-if="badge" class="app-icon-badge" :class="{ 'app-icon-badge--dot': badge === '●' }">
         {{ badge === '●' ? '' : badge }}
@@ -161,6 +167,23 @@ export default {
   transition: opacity var(--duration-fast) var(--ease-standard);
 }
 .app-icon-img-wrap img.app-icon-image--ready { opacity: 1; }
+/* 加载中的中性占位：不再用文字顶位；图标落位后淡出，与图片淡入交叉 */
+.app-icon-placeholder {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.06)),
+    rgba(120, 120, 128, 0.10);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+  opacity: 1;
+  pointer-events: none;
+  transition: opacity var(--duration-fast) var(--ease-standard);
+}
+.app-icon-placeholder--hidden { opacity: 0; }
 .app-icon-fallback {
   display: flex;
   align-items: center;
@@ -331,6 +354,6 @@ export default {
 [data-perf="low"] .app-icon--editing, [data-no-motion="true"] .app-icon--editing { animation: none; }
 @media (prefers-reduced-motion: reduce) {
   .app-icon--editing, .app-icon--launching .app-icon-img-wrap, .app-icon-remove { animation: none; }
-  .app-icon, .app-icon-img-wrap, .app-icon-img-wrap img { transition: none; }
+  .app-icon, .app-icon-img-wrap, .app-icon-img-wrap img, .app-icon-placeholder { transition: none; }
 }
 </style>

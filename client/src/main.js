@@ -138,6 +138,7 @@ import { registerOverlayDefinition, syncOverlays } from '@/core/market-overlay-h
 import { syncMarketWidgets } from '@/core/widget-aggregator';
 import { syncMarketThemes } from '@/core/theme-market';
 import { ROUTE_APP_MAP } from '@/core/router-aggregator';
+import { scheduleDesktopWarmup, warmWallpaper } from '@/utils/desktop-preload';
 import '@fortawesome/fontawesome-free/css/all.min.css';
 import './styles/global.scss';
 // iOS 27 组件库 vendored CSS(唯一样式来源,顺序即级联;见 styles/ios27-lib/)
@@ -541,6 +542,8 @@ boot.onStage('market', 'refreshApps', function() {
     syncOverlays(apps);
     syncMarketWidgets(apps);
     syncMarketThemes().catch(function() {});
+    // 市场应用图标也进缓存：市场清单落地后空闲预热，进桌面不出现字标占位
+    scheduleDesktopWarmup(apps, 1200);
     if (initialPath !== '/' && router.currentRoute && router.currentRoute.path !== initialPath) {
       return router.replace(initialPath).catch(function() {});
     }
@@ -559,6 +562,12 @@ boot.onStage('mount', 'mountApp', function() {
     render: function(h) { return h(App); }
   }).$mount('#app');
 });
+
+// ---------- 桌面资源预热（不阻塞启动）----------
+// 壁纸在启动屏阶段就开始并行拉取：<img>/背景图请求优先级低于脚本，不会抢 boot 带宽；
+// 图标放到空闲时段（最多 1.5s 后）再限并发预热，登录页/其它页面期间即可进缓存。
+warmWallpaper();
+scheduleDesktopWarmup(null, 1500);
 
 // ---------- 执行编排 ----------
 boot.run().then(function(result) {

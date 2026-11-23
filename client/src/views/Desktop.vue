@@ -288,7 +288,14 @@
       >
         <button type="button" class="dock-launch" :aria-label="'打开' + dockAppMeta(name).label">
         <span class="dock-icon">
-          <span v-if="!dockIconState(name).loaded || !dockIconUrl(name)" class="dock-icon-fallback" aria-hidden="true">{{ dockFallbackLabel(name) }}</span>
+          <!-- 加载中先用中性占位，不露文字；只有最终加载失败才回退字标 -->
+          <span
+            v-if="dockIconUrl(name) && !dockIconState(name).failed"
+            class="dock-icon-placeholder"
+            :class="{ 'dock-icon-placeholder--hidden': dockIconState(name).loaded }"
+            aria-hidden="true"
+          ></span>
+          <span v-if="!dockIconUrl(name) || dockIconState(name).failed" class="dock-icon-fallback" aria-hidden="true">{{ dockFallbackLabel(name) }}</span>
           <img v-if="dockIconUrl(name)" :key="dockIconUrl(name)" :src="dockIconUrl(name)" alt="" :class="{ 'dock-icon-image--ready': dockIconState(name).loaded }" loading="eager" decoding="async" draggable="false" @load="onDockIconLoad(name)" @error="onDockIconError(name)">
         </span>
         </button>
@@ -2859,6 +2866,23 @@ export default {
   opacity: 0;
 }
 .dock-icon img.dock-icon-image--ready { opacity: 1; }
+/* Dock 图标加载中的中性占位：不再用文字顶位，图片就绪后淡出 */
+.dock-icon-placeholder {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.06)),
+    rgba(120, 120, 128, 0.10);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+  opacity: 1;
+  pointer-events: none;
+  transition: opacity var(--duration-fast) var(--ease-standard);
+}
+.dock-icon-placeholder--hidden { opacity: 0; }
 .dock-icon-fallback {
   width: 100%;
   height: 100%;
@@ -3469,6 +3493,6 @@ export default {
 [data-perf="low"] .desktop-widget.widget-editing, [data-no-motion="true"] .desktop-widget.widget-editing { animation: none; }
 @media (prefers-reduced-motion: reduce) {
   .desktop-widget.widget-editing, .widget-remove-btn, .widget-ctrl-btn { animation: none; }
-  .widget-ctrl-btn, .widget-remove-btn, .desktop-widget { transition: none; }
+  .widget-ctrl-btn, .widget-remove-btn, .desktop-widget, .dock-icon-placeholder { transition: none; }
 }
 </style>
