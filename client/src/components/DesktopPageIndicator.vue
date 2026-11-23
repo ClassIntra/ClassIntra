@@ -6,25 +6,16 @@
     @click.stop
     @contextmenu.prevent.stop="$emit('page-menu', $event)"
   >
-    <div class="page-dots">
-      <button
-        v-for="i in total"
-        :key="i"
-        type="button"
-        class="page-dot"
-        :class="{ 'page-dot--active': (i - 1) === current }"
-        @click="onJump(i - 1)"
-        :aria-label="'第 ' + i + ' 页'"
-        :aria-current="(i - 1) === current ? 'page' : null"
-      ><span class="page-dot-mark" :style="(i - 1) === current ? activeDotStyle : null" aria-hidden="true"></span></button>
-    </div>
-    <!-- 页数读数：多页时给出明确的「第几页 / 共几页」，圆点只表达位置 -->
-    <span v-if="total > 1" class="page-count" aria-hidden="true">
-      <span class="page-count-current">{{ current + 1 }}</span>
-      <span class="page-count-sep">/</span>
-      <span class="page-count-total">{{ total }}</span>
-    </span>
-    <span v-if="total > 1 && total < maxPages" class="page-indicator-divider" aria-hidden="true"></span>
+    <button
+      v-for="i in total"
+      :key="i"
+      type="button"
+      class="page-dot"
+      :class="{ 'page-dot--active': (i - 1) === current }"
+      @click="onJump(i - 1)"
+      :aria-label="'第 ' + i + ' 页'"
+      :aria-current="(i - 1) === current ? 'page' : null"
+    ><span class="page-dot-mark" :style="(i - 1) === current ? activeDotStyle : null" aria-hidden="true"></span></button>
     <button
       v-if="total < maxPages"
       type="button"
@@ -32,7 +23,7 @@
       @click="$emit('add-page')"
       aria-label="添加桌面页"
     >
-      <i class="fa-solid fa-plus" aria-hidden="true"></i>
+      <i class="fa-solid fa-plus"></i>
     </button>
   </nav>
 </template>
@@ -64,9 +55,11 @@ export default {
   },
   methods: {
     // 只移动视觉点，44px 原生命中区域始终留在原位。
+    // 静止态当前页已是 18px 胶囊（见 CSS），拖动中在此基础上最多再拉长 50%，
+    // 避免沿用旧 6px 圆点的 3 倍拉伸导致胶囊过长、端部变尖。
     progressStyle: function(p) {
       var shift = p * 44;
-      var stretch = 3 + Math.abs(p) * 1.5;
+      var stretch = 1 + Math.abs(p) * 0.5;
       return { transform: 'translate(-50%, -50%) translateX(' + shift.toFixed(1) + 'px) scaleX(' + stretch.toFixed(3) + ')' };
     },
     onJump: function(pageIndex) {
@@ -90,8 +83,7 @@ export default {
 </script>
 
 <style scoped>
-/* iPadOS 浮动分页胶囊：深色材质 + 顶部内高光，
-   保证在任意壁纸上圆点与页数读数都清晰；不叠 backdrop-filter，避免多一层全屏采样。 */
+/* 分页指示器不再带胶囊底：圆点直接浮在壁纸上，只保留一条可滚动的内容轨。 */
 .page-indicator {
   position: absolute;
   bottom: calc(var(--desktop-pager-bottom, 128px) + env(safe-area-inset-bottom, 0px));
@@ -103,31 +95,15 @@ export default {
   display: flex;
   justify-content: flex-start;
   align-items: center;
-  padding: 0 6px;
   box-sizing: border-box;
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
-  border-radius: var(--radius-pill);
-  background:
-    linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0.03) 100%),
-    rgba(28, 28, 30, 0.52);
-  box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.10),
-    inset 0 1px 0 rgba(255, 255, 255, 0.08),
-    0 8px 22px rgba(0, 0, 0, 0.22);
   -webkit-overflow-scrolling: touch;
   z-index: 1000;
   -webkit-tap-highlight-color: transparent;
 }
 .page-indicator::-webkit-scrollbar { display: none; }
-
-.page-dots {
-  display: -webkit-flex;
-  display: flex;
-  align-items: center;
-  flex: 0 0 auto;
-}
 
 .page-dot {
   flex: 0 0 44px;
@@ -155,62 +131,26 @@ export default {
   transform: translate(-50%, -50%);
   width: 6px;
   height: 6px;
-  border-radius: var(--radius-pill);
+  border-radius: 50%;
   background: var(--indicator-dot, rgba(255, 255, 255, 0.4));
   pointer-events: none;
   transition: transform var(--duration-normal) var(--ease-standard),
-              background-color var(--duration-normal) var(--ease-standard),
-              box-shadow var(--duration-normal) var(--ease-standard);
+              background-color var(--duration-normal) var(--ease-standard);
 }
 
-/* 当前页：6px 圆点拉成 18px 胶囊，带一点柔光，作为整条指示器的视觉锚点 */
+/* 当前页：直接画成 18×6 的胶囊（两端口径为 3px 圆角），
+   不再用 scaleX 拉伸 6px 圆点——横向缩放会把圆变成椭圆，端部看起来发尖/像菱形。 */
 .page-dot--active .page-dot-mark {
-  transform: translate(-50%, -50%) scaleX(3);
+  width: 18px;
+  height: 6px;
+  border-radius: 3px;
   background: var(--indicator-dot-active, #fff);
-  box-shadow: 0 0 10px rgba(255, 255, 255, 0.35);
 }
 
 @media (hover: hover) and (pointer: fine) {
   .page-dot:not(.page-dot--active):hover .page-dot-mark {
     background: rgba(255, 255, 255, 0.7);
   }
-}
-
-/* 页数读数：当前页用高亮数字，总页数弱化，等宽数字避免翻页时左右抖动 */
-.page-count {
-  flex: 0 0 auto;
-  display: -webkit-flex;
-  display: flex;
-  align-items: baseline;
-  gap: 3px;
-  margin: 0 2px 0 0;
-  padding: 0 2px;
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1;
-  letter-spacing: 0.3px;
-  font-variant-numeric: tabular-nums;
-  color: rgba(255, 255, 255, 0.52);
-  white-space: nowrap;
-  -webkit-user-select: none;
-  user-select: none;
-}
-
-.page-count-current {
-  color: rgba(255, 255, 255, 0.95);
-}
-
-.page-count-sep {
-  color: rgba(255, 255, 255, 0.38);
-}
-
-.page-indicator-divider {
-  flex: 0 0 1px;
-  width: 1px;
-  height: 14px;
-  margin: 0 4px;
-  border-radius: 1px;
-  background: rgba(255, 255, 255, 0.14);
 }
 
 .page-add-btn {
@@ -231,29 +171,14 @@ export default {
   transition: transform var(--duration-fast) var(--ease-standard);
 }
 
-/* 加页按钮：与页点同一套 44px 命中区，视觉上是更轻的实心圆 */
 .page-add-btn::before {
   content: '';
   position: absolute;
-  width: 26px;
-  height: 26px;
+  width: 22px;
+  height: 22px;
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.14);
-  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.18);
+  border: 1px solid rgba(255,255,255,.65);
   pointer-events: none;
-  transition: background-color var(--duration-fast) var(--ease-standard);
-}
-
-.page-add-btn i {
-  position: relative;
-  z-index: 1;
-  font-size: 11px;
-}
-
-@media (hover: hover) and (pointer: fine) {
-  .page-add-btn:hover::before {
-    background: rgba(255, 255, 255, 0.24);
-  }
 }
 
 .page-add-btn:active {
@@ -263,10 +188,4 @@ export default {
 @supports selector(:focus-visible) { .page-dot:focus:not(:focus-visible), .page-add-btn:focus:not(:focus-visible) { outline: none; } }
 [data-paging="1"] .page-dot-mark { transition: none; }
 @media (prefers-reduced-motion: reduce) { .page-dot, .page-dot-mark, .page-add-btn { transition: none; } }
-
-/* 窄短屏收紧左右留白，给页点与读数留出更多空间 */
-@media (max-height: 400px), (max-width: 520px) {
-  .page-indicator { padding: 0 4px; }
-  .page-count { font-size: 11px; }
-}
 </style>

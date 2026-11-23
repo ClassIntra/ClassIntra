@@ -566,24 +566,13 @@ test('页点保留 44px 原生按钮与当前页语义，跟手位移按实际 4
     assert.ok(!dots[1].data.style);
     dots[2].data.on.click(event());
     assert.deepEqual(jumps, [2]);
-    // 页数读数：多页时显示「当前页 / 总页数」；导航语义带页码
+    // 分页指示器不带胶囊底；普通页点为正圆，当前页为 18×6 圆角胶囊（不再拉伸成椭圆）
     assert.equal(tree.data.attrs['aria-label'], '桌面分页，第 2 页，共 4 页');
-    var count = find(tree, 'page-count');
-    assert.match(textOf(count), /2\s*\/\s*4/);
-    assert.ok(find(tree, 'page-indicator-divider'), '读数与加页按钮之间有分隔线');
-    assert.ok(find(tree, 'page-add-btn'), '未满 9 页时保留加页入口');
-    var single = harness('DesktopPageIndicator', { total: 1, current: 0 });
-    var full = harness('DesktopPageIndicator', { total: 9, current: 0 });
-    try {
-      var singleTree = single._render();
-      assert.equal(walk(singleTree, function(node) { return hasClass(node, 'page-count'); }).length, 0, '单页不显示页数读数');
-      var fullTree = full._render();
-      assert.equal(walk(fullTree, function(node) { return hasClass(node, 'page-add-btn'); }).length, 0, '满 9 页不再显示加页按钮');
-      assert.equal(walk(fullTree, function(node) { return hasClass(node, 'page-indicator-divider'); }).length, 0, '无加页按钮时不显示分隔线');
-    } finally {
-      single.$destroy();
-      full.$destroy();
-    }
+    assert.equal(rule('DesktopPageIndicator', '.page-indicator')['background'], undefined);
+    assert.equal(rule('DesktopPageIndicator', '.page-indicator')['box-shadow'], undefined);
+    assert.equal(rule('DesktopPageIndicator', '.page-dot-mark')['border-radius'], '50%');
+    assert.equal(rule('DesktopPageIndicator', '.page-dot--active .page-dot-mark')['width'], '18px');
+    assert.equal(rule('DesktopPageIndicator', '.page-dot--active .page-dot-mark')['border-radius'], '3px');
     assert.match(vm.activeDotStyle.transform, /translateX\(22\.0px\)/);
     var marker = { style: {} };
     vm.$el = { querySelector: function(selector) { assert.match(selector, /page-dot-mark/); return marker; } };
