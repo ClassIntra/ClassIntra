@@ -9,27 +9,36 @@ function method(path, name) {
   return Function('return (' + match[1] + ')')();
 }
 
-test('桌面显示常驻岛，应用内有音乐、通知或天气也不占据内容', () => {
+test('应用内只保留通知横幅，常驻广播/音乐/天气仍不占据内容', () => {
   const show = method('../src/components/SuperIsland.vue', 'shouldShow');
-  for (const mode of ['compact', 'split', 'actions', 'notification', 'music-compact', 'music-expanded', 'weather-compact']) {
+  for (const mode of ['compact', 'split', 'actions', 'browser', 'music-compact', 'music-expanded', 'weather-compact']) {
     const state = { isOnDesktop: false, islandMode: mode, activeActivities: [{}], hasMusicPlaying: true, currentWeatherAlert: {} };
     assert.equal(show.call(state), false, mode);
     assert.equal(show.call({ ...state, isOnDesktop: true }), true, mode);
   }
+  assert.equal(show.call({ isOnDesktop: false, islandMode: 'notification' }), true, '应用内消息通知必须显示');
   assert.equal(show.call({ isOnDesktop: false, islandMode: 'share-capsule' }), true, '显式视频分享胶囊保留');
 });
 
-test('应用内新消息可跳往对应会话，免打扰仍然过滤', () => {
+test('应用内新消息走灵动岛通知，可跳往对应会话，免打扰仍然过滤', () => {
   const enqueue = method('../src/mixins/island-notifications.js', 'enqueueNotification');
-  const commits = [];
-  const context = { isOnDesktop: false, $store: { state: { chat: { dndSettings: { quiet: true } } }, commit: (...args) => commits.push(args) } };
+  const shown = [];
+  const context = {
+    isOnDesktop: false,
+    islandMode: 'compact',
+    notification: null,
+    notificationQueue: [],
+    showNotification: (item) => shown.push(item),
+    $store: { state: { chat: { dndSettings: { quiet: true } } } }
+  };
   enqueue.call(context, { category: 'chat', chatId: 'quiet', title: '不应打扰', route: '/chat' });
-  assert.equal(commits.length, 0);
-  enqueue.call(context, { category: 'chat', chatId: 'group:18', title: '新消息', text: '作品已收到', route: '/chat', priority: 'urgent' });
-  assert.equal(commits.length, 1);
-  assert.equal(commits[0][0], 'toast/SHOW_TOAST');
-  assert.equal(commits[0][1].link.route, '/chat?chat=group%3A18');
-  assert.equal(commits[0][1].duration, 5000);
+  assert.equal(shown.length, 0);
+  const urgent = { category: 'chat', chatId: 'group:18', title: '新消息', text: '作品已收到', route: '/chat', priority: 'urgent' };
+  enqueue.call(context, urgent);
+  assert.equal(shown.length, 1);
+  assert.equal(shown[0], urgent);
+  assert.equal(shown[0].route, '/chat');
+  assert.equal(shown[0].chatId, 'group:18');
 });
 
 test('聊天路由复用时仍消费新通知的会话参数，并保留其余查询', async () => {

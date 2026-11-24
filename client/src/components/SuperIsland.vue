@@ -224,8 +224,9 @@ export default {
       return (this.activeActivities && this.activeActivities[1]) || { icon: 'fa-solid fa-circle', color: '', compactText: '' };
     },
     shouldShow: function() {
-      // 常驻岛属于桌面；应用主动唤起的分享胶囊仍可完成原有分享流程。
-      if (!this.isOnDesktop && this.islandMode !== 'share-capsule') return false;
+      // 常驻岛（广播/音乐/天气等环境信息）属于桌面，避免占据应用内容区；
+      // 但消息通知是短暂横幅，应用内也必须显示 —— 否则只能退化成 toast 提示条。
+      if (!this.isOnDesktop && this.islandMode !== 'share-capsule' && this.islandMode !== 'notification') return false;
       if (this.islandMode !== 'compact' && this.islandMode !== 'split') return true;
       if (this.isOnDesktop) return true;
       if (this.activeActivities.length > 0) return true;
@@ -310,7 +311,9 @@ export default {
   },
   watch: {
     isOnDesktop: function(onDesktop) {
-      if (!onDesktop && this.islandMode !== 'share-capsule') {
+      // 离开桌面：常驻信息立即收起；正在展示的通知保留到自然消失/点击，
+      // 这样从桌面点进应用时通知不会被瞬间掐断。
+      if (!onDesktop && this.islandMode !== 'share-capsule' && this.islandMode !== 'notification') {
         this.cleanupNotificationTimers();
         this.notificationQueue.splice(0);
         this.notification = null;
@@ -409,14 +412,14 @@ export default {
     },
     focusIslandSurface: function() {
       var el = this.$refs.islandSurface;
-      if (el) el.focus();
+      if (el) el.focus({ preventScroll: true });
     },
     focusIslandControl: function() {
       var el = this.$refs.islandSurface;
       if (!el) return;
       var control = el.querySelector('input') || el.querySelector('button, [role="slider"]');
-      if (control) control.focus();
-      else el.focus();
+      if (control) control.focus({ preventScroll: true });
+      else el.focus({ preventScroll: true });
     },
     closeIslandPanel: function() {
       // 使用原有关闭分支，保留通知队列、天气计时和分享数据清理。

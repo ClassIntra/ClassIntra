@@ -259,9 +259,10 @@ test('双活动是原生按钮，岛体有可访问入口且保持应用隐藏�
   assert.equal(surface.data.attrs.tabindex, 0);
   assert.ok(surface.data.attrs['aria-label']);
   var show = components.SuperIsland.options.computed.shouldShow;
-  ['compact', 'split', 'actions', 'browser', 'music-compact', 'music-expanded', 'weather-compact', 'notification'].forEach(function(mode) {
+  ['compact', 'split', 'actions', 'browser', 'music-compact', 'music-expanded', 'weather-compact'].forEach(function(mode) {
     assert.equal(show.call({ isOnDesktop: false, islandMode: mode, activeActivities: [] }), false);
   });
+  assert.equal(show.call({ isOnDesktop: false, islandMode: 'notification' }), true, '应用内通知需要显示');
   assert.equal(show.call({ isOnDesktop: false, islandMode: 'share-capsule' }), true);
 });
 
