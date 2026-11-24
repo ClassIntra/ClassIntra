@@ -13,6 +13,9 @@
  *                            若 config.urlToken 非空，把页内该默认地址替换为请求
  *                            origin；并注入渲染信标（每次渲染回发 lock_beacon，
  *                            用于端到端确认「已打开且真的渲染了」+ 副本版本核对）
+ *   GET  /zxw/frame          竖屏转横屏容器（?to=<同源路径>；负载页「强制横屏」
+ *                            开启时，解锁后先进入这里，由它把应用放进旋转 90° 的
+ *                            iframe，使应用自身的媒体查询按横屏尺寸生效）
  *   ALL  /zxw/evt            设备端事件上报（GET query 与 POST JSON 均收）
  *   GET  /zxw/log            事件 oracle（最近 200 条；?reset=1 清空）
  *
@@ -164,6 +167,20 @@ router.get('/health', function(req, res) {
   if (!out.payload.exists && !out.hint) out.hint = '负载页缺失：server/public/zxw/' + cfg.payloadFile;
   out.ok = out.launcher.exists && out.boot.exists && out.paired && out.payload.exists;
   res.json(out);
+});
+
+// 竖屏转横屏容器：负载页「强制横屏」开启时，解锁后先进入这里。
+// 注意：必须放在 /:name 之前，否则会被负载页白名单路由吞掉。
+router.get('/frame', function(req, res) {
+  fs.readFile(path.join(ZXW_DIR, 'frame.html'), 'utf8', function(err, html) {
+    if (err) {
+      res.status(404).send('ZXW 横屏容器缺失：server/public/zxw/frame.html');
+      return;
+    }
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    res.send(html);
+  });
 });
 
 // 负载页（白名单：仅 config.payloadFile 一个文件名可被下发）

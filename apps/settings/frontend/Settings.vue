@@ -241,9 +241,9 @@
                 <div class="settings-glass-preview" :style="glassPreviewStyle" role="img" aria-label="当前壁纸上的玻璃导航栏材质预览">
                   <video v-if="glassPreviewVideoSrc && !glassPreviewVideoFailed" ref="glassPreviewVideo" class="glass-preview-video" :src="glassPreviewVideoSrc" :poster="glassPreviewPoster || undefined" muted autoplay loop playsinline preload="auto" aria-hidden="true" @loadeddata="onGlassPreviewVideoReady" @error="glassPreviewVideoFailed = true"></video>
                   <div class="settings-glass-pill ios27-liquid-glass-me">
-                    <LiquidGlassLens :source="glassPreviewSource" :poster="glassPreviewPoster" backdrop=".settings-glass-preview" :disabled="glassTransparency === 'fully-tinted'" @status="glassPreviewMode = $event" />
+                    <LiquidGlassLens :source="glassPreviewSource" :poster="glassPreviewPoster" backdrop=".settings-glass-preview" :disabled="glassPreviewStatic || glassTransparency === 'fully-tinted'" @status="glassPreviewMode = $event" />
                     <span class="glass-preview-symbol" aria-hidden="true"><i class="fa-solid fa-sliders"></i></span>
-                    <span class="glass-preview-text">材质预览<span>{{ glassPreviewRestriction ? '当前已降低透明度' : '背景穿透 · 边缘折射' }}</span></span>
+                    <span class="glass-preview-text">材质预览<span>{{ glassPreviewRestriction ? '当前已降低透明度' : (glassPreviewStatic ? '背景穿透 · 静态磨砂' : '背景穿透 · 边缘折射') }}</span></span>
                     <i class="fa-solid fa-chevron-right glass-preview-arrow" aria-hidden="true"></i>
                   </div>
                 </div>
@@ -263,7 +263,7 @@
                   />
                   <div class="glass-range-labels" aria-hidden="true"><span>不透明</span><span>最清透</span></div>
                 </div>
-                <p id="settings-glass-hint" class="glass-setting-hint">{{ glassPreviewHint }}</p>
+                <p id="settings-glass-hint" class="glass-setting-hint">{{ glassSettingHint }}</p>
               </div>
             </div>
             <div class="form-card wallpaper-card">
@@ -475,6 +475,7 @@ import updateChecker from '@/utils/update-checker';
 import AppNavBar from '@/components/AppNavBar.vue';
 import ModalDialog from '@/components/ModalDialog.vue';
 import LiquidGlassLens from '@/components/LiquidGlassLens.vue';
+import { opticalGlassStatic } from '@/utils/optical-glass';
 import { isVideoWallpaper, resolveStaticWallpaper, readVideoWallpaperPoster } from '@/utils/wallpaper-bg';
 import { APP_REGISTRY } from '@/store/modules/desktop.js';
 import { getThemeEngine } from '@/core/theme-engine';
@@ -610,6 +611,14 @@ export default {
     glassTransparency: function() {
       return this.$store.state.settings.glassTransparency;
     },
+    // 静态材质模式（全站无 backdrop-filter）下，预览不该再演折射——所见即所得。
+    glassPreviewStatic: function() {
+      return opticalGlassStatic;
+    },
+    glassSettingHint: function() {
+      if (this.glassPreviewStatic) return '全站同一套静态材质：静止、滚动、滑页的观感完全一致。';
+      return '拖动滑块调整着色浓度，静止与滑动使用同一套材质。';
+    },
     // 滑块只负责五档编号映射；真实状态仍由原设置模块持有。
     glassTransparencyIndex: function() {
       for (var i = 0; i < this.glassChoices.length; i++) {
@@ -635,6 +644,8 @@ export default {
       if (this.glassPreviewRestriction === 'performance') return '当前性能档已使用不透明材质，滑块保留你的透明度偏好；不是清透效果。';
       if (this.glassPreviewRestriction === 'accessibility') return '系统已要求降低透明度，当前使用不透明材质。';
       if (this.glassPreviewVideoFailed) return '动态预览暂不可用，使用静态背景；桌面壁纸保持不变。';
+      // 静态材质模式：没有折射可演，预览只展示着色浓度——所见即所得。
+      if (this.glassPreviewStatic) return isVideoWallpaper(this.wallpaper) ? '直接预览当前动态壁纸，材质为静态磨砂；不会改动壁纸。' : '在当前壁纸上预览静态磨砂材质，不叠加折射。';
       if (isVideoWallpaper(this.wallpaper)) return '直接预览当前动态壁纸。玻璃只折射背景，文字保持清晰；不会改动壁纸。';
       return '在当前壁纸上预览真实穿透与折射，透明度调整沿用原设置保存。';
     },
@@ -1228,14 +1239,14 @@ export default {
   --ios27-sidebar-alpha: 0.92;
   --ios27-sidebar-blur: 80px;
   --ios27-sidebar-saturate: 0.85;
-  /* 保留原有材质参数；与聊天侧栏共用 248px 宽度，面板贴边展开。 */
+  /* 保留原有材质参数；与聊天侧栏共用 248px 宽度，面板贴边展开。
+     注意：这里保留的只是颜色参数。80px 的 backdrop-filter 已删——侧栏背后是
+     页面自己的不透明底色，糊纯色 0 像素作用（chat 侧栏实测），只剩每帧重采样。 */
   width: var(--ios27-sidebar-width, 248px);
   margin: 0;
   border-radius: 0;
   border-right: 0.5px solid var(--ci-divider, var(--separator-color));
   background: var(--ci-sidebar-bg, rgba(var(--ios27-sidebar-rgb, 218, 230, 242), var(--ios27-sidebar-alpha, 0.92)));
-  backdrop-filter: blur(var(--ios27-sidebar-blur, 80px)) saturate(var(--ios27-sidebar-saturate, 0.85));
-  -webkit-backdrop-filter: blur(var(--ios27-sidebar-blur, 80px)) saturate(var(--ios27-sidebar-saturate, 0.85));
   box-shadow:
     inset -0.5px 0 0 var(--ios27-glass-rim),
     inset 0 1px 0 rgba(255, 255, 255, 0.06);

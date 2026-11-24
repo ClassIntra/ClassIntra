@@ -220,7 +220,7 @@
               @click="openNcmTab('ncm-ar-' + ar.id)"
             >
               <div class="ncm-entity-avatar">
-                <img v-if="ar.coverUrl" :src="ar.coverUrl" loading="lazy" decoding="async" @error="$event.target.style.display = 'none'" />
+                <img v-if="ar.coverUrl" :src="listCover(ar.coverUrl)" loading="lazy" decoding="async" @error="$event.target.style.display = 'none'" />
                 <i v-else class="fa-solid fa-user"></i>
               </div>
               <div class="ncm-entity-info">
@@ -244,7 +244,7 @@
               @click="openNcmTab('ncm-pl-' + pl.id)"
             >
               <div class="ncm-entity-cover">
-                <img v-if="pl.coverUrl" :src="pl.coverUrl" loading="lazy" decoding="async" @error="$event.target.style.display = 'none'" />
+                <img v-if="pl.coverUrl" :src="listCover(pl.coverUrl)" loading="lazy" decoding="async" @error="$event.target.style.display = 'none'" />
                 <i v-else class="fa-solid fa-record-vinyl"></i>
               </div>
               <div class="ncm-entity-info">
@@ -275,7 +275,7 @@
                 <div class="cover-fallback-sm" :style="coverFallbackStyle(song)">
                   <i class="fa-solid fa-music"></i>
                 </div>
-                <img v-if="song.coverUrl" :key="song.coverUrl" :src="song.coverUrl" loading="lazy" decoding="async" @load="$event.target.classList.add('is-loaded')" @error="onCoverError(song)" />
+                <img v-if="song.coverUrl" :key="song.coverUrl" :src="listCover(song.coverUrl)" loading="lazy" decoding="async" @load="$event.target.classList.add('is-loaded')" @error="onCoverError(song)" />
                 <div v-if="currentSong && currentSong.id === song.id && isPlaying" class="cover-playing-sm">
                   <div class="eq-bar"></div>
                   <div class="eq-bar"></div>
@@ -1608,6 +1608,20 @@ export default {
     // 封面加载失败（图片中转断网等）：清空地址让占位渐变兜底
     onCoverError: function(song) {
       if (song && song.coverUrl) song.coverUrl = '';
+    },
+    // 列表封面（52px 槽位）不需要 480px 原图：多出来的像素只会拖慢解码/光栅，
+    // 正是滚动时掉帧的大头。给上游 CDN 补一个 param=WxH，代理不认也会原样返回，不会裂图。
+    // 播放页/详情页仍用原图，避免大图变糊。
+    listCover: function(url) {
+      if (!url) return url;
+      var idx = url.indexOf('u=');
+      if (idx === -1) return url;
+      var prefix = url.slice(0, idx + 2);
+      var raw;
+      try { raw = decodeURIComponent(url.slice(idx + 2)); } catch (e) { return url; }
+      if (raw.indexOf('param=') !== -1) return url;
+      var sep = raw.indexOf('?') !== -1 ? '&' : '?';
+      return prefix + encodeURIComponent(raw + sep + 'param=160y160');
     },
     lyricLineClass: function(index) {
       var d = Math.abs(index - this.currentLyricIndex);

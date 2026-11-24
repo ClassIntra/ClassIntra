@@ -440,7 +440,7 @@ export default {
           canvasY: pos.y
         };
         self.$nextTick(function() {
-          if (self.$refs.textInputEl) self.$refs.textInputEl.focus();
+          if (self.$refs.textInputEl) self.$refs.textInputEl.focus({ preventScroll: true });
         });
         return;
       }

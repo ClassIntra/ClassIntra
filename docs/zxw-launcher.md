@@ -39,10 +39,29 @@ node scripts/build-zxw-launcher.mjs
 | --- | --- |
 | `GET /zxw` | 启动页 |
 | `GET /zxw/<payloadFile>` | 负载页（注入 origin 替换与渲染信标） |
+| `GET /zxw/frame` | 竖屏转横屏容器：按 `?to=` 在旋转 iframe 里加载主站 |
 | `GET/POST /zxw/evt` | 设备端事件上报 |
 | `GET /zxw/log` | 事件取证（最近 200 条，`?reset=1` 清空） |
 
 旧路径 `/zx/*` 以 308 永久重定向到 `/zxw/*`。
+
+## 强制横屏（负载页 + 主站）
+
+宿主 `WebDetailActivity` 是 `screenOrientation=behind`，网页里调 `screen.orientation.lock('landscape')` 在 Android WebView 不生效（Chromium 明确不实现）。所以横屏完全由页面自己做：
+
+- **负载页**：`@media (orientation:portrait)` 下 `html.land body` 变成 `100vh × 100vw` 并 `rotate(90deg)`，等于把横屏版面画在竖屏窗口里。开关在「设置 → 显示 → 强制横屏」，状态存 `cn_launch` 的 `land`（默认 `1`）。
+- **主站**：解锁后进 `/zxw/frame?to=<path>`。容器把主站放进一个 `1024×600` 的 iframe 再整体旋转，这样主站自己的媒体查询、`window.innerWidth`、`vh/vw` 都按真正的横屏计算；如果窗口本来就是横屏，容器直接 `location.replace`，不留 iframe。
+- **持机方向**：顺时针转 90°，内容顶边在物理屏幕右侧，需要把平板**逆时针**转过来看（充电口朝右）。
+
+触摸坐标的两个坑（`scripts/probe-zxw-landscape.mjs` 用真实触摸事件覆盖）：
+
+1. 旋转只影响渲染，`touch.clientX/clientY` 仍是**物理屏幕坐标**。浏览器对普通按钮的命中测试会自动穿过 transform，所以点按正常；但手写的「上滑解锁」和图案解锁必须自己换算：
+   - 视觉「上滑」= 物理右滑（`b.clientX - a.clientX`）；
+   - 图案点命中用 `offsetLeft/offsetTop` 累加出页面自身坐标，再和物理点换算后的坐标比较；
+   - 键盘弹出时页面摆正（`.land.kb`），此时不能再换算。
+2. 旋转 iframe 里的滚动/拖拽沿用同一套映射，Chromium 会把触摸落到 iframe 自己的坐标系；探针里用 3000px 测试页验证「物理右滑 → 内容纵向滚动」。
+
+页面底部还有一个「竖屏直进」链接：旋转方案在个别设备上不适用时，用它直接以竖屏进入主站（不带 iframe）。
 
 ## 启动页行为（无感设计）
 

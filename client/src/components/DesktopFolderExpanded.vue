@@ -119,7 +119,7 @@ export default {
       var self = this;
       this.$nextTick(function() {
         if (self.$refs.nameInput) {
-          self.$refs.nameInput.focus();
+          self.$refs.nameInput.focus({ preventScroll: true });
           self.$refs.nameInput.select();
         }
       });

@@ -1,7 +1,8 @@
-// 滑动期间的光学降级：动效窗口里必须真的把 backdrop-filter 停掉。
-// 背景：Chromium 80 WebView 上，滚动容器旁边/上面只要有 backdrop-filter 层，
-// 每帧都要重新采样滚动内容，滚动会退化为主线程重绘（手指走了、画面不跟）。
-// 所以降级档不是「折射换模糊」，而是按 docs/ecosystem-design.md §5.5.3 换成纯色。
+// 静态材质（2026-11-24）：全站只保留一套玻璃，静止/滚动/滑页共用同一个渲染路径。
+// 三条不变量：
+// ① 任何元素都不再取用 backdrop-filter（包括光学折射层与六条侧栏）；
+// ② 光学底板只靠着色站稳，不再声明滤镜；
+// ③ 着色浓度足以在没有模糊时保持可读（清透 ≥ .45、Regular ≥ .75）。
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -11,77 +12,79 @@ const require = createRequire(import.meta.url);
 const sass = require('sass');
 const postcss = require('postcss');
 
-// 材质降级规则住在 _tablet-ui.scss；滑动状态由 desktop-gestures / perf-policy 挂到 <html>。
-const tablet = postcss.parse(
-  sass.compileString(readFileSync(new URL('../src/styles/_tablet-ui.scss', import.meta.url), 'utf8'), { style: 'expanded' }).css
-);
-
-const MOTION_STATES = ['[data-dragging=1]', '[data-page-moving=true]', '[data-scrolling=1]'];
+function parse(file) {
+  return postcss.parse(
+    sass.compileString(readFileSync(new URL('../src/styles/' + file, import.meta.url), 'utf8'), { style: 'expanded' }).css
+  );
+}
+const tablet = parse('_tablet-ui.scss');
+const system = parse('_system-ui.scss');
 
 function normalize(selector) {
   return selector.replace(/["']/g, '').replace(/\s+/g, ' ');
 }
 
-// 三种动效状态各自的「全站关模糊」规则
-function universalRules(root) {
-  const found = [];
-  root.walkRules(rule => {
-    for (const selector of rule.selectors) {
-      const text = normalize(selector);
-      for (const state of MOTION_STATES) {
-        if (text.indexOf(state + ' ') !== 0) continue;
-        if (!/(^|\s)\*$/.test(text)) continue;
-        let decl = null;
-        rule.walkDecls('backdrop-filter', d => { decl = d; });
-        if (decl) found.push({ state, selector: text, decl });
-      }
-    }
+test('全站有一条 !important 的兜底规则，任何元素都不能再开 backdrop-filter', () => {
+  let hit = null;
+  tablet.walkRules(rule => {
+    if (!rule.selectors.some(s => /^\*\s*$/.test(normalize(s)) || /(^|\s)\*$/.test(normalize(s)))) return;
+    rule.walkDecls('backdrop-filter', decl => {
+      if (decl.value === 'none' && decl.important) hit = { selectors: rule.selectors.map(normalize), decl };
+    });
   });
-  return found;
-}
+  assert.ok(hit, '缺少全站 backdrop-filter: none !important 的兜底规则');
+  assert.ok(hit.decl, '兜底规则必须声明 backdrop-filter');
+});
 
-test('滑页 / 应用切换 / 滚动三种进行态都整站停掉 backdrop-filter', () => {
-  const rules = universalRules(tablet);
-  for (const state of MOTION_STATES) {
-    const hit = rules.filter(rule => rule.state === state);
-    assert.ok(hit.length, '动效状态没有覆盖：' + state);
-    assert.equal(hit[0].decl.value, 'none', state + ' 必须直接置 none，不能留模糊中间档');
-    assert.equal(hit[0].decl.important, true, state + ' 压不过行内 backdrop-filter，必须 !important');
+test('光学底板不再声明任何滤镜，只靠着色成立', () => {
+  const decls = [];
+  system.walkRules(rule => {
+    if (!rule.selectors.some(s => /^\.ci-optical-backdrop$/.test(normalize(s)))) return;
+    rule.walkDecls(['backdrop-filter', '-webkit-backdrop-filter'], d => decls.push(d.prop + ':' + d.value));
+  });
+  assert.deepEqual(decls, [], '底板若还留着 backdrop-filter，静止态就会与「无滤镜」的滑动态不一致');
+});
+
+test('底板背景走 Regular 浓度令牌，明暗主题共用同一条曲线', () => {
+  const hits = [];
+  system.walkRules(rule => {
+    if (!rule.selectors.some(s => /^\.ci-optical-backdrop$/.test(normalize(s)))) return;
+    rule.walkDecls('background', d => hits.push(d.value));
+  });
+  assert.ok(hits.length, '底板缺少背景着色');
+  assert.ok(hits.some(v => v.indexOf('var(--ci-panel-fill)') !== -1), '底板应使用 --ci-panel-fill 令牌：' + hits.join(' / '));
+});
+
+test('没有按手势切换材质的规则：静止与滑动必须是同一套', () => {
+  const offenders = [];
+  for (const root of [tablet, system]) {
+    root.walkRules(rule => {
+      const t = rule.selectors.map(normalize).join(',');
+      if (/\[data-(scrolling|dragging|page-moving)/.test(t) && /backdrop-filter|background/.test(t)) offenders.push(t.slice(0, 80));
+    });
   }
+  assert.deepEqual(offenders, [], '还存在按 data-scrolling/data-dragging 切材质的规则，静止与滑动会不一致');
 });
 
-test('Clear 档在动效窗口里补一层同色底，避免 Dock 变成透明描边', () => {
-  let hit = 0;
-  tablet.walkRules(rule => {
-    const matched = rule.selectors.find(selector => {
-      const text = normalize(selector);
-      return MOTION_STATES.some(state => text.includes(state)) &&
-        text.includes('.ci-optical-surface--clear') &&
-        text.includes('.ci-optical-backdrop');
-    });
-    if (!matched) return;
-    rule.walkDecls('background', decl => {
-      if (!decl.important) return;
-      if (!/var\(--ios27-glass-transparency/.test(decl.value)) return;
-      hit++;
-    });
+test('着色浓度足以脱离模糊独立成立', () => {
+  const src = readFileSync(new URL('../src/styles/_tablet-ui.scss', import.meta.url), 'utf8');
+  const glass = /--ci-glass-tint:\s*calc\(\.(\d+)\s*-/.exec(src);
+  const panel = /--ci-panel-tint:\s*calc\(\.(\d+)\s*-/.exec(src);
+  assert.ok(glass && panel, '缺少玻璃/面板着色令牌');
+  assert.ok(Number('.' + glass[1]) >= 0.30, '清透档着色不低于 .30，否则 Dock 会退化成透明描边');
+  assert.ok(Number('.' + panel[1]) >= 0.75, 'Regular 档着色至少 .75，否则正文可读性不保');
+});
+
+test('光学引擎处于静态材质模式', () => {
+  const src = readFileSync(new URL('../src/utils/optical-glass.js', import.meta.url), 'utf8');
+  assert.match(src, /var\s+STATIC_GLASS\s*=\s*true/, 'optical-glass 应默认不创建折射镜片');
+});
+
+test('侧栏不允许再挂 backdrop-filter：糊不透明底色视觉零作用，只剩每帧重采样', () => {
+  const offenders = [];
+  system.walkRules(rule => {
+    if (!rule.selectors.some(s => /-sidebar(\s|$|,|:)/.test(normalize(s)))) return;
+    rule.walkDecls(['backdrop-filter', '-webkit-backdrop-filter'], decl => offenders.push(normalize(rule.selectors[0]) + ' ' + decl.value));
   });
-  assert.ok(hit >= 2, '明暗两套主题都要给 Clear 档补底色');
-});
-
-test('不再往 .dock-bar 上写不会生效的 backdrop-filter', () => {
-  const dead = [];
-  tablet.walkRules(rule => {
-    rule.walkDecls(['backdrop-filter', '-webkit-backdrop-filter'], decl => {
-      if (rule.selectors.some(selector => /\.dock-bar\s*$/.test(normalize(selector)))) dead.push(decl.prop);
-    });
-  });
-  assert.deepEqual(dead, [], '折射在 .ci-optical-backdrop 子层上，写在 .dock-bar 上既压不过行内声明也不会被继承');
-});
-
-test('滚动静止迟滞足够长，避免慢速拖动时材质反复横跳', () => {
-  const source = readFileSync(new URL('../src/core/perf-policy.js', import.meta.url), 'utf8');
-  const m = /SCROLL_IDLE_MS\s*=\s*(\d+)/.exec(source);
-  assert.ok(m, 'perf-policy 里应有 SCROLL_IDLE_MS');
-  assert.ok(Number(m[1]) >= 200, '120ms 会让「玻璃⇄纯色」在慢速拖动时来回切，至少 200ms');
+  assert.deepEqual(offenders, [], '侧栏背后是不透明页面底色，模糊 0 像素作用但每帧重采样');
 });

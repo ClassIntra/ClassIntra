@@ -3,6 +3,23 @@ import { createGlass } from '../vendor/liquidglass/liquid-glass.js';
 // liquidglass.dev 的光学引擎只采样独立背景层；永远不对文字所在元素使用内容滤镜。
 var controllers = new WeakMap();
 
+// 静态材质总开关（2026-11-24）。
+// true  = 不创建折射镜片：底板只有 CSS 着色 + Acrylic 噪点 + 内高光，静止/滚动/滑页
+//         共用同一个渲染路径，材质不可能出现差异，也不再有任何 backdrop-filter 的每帧重采样。
+// false = 恢复真折射（SVG 位移图 + 镜面高光）。真机上若要回到「玻璃会弯折背景」的效果，
+//         把这里改回 false 即可——CSS 侧的高浓度着色会自动让位给折射层的行内 backdrop-filter。
+var STATIC_GLASS = true;
+
+// 供设置页的玻璃预览等消费方对齐：静态模式下调镜片没有意义，预览必须显示同一套材质，
+// 否则「预览里有折射、真机上没有」会让人以为功能坏了。
+export var opticalGlassStatic = STATIC_GLASS;
+
+// 运行期开关（测试与将来做「材质偏好」时用）。改完需要下一次 refresh 才生效。
+export function setOpticalGlassStatic(value) {
+  STATIC_GLASS = !!value;
+  opticalGlassStatic = STATIC_GLASS;
+}
+
 export function createOpticalGlassController(element, options) {
   var doc = element.ownerDocument;
   var win = doc.defaultView;
@@ -38,6 +55,7 @@ export function createOpticalGlassController(element, options) {
     // 只读一次计算样式：refresh 挂在 componentUpdated 上，重复 getComputedStyle 会反复强制同步样式计算。
     var style = win.getComputedStyle(element);
     if (style.position === 'static') element.style.position = 'relative';
+    if (STATIC_GLASS) { stop(); return; }
     var flat = doc.hidden || media.matches || root.getAttribute('data-perf') === 'low' ||
       root.getAttribute('data-glass') === 'flat' || root.getAttribute('data-glass-transparency') === 'fully-tinted';
     if (flat || !supported) { stop(); return; }

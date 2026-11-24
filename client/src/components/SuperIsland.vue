@@ -224,15 +224,12 @@ export default {
       return (this.activeActivities && this.activeActivities[1]) || { icon: 'fa-solid fa-circle', color: '', compactText: '' };
     },
     shouldShow: function() {
-      // 常驻岛（广播/音乐/天气等环境信息）属于桌面，避免占据应用内容区；
-      // 但消息通知是短暂横幅，应用内也必须显示 —— 否则只能退化成 toast 提示条。
-      if (!this.isOnDesktop && this.islandMode !== 'share-capsule' && this.islandMode !== 'notification') return false;
-      if (this.islandMode !== 'compact' && this.islandMode !== 'split') return true;
-      if (this.isOnDesktop) return true;
-      if (this.activeActivities.length > 0) return true;
-      if (this.hasMusicPlaying && !this.musicIslandDismissed) return true;
-      if (this.currentWeatherAlert) return true;
-      return false;
+      // 应用内只允许「通知」和「分享胶囊」两种临时横幅；
+      // 音乐/天气/广播/快捷操作等常驻形态必须留在桌面，避免占据应用内容区。
+      if (!this.isOnDesktop) {
+        return this.islandMode === 'notification' || this.islandMode === 'share-capsule';
+      }
+      return true;
     },
     compactIcon: function() {
       if (this.hasMusicPlaying && this.islandMode === 'compact' && !this.musicIslandDismissed) return 'fa-solid fa-music';
@@ -311,15 +308,19 @@ export default {
   },
   watch: {
     isOnDesktop: function(onDesktop) {
-      // 离开桌面：常驻信息立即收起；正在展示的通知保留到自然消失/点击，
-      // 这样从桌面点进应用时通知不会被瞬间掐断。
-      if (!onDesktop && this.islandMode !== 'share-capsule' && this.islandMode !== 'notification') {
-        this.cleanupNotificationTimers();
-        this.notificationQueue.splice(0);
-        this.notification = null;
-        this.isDismissing = false;
-        this.goCompact();
+      if (onDesktop) {
+        // 回到桌面：恢复常驻信息（音乐/分屏/品牌态）；通知或分享胶囊保持现状。
+        if (this.islandMode !== 'notification' && this.islandMode !== 'share-capsule') this.goCompact();
+        return;
       }
+      // 进入应用：通知/分享胶囊保留到自然消失；音乐、天气、广播等常驻信息立即收起，
+      // 并强制回到 compact，避免后续在应用里被通知恢复成音乐/天气岛。
+      if (this.islandMode === 'notification' || this.islandMode === 'share-capsule') return;
+      this.cleanupNotificationTimers();
+      this.notificationQueue.splice(0);
+      this.notification = null;
+      this.isDismissing = false;
+      this.islandMode = 'compact';
     },
     activeActivities: function(newVal) {
       if (this.islandMode === 'compact' || this.islandMode === 'split') {

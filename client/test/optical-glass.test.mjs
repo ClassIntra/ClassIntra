@@ -6,7 +6,10 @@ const path = new URL('../src/utils/optical-glass.js', import.meta.url);
 function load() {
   assert.ok(existsSync(path), '需要真实背景折射控制器，而非只叠加白色底');
   const source = readFileSync(path, 'utf8').replace(/^import .*;\r?$/gm, '').replace(/export /g, '');
-  return Function('createGlass', source + '\nreturn { createOpticalGlassController, opticalGlassDirective };')(() => { throw new Error('测试必须注入绘制工厂'); });
+  const api = Function('createGlass', source + '\nreturn { createOpticalGlassController, opticalGlassDirective, setOpticalGlassStatic };')(() => { throw new Error('测试必须注入绘制工厂'); });
+  // 本文件测的是折射引擎本体（几何、清理、降级）；静态材质模式另有专门断言。
+  if (api.setOpticalGlassStatic) api.setOpticalGlassStatic(false);
+  return api;
 }
 function fixture() {
   const listeners = new Map();
@@ -113,4 +116,18 @@ test('原生按钮textContent更新后重接原有背景层，不能永久丢失
   assert.equal(f.factoryCalls.filter(call=>call.target).length,1,'不重复创建折射引擎');
   control.refresh();assert.equal(f.element.children.length,1);
   control.destroy();assert.equal(f.element.children.length,0);
+});
+
+test('静态材质模式：不创建折射镜片，只保留着色底板', () => {
+  const api = (() => {
+    const source = readFileSync(path, 'utf8').replace(/^import .*;\r?$/gm, '').replace(/export /g, '');
+    const mod = Function('createGlass', source + '\nreturn { createOpticalGlassController, setOpticalGlassStatic };')(() => { throw new Error('静态模式不应调用绘制工厂'); });
+    mod.setOpticalGlassStatic(true);
+    return mod;
+  })();
+  const f = fixture();
+  api.createOpticalGlassController(f.element, { createGlass: f.factory });
+  assert.equal(f.factoryCalls.length, 0, '静态模式下不得创建折射镜片');
+  assert.equal(f.element.children.length, 1, '底板仍要插入（承担着色与噪点）');
+  assert.equal(f.element.children[0].className, 'ci-optical-backdrop');
 });

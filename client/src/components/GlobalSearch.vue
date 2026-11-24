@@ -179,7 +179,7 @@ export default {
       var self = this;
       this.$nextTick(function() {
         if (self.$refs.input) {
-          self.$refs.input.focus();
+          self.$refs.input.focus({ preventScroll: true });
         }
       });
     },
@@ -195,7 +195,7 @@ export default {
       this.groups = [];
       this.selectedIndex = 0;
       if (this.$refs.input) {
-        this.$refs.input.focus();
+        this.$refs.input.focus({ preventScroll: true });
       }
     },
     onInput: function() {

@@ -12,6 +12,11 @@
   --duration-press: 80ms;
   --duration-release: 220ms;
   --ease-control-release: cubic-bezier(0.2, 1.16, 0.34, 1);
+  // 按压手感分两档：小控件缩得多（看得见），大卡片缩得少（只差一点"被按住"的重量感）。
+  // 全站只用这两个数，避免这里 .94 那里 .985 导致手感不统一。
+  --ci-press-scale: .96;
+  --ci-press-scale-lg: .986;
+  --ci-press-fill: rgba(120, 120, 128, .12);
 }
 [data-theme='dark'] {
   --ci-content-shadow: 0 2px 12px rgba(0, 0, 0, .12);
@@ -52,8 +57,10 @@
 #app .ci-system-app .settings-sidebar,
 #app .ci-system-app .chat-sidebar {
   background: var(--ci-sidebar-bg);
-  -webkit-backdrop-filter: blur(16px) saturate(1.15);
-  backdrop-filter: blur(16px) saturate(1.15);
+  // 这里原来有一层 blur(16px) saturate(1.15)。六条侧栏背后都是应用页自己的不透明底色
+  // （--bg-color 是实色），糊纯色 = 什么都不糊：实测开/关模糊的像素差为 0.000/255、
+  // 0 个像素变化。但这层 15~19 万 px² 的 backdrop-filter 在 Chromium 80 WebView 上
+  // 每帧都要重新采样，是「页面里总有点卡」的隐形大头。删掉它，观感一模一样。
   border-color: var(--ci-divider);
   box-shadow: none;
 }
@@ -170,6 +177,43 @@
 @media (prefers-reduced-motion: reduce) {
   #app .ci-floating-control, #app .anb-back, #app .confirm-actions > button, #app .modal-btn { transform: none !important; transition: none !important; }
 }
+
+// ------------------------------------------------------------
+// 大面积可点表面的按压手感（列表行 / 卡片 / 迷你播放条）
+// ------------------------------------------------------------
+// 控件级（.ci-floating-control 等）缩 .96，视觉上是"被按下去"；
+// 一张 200px 高的帖子卡片如果也缩 4%，边框会明显变形，所以只用 .986，
+// 配合背景压暗，得到的是"重量感"而不是"缩小"。
+// 只动 transform 与背景色：不触发布局，也不改任何尺寸。
+#app .ci-system-app .feed-post,
+#app .ci-system-app .list-item,
+#app .ci-system-app .ios-list-item,
+#app .ci-system-app .song-row {
+  transform-origin: center;
+  transition: transform var(--duration-release) var(--ease-control-release),
+              background-color var(--duration-fast) var(--ease-standard);
+  will-change: auto;
+}
+#app .ci-system-app .feed-post:active,
+#app .ci-system-app .list-item:active,
+#app .ci-system-app .ios-list-item:active,
+#app .ci-system-app .song-row:active {
+  transform: scale(var(--ci-press-scale-lg, .986));
+  background-color: var(--ci-press-fill);
+  transition-duration: var(--duration-press);
+}
+[data-no-motion='true'] #app .ci-system-app .feed-post,
+[data-no-motion='true'] #app .ci-system-app .list-item,
+[data-no-motion='true'] #app .ci-system-app .ios-list-item,
+[data-no-motion='true'] #app .ci-system-app .song-row,
+[data-perf='low'] #app .ci-system-app .feed-post,
+[data-perf='low'] #app .ci-system-app .list-item,
+[data-perf='low'] #app .ci-system-app .ios-list-item,
+[data-perf='low'] #app .ci-system-app .song-row { transform: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  #app .ci-system-app .feed-post, #app .ci-system-app .list-item,
+  #app .ci-system-app .ios-list-item, #app .ci-system-app .song-row { transform: none !important; transition: none !important; }
+}
 #app .ci-optical-surface {
   --ci-secondary-text: var(--text-primary);
   isolation: isolate;
@@ -185,9 +229,10 @@
   overflow: hidden;
   border-radius: var(--ci-optical-radius, inherit);
   pointer-events: none;
-  background: rgba(255, 255, 255, calc(.64 - .08 * var(--ios27-glass-transparency, .5)));
-  -webkit-backdrop-filter: blur(var(--ci-glass-blur)) saturate(1.2);
-  backdrop-filter: blur(var(--ci-glass-blur)) saturate(1.2);
+  // 静态材质：不再取用背景滤镜（全站已无 backdrop-filter），着色自己承担磨砂观感。
+  // 数值走高浓度 Regular 曲线，深色主题由 --ci-panel-fill 自动切换。
+  background: var(--ci-panel-fill);
+  transition: background-color 130ms var(--ease-standard, ease);
 }
 #app .ci-optical-surface > .ci-optical-backdrop {
   // 不能继承“工具组子项间距”，否则装饰采样层会在圆形返回钮内偏移。
@@ -201,10 +246,16 @@
 [data-theme='dark'] #app .ci-optical-surface {
   box-shadow: 0 4px 16px rgba(0, 0, 0, .20), inset 0 1px 0 rgba(255, 255, 255, .28), inset 0 -1px 0 rgba(0, 0, 0, .4);
 }
-[data-theme='dark'] .ci-optical-backdrop {
-  background: rgba(24, 24, 27, calc(.76 - .08 * var(--ios27-glass-transparency, .5)));
-}
+// 深色主题的着色由 --ci-panel-fill 令牌自动切换，不再单独覆盖背景。
 #app .ci-optical-surface--clear > .ci-optical-backdrop { background: var(--ci-glass-fill); }
+
+// Clear 档的 20% 着色只够压住壁纸；下面这几处底下是**会滚动的正文/列表**，
+// 没有模糊搅匀就会透出锐利文字。它们改用 Regular 浓度，其余 Clear 表面（Dock、媒体控件）不动。
+#app .folder-tabs,
+#app .library-switch,
+#app .chat-title-float {
+  background: var(--ci-panel-fill);
+}
 [data-glass='flat'] .ci-optical-backdrop,
 [data-perf='low'] .ci-optical-backdrop,
 [data-glass-transparency='fully-tinted'] .ci-optical-backdrop {

@@ -20,6 +20,25 @@ test('应用内只保留通知横幅，常驻广播/音乐/天气仍不占据内
   assert.equal(show.call({ isOnDesktop: false, islandMode: 'share-capsule' }), true, '显式视频分享胶囊保留');
 });
 
+test('应用内通知结束后回到 compact，不把音乐/天气岛带回应用', async () => {
+  const dismiss = method('../src/mixins/island-notifications.js', 'dismissNotification');
+  const context = {
+    isDismissing: false,
+    isOnDesktop: false,
+    prevMode: 'music-compact',
+    islandMode: 'notification',
+    timestampTimer: null,
+    collapseTimer: null,
+    notification: { title: '新消息' },
+    goCompact() { this.islandMode = 'music-compact'; },
+    processQueue() {}
+  };
+  dismiss.call(context);
+  assert.equal(context.islandMode, 'compact');
+  await new Promise((resolve) => setTimeout(resolve, 280));
+  assert.equal(context.notification, null);
+});
+
 test('应用内新消息走灵动岛通知，可跳往对应会话，免打扰仍然过滤', () => {
   const enqueue = method('../src/mixins/island-notifications.js', 'enqueueNotification');
   const shown = [];

@@ -77,12 +77,12 @@ export default {
         self.$nextTick(function() {
           if (!self.visible) return;
           var target = self.type === 'prompt' ? self.$refs.promptInput : self.$refs.dialog;
-          if (target) target.focus();
+          if (target) target.focus({ preventScroll: true });
           document.addEventListener('keydown', self.onDialogKeydown, true);
         });
       } else {
         document.removeEventListener('keydown', self.onDialogKeydown, true);
-        if (self._returnFocus && document.documentElement.contains(self._returnFocus)) self._returnFocus.focus();
+        if (self._returnFocus && document.documentElement.contains(self._returnFocus)) self._returnFocus.focus({ preventScroll: true });
         self._returnFocus = null;
       }
     }
@@ -105,9 +105,9 @@ export default {
         var controls = Array.prototype.filter.call(dialog.querySelectorAll('button:not([disabled]), input:not([disabled]), a[href], [tabindex="0"]'), function(el) { return el.offsetParent !== null; });
         var first = controls[0];
         var last = controls[controls.length - 1];
-        if (!first) { event.preventDefault(); dialog.focus(); return; }
-        if (event.shiftKey && (document.activeElement === first || document.activeElement === dialog)) { event.preventDefault(); last.focus(); }
-        else if (!event.shiftKey && (document.activeElement === last || !dialog.contains(document.activeElement))) { event.preventDefault(); first.focus(); }
+        if (!first) { event.preventDefault(); dialog.focus({ preventScroll: true }); return; }
+        if (event.shiftKey && (document.activeElement === first || document.activeElement === dialog)) { event.preventDefault(); last.focus({ preventScroll: true }); }
+        else if (!event.shiftKey && (document.activeElement === last || !dialog.contains(document.activeElement))) { event.preventDefault(); first.focus({ preventScroll: true }); }
       }
     },
     alert: function(options) {

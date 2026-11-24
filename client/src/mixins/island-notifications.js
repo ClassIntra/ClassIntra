@@ -436,7 +436,11 @@ export default {
       self.isDismissing = true;
       if (self.timestampTimer) { clearInterval(self.timestampTimer); self.timestampTimer = null; }
       if (self.collapseTimer) { clearTimeout(self.collapseTimer); self.collapseTimer = null; }
-      if (self.prevMode && self.prevMode !== 'notification') {
+      if (!self.isOnDesktop) {
+        // 应用内通知结束后直接回到 compact（shouldShow 会隐藏），
+        // 不恢复 prevMode，避免把音乐/天气岛带回应用。
+        self.islandMode = 'compact';
+      } else if (self.prevMode && self.prevMode !== 'notification') {
         self.islandMode = self.prevMode;
       } else {
         self.goCompact();

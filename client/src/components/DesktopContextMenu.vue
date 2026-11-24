@@ -52,7 +52,7 @@ export default {
         if (!this.visible || this._isDestroyed) return;
         this.measureMenu();
         var first = this.$refs.menu && this.$refs.menu.querySelector('button');
-        if (first) first.focus();
+        if (first) first.focus({ preventScroll: true });
       });
     },
     items: function() { this.$nextTick(this.measureMenu); }
@@ -66,7 +66,7 @@ export default {
       var previous = this._returnFocus;
       this._returnFocus = null;
       // 点击其他控件关闭时保留该次点击的焦点，只恢复菜单内的焦点。
-      if (previous && menu && menu.contains(document.activeElement) && document.documentElement.contains(previous)) previous.focus();
+      if (previous && menu && menu.contains(document.activeElement) && document.documentElement.contains(previous)) previous.focus({ preventScroll: true });
     },
     // 多行标签按实际高度避开屏幕边缘，超高菜单仍由内部滚动访问。
     measureMenu: function() {
@@ -76,7 +76,7 @@ export default {
       var controls = this.$refs.menu && this.$refs.menu.querySelectorAll('button');
       if (!controls || !controls.length) return;
       var index = Array.prototype.indexOf.call(controls, event.target);
-      controls[(index + direction + controls.length) % controls.length].focus();
+      controls[(index + direction + controls.length) % controls.length].focus({ preventScroll: true });
     }
   },
   computed: {

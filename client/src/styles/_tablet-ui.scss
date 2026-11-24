@@ -13,11 +13,12 @@
   --ci-link-text: #0057b8;
   // 实心按钮与链接分开：深色主题的亮蓝适合文字，但不适合承载小号白字。
   --ci-action-fill: #0067d8;
-  // 与 glassAppearance() 同一线性曲线；清透档仅 4% 着色，不再强制盖 82% 白底。
-  --ci-glass-tint: calc(.30 - .26 * var(--ios27-glass-transparency, .5));
+  // 与 glassAppearance() 同一线性曲线。
+  // 2026-11-24 静态材质：Clear 档保持「清透」本色（20% @通透度 0.5，贴近滑动时看到的那一版）；
+  // Regular 档因为没有模糊搅匀背景，着色抬到 81% 才能压住正文、保证可读。
+  --ci-glass-tint: calc(.34 - .28 * var(--ios27-glass-transparency, .5));
   --ci-glass-fill: rgba(255, 255, 255, var(--ci-glass-tint));
-  // Regular 信息面板需要更强扩散；Clear 媒体控件仍使用上面的轻着色。
-  --ci-panel-tint: calc(.62 - .16 * var(--ios27-glass-transparency, .5));
+  --ci-panel-tint: calc(.86 - .10 * var(--ios27-glass-transparency, .5));
   --ci-panel-fill: rgba(255, 255, 255, var(--ci-panel-tint));
   --ci-panel-secondary: #50525c;
   --ci-panel-link: #004a9d;
@@ -131,50 +132,21 @@ body { font-family: var(--font-family); }
 [data-page-moving='true'] .error-boundary-wrap { will-change: transform, opacity; }
 [data-page-moving='true'] .desktop-enter { animation: none; }
 
-// 滑动进行中：整站停掉 backdrop-filter（折射和模糊一起停）。
+// ============================================================
+// 静态材质（2026-11-24）：全站不再使用 backdrop-filter。
 //
-// docs/ecosystem-design.md §5.5.3：大面积 backdrop-filter 会触发全屏重采样，是帧率杀手。
-// 在 Chromium 80 WebView 上更狠——滚动容器旁边/上面只要有 backdrop-filter 层，
-// 每一帧都要重新采样滚动内容，滚动会退化为主线程重绘，表现就是「手指走了、画面不跟」。
-// 所以这里不留「折射换模糊」的中间档：模糊同样要重新采样，只是便宜一点。
+// 起因：静止态用真折射/真模糊、滚动态降级为纯色，两套材质来回切换——观感不一致，
+// 而且 WV80 上任何 backdrop-filter 都要每帧重新采样。与其做「两套并让它看起来像一套」，
+// 不如只留一套：静止、滚动、滑页、切页共用同一个渲染路径，物理上不存在差异。
 //
-// 降级方式按同一份设计文档：模糊 → 半透明纯色（保留视觉近似），不改变任何尺寸与位置。
-// 迟滞由 perf-policy 的 SCROLL_IDLE_MS（240ms）保证，慢速拖动不会反复横跳。
-[data-dragging='1'] *,
-[data-page-moving='true'] *,
-[data-scrolling='1'] * {
+// 材质由三层组成（全部静态、零每帧成本）：
+//   ① 半透明着色：Regular 81% / Clear 51%（跟着设置里的通透度滑块线性走）；
+//   ② 全局 Acrylic 噪点（body::before，feTurbulence 平铺）从透明缝隙透出，给材质「牙齿」；
+//   ③ surface 的内高光 + 外投影 + 描边（.ci-optical-surface / .ci-glass-* 令牌）。
+// ============================================================
+body * {
   -webkit-backdrop-filter: none !important;
   backdrop-filter: none !important;
-}
-
-// 滚动时“玻璃感”由三层补齐，避免降级成一块透出锐利内容的塑料板：
-//   ① 着色抬到 ~0.9（静止时是 .64，模糊会把底下内容搅匀，纯色态必须更实才有磨砂感）；
-//   ② 全局 Acrylic 噪点（body::before）从 10% 的透明缝隙里透出来，给材质“牙齿”；
-//   ③ surface 上的内高光/投影全程不变。
-// 数值随通透度滑块走同一条线性曲线；显式平化/完全着色档有自己的实色底，不被覆盖。
-[data-dragging='1']:not([data-perf='low']):not([data-glass='flat']):not([data-glass-transparency='fully-tinted']) .ci-optical-backdrop,
-[data-page-moving='true']:not([data-perf='low']):not([data-glass='flat']):not([data-glass-transparency='fully-tinted']) .ci-optical-backdrop,
-[data-scrolling='1']:not([data-perf='low']):not([data-glass='flat']):not([data-glass-transparency='fully-tinted']) .ci-optical-backdrop {
-  background: rgba(255, 255, 255, calc(.94 - .08 * var(--ios27-glass-transparency, .5))) !important;
-}
-[data-theme='dark'][data-dragging='1']:not([data-perf='low']):not([data-glass='flat']):not([data-glass-transparency='fully-tinted']) .ci-optical-backdrop,
-[data-theme='dark'][data-page-moving='true']:not([data-perf='low']):not([data-glass='flat']):not([data-glass-transparency='fully-tinted']) .ci-optical-backdrop,
-[data-theme='dark'][data-scrolling='1']:not([data-perf='low']):not([data-glass='flat']):not([data-glass-transparency='fully-tinted']) .ci-optical-backdrop {
-  background: rgba(24, 24, 27, calc(.94 - .06 * var(--ios27-glass-transparency, .5))) !important;
-}
-
-// Clear 档（Dock、媒体控件）的着色只有 ~17%，玻璃感几乎全靠模糊撑着。
-// 停掉模糊后补一层同色底，避免整条 Dock 变成几乎透明的描边。
-// 显式平化/完全着色档已经有自己的实色底，不能再被这里覆盖成半透明。
-[data-dragging='1']:not([data-perf='low']):not([data-glass='flat']):not([data-glass-transparency='fully-tinted']) .ci-optical-surface--clear > .ci-optical-backdrop,
-[data-page-moving='true']:not([data-perf='low']):not([data-glass='flat']):not([data-glass-transparency='fully-tinted']) .ci-optical-surface--clear > .ci-optical-backdrop,
-[data-scrolling='1']:not([data-perf='low']):not([data-glass='flat']):not([data-glass-transparency='fully-tinted']) .ci-optical-surface--clear > .ci-optical-backdrop {
-  background: rgba(255, 255, 255, calc(.52 - .12 * var(--ios27-glass-transparency, .5))) !important;
-}
-[data-theme='dark'][data-dragging='1']:not([data-perf='low']):not([data-glass='flat']):not([data-glass-transparency='fully-tinted']) .ci-optical-surface--clear > .ci-optical-backdrop,
-[data-theme='dark'][data-page-moving='true']:not([data-perf='low']):not([data-glass='flat']):not([data-glass-transparency='fully-tinted']) .ci-optical-surface--clear > .ci-optical-backdrop,
-[data-theme='dark'][data-scrolling='1']:not([data-perf='low']):not([data-glass='flat']):not([data-glass-transparency='fully-tinted']) .ci-optical-surface--clear > .ci-optical-backdrop {
-  background: rgba(24, 24, 27, calc(.56 - .12 * var(--ios27-glass-transparency, .5))) !important;
 }
 
 // 明确降级时连自绘采样层一并隐藏，避免不透明档仍透出图像。

@@ -20,7 +20,7 @@ export function focusDialog(dialog, onEscape) {
     if (released || !isTopmost() || dialog.contains(event.target)) return;
     var buttons = controls();
     var edge = backwards ? buttons[buttons.length - 1] : buttons[0];
-    (edge || dialog).focus();
+    (edge || dialog).focus({ preventScroll: true });
   }
   function keydown(event) {
     if (released || !isTopmost()) return;
@@ -39,22 +39,39 @@ export function focusDialog(dialog, onEscape) {
     // 媒体的多个原生子控件都重定向为同一个 audio/video；让浏览器完成内部导航。
     // 真正越出弹层后，focusin 会在绘制前把焦点带回边界。
     var media = focused && (focused.tagName === 'AUDIO' || focused.tagName === 'VIDEO');
-    if (!first) { event.preventDefault(); dialog.focus(); }
+    if (!first) { event.preventDefault(); dialog.focus({ preventScroll: true }); }
     else if (event.shiftKey && ((focused === first && !media) || focused === dialog || !dialog.contains(focused))) {
-      event.preventDefault(); last.focus();
+      event.preventDefault(); last.focus({ preventScroll: true });
     } else if (!event.shiftKey && ((focused === last && !media) || !dialog.contains(focused))) {
-      event.preventDefault(); first.focus();
+      event.preventDefault(); first.focus({ preventScroll: true });
     }
   }
   document.addEventListener('keydown', keydown, true);
   document.addEventListener('focusin', focusin, true);
-  dialog.focus();
+  // 弹层本身已经在视口正中，focus 只为接管键盘。不传 preventScroll 时，浏览器为了
+  // 「把焦点滚进视口」会强制一次整页 layout —— 6x 降频下实测 400ms+，正好卡在入场动画第一帧。
+  // 再让出两帧：等弹层先画出来，入场动画的第一帧就不会被这次 layout 顶掉
+  //（焦点在 ~33ms 后接管，键盘出现时间肉眼无差）。
+  var rafId = 0;
+  var rafId2 = 0;
+  if (typeof requestAnimationFrame === 'function') {
+    rafId = requestAnimationFrame(function() {
+      rafId2 = requestAnimationFrame(function() {
+        rafId = rafId2 = 0;
+        if (!released) dialog.focus({ preventScroll: true });
+      });
+    });
+  } else {
+    dialog.focus({ preventScroll: true });
+  }
   return function() {
     if (released) return;
     released = true;
+    if (rafId) cancelAnimationFrame(rafId);
+    if (rafId2) cancelAnimationFrame(rafId2);
     document.removeEventListener('keydown', keydown, true);
     document.removeEventListener('focusin', focusin, true);
-    if (previous && document.documentElement.contains(previous)) previous.focus();
+    if (previous && document.documentElement.contains(previous)) previous.focus({ preventScroll: true });
   };
 }
 
