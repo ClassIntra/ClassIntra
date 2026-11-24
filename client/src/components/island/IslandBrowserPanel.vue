@@ -108,7 +108,7 @@ export default {
 .browser-go:hover:not(:disabled),
 .panel-close:hover { background: var(--island-black-pressed, #2a2a2e); }
 .browser-go:disabled { color: var(--island-black-muted, #98989f); background: transparent; cursor: default; }
-.browser-row:focus-within { box-shadow: 0 0 0 1px var(--island-black-secondary, #b8b8bf) inset; }
+/* 地址栏容器不再画焦点框：保留常态 1px 发丝线，聚焦时不加亮（全站无焦点框，见 _no-focus-ring.scss） */
 .browser-input:focus,
 .browser-go:focus,
 .panel-close:focus { outline: 2px solid var(--island-black-text, #f5f5f7); outline-offset: -3px; }

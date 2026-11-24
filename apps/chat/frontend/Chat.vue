@@ -6452,7 +6452,7 @@ export default {
 .search-input-wrap { flex: 1 1 160px; min-width: 0; display: flex; align-items: center; padding-left: 12px; min-height: 44px; background: transparent; border: 0; border-radius: var(--radius-2xl); }
 .search-input-icon { margin-right: 8px; color: var(--text-secondary); flex-shrink: 0; }
 .search-input { flex: 1; min-width: 0; width: 100%; height: 44px; border: 0; background: transparent; font-size: 16px; color: var(--text-primary); outline: none; }
-.search-input-wrap:focus-within { box-shadow: inset 0 0 0 1px var(--separator-color); }
+.search-input-wrap:focus-within { box-shadow: none; }
 .search-nav { display: flex; align-items: center; flex-shrink: 0; margin-left: auto; }
 .search-nav-count { min-width: 48px; padding: 0 4px; color: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; text-align: center; }
 .search-nav-btn { display: flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 0; border-radius: 50%; background: transparent; color: var(--text-primary); }
