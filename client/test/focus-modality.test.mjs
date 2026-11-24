@@ -29,3 +29,11 @@ test('编辑框蓝色阴影不落到已追踪复选与单选，未追踪编辑�
  assert.equal(rules.length,0,'不能把文字编辑光晕应用于所有input');
  let editor=false;css.walkRules(r=>{if(r.selectors.includes('input:focus:not([data-ci-focus])'))editor=r.nodes.some(d=>d.prop==='box-shadow');});assert.ok(editor,'普通编辑框仍应保留原有输入提示');
 });
+test('搜索框内层输入不再叠全局蓝色焦点框（点击后不应在放大镜旁出现蓝框）',()=>{
+ const source=readFileSync(new URL('../src/styles/global.scss',import.meta.url),'utf8');
+ const block=source.match(/#app \[class\*='search'\] input:focus[\s\S]*?\{([\s\S]*?)\}/);
+ assert.ok(block,'需要覆盖 #app 下搜索容器内输入的焦点样式');
+ assert.match(block[1],/outline:\s*none/);
+ assert.match(block[1],/box-shadow:\s*none/);
+});
+

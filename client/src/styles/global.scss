@@ -494,6 +494,22 @@ a:focus-visible:not([data-ci-focus]) {
   box-shadow: 0 0 0 3px var(--primary-light);
 }
 
+/* 搜索框的内层输入是无边框透明输入：不再吃全局的输入光晕与键盘焦点环。
+   浏览器对文本输入在鼠标/触摸点击时也会命中 :focus-visible，若沿用全局规则，
+   输入框内部会多出一圈蓝框（就在放大镜图标旁边）；焦点反馈交给外层搜索容器
+   （:focus-within）或光标本身。键盘用户仍可通过容器焦点态定位。
+   同时兼容 iOS27 SearchBar、IOSSearchBar、市场/云盘/全局搜索等常见结构。 */
+#app input[type='search']:focus,
+#app input[type='search']:focus-visible,
+#app input[class*='search']:focus,
+#app input[class*='search']:focus-visible,
+#app [class*='search'] input:focus,
+#app [class*='search'] input:focus-visible {
+  border-color: var(--border-color);
+  box-shadow: none;
+  outline: none;
+}
+
 .input-error {
   border-color: var(--danger-color) !important;
   box-shadow: 0 0 0 3px rgba(var(--danger-rgb), 0.1) !important;
