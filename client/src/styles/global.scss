@@ -449,8 +449,8 @@ input, textarea, select {
 
 /* 复选/单选接入输入方式追踪后不使用文字编辑光晕；编辑框和未追踪区域原样保留。 */
 input:focus:not([data-ci-focus]), textarea:focus, select:focus {
-  border-color: var(--primary-color);
-  box-shadow: 0 0 0 3px var(--primary-light);
+  border-color: var(--border-color);
+  box-shadow: none;
 }
 
 /* 全局 placeholder 颜色 - 使用 text-tertiary 让占位符柔和 */
@@ -472,9 +472,10 @@ textarea::-moz-placeholder {
   opacity: 1;
 }
 
-/* 全局 :focus-visible 焦点环 - 键盘无障碍 + 视觉反馈（不触发鼠标点击） */
+/* 全局 :focus-visible 焦点环 - 键盘无障碍 + 视觉反馈（不触发鼠标点击）
+   轮廓跟随元素自身文字色，避免系统主题蓝在任意控件上画出蓝框 */
 *:focus-visible:not([data-ci-focus]) {
-  outline: 2px solid var(--primary-color);
+  outline: 2px solid currentColor;
   outline-offset: 2px;
   border-radius: var(--radius-xs);
 }
@@ -489,9 +490,9 @@ button:focus-visible:not([data-ci-focus]),
 .btn-secondary:focus-visible:not([data-ci-focus]),
 .btn-danger:focus-visible:not([data-ci-focus]),
 a:focus-visible:not([data-ci-focus]) {
-  outline: 2px solid var(--primary-color);
+  outline: 2px solid currentColor;
   outline-offset: 2px;
-  box-shadow: 0 0 0 3px var(--primary-light);
+  box-shadow: none;
 }
 
 /* 搜索框的内层输入是无边框透明输入：不再吃全局的输入光晕与键盘焦点环。
@@ -508,6 +509,58 @@ a:focus-visible:not([data-ci-focus]) {
   border-color: var(--border-color);
   box-shadow: none;
   outline: none;
+}
+
+/* 全站去蓝框：
+   - 键盘焦点轮廓改为元素自身文字色（链接固定用正文色），不再使用主题蓝；
+   - 输入类控件取消蓝色描边与光晕，只保留光标和控件自身背景/边框；
+   - 外层搜索/登录容器的蓝色 focus-within 光晕一并移除；
+   - 错误态（.input-error 的红色提示）不受影响。 */
+#app :focus {
+  outline-color: currentColor !important;
+}
+#app :focus-within {
+  outline-color: currentColor !important;
+}
+#app a:focus {
+  outline-color: var(--text-primary) !important;
+}
+#app input:focus,
+#app input:focus-visible,
+#app textarea:focus,
+#app textarea:focus-visible,
+#app select:focus,
+#app select:focus-visible {
+  border-color: var(--border-color);
+  box-shadow: none;
+  outline: none;
+}
+/* 复选/单选仍保留键盘可辨的中性焦点环（鼠标/触摸由输入方式追踪消除） */
+#app input[type='checkbox']:focus-visible,
+#app input[type='radio']:focus-visible {
+  outline: 2px solid currentColor;
+  outline-offset: 2px;
+}
+#app .input-wrap.input-focused:not(.input-error),
+#app .browser-url-wrap:focus-within {
+  border-color: var(--border-color);
+  box-shadow: none;
+}
+#app .ios27-searchbar-field:focus-within {
+  box-shadow: none;
+}
+#app .search-box:focus-within {
+  border-color: var(--border-color);
+}
+#app .ios27-searchbar-cancel:focus-visible,
+#app .ios27-textfield-clear:focus-visible {
+  box-shadow: none;
+}
+#app .ios27-slider-input:focus-visible::-webkit-slider-thumb {
+  box-shadow: none;
+}
+#app .ios27-slider-input:focus-visible::-moz-range-thumb {
+  box-shadow: none;
 }
 
 .input-error {

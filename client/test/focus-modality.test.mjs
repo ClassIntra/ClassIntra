@@ -36,4 +36,13 @@ test('搜索框内层输入不再叠全局蓝色焦点框（点击后不应在�
  assert.match(block[1],/outline:\s*none/);
  assert.match(block[1],/box-shadow:\s*none/);
 });
+test('全站焦点不再使用主题蓝：轮廓跟随文字色，输入与搜索容器不再有蓝色光晕',()=>{
+ const source=readFileSync(new URL('../src/styles/global.scss',import.meta.url),'utf8');
+ assert.match(source,/#app :focus\s*\{[^}]*outline-color:\s*currentColor\s*!important/);
+ const inputBlock=source.match(/#app input:focus,\s*\n#app input:focus-visible[\s\S]*?\{([\s\S]*?)\}/);
+ assert.ok(inputBlock,'需要统一重置输入焦点');
+ assert.match(inputBlock[1],/box-shadow:\s*none/);
+ assert.match(inputBlock[1],/outline:\s*none/);
+ assert.match(source,/#app \.ios27-searchbar-field:focus-within\s*\{\s*box-shadow:\s*none/);
+});
 
