@@ -35,11 +35,12 @@
   font-family: inherit;
 }
 .ci-system-app input[type='number'] { font-variant-numeric: tabular-nums; }
-// 有意识区分鼠标/触屏与键盘；不改控件圆角、阴影或实际焦点。
+// 全站不绘制焦点框：鼠标/触屏与键盘一致（输入方式追踪仍保留，只是不再据此画环）。
+// 若日后需要恢复键盘可见焦点，把 keyboard 那条改回 outline: 2px solid var(--ci-focus-ink, ...) 即可。
 #app [data-ci-focus='pointer']:focus { outline: none !important; }
 #app [data-ci-focus='keyboard']:focus {
-  outline: 2px solid var(--ci-focus-ink, var(--text-primary, currentColor)) !important;
-  outline-offset: 3px !important;
+  outline: none !important;
+  outline-offset: 0 !important;
 }
 #app .island { --ci-focus-ink: var(--island-black-text, #f5f5f7); }
 #app .player-page { --ci-focus-ink: var(--player-chrome-text, #f8f8fa); }

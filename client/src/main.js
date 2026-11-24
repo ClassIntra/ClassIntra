@@ -166,6 +166,8 @@ import './styles/ios27-integration.scss';
 import './styles/_tablet-ui.scss';
 import './styles/_system-ui.scss';
 import './styles/_market-apps-ui.scss';
+// 全站取消焦点框：必须最后导入，压制此前所有焦点环/输入光晕（见 _no-focus-ring.scss）
+import './styles/_no-focus-ring.scss';
 
 // 系统控件统一为同一套自绘线性符号；保留应用图片、品牌和内容素材。
 installSystemSymbols();

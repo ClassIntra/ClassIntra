@@ -472,15 +472,16 @@ textarea::-moz-placeholder {
   opacity: 1;
 }
 
-/* 全局 :focus-visible 焦点环 - 键盘无障碍 + 视觉反馈（不触发鼠标点击）
-   轮廓跟随元素自身文字色，避免系统主题蓝在任意控件上画出蓝框 */
+/* 全站取消焦点框：鼠标与键盘一致，不再绘制任何轮廓。
+   这里把旧的三层焦点环（全局 :focus-visible 环、按钮/链接专用环、
+   鼠标点击时清除环）统一改为 none；最终压制见 styles/_no-focus-ring.scss，
+   它在 main.js 最后导入，覆盖各应用 scoped 样式与 ios27-lib 里的焦点环。 */
 *:focus-visible:not([data-ci-focus]) {
-  outline: 2px solid currentColor;
-  outline-offset: 2px;
-  border-radius: var(--radius-xs);
+  outline: none;
+  outline-offset: 0;
 }
 
-/* 鼠标点击时不显示焦点环 */
+/* 鼠标点击时不显示焦点环（保留，语义不变） */
 *:focus:not(:focus-visible) {
   outline: none;
 }
@@ -490,8 +491,8 @@ button:focus-visible:not([data-ci-focus]),
 .btn-secondary:focus-visible:not([data-ci-focus]),
 .btn-danger:focus-visible:not([data-ci-focus]),
 a:focus-visible:not([data-ci-focus]) {
-  outline: 2px solid currentColor;
-  outline-offset: 2px;
+  outline: none;
+  outline-offset: 0;
   box-shadow: none;
 }
 
@@ -535,11 +536,11 @@ a:focus-visible:not([data-ci-focus]) {
   box-shadow: none;
   outline: none;
 }
-/* 复选/单选仍保留键盘可辨的中性焦点环（鼠标/触摸由输入方式追踪消除） */
+/* 复选/单选同样不画焦点框（键盘可见焦点已全站取消，见 _no-focus-ring.scss） */
 #app input[type='checkbox']:focus-visible,
 #app input[type='radio']:focus-visible {
-  outline: 2px solid currentColor;
-  outline-offset: 2px;
+  outline: none;
+  outline-offset: 0;
 }
 #app .input-wrap.input-focused:not(.input-error),
 #app .browser-url-wrap:focus-within {
