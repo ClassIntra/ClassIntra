@@ -103,7 +103,8 @@ export default {
   flex-wrap: wrap;
   flex-shrink: 0;
   min-width: 0;
-  padding: 4px 16px;
+  /* 返回键贴边留出真实安全区（刘海/圆角）；顶距 12 与浮层返回键统一，不额外放大 */
+  padding: calc(12px + env(safe-area-inset-top, 0px)) calc(16px + env(safe-area-inset-right, 0px)) 4px calc(16px + env(safe-area-inset-left, 0px));
   z-index: 20;
 }
 .anb-root.anb-floating {

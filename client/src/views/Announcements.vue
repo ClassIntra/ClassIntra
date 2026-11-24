@@ -1,6 +1,6 @@
 <template>
   <div class="announcements-page">
-    <AppNavBar title="公告" :managed-back="true" @back="$router.go(-1)">
+    <AppNavBar title="公告" :managed-back="true" @back="goBack">
       <template slot="actions">
         <button type="button" class="ann-refresh" :disabled="loading" :aria-label="loading ? '正在刷新公告' : '刷新公告'" @click="loadAnnouncements">
           <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 7v5h-5"></path><path d="M19.4 7A8 8 0 1 0 20 16"></path></svg>
@@ -175,6 +175,12 @@ export default {
     if (this._quickpageClockTick) document.removeEventListener('visibilitychange', this._quickpageClockTick);
   },
   methods: {
+    // 公告是顶层页：返回语义 = 回桌面（模态模型），与 AppShell 保持一致。
+    // 不能用 go(-1)：从快页「返回公告」进来时，上一条历史正是那个快页 Browser，
+    // go(-1) 会把用户弹回活动页，形成「出现 → 退回快页」的死循环退不出去。
+    goBack: function() {
+      this.$router.push({ name: 'Desktop' }).catch(function() {});
+    },
     // ── 快页（活动页）注册表 ──
     // 清单来自服务端动态发现（班管在资源管控放文件即出现），走 /api 通道；
     // 公告只存 name 引用，横幅/URL/时间窗全部展示时实时查——页面改期改图不用动公告。
@@ -243,10 +249,11 @@ export default {
     openQuickpage: function(qp) {
       qp = qp && this.resolveQuickpage(qp.name);
       if (!qp || !qp.url) return;
-      // 系统内置浏览器全屏壳：无工具栏、自带返回手势（游戏活动页式入口）
+      // 系统内置浏览器全屏壳：无工具栏、自带返回手势（游戏活动页式入口）。
+      // from 标记来源：快页壳据此决定「返回公告」是回退（go(-1)）还是新压一条公告。
       this.$router.push({
         name: 'Browser',
-        query: { url: qp.url, fullscreen: '1', noaddr: '1' }
+        query: { url: qp.url, fullscreen: '1', noaddr: '1', from: 'announcements' }
       }).catch(function() {});
     },
     loadAnnouncements: function() {

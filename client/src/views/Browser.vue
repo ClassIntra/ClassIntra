@@ -101,6 +101,10 @@
 
     <!-- 主内容区 -->
     <div v-if="currentUrl" ref="browserContent" class="browser-content">
+      <!-- 快页硬性入口：所有活动页都由宿主兜一个「返回公告」，页面自身没有导航也能退出 -->
+      <button v-if="isQuickpageView" type="button" class="quickpage-back" @click="backToAnnouncements" title="返回公告" aria-label="返回公告">
+        <i class="fa-solid fa-chevron-left" aria-hidden="true"></i>
+      </button>
       <!-- 兼容模式：服务器端无头浏览器渲染的画面流（canvas 承载，输入回灌） -->
       <canvas
         v-if="compatMode"
@@ -511,6 +515,12 @@ export default {
     };
   },
   computed: {
+    // 快页/活动页硬性规则：由宿主统一提供「返回公告」按钮。
+    // 页面本身可能没有导航，不能依赖作者自觉，否则进入后无路可退。
+    isQuickpageView: function() {
+      var url = this.currentUrl || (this.$route && this.$route.query && this.$route.query.url) || '';
+      return /\/resources\/quickpages\//i.test(url);
+    },
     isBookmarked: function() {
       var self = this;
       if (!self.currentUrl) return false;
@@ -676,6 +686,17 @@ export default {
     if (this._wheelRaf) { cancelAnimationFrame(this._wheelRaf); this._wheelRaf = 0; }
   },
   methods: {
+    // 活动页统一出口：回公告中心，而不是回退到可能不存在的上一页。
+    // 从公告进入（from=announcements）时用 go(-1) 复用栈里已有的那条公告，
+    // 不要再 push —— 否则栈里出现两条公告，公告的返回（回桌面）之外，
+    // 系统返回手势还会先撞上快页，看起来像「退出去又弹回来」。
+    backToAnnouncements: function() {
+      if (this.$route.query.from === 'announcements') {
+        this.$router.go(-1);
+        return;
+      }
+      this.$router.push('/announcements').catch(function() {});
+    },
     // 开始加载：立刻显示指示器，5 秒后升级为慢速提示，60 秒兜底收起
     // （iframe 因网络层错误不触发 load 时，避免指示器永久转圈）
     startLoading: function() {
@@ -787,9 +808,21 @@ export default {
       var self = this;
       var raw = (url || '').trim();
       if (!raw) return;
-      // 相对路径（活动页/快页）按当前站点 origin 解析，避免被补成 https:// 导致白屏
-      if (raw.charAt(0) === '/') {
-        try { raw = window.location.origin + raw; } catch (e) {}
+      // 相对路径（活动页/快页）按当前站点 origin 解析，避免被补成 https:// 导致
+      // ERR_NAME_NOT_RESOLVED（注册表里的 url 可能是 `resources/quickpages/x.html`
+      // 这种不带前导斜杠的相对路径）。
+      if (!/^[a-z][a-z0-9+.-]*:/i.test(raw)) {
+        var firstSeg = raw.split('/')[0];
+        var isRelativePath = raw.charAt(0) === '/' || raw.charAt(0) === '.' ||
+          (raw.indexOf('/') !== -1 && firstSeg.indexOf('.') === -1);
+        if (isRelativePath) {
+          try {
+            var base = window.location.origin + '/';
+            raw = new URL(raw, base).href;
+          } catch (e) {
+            raw = window.location.origin + '/' + raw.replace(/^\.?\//, '');
+          }
+        }
       }
       // 自动补全 https://
       if (!/^https?:\/\//i.test(raw)) {
@@ -834,8 +867,10 @@ export default {
       self.currentUrl = raw;
       self.frameSrc = nextFrameSrc;
       self.urlText = raw;
-      // 添加到历史记录
-      self.addHistory(raw);
+      // 快页/活动页是由公告进入的内嵌页面，不属于用户主动浏览，
+      // 记进历史会让「超能岛 → 浏览器 → 历史记录」混入大量活动入口。
+      var isQuickpage = /\/resources\/quickpages\//i.test(raw);
+      if (!isQuickpage) self.addHistory(raw);
       // 聚焦输入框
       self.$nextTick(function() {
         if (self.$refs.urlInput) self.$refs.urlInput.blur();
@@ -2336,6 +2371,35 @@ export default {
   overflow: hidden;
   min-height: 0;
 }
+/* 活动页统一返回入口：纯箭头小圆钮，贴在安全区左上角，不抢页面内容。
+   尺寸按 44pt 触控最小面放宽到 40px，快页自身负责在左上角留出同等安全区。 */
+.quickpage-back {
+  position: absolute;
+  z-index: 6;
+  top: calc(12px + env(safe-area-inset-top, 0px));
+  left: calc(12px + env(safe-area-inset-left, 0px));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 50%;
+  background: rgba(28, 28, 30, 0.62);
+  color: #fff;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  -webkit-backdrop-filter: blur(12px) saturate(160%);
+  backdrop-filter: blur(12px) saturate(160%);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22);
+}
+.quickpage-back i { font-size: 14px; }
+.quickpage-back:active { transform: scale(0.96); background: rgba(28, 28, 30, 0.78); }
+.quickpage-back:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+[data-no-motion="true"] .quickpage-back { transition: none; }
 .browser-iframe {
   flex: 1;
   width: 100%;
@@ -2934,7 +2998,7 @@ export default {
 }
 .browser-navigation, .browser-address, .browser-tools { position: relative; display: flex; align-items: center; min-width: 0; }
 .browser-navigation { flex: 0 0 auto; padding: 2px; border-radius: var(--ci-radius-control); border: .5px solid var(--ci-glass-border); }
-.browser-address { flex: 0 1 480px; max-width: 480px; margin-left: auto; margin-right: auto; padding: 2px 4px 2px 12px; border-radius: var(--ci-radius-control); border: .5px solid var(--ci-glass-border); }
+.browser-address { flex: 1 1 auto; max-width: none; margin-left: 12px; margin-right: 12px; padding: 2px 4px 2px 12px; border-radius: var(--ci-radius-control); border: .5px solid var(--ci-glass-border); }
 .browser-tools { flex: 0 1 auto; padding: 2px; border-radius: var(--ci-radius-control); border: .5px solid var(--ci-glass-border); overflow-x: visible; }
 .browser-tools-scroll { display: flex; align-items: center; min-width: 0; max-width: calc(100% + 32px); padding: 16px; margin: -16px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 .browser-tools-scroll::-webkit-scrollbar { display: none; }

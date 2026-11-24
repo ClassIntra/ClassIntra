@@ -3,9 +3,7 @@
     <AppNavBar title="应用市场" />
     <div class="market-content scrollbar-thin">
       <aside class="market-sidebar">
-        <div class="sidebar-heading">
-          <h1>应用市场</h1>
-        </div>
+        <!-- 应用名移到导航栏（与其他应用统一），侧栏标题不再重复 -->
         <nav class="market-tabs" aria-label="市场分区">
           <button
             v-for="tab in tabs"
@@ -1752,7 +1750,8 @@ button:disabled { opacity: .5; cursor: default; }
 button:focus, input:focus, select:focus { outline: 2px solid var(--ci-link-text); outline-offset: 2px; }
 h1, h2, h3, h4, p { margin: 0; }
 .market-content { display: flex; flex: 1; min-height: 0; overflow: hidden; }
-.market-sidebar { flex: 0 0 216px; width: 216px; min-height: 0; padding: 12px; border-right: 1px solid var(--ci-divider); background: var(--ci-sidebar-bg); overflow-y: auto; }
+/* 侧栏顶距 = 返回玻璃球净空（56+安全区）：「应用市场」标题与侧栏标签不再压在返回键下 */
+.market-sidebar { flex: 0 0 216px; width: 216px; min-height: 0; padding: var(--ci-app-chrome-h, 56px) 12px 12px; border-right: 1px solid var(--ci-divider); background: var(--ci-sidebar-bg); overflow-y: auto; }
 .sidebar-heading { padding: 8px 12px 20px; }
 .sidebar-heading h1 { font-size: 26px; line-height: 32px; font-weight: 700; }
 .sidebar-heading p { margin-top: 6px; font-size: 13px; line-height: 20px; color: var(--ci-secondary-text); }

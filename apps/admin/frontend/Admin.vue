@@ -1,7 +1,7 @@
 <template>
   <div class="admin-page">
     <aside class="admin-sidebar" aria-label="管控中心导航">
-    <AppNavBar title="管控中心" class="admin-nav" :show-title="true" :floating="false" />
+    <AppNavBar title="管控中心" class="admin-nav" :floating="false" />
     <!-- Tab Navigation -->
     <nav class="admin-tabs" aria-label="管理分类">
       <button
@@ -888,10 +888,15 @@
                 </button>
               </div>
               <div v-if="newAnnAudience === 'users'" class="ann-audience-pick">
-                <input v-model="audienceSearch" class="search-input-sm" placeholder="搜索姓名 / 学号..." />
+                <!-- 跨班选人：按班级过滤，默认全部班级；班干账号接口只返回本班，选项自然只有一个 -->
+                <div v-if="audienceClasses.length > 1" class="ann-audience-classes">
+                  <button type="button" class="qp-pick-chip" :class="{ selected: audienceClassFilter === 'all' }" @click="audienceClassFilter = 'all'">全部班级</button>
+                  <button v-for="c in audienceClasses" :key="c.id" type="button" class="qp-pick-chip" :class="{ selected: audienceClassFilter === c.id }" @click="audienceClassFilter = c.id">{{ c.label }} · {{ c.count }}</button>
+                </div>
+                <input v-model="audienceSearch" class="search-input-sm" placeholder="搜索网名 / 真实姓名 / 学号..." />
                 <div v-if="filteredAudienceUsers.length" class="ann-audience-list">
                   <button v-for="u in filteredAudienceUsers" :key="u.user_id" type="button" class="qp-pick-chip" :class="{ selected: newAnnAudienceIds.indexOf(u.user_id) !== -1 }" @click="toggleNewAnnAudienceUser(u.user_id)">
-                    {{ u.name }}
+                    <span v-if="audienceClassFilter === 'all'" class="ann-audience-class">{{ u.class_label }}</span>{{ u.name }}<span v-if="u.real_name && u.real_name !== u.name" class="ann-audience-real">{{ u.real_name }}</span>
                   </button>
                 </div>
                 <p v-else class="ann-field-hint">没有匹配的同学</p>
@@ -938,7 +943,7 @@
                 </button>
               </div>
               <p v-else class="ann-field-hint">还没有活动页：在「资源管控」进入 quickpages 文件夹，新建子文件夹并上传 index.html，即可出现在这里</p>
-              <p class="ann-field-hint">把含 index.html 的文件夹放进 Resources/quickpages/ 即会出现在上方列表（零配置）；要配时间窗/标题，在文件夹内放 page.json（title/start/end）</p>
+              <p class="ann-field-hint">把含 index.html 的文件夹放进 Resources/quickpages/ 即会出现在上方列表（零配置）；要配时间窗/标题，在文件夹内放 page.json（title/start/end）。活动页打开时宿主会自动加「返回公告」按钮，页面本身不需要实现返回。</p>
             </div>
             <div class="form-group">
               <label class="form-label">跨班</label>
@@ -2175,10 +2180,10 @@
               </button>
             </div>
             <div v-if="editAnnAudience === 'users'" class="ann-audience-pick">
-              <input v-model="audienceSearch" class="search-input-sm" placeholder="搜索姓名 / 学号..." />
+              <input v-model="audienceSearch" class="search-input-sm" placeholder="搜索网名 / 真实姓名 / 学号..." />
               <div v-if="filteredAudienceUsers.length" class="ann-audience-list">
                 <button v-for="u in filteredAudienceUsers" :key="u.user_id" type="button" class="qp-pick-chip" :class="{ selected: editAnnAudienceIds.indexOf(u.user_id) !== -1 }" @click="toggleEditAnnAudienceUser(u.user_id)">
-                  {{ u.name }}
+                  <span class="ann-audience-class">{{ u.class_label }}</span>{{ u.name }}<span v-if="u.real_name && u.real_name !== u.name" class="ann-audience-real">{{ u.real_name }}</span>
                 </button>
               </div>
               <p v-else class="ann-field-hint">没有匹配的同学</p>
@@ -2681,6 +2686,8 @@ export default {
       newAnnCross: false,
       newAnnPublishAt: '',
       audienceUsers: [],
+      audienceClasses: [],
+      audienceClassFilter: 'all',
       audienceSearch: '',
       // 已读回执（2026-11-24）：read_count 走列表 SQL，名单走「已读名单」弹窗
       totalUsers: 0,
@@ -3157,6 +3164,21 @@ export default {
         i = j;
       }
       return result;
+    },
+    // 受众选人的过滤结果必须放 computed：放 methods 时模板读到的是函数对象，
+    // `filteredAudienceUsers.length` = 函数形参个数 0，列表永远不渲染。
+    filteredAudienceUsers: function() {
+      var self = this;
+      var q = (self.audienceSearch || '').trim().toLowerCase();
+      var cls = self.audienceClassFilter || 'all';
+      // 姓名/网名/真实姓名/学号都能搜（老师记的是真名，同学互称网名）
+      return self.audienceUsers.filter(function(u) {
+        if (cls !== 'all' && u.class_id !== cls) return false;
+        if (!q) return true;
+        return (u.name || '').toLowerCase().indexOf(q) !== -1 ||
+          (u.real_name || '').toLowerCase().indexOf(q) !== -1 ||
+          String(u.user_id).indexOf(q) !== -1;
+      });
     }
   },
   watch: {
@@ -4448,13 +4470,6 @@ export default {
       return !!(this.editAnnTitle.trim() && this.editAnnContent.trim());
     },
     // ── 受众选人（2026-11-24）──
-    filteredAudienceUsers: function() {
-      var q = this.audienceSearch.trim().toLowerCase();
-      if (!q) return this.audienceUsers;
-      return this.audienceUsers.filter(function(u) {
-        return u.name.toLowerCase().indexOf(q) !== -1 || u.user_id.indexOf(q) !== -1;
-      });
-    },
     setNewAnnAudience: function(v) {
       this.newAnnAudience = v;
       if (v === 'users' && !this.audienceUsers.length) this.loadAudienceUsers();
@@ -4465,13 +4480,28 @@ export default {
     },
     loadAudienceUsers: function() {
       var self = this;
-      api.get('/admin/users').then(function(response) {
-        var rows = (response.data && response.data.data) || [];
+      // 专用只读名单：含跨班（scope=all），只返回 user_id/姓名/班级，
+      // 不再依赖 /admin/users 的管理分页（默认 20 条，且返回体是 { users, total }）。
+      api.get('/admin/announcements/audience-users', { params: { scope: 'all' } }).then(function(response) {
+        var payload = (response.data && response.data.data) || {};
+        var rows = payload.users || [];
         self.audienceUsers = rows.map(function(u) {
-          return { user_id: String(u.user_id), name: u.net_name || u.real_name || u.account || String(u.user_id) };
+          return {
+            user_id: String(u.user_id),
+            name: u.name || String(u.user_id),
+            real_name: u.real_name || '',
+            class_id: u.class_id || String(u.user_id).substring(2, 4),
+            class_label: u.class_label || (String(u.user_id).substring(2, 4) + ' 班')
+          };
         });
+        self.audienceClasses = payload.classes || [];
+        if (self.audienceClassFilter !== 'all' &&
+            !self.audienceClasses.some(function(c) { return c.id === self.audienceClassFilter; })) {
+          self.audienceClassFilter = 'all';
+        }
       }).catch(function() {
         self.audienceUsers = [];
+        self.audienceClasses = [];
       });
     },
     toggleNewAnnAudienceUser: function(uid) {
@@ -4536,7 +4566,7 @@ export default {
       if (!item.deadline) return '';
       var t = new Date(item.deadline).getTime();
       if (isNaN(t)) return '';
-      return Date.now() > t.getTime() ? 'qp-badge-missing' : 'qp-badge-live';
+      return Date.now() > t ? 'qp-badge-missing' : 'qp-badge-live';
     },
     loadAdminAnnouncements: function() {
       var self = this;
@@ -6069,15 +6099,16 @@ export default {
   background: var(--ci-sidebar-bg);
   border-right: 1px solid var(--ci-divider);
 }
-.admin-nav { min-height: 88px; padding: 22px 12px 22px 70px; }
+.admin-nav { min-height: 60px; padding: calc(12px + env(safe-area-inset-top, 0px)) 12px 4px calc(16px + env(safe-area-inset-left, 0px)); }
 .admin-nav >>> .anb-spacer { display: none; }
-.admin-nav >>> .anb-back { top: 22px; left: 14px; width: 44px; padding: 0; }
+.admin-nav >>> .anb-back { position: absolute; top: 12px; left: 16px; width: 44px; height: 44px; min-width: 44px; min-height: 44px; padding: 0; }
 .admin-nav >>> .anb-title-pill {
   position: static; transform: none; max-width: none; height: 44px;
   padding: 0; border: 0; background: transparent; box-shadow: none;
   -webkit-backdrop-filter: none; backdrop-filter: none;
 }
-.admin-nav >>> .anb-title { font-size: 23px; line-height: 32px; font-weight: 700; }
+/* 与其他应用统一：导航标题 = AppNavBar 规格（body 字号 / 600），不再大字 */
+.admin-nav >>> .anb-title { font-size: 26px; line-height: 32px; font-weight: 700; }
 
 /* ====== Tabs ====== */
 .admin-tabs {
@@ -7177,6 +7208,9 @@ export default {
 
 /* 选人器：搜索 + 可滚动名单（一个班约几十人） */
 .ann-audience-pick { margin-top: 8px; }
+.ann-audience-classes { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 8px; }
+.ann-audience-class { margin-right: 6px; opacity: 0.72; font-variant-numeric: tabular-nums; }
+.ann-audience-real { margin-left: 6px; opacity: 0.62; font-size: 0.92em; }
 .ann-audience-list {
   display: flex;
   flex-wrap: wrap;

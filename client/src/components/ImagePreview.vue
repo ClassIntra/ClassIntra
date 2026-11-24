@@ -1,11 +1,9 @@
 <template>
   <transition name="media-preview">
     <div v-if="visible" ref="previewDialog" class="image-preview-overlay" role="dialog" aria-modal="true" :aria-label="currentName" tabindex="-1" :class="{ 'preview-dragging': swiping || isDragging || isPinching }" @click="onOverlayClick" @contextmenu.prevent>
-      <header class="preview-toolbar" @click.stop>
-        <div class="preview-caption">
-          <span class="preview-filename" :title="currentName">{{ currentName }}</span>
-          <span v-if="canSwitch" class="preview-counter" aria-live="polite">{{ index + 1 }} / {{ items.length }}</span>
-        </div>
+      <!-- 顶栏只留操作按钮：文件名/「图片预览」等字样与「第几个」计数已删。
+           点图片/视频本体可切换顶栏显隐（chrome-hidden），再看一眼就出来。 -->
+      <header class="preview-toolbar" :class="{ 'chrome-hidden': chromeHidden }" @click.stop>
         <div v-optical-glass="{ variant: 'clear' }" class="preview-tools" role="group" aria-label="预览操作">
           <button v-if="showSave" type="button" class="preview-control" title="转存到云盘" aria-label="转存到云盘" @click="saveToCloud"><i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i></button>
           <button v-if="showDownload" type="button" class="preview-control" title="下载" aria-label="下载" @click="downloadMedia"><i class="fa-solid fa-download" aria-hidden="true"></i></button>
@@ -13,7 +11,7 @@
         </div>
       </header>
 
-      <div v-if="currentType === 'image'" class="image-preview-content" @click.stop>
+      <div v-if="currentType === 'image'" class="image-preview-content" @click.stop="toggleChrome">
         <div ref="imageStage" class="preview-image-wrap" :style="swipeStyle" @touchstart="onTouchStart" @touchmove="onTouchMove" @touchend="onTouchEnd" @touchcancel="onTouchEnd" @wheel="onWheel" @dblclick="toggleZoom">
           <img :key="currentUrl + '_' + imageRetryKey" ref="imageEl" :src="resolvedImageUrl" class="preview-image" :alt="currentName" :class="{ 'is-loading': imageLoading || imageFailed, 'is-quarter-turned': rotation % 180 !== 0 }" :style="{ transform: 'translate(' + x + 'px,' + y + 'px) scale(' + scale + ') rotate(' + rotation + 'deg)', transition: (isPinching || isDragging) ? 'none' : 'transform var(--duration-normal) var(--ease-decelerate)' }" @load="onImageLoad" @error="onImageError" draggable="false" />
           <div v-if="imageLoading && !imageFailed" class="preview-loading" role="status"><div class="preview-spinner"></div><span>图片加载中…</span></div>
@@ -21,8 +19,11 @@
         </div>
       </div>
 
-      <div v-else-if="currentType === 'video'" class="media-preview-content video-preview-wrap" @click.stop>
+      <div v-else-if="currentType === 'video'" class="media-preview-content video-preview-wrap" @click.stop="toggleChrome">
         <video :key="currentUrl + '_' + videoRetryKey" ref="videoPlayer" class="preview-video-player" controls autoplay playsinline webkit-playsinline preload="auto" :src="currentUrl" @loadeddata="videoLoading = false" @canplay="videoLoading = false" @waiting="videoLoading = true" @playing="videoLoading = false" @error="onVideoError"></video>
+        <!-- 原生播放器把落在 <video> 上的点击全部吞掉（点视频不派发可用的 click），
+             所以盖一层透明点击层来切换顶栏，底部 72px 留给播放/进度条 -->
+        <div class="preview-video-catcher" @click.stop="toggleChrome"></div>
         <div v-if="videoLoading && !videoFailed" class="preview-loading" role="status"><div class="preview-spinner"></div><span>视频加载中…</span></div>
         <div v-if="videoFailed" class="preview-image-failed" role="alert"><i class="fa-solid fa-film" aria-hidden="true"></i><span>视频加载失败</span><button type="button" aria-label="重试视频" @click.stop="retryVideo">重试</button></div>
       </div>
@@ -112,7 +113,9 @@ export default {
       swipeX: 0,
       swipeY: 0,
       swipeAnim: false,
-      suppressClick: false
+      suppressClick: false,
+      // 沉浸模式：点图片/视频本体切换顶栏显隐
+      chromeHidden: false
     };
   },
   computed: {
@@ -145,7 +148,7 @@ export default {
       return this.current.type || 'image';
     },
     currentName: function() {
-      return this.current.name || this.fileName || (this.currentType === 'video' ? '视频预览' : (this.currentType === 'audio' ? '音频预览' : '图片预览'));
+      return this.current.name || this.fileName || (this.currentType === 'video' ? '视频' : (this.currentType === 'audio' ? '音频' : '图片'));
     },
     // 重试时换 src 才会真正重新发起请求（原实现只有 @load，失败是白屏）
     resolvedImageUrl: function() {
@@ -174,6 +177,7 @@ export default {
         this.resetView();
         this.syncIndexFromUrl();
         this.bindKeys();
+        this.chromeHidden = false;
       } else {
         this.pausePlayers();
         this.unbindKeys();
@@ -188,8 +192,10 @@ export default {
       this.pausePlayers();
       this.resetView();
       this.preloadNeighbours();
+      // 切到下一张/下一个视频时恢复顶栏，避免沉浸状态被带过去
+      this.chromeHidden = false;
     },
-    currentType: function() { this.pausePlayers(); this.resetView(); }
+    currentType: function() { this.pausePlayers(); this.resetView(); this.chromeHidden = false; }
   },
   mounted: function() {
     if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('resize', this.updateImageFrame, { passive: true });
@@ -356,6 +362,12 @@ export default {
       if (this.scale === 1) { this.$emit('close'); }
       else { this.scale = 1; this.x = 0; this.y = 0; }
     },
+    // 点图片/视频本体切换顶栏显隐（沉浸模式）；滑动切图后浏览器合成的
+    // 那次 click 不能当作点击，否则刚切完页顶栏就自己弹回来
+    toggleChrome: function() {
+      if (this.suppressClick) return;
+      this.chromeHidden = !this.chromeHidden;
+    },
     getTouchDist: function(touches) {
       var dx = touches[0].clientX - touches[1].clientX;
       var dy = touches[0].clientY - touches[1].clientY;
@@ -506,10 +518,11 @@ export default {
 .image-preview-overlay button { min-width: 44px; min-height: 44px; font: inherit; cursor: pointer; box-sizing: border-box; }
 .image-preview-overlay button:focus { outline: 2px solid #fff; outline-offset: -2px; }
 .image-preview-overlay button:disabled { opacity: .4; cursor: default; }
-.preview-toolbar { position: relative; z-index: 4; display: flex; align-items: center; flex-shrink: 0; min-height: 64px; padding: 8px 16px; box-sizing: border-box; }
-.preview-caption { display: flex; align-items: center; flex: 1; min-width: 0; margin-right: 16px; }
-.preview-filename { min-width: 0; overflow: hidden; color: #fff; font-size: 15px; line-height: 24px; text-overflow: ellipsis; white-space: nowrap; }
-.preview-counter { flex-shrink: 0; margin-left: 12px; color: #c7c7cc; font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+/* 顶栏悬浮玻璃层：媒体铺满全屏、图片从后面透出来（iOS 相册语义）。
+     不再铺渐变底（用户要求纯黑场无渐变遮罩），按钮组自带光学玻璃，够读。
+     点媒体可整栏隐去（chrome-hidden），再点一下恢复。 */
+  .preview-toolbar { position: absolute; top: 0; right: 0; left: 0; z-index: 4; display: flex; align-items: center; justify-content: flex-end; flex-shrink: 0; min-height: 64px; padding: calc(8px + env(safe-area-inset-top, 0px)) 16px 8px; box-sizing: border-box; background: none; -webkit-backdrop-filter: none; backdrop-filter: none; transition: opacity var(--duration-normal, .25s) var(--ease-standard, ease); }
+  .preview-toolbar.chrome-hidden { opacity: 0; pointer-events: none; }
 .preview-tools { display: flex; align-items: center; flex-shrink: 0; padding: 2px; border: .5px solid var(--ci-glass-border); border-radius: var(--ci-radius-control); background: var(--ci-glass-fill); color: #fff; }
 .preview-control { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: var(--ci-radius-control); background: transparent; color: #fff; }
 .preview-control:hover { background: rgba(255, 255, 255, .12); }
@@ -517,7 +530,7 @@ export default {
 .preview-scale { min-width: 48px; color: #fff; font-size: 13px; text-align: center; font-variant-numeric: tabular-nums; }
 .preview-tool-divider { width: 1px; height: 20px; margin: 0 6px; background: rgba(255, 255, 255, .22); }
 .image-preview-content, .media-preview-content { position: relative; display: flex; align-items: center; justify-content: center; flex: 1; min-height: 0; min-width: 0; overflow: hidden; }
-.image-preview-content { margin-bottom: 76px; touch-action: none; }
+.image-preview-content { touch-action: none; }
 .preview-image-wrap { position: relative; display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; -webkit-user-select: none; user-select: none; }
 .preview-image { display: block; max-width: calc(100% - 32px); max-height: 100%; object-fit: contain; transform-origin: center center; pointer-events: none; -webkit-user-select: none; user-select: none; }
 .preview-image.is-quarter-turned { max-width: var(--preview-frame-height); max-height: var(--preview-frame-width); }
@@ -530,6 +543,9 @@ export default {
 .preview-image-failed > i { margin-bottom: 16px; color: #c7c7cc; font-size: 36px; }
 .preview-image-failed button { min-height: 44px; margin-top: 16px; padding: 8px 20px; border: 0; border-radius: var(--ci-radius-control); background: #2c2c2e; color: #fff; }
 .preview-video-player { display: block; width: 100%; height: 100%; object-fit: contain; background: #000; }
+/* 视频点击层：位于播放器之上、底部控制条（72px）之外，只负责切换顶栏；
+   失败重试卡的 z-index 3 在它之上，重试按钮仍可点 */
+.preview-video-catcher { position: absolute; top: 0; right: 0; bottom: 72px; left: 0; z-index: 2; }
 .audio-preview-card { width: 500px; max-width: calc(100% - 48px); color: #fff; text-align: center; }
 .audio-preview-icon { margin-bottom: 24px; color: #c7c7cc; font-size: 56px; line-height: 64px; }
 .audio-preview-name { margin: 0 0 24px; font-size: 20px; line-height: 28px; font-weight: 600; overflow-wrap: anywhere; }
@@ -543,7 +559,7 @@ export default {
 .media-preview-enter-active, .media-preview-leave-active { transition: transform var(--duration-fast) var(--ease-standard); }
 .media-preview-enter, .media-preview-leave-to { transform: translateY(12px); }
 @keyframes preview-spin { to { transform: rotate(360deg); } }
-@media (max-width: 480px) { .preview-toolbar { padding: 8px 12px; } .preview-caption { flex-direction: column; align-items: flex-start; margin-right: 8px; } .preview-counter { margin-left: 0; } .preview-filename { max-width: 100%; } .preview-nav--prev { left: 8px; } .preview-nav--next { right: 8px; } }
+@media (max-width: 480px) { .preview-toolbar { padding: calc(8px + env(safe-area-inset-top, 0px)) 12px 8px; } .preview-nav--prev { left: 8px; } .preview-nav--next { right: 8px; } }
 @media (max-height: 420px) { .preview-toolbar { min-height: 56px; padding-top: 4px; padding-bottom: 4px; } .image-preview-content { margin-bottom: 60px; } .preview-image-toolbar { bottom: 8px; } .audio-preview-icon { display: none; } .audio-preview-name { margin-bottom: 12px; } }
 @media (prefers-reduced-motion: reduce) { .image-preview-overlay *, .media-preview-enter-active, .media-preview-leave-active { animation: none; transition: none; } }
 </style>

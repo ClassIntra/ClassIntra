@@ -1036,6 +1036,51 @@ router.get('/announcements/:id/reads', auth.requirePermission('manage_announceme
   res.json({ code: 200, data: { total: total, read_count: readers.length, readers: readers, unread: unread } });
 });
 
+// 公告受众名单（2026-11-24）：与 /users 管理列表解耦的只读接口。
+// 只返回选人必需的 user_id / 姓名 / 班级，不暴露封禁、AI 策略、登录时间等管理字段。
+// scope=all 允许跨班挑选（仅班管/系统管理员）；班干始终只能看本班。
+router.get('/announcements/audience-users', auth.requirePermission('manage_announcements'), function(req, res) {
+  var privileged = constants.isSystemAdmin(req.user.user_id) ||
+    req.user.is_admin === 1 || req.user.is_class_admin === true;
+  var scope = (req.query.scope === 'all' && privileged) ? 'all' : 'own';
+  var adminClass = getUserAdminClass(req.user.user_id);
+  if (scope === 'own' && !adminClass && req.user.role === 'officer') {
+    adminClass = String(req.user.user_id || '').substring(2, 4);
+  }
+  // 只取标准学号（YYCCNN），排除 999999 / 机器人 / 非班级账号
+  var where = "WHERE u.user_id GLOB '[0-9][0-9][0-9][0-9][0-9][0-9]'" +
+    " AND substr(u.user_id, 3, 2) NOT IN ('90', '99')";
+  var params = [];
+  if (scope === 'own' && adminClass) {
+    where += ' AND substr(u.user_id, 3, 2) = ?';
+    params.push(adminClass);
+  }
+  try {
+    var stmt = db.prepare(
+      "SELECT u.user_id, u.real_name, COALESCE(NULLIF(u.net_name, ''), NULLIF(u.real_name, ''), u.user_id) AS name " +
+      "FROM users u " + where + " ORDER BY u.user_id ASC"
+    );
+    var rows = stmt.all.apply(stmt, params);
+    var classMap = {};
+    var users = rows.map(function(r) {
+      var cid = String(r.user_id).substring(2, 4);
+      if (!classMap[cid]) classMap[cid] = { id: cid, label: cid + ' 班', count: 0 };
+      classMap[cid].count++;
+      return {
+        user_id: String(r.user_id),
+        name: r.name,
+        real_name: r.real_name || '',
+        class_id: cid,
+        class_label: cid + ' 班'
+      };
+    });
+    var classes = Object.keys(classMap).sort().map(function(k) { return classMap[k]; });
+    res.json({ code: 200, data: { users: users, classes: classes, total: users.length, scope: scope } });
+  } catch (e) {
+    res.status(500).json({ code: 500, message: '受众名单加载失败' });
+  }
+});
+
 router.post('/announcements', auth.requirePermission('manage_announcements'), function(req, res) {
   var title = req.body.title;
   var content = req.body.content;
@@ -1077,7 +1122,7 @@ router.post('/announcements', auth.requirePermission('manage_announcements'), fu
   var publishAt = typeof req.body.publish_at === 'string' ? req.body.publish_at.trim().slice(0, 32) : '';
   var status = 'published';
   if (publishAt) {
-    var paTs = new Date(publishAt.replace('T', ' ')).getTime();
+    var paTs = new Date(publishAt).getTime();
     if (isNaN(paTs)) return res.status(400).json({ code: 400, message: '发布时间格式不正确' });
     if (paTs > Date.now()) status = 'scheduled';
     else publishAt = '';
@@ -1107,7 +1152,8 @@ router.post('/announcements', auth.requirePermission('manage_announcements'), fu
         ref: String(result.lastInsertRowid)
       });
     }
-    relayReport.then(function(relay) {
+    var relayPromise = (relayReport && typeof relayReport.then === 'function') ? relayReport : Promise.resolve(relayReport || []);
+    relayPromise.then(function(relay) {
       pushAnnouncementsChanged('created', result.lastInsertRowid);
       var failed = relay.filter(function(r) { return !r.ok; });
       var msg = status === 'scheduled' ? '公告已定时，将于 ' + publishAt.replace('T', ' ') + ' 自动发布' : '公告发布成功';

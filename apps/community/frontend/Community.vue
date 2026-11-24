@@ -3164,7 +3164,8 @@ export default {
 .community-page button:focus, .community-page [tabindex='0']:focus, .community-page input:focus, .community-page textarea:focus, .community-page select:focus { outline: 2px solid var(--primary-color); outline-offset: -2px; }
 .community-page input::placeholder, .community-page textarea::placeholder { color: var(--ci-secondary-text); opacity: 1; }
 .community-body { display: flex; flex: 1; min-height: 0; overflow: hidden; }
-.community-sidebar { display: flex; flex-direction: column; flex-shrink: 0; width: 220px; padding: 22px 12px 16px; background: var(--ci-sidebar-bg); border-right: .5px solid var(--ci-divider); box-sizing: border-box; }
+/* 顶距让出返回玻璃球净空（56+安全区）：「浏览」小标与侧栏首项不再压在返回键下 */
+.community-sidebar { display: flex; flex-direction: column; flex-shrink: 0; width: 220px; padding: var(--ci-app-chrome-h, 56px) 12px 16px; background: var(--ci-sidebar-bg); border-right: .5px solid var(--ci-divider); box-sizing: border-box; }
 .sidebar-caption { padding: 0 14px 10px; color: var(--ci-secondary-text); font-size: 13px; font-weight: 600; }
 .sidebar-menu { display: flex; flex: 1; min-height: 0; flex-direction: column; }
 .sidebar-menu-item { display: flex; align-items: center; width: 100%; min-height: 48px; margin: 2px 0; padding: 10px 14px; border: 0; border-radius: var(--ci-radius-row); background: transparent; color: var(--text-primary); text-align: left; font-size: 16px; }

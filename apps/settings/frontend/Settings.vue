@@ -2,7 +2,7 @@
   <div class="settings-page">
     <div class="settings-body">
       <div class="settings-sidebar">
-        <AppNavBar class="settings-nav-bar" title="设置" :show-title="true" :floating="false" />
+        <AppNavBar class="settings-nav-bar" title="设置" :floating="false" />
         <nav class="sidebar-nav" aria-label="设置分类">
           <button
             v-for="nav in visibleNavItems"
@@ -1262,8 +1262,8 @@ export default {
 .settings-nav-bar {
   display: flex;
   align-items: center;
-  min-height: 88px;
-  padding: 20px 16px 20px 72px;
+  min-height: 64px;
+  padding: calc(10px + env(safe-area-inset-top, 0px)) 16px 10px calc(16px + env(safe-area-inset-left, 0px));
 }
 
 .settings-nav-bar >>> .anb-spacer {
@@ -1271,7 +1271,7 @@ export default {
 }
 
 .settings-nav-bar >>> .anb-back {
-  top: 22px;
+  top: 12px;
   left: 16px;
   width: 44px;
   min-width: 44px;
@@ -1303,13 +1303,6 @@ export default {
   box-shadow: none;
 }
 
-.settings-nav-bar >>> .anb-title {
-  font-size: 28px;
-  line-height: 34px;
-  letter-spacing: -0.5px;
-  font-weight: 700;
-  color: var(--text-primary);
-}
 
 .sidebar-nav {
   flex: 1;

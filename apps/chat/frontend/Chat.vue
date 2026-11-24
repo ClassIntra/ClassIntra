@@ -3,14 +3,16 @@
     <!-- iOS 27 浮层控件范式:无导航栏容器,按钮独立悬浮于内容上方,
          绝对定位 + 安全区边距(左上角 32/28 起)。创建群组入口在「群组」tab。 -->
     <button v-optical-glass class="ios27-btn ios27-liquid-glass-sm ios27-float ios27-float-tl chat-back-float" @click="goBackFromFloat" title="返回上一页" aria-label="返回">
-      <SystemSymbol name="back" :size="20" />
+      <!-- 与 AppNavBar 的 anb-back 保持同一枚 chevron（同一 16px 描边图标），
+           不再用 SystemSymbol 的箭头，避免聊天页返回键和其他应用长得不一样 -->
+      <svg viewBox="0 0 16 16" width="16" height="16" fill="none" aria-hidden="true"><path d="M10 3 5 8l5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
     </button>
     <div class="chat-body">
       <!-- 竖屏/窄屏：会话列表抽屉的遮罩，点击关闭 -->
       <div v-if="sidebarOpen" class="sidebar-overlay" @click="sidebarOpen = false"></div>
       <!-- Sidebar -->
       <div class="chat-sidebar" :class="{ 'sidebar-open': sidebarOpen }">
-        <h1 class="chat-sidebar-title">聊天</h1>
+        <!-- 应用标题已按需求移除；返回键自带安全区，标签只留给辅助技术 -->
         <div class="sidebar-tabs ios27-segmented" role="tablist">
           <button
             v-for="tab in tabs"
@@ -4918,16 +4920,13 @@ export default {
   flex-shrink: 0;
   min-height: 0;
   overflow: hidden;
+  /* 标题移除后仍给浮层返回键留出 44px 操作带 + 安全间距，tab 不再压到按钮 */
+  padding-top: calc(56px + env(safe-area-inset-top, 0px));
 }
 
 .chat-sidebar-title {
-  flex-shrink: 0;
-  order: 0;
-  margin: 68px 20px 12px;
-  font-size: 28px;
-  font-weight: 700;
-  line-height: 36px;
-  letter-spacing: 0;
+  /* 标题已移除；保留类名仅作占位，防止旧样式引用报错 */
+  display: none;
 }
 
 /* 顶部过滤器:iOS 27 分段控件(上游 SegmentedControl.css)

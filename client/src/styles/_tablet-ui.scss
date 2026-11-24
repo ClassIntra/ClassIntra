@@ -1,6 +1,10 @@
 // ClassIntra Web 平板规范：复用 ios27-lib 的语义令牌；中文排版与宿主几何统一在此。
 :root {
   --ci-chrome-top: 12px;
+  /* 应用内宿主导航（浮动返回玻璃球）的净空带：12px 顶距 + 44px 触控高。
+     应用根容器用它做 padding-top，背景仍可全幅铺到屏幕顶（内容让位、壁纸不让位）。
+     与 AppNavBar 的 padding 同一口径，改一处两边同步。 */
+  --ci-app-chrome-h: calc(56px + env(safe-area-inset-top, 0px));
   --ci-radius-row: 12px;
   --ci-radius-group: 20px;
   --ci-radius-panel: 28px;
@@ -59,9 +63,10 @@ body { font-family: var(--font-family); }
   backdrop-filter: blur(var(--ci-glass-blur)) saturate(1.25);
 }
 
-.ios27-float-tl { top: var(--ci-chrome-top); left: 16px; }
-.ios27-float-tr { top: var(--ci-chrome-top); right: 16px; }
-.ios27-float-tr-2 { top: var(--ci-chrome-top); right: 72px; }
+/* 浮层控件统一带真实安全区：刘海/圆角设备上再多让 env()，普通屏仍为 12/16 */
+.ios27-float-tl { top: calc(var(--ci-chrome-top) + env(safe-area-inset-top, 0px)); left: calc(16px + env(safe-area-inset-left, 0px)); }
+.ios27-float-tr { top: calc(var(--ci-chrome-top) + env(safe-area-inset-top, 0px)); right: calc(16px + env(safe-area-inset-right, 0px)); }
+.ios27-float-tr-2 { top: calc(var(--ci-chrome-top) + env(safe-area-inset-top, 0px)); right: calc(72px + env(safe-area-inset-right, 0px)); }
 .ios27-btn { min-height: 44px; }
 .ios27-btn--small { min-height: 32px; }
 .ios27-btn:focus { outline: 2px solid var(--ios27-focus-ring-color); outline-offset: 2px; }

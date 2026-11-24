@@ -2278,9 +2278,17 @@ export default {
           meta += ' · ' + (d.getMonth() + 1) + '月' + d.getDate() + '日';
         }
       }
+      // 纯卡片活动没有正文：弹窗不能只剩一行署名（看起来就是空白浮窗）。
+      // 这里给出活动说明与去处，不在浮窗里直接跳转，是否进入由用户决定。
+      var body = (item.content || '').trim();
+      if (!body) {
+        body = item.type === 'activity'
+          ? '这是一条活动公告。进入「公告中心」可查看活动详情并打开活动页。'
+          : '（暂无正文）';
+      }
       self.$modal.alert({
         title: item.title || '公告',
-        message: (item.content || '') + '\n\n—— ' + meta,
+        message: body + '\n\n—— ' + meta,
         wide: true,
         confirmText: '知道了'
       });
@@ -2302,8 +2310,12 @@ export default {
   overscroll-behavior-x: none;
   --app-icon-size: 60px;
   --desktop-grid-gap: 12px;
-  --desktop-pager-bottom: 128px;
-  --desktop-content-bottom: 184px;
+  /* 指示器贴着 Dock：横屏 Dock 顶边约在底部 118px（bottom 14 + padding 30 + 图标 66 + 内衬 8），
+     112px 下指示器点视觉中心距 Dock 约 13px，既紧凑又不互相吃点击区。
+     内容底线 164px = 指示器顶(112+44) + 9px 间隙 —— 960×600 可完整放下 4 行网格
+     （4×84 + 3×12 = 372，需 48 顶栏 + 8 页顶距 + 380 可用，600 高恰好够）。 */
+  --desktop-pager-bottom: 112px;
+  --desktop-content-bottom: 164px;
 }
 
 /* 图标尺寸三档（桌面设置→桌面外观）：属性选择器特异性高于 AppIcon 小屏媒体查询 */
@@ -3027,6 +3039,16 @@ export default {
   .desktop-grid {
     grid-gap: var(--desktop-grid-gap);
   }
+}
+
+/* 短横屏一页装下 4×6（960×600 物理屏、视口高 564）：
+   顶 42 + 页内边距 8 + 网格 360（4×84 + 3×8）+ 内容底 150 = 560 ≤ 564，留 4px 余量。
+   Dock 同步收紧（bottom 10、上下 padding 11），顶边抬到底部 100；
+   指示器 bottom 104 紧贴其上，命中区不与 Dock 重叠。 */
+@media (orientation: landscape) and (max-height: 600px) and (min-width: 700px) {
+  .desktop { --desktop-pager-bottom: 104px; --desktop-content-bottom: 150px; }
+  .desktop-pages { top: 42px; }
+  .dock-bar { bottom: calc(10px + env(safe-area-inset-bottom, 0px)); padding-top: 11px; padding-bottom: 11px; }
 }
 
 /* ===== Announcement Float ===== */

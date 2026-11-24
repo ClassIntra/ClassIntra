@@ -15,7 +15,6 @@
         <button v-if="libraryNavOpen" type="button" class="library-backdrop" aria-label="关闭曲库侧栏" @click="libraryNavOpen = false"></button>
         <div id="music-library-nav" class="list-sidebar scrollbar-thin" aria-label="音乐资料库" @keydown.esc="libraryNavOpen = false">
           <div class="sidebar-nav">
-            <h1 class="library-caption">音乐</h1>
             <!-- 库切换器：插件已安装时显示，网易云为主库 -->
             <div v-if="ncmAvailable" class="library-switch">
               <button class="library-switch-btn" :aria-pressed="(librarySource === 'ncm') ? 'true' : 'false'" :class="{ active: librarySource === 'ncm' }" @click="switchLibrary('ncm')">
@@ -3388,6 +3387,8 @@ export default {
   position: relative;
   z-index: 1;
 }
+/* 标题与「资源仓库」同规格：26px / 700 / 32 行高，起点与返回键右侧留白一致 */
+.music-list-page >>> .anb-title { font-size: 26px; line-height: 32px; font-weight: 700; margin-left: 8px; }
 
 .music-nav-count {
   font-size: 13px;
@@ -3407,7 +3408,9 @@ export default {
   min-height: 0;
   overflow: hidden;
   position: relative;
-  margin: 0 16px 16px;
+  /* 顶部让出浮动返回玻璃球（12+44=56，含安全区）：歌单侧栏首行不再被压住，
+     卡片下方留白由音乐页自己的背景透出，视觉上是「内容卡片下移」而非加灰条 */
+  margin: var(--ci-app-chrome-h, 56px) 16px 16px;
   border: 1px solid var(--ci-divider);
   border-radius: var(--ci-radius-panel, 28px);
   background: var(--card-bg);

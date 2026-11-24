@@ -57,12 +57,13 @@ test('浏览器工具滚动与光学壳隔离，菜单不以祖先opacity入场�
   assert.equal(declarations('.capsule-to-chat').color, 'var(--text-primary)');
 });
 
-test('地址玻璃只能覆盖自身，输入框限宽且两侧不是贯通长条', () => {
+test('地址栏伸展填满顶栏空白，玻璃只覆盖自身；导航与工具仍是悬浮散件', () => {
   const address = declarations('.browser-address');
   assert.equal(address.position, 'relative', '绝对定位采样层必须以输入框自身为包含块');
-  assert.equal(address['max-width'], '480px');
-  assert.equal(address['margin-left'], 'auto');
-  assert.equal(address['margin-right'], 'auto');
+  assert.equal(address.flex, '1 1 auto', '地址栏伸展吃掉与右侧工具组之间的空白');
+  assert.equal(address['max-width'], 'none');
+  assert.equal(address['margin-left'], '12px');
+  assert.equal(address['margin-right'], '12px');
   for (const name of ['.browser-navigation', '.browser-tools']) {
     assert.equal(declarations(name).background, 'transparent');
     assert.equal(declarations(name)['box-shadow'], 'none');

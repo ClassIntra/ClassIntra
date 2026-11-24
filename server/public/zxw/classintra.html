@@ -146,13 +146,10 @@ body{background:#000;background:var(--bg);color:#fff;color:var(--fg);-webkit-tra
 .sec-msg.ok{color:var(--ok)}
 
 /* 强制横屏：竖屏窗口里把整页顺时针转 90°（机身逆时针转过来看）。
-   开关在「设置 → 显示 → 强制横屏」，由 html.land 控制。
+   开关在「设置 → 显示 → 强制横屏」，由 html.land 控制；真正是否旋转看 html.rot。
+   rot 只在窗口初始为竖屏时加上，键盘把窗口压矮也不会撤销。
    注意：这里只转页面本身；解锁后的主站走 /zxw/frame 的旋转 iframe。 */
-@media (orientation:portrait){
-  html.land body{position:fixed;top:0;left:0;width:100vh;height:100vw;-webkit-transform:rotate(90deg) translateY(-100vw);transform:rotate(90deg) translateY(-100vw);-webkit-transform-origin:top left;transform-origin:top left}
-  /* 系统键盘弹出时先摆正，避免旋转层与输入法错位；键盘收起后恢复旋转 */
-  html.land.kb body{-webkit-transform:none;transform:none;width:100%;height:100%}
-}
+html.rot body{position:fixed;top:0;left:0;width:100vh;height:100vw;-webkit-transform:rotate(90deg) translateY(-100vw);transform:rotate(90deg) translateY(-100vw);-webkit-transform-origin:top left;transform-origin:top left}
 </style>
 </head>
 <body>
@@ -236,6 +233,10 @@ body{background:#000;background:var(--bg);color:#fff;color:var(--fg);-webkit-tra
         <div><div class="rw-l">强制横屏</div><div class="rw-d">竖屏窗口内旋转 90°</div></div>
         <div class="tgl" id="cfgLand" onclick="toggleLand()"></div>
       </div>
+      <div class="rw">
+        <div><div class="rw-l">隐藏系统顶栏</div><div class="rw-d">调宿主桥隐藏 WebView 标题栏（可能无效）</div></div>
+        <div class="tgl" id="cfgBar" onclick="toggleBar()"></div>
+      </div>
     </div>
     <div class="sec">
       <div class="sec-t">外观</div>
@@ -257,8 +258,18 @@ body{background:#000;background:var(--bg);color:#fff;color:var(--fg);-webkit-tra
 (function(){
 'use strict';
 var SK='cn_launch',PK='cn_pin',TK='cn_pattern',EK='cn_err';
-var D={mode:'slide',url:'http://192.168.40.22:9001',path:'/',theme:'dark',land:1};
+var D={mode:'slide',url:'http://192.168.40.22:9001',path:'/',theme:'dark',land:1,bar:0};
 var S=load();
+
+/* 窗口初始为竖屏才旋转；之后只有「屏幕尺寸」变化（设备翻转）才重算，
+   键盘把窗口压矮 / 顶栏隐藏让窗口变高都不重算。 */
+var winPortrait=window.innerHeight>=window.innerWidth;
+var scrW=(window.screen&&screen.width)||0,scrH=(window.screen&&screen.height)||0;
+function syncOrient(){
+  var sw=(window.screen&&screen.width)||0,sh=(window.screen&&screen.height)||0;
+  if(!sw||!sh||(sw===scrW&&sh===scrH))return;
+  scrW=sw;scrH=sh;winPortrait=sh>=sw;applyLand();
+}
 
 var pin='',pin2='',pinSt=0,pinEr=0,pinLk=0,pinLastIn=0;
 var pts=[],pts2=[],patSt=0,patDr=false,patEr=0,patLk=0,patLastIn=0;
@@ -290,11 +301,9 @@ function eq(a,b){if(!a||!b||a.length!==b.length)return false;for(var i=0;i<a.len
 function $(i){return typeof i==='string'?document.getElementById(i):null}
 
 /* 旋转层里的手势坐标：clientX/clientY 始终是「物理屏幕」坐标，
-   不会跟着 CSS transform 转。这里把物理点换算成页面自己的坐标系。
-   键盘弹出时页面会暂时摆正（html.kb），那时不能按旋转换算。 */
+   不会跟着 CSS transform 转。这里把物理点换算成页面自己的坐标系。 */
 function landRotated(){
-  var h=document.documentElement;
-  return h.classList.contains('land')&&!h.classList.contains('kb')&&window.matchMedia&&window.matchMedia('(orientation: portrait)').matches;
+  return document.documentElement.classList.contains('rot');
 }
 function evPoint(e){
   var t=e.touches&&e.touches.length?e.touches[0]:e;
@@ -323,13 +332,13 @@ function unlockTarget(){
     try{
       var u=new URL(target);
       if(u.protocol==='http:'||u.protocol==='https:'){
-        return base+'/zxw/frame?to='+encodeURIComponent(u.pathname+u.search+u.hash);
+        return base+'/zxw/frame?to='+encodeURIComponent(u.pathname+u.search+u.hash)+'&bar='+(S.bar===0?0:1);
       }
     }catch(e){}
   }
   return target;
 }
-function unlock(){var m=$('main');if(m){m.classList.add('go');clearIdle();setTimeout(function(){location.href=unlockTarget()},400)}}
+function unlock(){hostBar();var m=$('main');if(m){m.classList.add('go');clearIdle();setTimeout(function(){location.href=unlockTarget()},400)}}
 
 function checkPinStrength(p){
   if(WEAK_PINS.indexOf(p)>=0)return{level:0,msg:'密码过于简单'};
@@ -425,26 +434,31 @@ function applyTheme(){
 }
 
 function applyLand(){
-  var on=S.land!==0;
-  document.documentElement.classList.toggle('land',on);
-  var t=$('cfgLand');if(t)t.classList.toggle('on',on);
+  var setting=S.land!==0;
+  document.documentElement.classList.toggle('land',setting);
+  document.documentElement.classList.toggle('rot',setting&&winPortrait);
+  var t=$('cfgLand');if(t)t.classList.toggle('on',setting);
 }
 function toggleLand(){S.land=S.land===0?1:0;save();applyLand()}
 
-/* 键盘弹出识别：可视高度被吃掉一大截时给 html 加 .kb，暂时摆正页面。
-   基线只向上修正（键盘只会把高度压小），避免先横屏后转竖屏时基线过期。 */
-var landBaseH=window.innerHeight;
-function landKb(){
-  if(window.innerWidth>=window.innerHeight){
-    landBaseH=window.innerHeight;
-    document.documentElement.classList.remove('kb');
-    return;
-  }
-  if(window.innerHeight>landBaseH)landBaseH=window.innerHeight;
-  var kb=landBaseH>0&&window.innerHeight<landBaseH*0.8;
-  document.documentElement.classList.toggle('kb',kb);
+/* 宿主 WebDetailActivity 的原生标题栏在 WebView 之外，页面 CSS 管不到。
+   只能试宿主桥 AppCommonInterface.setToolbarVisibility：0 隐藏 / 1 显示。
+   默认 bar=0 隐藏；只有当设置要求隐藏、或用户从隐藏切回显示时才调桥，
+   避免默认状态误调把顶栏弄乱。桥不存在/没实现时静默失败。 */
+function hostBar(force){
+  if(S.bar!==0&&!force)return false;
+  var o=window.AppCommonInterface||window.AppInterface;
+  if(!o||typeof o.setToolbarVisibility!=='function')return false;
+  try{o.setToolbarVisibility(S.bar===0?0:1);return true}catch(e){return false}
 }
-window.addEventListener('resize',landKb);
+function applyBar(){
+  var t=$('cfgBar');if(t)t.classList.toggle('on',S.bar===0);
+}
+function toggleBar(){
+  S.bar=S.bar===0?1:0;save();applyBar();
+  if(!hostBar(true))toast(!window.AppCommonInterface&&!window.AppInterface?'当前环境没有宿主桥':'宿主桥没有 setToolbarVisibility');
+  else toast(S.bar===0?'已请求隐藏系统顶栏':'已请求显示系统顶栏');
+}
 
 function tick(){
   var n=new Date(),h=n.getHours(),m=n.getMinutes();
@@ -935,7 +949,7 @@ function doResetAll(){
   sErr({pin:0,pat:0,lockUntil:0});
   pin='';pin2='';pinSt=0;pinEr=0;pinLk=0;pinLastIn=0;
   pts=[];pts2=[];patSt=0;patEr=0;patLk=0;patDr=false;patLastIn=0;
-  applyTheme();applyLand();applyMode();
+  applyTheme();applyBar();applyLand();applyMode();
   toast('已恢复默认');
 }
 
@@ -945,7 +959,9 @@ $('ov').addEventListener('click',function(e){if(e.target===this)closeSettings()}
 
 function init(){
   try{
-    applyTheme();applyLand();tick();setInterval(tick,10000);
+    hostBar();applyTheme();applyBar();applyLand();tick();setInterval(tick,10000);
+    window.addEventListener('resize',syncOrient);
+    window.addEventListener('orientationchange',function(){setTimeout(syncOrient,80)});
     initSwipe();buildPin();buildPat();initPat();applyMode();
     if(checkLockStatus())showLockStatus();
     document.addEventListener('click',resetIdle);
@@ -969,7 +985,7 @@ function init(){
 }
 window.openSettings=openSettings;window.closeSettings=closeSettings;
 window.saveSettings=saveSettings;window.resetPin=requestResetPin;
-window.resetPattern=requestResetPattern;window.resetAll=requestResetAll;window.toggleTheme=toggleTheme;window.toggleLand=toggleLand;
+window.resetPattern=requestResetPattern;window.resetAll=requestResetAll;window.toggleTheme=toggleTheme;window.toggleLand=toggleLand;window.toggleBar=toggleBar;
 
 if(document.readyState==='loading')document.addEventListener('DOMContentLoaded',init);else init()
 })();

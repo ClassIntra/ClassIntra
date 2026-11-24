@@ -49,19 +49,24 @@ node scripts/build-zxw-launcher.mjs
 
 宿主 `WebDetailActivity` 是 `screenOrientation=behind`，网页里调 `screen.orientation.lock('landscape')` 在 Android WebView 不生效（Chromium 明确不实现）。所以横屏完全由页面自己做：
 
-- **负载页**：`@media (orientation:portrait)` 下 `html.land body` 变成 `100vh × 100vw` 并 `rotate(90deg)`，等于把横屏版面画在竖屏窗口里。开关在「设置 → 显示 → 强制横屏」，状态存 `cn_launch` 的 `land`（默认 `1`）。
+- **负载页**：窗口初始为竖屏时给 `<html>` 加 `rot`，`body` 变成 `100vh × 100vw` 并 `rotate(90deg)`，等于把横屏版面画在竖屏窗口里。`rot` 只在「屏幕尺寸变化」（设备真的翻转）时重算，键盘把窗口压矮不会撤销。开关在「设置 → 显示 → 强制横屏」，状态存 `cn_launch` 的 `land`（默认 `1`）。
 - **主站**：解锁后进 `/zxw/frame?to=<path>`。容器把主站放进一个 `1024×600` 的 iframe 再整体旋转，这样主站自己的媒体查询、`window.innerWidth`、`vh/vw` 都按真正的横屏计算；如果窗口本来就是横屏，容器直接 `location.replace`，不留 iframe。
 - **持机方向**：顺时针转 90°，内容顶边在物理屏幕右侧，需要把平板**逆时针**转过来看（充电口朝右）。
+- **键盘**：输入法弹出时**不摆正**。负载页继续旋转（`html.rot` 不变），`/zxw/frame` 也不重排应用，只把旋转后的内容沿视觉横轴平移，让焦点输入框留在可视区（`panOffset()`）。键盘占的是物理屏幕底部 = 视觉右侧，所以输入框可能被推到更靠左的位置，但版面始终是横屏。判断是否旋转用「窗口初始方向 + 屏幕尺寸变化」，不用 `@media (orientation)` / `innerHeight > innerWidth`：键盘可能把视口压成宽大于高，但物理屏幕并没有转。
 
 触摸坐标的两个坑（`scripts/probe-zxw-landscape.mjs` 用真实触摸事件覆盖）：
 
 1. 旋转只影响渲染，`touch.clientX/clientY` 仍是**物理屏幕坐标**。浏览器对普通按钮的命中测试会自动穿过 transform，所以点按正常；但手写的「上滑解锁」和图案解锁必须自己换算：
    - 视觉「上滑」= 物理右滑（`b.clientX - a.clientX`）；
    - 图案点命中用 `offsetLeft/offsetTop` 累加出页面自身坐标，再和物理点换算后的坐标比较；
-   - 键盘弹出时页面摆正（`.land.kb`），此时不能再换算。
+   - 键盘弹出时旋转保持不变，坐标换算也不变。
 2. 旋转 iframe 里的滚动/拖拽沿用同一套映射，Chromium 会把触摸落到 iframe 自己的坐标系；探针里用 3000px 测试页验证「物理右滑 → 内容纵向滚动」。
 
 页面底部还有一个「竖屏直进」链接：旋转方案在个别设备上不适用时，用它直接以竖屏进入主站（不带 iframe）。
+
+## 宿主标题栏（实验）
+
+`WebDetailActivity` 的原生标题栏在 WebView 之外，页面 CSS 改不到。设置里有一个「隐藏系统顶栏」（`cn_launch.bar`，默认 `0` 隐藏）：负载页和 `/zxw/frame` 会调宿主桥 `AppCommonInterface.setToolbarVisibility(0)`，`/zxw/frame?bar=0` 负责把状态带进容器。参数语义（`0` 隐藏 / `1` 显示）来自脱壳签名，尚未在真机确认；宿主没实现时调用静默失败，页面不会变化。隐藏后原生返回按钮也会一起消失，仍可用系统返回手势退出；关掉开关会尝试调 `setToolbarVisibility(1)` 恢复。
 
 ## 启动页行为（无感设计）
 
