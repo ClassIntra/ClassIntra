@@ -1,7 +1,9 @@
 <template>
   <div class="browser-page" :class="{ 'browser-fullscreen': isFullscreen }">
-    <!-- 浮动导航与地址输入分组；窄屏两行排列，所有工具仍可横向访问。 -->
-    <div v-if="!isFullscreen" class="browser-toolbar">
+    <!-- 顶栏独立成行：导航、地址与工具占用自己的高度，网页从顶栏下方开始。
+         参考 Safari：chrome 不压在网页上，站点自己的吸顶导航不会被按钮遮住。
+         窄屏仍两行排列，所有工具可横向访问。 -->
+    <div v-if="!isFullscreen" class="browser-toolbar" :class="{ 'browser-toolbar--no-address': hideAddressBar }" role="toolbar" aria-label="浏览器工具栏">
       <div v-floating-controls class="browser-navigation">
       <button class="icon-btn browser-btn" @click="goBack" title="返回" aria-label="返回">
         <i class="fa-solid fa-chevron-left"></i>
@@ -77,25 +79,25 @@
       </div>
     </div>
 
-    </div>
-    <!-- 分享胶囊：快捷分享当前链接到聊天/社区 -->
-    <transition name="capsule-slide">
-      <div v-if="showShareCapsule && currentUrl" class="share-capsule" @click.self="showShareCapsule = false">
-        <div class="capsule-inner">
-          <div class="capsule-url" :title="currentUrl">{{ currentUrl }}</div>
-          <div class="capsule-actions">
-            <button class="capsule-btn capsule-to-chat" @click="shareToChat">
-              <i class="fa-solid fa-comment-dots"></i>
-              <span>分享到聊天</span>
-            </button>
-            <button class="capsule-btn capsule-to-community" @click="shareToCommunity">
-              <i class="fa-solid fa-users"></i>
-              <span>分享到社区</span>
-            </button>
+      <!-- 分享面板：锚定在顶栏下方，展开时也不再压住网页正文 -->
+      <transition name="capsule-slide">
+        <div v-if="showShareCapsule && currentUrl" class="share-capsule" @click.self="showShareCapsule = false">
+          <div class="capsule-inner">
+            <div class="capsule-url" :title="currentUrl">{{ currentUrl }}</div>
+            <div class="capsule-actions">
+              <button class="capsule-btn capsule-to-chat" @click="shareToChat">
+                <i class="fa-solid fa-comment-dots"></i>
+                <span>分享到聊天</span>
+              </button>
+              <button class="capsule-btn capsule-to-community" @click="shareToCommunity">
+                <i class="fa-solid fa-users"></i>
+                <span>分享到社区</span>
+              </button>
+            </div>
           </div>
         </div>
-      </div>
-    </transition>
+      </transition>
+    </div>
 
     <!-- 主内容区 -->
     <div v-if="currentUrl" ref="browserContent" class="browser-content">
@@ -785,6 +787,10 @@ export default {
       var self = this;
       var raw = (url || '').trim();
       if (!raw) return;
+      // 相对路径（活动页/快页）按当前站点 origin 解析，避免被补成 https:// 导致白屏
+      if (raw.charAt(0) === '/') {
+        try { raw = window.location.origin + raw; } catch (e) {}
+      }
       // 自动补全 https://
       if (!/^https?:\/\//i.test(raw)) {
         raw = 'https://' + raw;
@@ -2035,6 +2041,8 @@ export default {
     },
     toggleFullscreen: function() {
       this.isFullscreen = !this.isFullscreen;
+      // 全屏时顶栏隐藏，分享面板随顶栏一起收起，避免退出全屏后又突然展开
+      if (this.isFullscreen) this.showShareCapsule = false;
     },
     // ===== 分享胶囊（需求9）：快捷分享当前链接到聊天/社区 =====
     toggleShareCapsule: function() {
@@ -2122,26 +2130,22 @@ export default {
   color: var(--text-primary);
 }
 
-/* 独立悬浮控件；布局容器不绘制横跨屏幕的材质。 */
+/* 顶栏是流内元素：它占用自己的高度，网页内容从它下方开始，
+   任何按钮都不会再压在网页上（对齐 Safari 的面板式布局）。 */
 .browser-toolbar {
-  position: absolute;
-  top: 0;
-  right: 0;
-  left: 0;
+  position: relative;
   z-index: 10;
   pointer-events: none;
   display: flex;
   align-items: center;
-  padding: 12px 16px 8px;
+  flex-shrink: 0;
+  gap: 10px;
+  padding: 6px 12px;
   background: transparent;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
-  border-bottom: 0;
-  flex-shrink: 0;
-  min-height: 64px;  /* 44pt 内容 + 上下 padding */
-  margin: 0 0 4px;
-  padding-left: 12px;
-  padding-right: 12px;
+  border-bottom: 0.5px solid var(--ci-divider);
+  min-height: 60px;
 }
 .browser-navigation { pointer-events: none; }
 .browser-address { pointer-events: auto; }
@@ -2777,18 +2781,20 @@ export default {
   height: 100%;
 }
 
-/* ========== 分享胶囊（iPadOS Sheet 风格） ========== */
+/* ========== 分享面板（iPadOS Sheet 风格，锚定在顶栏下方） ========== */
 .share-capsule {
   position: absolute;
-  top: var(--browser-toolbar-bottom, 72px);
-  right: 12px;
+  top: calc(100% + 6px);
+  right: 8px;
   bottom: auto;
-  width: 100%;
-  max-width: 340px;
+  width: 340px;
+  max-width: calc(100vw - 24px);
   background: transparent;
   z-index: 30;
   max-height: calc(100vh - 140px);
   overflow-y: auto;
+  /* 顶栏容器本身不接收指针，分享面板需要单独恢复 */
+  pointer-events: auto;
 }
 
 .capsule-inner {
@@ -2927,18 +2933,20 @@ export default {
   }
 }
 .browser-navigation, .browser-address, .browser-tools { position: relative; display: flex; align-items: center; min-width: 0; }
-.browser-navigation { flex-shrink: 0; margin-right: 12px; padding: 2px; border-radius: var(--ci-radius-control); border: .5px solid var(--ci-glass-border); }
+.browser-navigation { flex: 0 0 auto; padding: 2px; border-radius: var(--ci-radius-control); border: .5px solid var(--ci-glass-border); }
 .browser-address { flex: 0 1 480px; max-width: 480px; margin-left: auto; margin-right: auto; padding: 2px 4px 2px 12px; border-radius: var(--ci-radius-control); border: .5px solid var(--ci-glass-border); }
-.browser-tools { flex-shrink: 1; margin-left: 12px; padding: 2px; border-radius: var(--ci-radius-control); border: .5px solid var(--ci-glass-border); overflow-x: visible; }
+.browser-tools { flex: 0 1 auto; padding: 2px; border-radius: var(--ci-radius-control); border: .5px solid var(--ci-glass-border); overflow-x: visible; }
 .browser-tools-scroll { display: flex; align-items: center; min-width: 0; max-width: calc(100% + 32px); padding: 16px; margin: -16px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
 .browser-tools-scroll::-webkit-scrollbar { display: none; }
 .browser-tools-scroll .browser-btn + .browser-btn { margin-left: 8px; }
 .browser-navigation .browser-btn, .browser-tools .browser-btn { background: transparent; color: var(--text-primary); box-shadow: none; border: 0; }
+/* 隐藏地址栏时（社区内嵌浏览）把工具组推到右侧，保持「返回在左、工具在右」。 */
+.browser-toolbar--no-address .browser-tools { margin-left: auto; }
 .browser-address .browser-url-wrap { min-width: 0; border: 0; background: transparent; box-shadow: none; }
 .browser-address .browser-url-wrap:focus-within { border: 0; box-shadow: none; }
 .browser-navigation > * + *, .browser-tools > * + * { margin-left: 8px; }
 .browser-address > * + * { margin-left: 4px; }
-@media (max-width: 700px) { .browser-page { --browser-toolbar-bottom: 124px; } .browser-toolbar { flex-wrap: wrap; } .browser-address { order: -1; flex: 1 0 100%; margin-bottom: 8px; } .browser-tools { flex: 0 1 auto; margin-left: auto; } .browser-navigation { margin-right: 8px; } .browser-list, .browser-tabs { padding-left: 12px; padding-right: 12px; } .browser-compat-error { flex-wrap: wrap; width: calc(100% - 24px); } }
+@media (max-width: 700px) { .browser-toolbar { flex-wrap: wrap; row-gap: 8px; } .browser-address { order: -1; flex: 1 0 100%; margin-bottom: 0; } .browser-tools { flex: 0 1 auto; margin-left: auto; } .browser-list, .browser-tabs { padding-left: 12px; padding-right: 12px; } .browser-compat-error { flex-wrap: wrap; width: calc(100% - 24px); } }
 .browser-page button:focus, .browser-page [role="button"]:focus, .browser-page input:focus, .browser-page textarea:focus, .browser-page a:focus { outline: 2px solid var(--ci-link-text, #0057b8); outline-offset: 2px; }
 [data-perf="low"] .browser-page, [data-no-motion="true"] .browser-page { --duration-fast: 0s; --duration-normal: 0s; }
 @media (prefers-reduced-motion: reduce) { .browser-page { --duration-fast: 0s; --duration-normal: 0s; } .browser-loading-spinner { animation: none; } .capsule-inner { animation: none; } }
@@ -2948,6 +2956,6 @@ export default {
 /* 地址输入是功能性输入框；返回和网页操作各自悬浮，绝不串成长条。 */
 .browser-navigation, .browser-tools { padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
 .browser-tools .browser-btn, .browser-navigation .browser-btn { position: relative; }
-.browser-homepage-bar { margin: 0 12px; min-height: 44px; padding-top: 76px; background: transparent; }
-@media (max-width: 700px) { .browser-homepage-bar { padding-top: 132px; } }
+/* 首页内容从顶栏下方开始，不再需要为悬浮顶栏预留内边距。 */
+.browser-homepage-bar { margin: 0 12px; min-height: 44px; background: transparent; }
 </style>

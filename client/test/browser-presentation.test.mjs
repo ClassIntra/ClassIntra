@@ -16,19 +16,35 @@ function declarations(selector) {
 }
 function all(node, predicate) { if (!node) return []; return (predicate(node) ? [node] : []).concat((node.children || []).flatMap(child => all(child, predicate))); }
 
-test('从超能岛进入的系统浏览器使用分组玻璃，而不是一整条无差别实心导航', () => {
+test('浏览器顶栏独立成行，分组玻璃不压在网页内容上', () => {
   assert.deepEqual(compiled.errors, []);
   for (const name of ['browser-navigation', 'browser-address', 'browser-tools']) {
     const node = all(compiled.ast, n => n.attrsMap?.class === name)[0];
     assert.ok(node);
     assert.ok(Object.prototype.hasOwnProperty.call(node.attrsMap, name==='browser-address'?'v-optical-glass':'v-floating-controls'), name);
   }
-  assert.equal(declarations('.browser-toolbar')['backdrop-filter'], 'none');
-  assert.equal(declarations('.browser-toolbar').background, 'transparent');
-  assert.equal(declarations('.browser-toolbar').position, 'absolute');
-  assert.equal(declarations('.browser-toolbar').top, '0');
-  assert.equal(declarations('.browser-toolbar')['pointer-events'], 'none');
+  const toolbar = declarations('.browser-toolbar');
+  // 顶栏必须是流内元素：占据自己的高度，网页从它下方开始；不再绝对定位覆盖 iframe。
+  assert.equal(toolbar.position, 'relative');
+  assert.equal(toolbar['flex-shrink'], '0');
+  assert.equal(toolbar.top, undefined);
+  assert.equal(toolbar.left, undefined);
+  assert.equal(toolbar.right, undefined);
+  // 布局容器本身仍不绘制材质，材质只存在于各个分组。
+  assert.equal(toolbar.background, 'transparent');
+  assert.equal(toolbar['backdrop-filter'], 'none');
+  assert.equal(toolbar['pointer-events'], 'none');
   assert.equal(declarations('.browser-navigation')['pointer-events'], 'none');
+  // 内容区吃满剩余高度，和顶栏形成上下两段，互不重叠。
+  const content = declarations('.browser-content');
+  assert.equal(content.position, 'relative');
+  assert.equal(content.flex, '1');
+  // 首页内容也从顶栏下方开始，不能再为旧悬浮层预留内边距。
+  assert.equal(declarations('.browser-homepage-bar')['padding-top'], undefined);
+  // 分享面板挂在顶栏内部，从顶栏底边向下展开。
+  assert.equal(declarations('.share-capsule').top, 'calc(100% + 6px)');
+  assert.equal(declarations('.share-capsule')['pointer-events'], 'auto');
+  assert.doesNotMatch(descriptor.styles[0].content, /--browser-toolbar-bottom/);
   assert.doesNotMatch(descriptor.styles[0].content, /\[data-no-motion=['"]true['"]\]\s*\.browser-toolbar/);
 });
 test('浏览器工具滚动与光学壳隔离，菜单不以祖先opacity入场破坏玻璃', () => {
