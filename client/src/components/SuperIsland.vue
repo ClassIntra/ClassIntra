@@ -224,10 +224,10 @@ export default {
       return (this.activeActivities && this.activeActivities[1]) || { icon: 'fa-solid fa-circle', color: '', compactText: '' };
     },
     shouldShow: function() {
-      // 应用内只允许「通知」和「分享胶囊」两种临时横幅；
-      // 音乐/天气/广播/快捷操作等常驻形态必须留在桌面，避免占据应用内容区。
+      // 应用内允许：消息通知、视频分享胶囊，以及音乐岛/天气岛；
+      // 广播、分屏、快捷操作、浏览器等桌面专属形态仍留在桌面，避免占据内容区。
       if (!this.isOnDesktop) {
-        return this.islandMode === 'notification' || this.islandMode === 'share-capsule';
+        return ['notification', 'share-capsule', 'music-compact', 'music-expanded', 'weather-compact'].indexOf(this.islandMode) !== -1;
       }
       return true;
     },
@@ -308,19 +308,12 @@ export default {
   },
   watch: {
     isOnDesktop: function(onDesktop) {
-      if (onDesktop) {
-        // 回到桌面：恢复常驻信息（音乐/分屏/品牌态）；通知或分享胶囊保持现状。
-        if (this.islandMode !== 'notification' && this.islandMode !== 'share-capsule') this.goCompact();
-        return;
+      if (onDesktop) return;
+      // 进入应用：音乐岛、天气岛、通知、分享胶囊都保留，可继续在应用内显示；
+      // 只收起桌面专属的快捷操作/浏览器面板（应用内没有它们的布局上下文）。
+      if (this.islandMode === 'actions' || this.islandMode === 'browser') {
+        this.goCompact();
       }
-      // 进入应用：通知/分享胶囊保留到自然消失；音乐、天气、广播等常驻信息立即收起，
-      // 并强制回到 compact，避免后续在应用里被通知恢复成音乐/天气岛。
-      if (this.islandMode === 'notification' || this.islandMode === 'share-capsule') return;
-      this.cleanupNotificationTimers();
-      this.notificationQueue.splice(0);
-      this.notification = null;
-      this.isDismissing = false;
-      this.islandMode = 'compact';
     },
     activeActivities: function(newVal) {
       if (this.islandMode === 'compact' || this.islandMode === 'split') {

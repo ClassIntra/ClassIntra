@@ -9,18 +9,21 @@ function method(path, name) {
   return Function('return (' + match[1] + ')')();
 }
 
-test('应用内只保留通知横幅，常驻广播/音乐/天气仍不占据内容', () => {
+test('应用内允许音乐岛与天气岛，广播/分屏/快捷操作仍不占据内容', () => {
   const show = method('../src/components/SuperIsland.vue', 'shouldShow');
-  for (const mode of ['compact', 'split', 'actions', 'browser', 'music-compact', 'music-expanded', 'weather-compact']) {
+  const allowed = ['notification', 'share-capsule', 'music-compact', 'music-expanded', 'weather-compact'];
+  for (const mode of allowed) {
+    assert.equal(show.call({ isOnDesktop: false, islandMode: mode }), true, mode);
+    assert.equal(show.call({ isOnDesktop: true, islandMode: mode }), true, mode);
+  }
+  for (const mode of ['compact', 'split', 'actions', 'browser']) {
     const state = { isOnDesktop: false, islandMode: mode, activeActivities: [{}], hasMusicPlaying: true, currentWeatherAlert: {} };
     assert.equal(show.call(state), false, mode);
     assert.equal(show.call({ ...state, isOnDesktop: true }), true, mode);
   }
-  assert.equal(show.call({ isOnDesktop: false, islandMode: 'notification' }), true, '应用内消息通知必须显示');
-  assert.equal(show.call({ isOnDesktop: false, islandMode: 'share-capsule' }), true, '显式视频分享胶囊保留');
 });
 
-test('应用内通知结束后回到 compact，不把音乐/天气岛带回应用', async () => {
+test('应用内通知结束后恢复音乐岛，不强制收起', async () => {
   const dismiss = method('../src/mixins/island-notifications.js', 'dismissNotification');
   const context = {
     isDismissing: false,
@@ -30,11 +33,11 @@ test('应用内通知结束后回到 compact，不把音乐/天气岛带回应�
     timestampTimer: null,
     collapseTimer: null,
     notification: { title: '新消息' },
-    goCompact() { this.islandMode = 'music-compact'; },
+    goCompact() { this.islandMode = 'compact'; },
     processQueue() {}
   };
   dismiss.call(context);
-  assert.equal(context.islandMode, 'compact');
+  assert.equal(context.islandMode, 'music-compact');
   await new Promise((resolve) => setTimeout(resolve, 280));
   assert.equal(context.notification, null);
 });

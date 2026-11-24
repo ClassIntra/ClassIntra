@@ -259,11 +259,12 @@ test('双活动是原生按钮，岛体有可访问入口且保持应用隐藏�
   assert.equal(surface.data.attrs.tabindex, 0);
   assert.ok(surface.data.attrs['aria-label']);
   var show = components.SuperIsland.options.computed.shouldShow;
-  ['compact', 'split', 'actions', 'browser', 'music-compact', 'music-expanded', 'weather-compact'].forEach(function(mode) {
+  ['compact', 'split', 'actions', 'browser'].forEach(function(mode) {
     assert.equal(show.call({ isOnDesktop: false, islandMode: mode, activeActivities: [] }), false);
   });
-  assert.equal(show.call({ isOnDesktop: false, islandMode: 'notification' }), true, '应用内通知需要显示');
-  assert.equal(show.call({ isOnDesktop: false, islandMode: 'share-capsule' }), true);
+  ['notification', 'share-capsule', 'music-compact', 'music-expanded', 'weather-compact'].forEach(function(mode) {
+    assert.equal(show.call({ isOnDesktop: false, islandMode: mode }), true, mode + ' 应用内需要显示');
+  });
 });
 
 test('可访问名称保留广播、通知优先级与队列内容，循环名称读取真实播放模式', function() {
