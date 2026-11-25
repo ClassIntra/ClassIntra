@@ -13,7 +13,7 @@
 
       <div class="list-layout" :class="{ 'with-mini-player': currentSong }">
         <button v-if="libraryNavOpen" type="button" class="library-backdrop" aria-label="关闭曲库侧栏" @click="libraryNavOpen = false"></button>
-        <div id="music-library-nav" class="list-sidebar scrollbar-thin" aria-label="音乐资料库" @keydown.esc="libraryNavOpen = false">
+        <div id="music-library-nav" class="list-sidebar scrollbar-thin" :class="{ 'no-ncm': !ncmAvailable }" aria-label="音乐资料库" @keydown.esc="libraryNavOpen = false">
           <div class="sidebar-nav">
             <!-- 顶部不再放文字占位：库切换器直接与浮动返回球同排，占满 44px 导航带 -->
             <!-- 库切换器：插件已安装时显示，网易云为主库 -->
@@ -3440,6 +3440,9 @@ export default {
   overflow-y: auto;
   padding: 12px;
 }
+
+/* 插件未安装时切换器不渲染，侧栏首项自行避让浮动返回键（与切换器版本首项同高） */
+.list-sidebar.no-ncm .sidebar-nav { padding-top: 68px; }
 
 /* 库切换器（iPadOS 分段控件风格）：网易云为主库 / 本地音乐 */
 .library-switch {

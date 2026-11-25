@@ -44,6 +44,13 @@ test('实际侧栏标题可局部flow，但绝不能重新占据整个视口顶�
   assert.match(pages.get('Music').parts.template.content, /class="library-switch"/);
 });
 
+test('导航带搜索框与返回键同高，插件关闭时音乐侧栏首项不压返回键',()=>{
+  assert.equal(pages.get('Resource').rule('.resource-search').height,'44px','资源库搜索框须与其他应用导航搜索框同为 44px');
+  assert.equal(pages.get('Resource').rule('.resource-search input').height,'42px');
+  assert.equal(pages.get('Music').rule('.list-sidebar.no-ncm .sidebar-nav')['padding-top'],'68px');
+  assert.match(pages.get('Music').parts.template.content,/:class="\{ 'no-ncm': !ncmAvailable \}"/);
+});
+
 test('天气的独立操作钮沿用返回钮的深色材质，而非残留亮白圆片',()=>{
   const weather=pages.get('Weather');
   assert.equal(weather.rule('#app .weather-page ::v-deep .anb-actions-float .ci-floating-control').color,'#fff');

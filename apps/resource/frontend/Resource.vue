@@ -979,9 +979,9 @@ button { min-width: 44px; min-height: 44px; cursor: pointer; border: 0; }
 /* 顶部让出悬浮导航带（返回键 + 导航搜索），内容滚动时才从玻璃下穿过 */
 .resource-body { display: block; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: calc(60px + env(safe-area-inset-top, 0px)) 20px 16px calc(20px + env(safe-area-inset-left, 0px)); }
 /* 搜索框长在导航带里：与返回键同排、在云盘等操作按钮左侧 */
-.resource-search { display: flex; align-items: center; box-sizing: border-box; flex: 1 1 auto; width: 100%; min-width: 0; height: 40px; margin-right: 8px; padding: 0 4px 0 13px; border: 1px solid var(--ci-glass-border); border-radius: 999px; background: var(--ci-glass-fill); -webkit-backdrop-filter: blur(var(--ci-glass-blur)); backdrop-filter: blur(var(--ci-glass-blur)); pointer-events: auto; }
-.resource-search > i { flex-shrink: 0; color: var(--ci-secondary-text); font-size: 14px; }
-.resource-search input { flex: 1; width: 0; min-width: 0; height: 38px; margin-left: 8px; padding: 0; border: 0; background: transparent; color: var(--text-primary); font: inherit; font-size: 14px; }
+.resource-search { display: flex; align-items: center; box-sizing: border-box; flex: 1 1 auto; width: 100%; min-width: 0; height: 44px; margin-right: 8px; padding: 0 12px; border: 1px solid var(--ci-glass-border); border-radius: 999px; background: var(--ci-glass-fill); -webkit-backdrop-filter: blur(var(--ci-glass-blur)); backdrop-filter: blur(var(--ci-glass-blur)); pointer-events: auto; }
+.resource-search > i { flex-shrink: 0; color: var(--ci-secondary-text); font-size: 15px; }
+.resource-search input { flex: 1; width: 0; min-width: 0; height: 42px; margin-left: 10px; padding: 0; border: 0; background: transparent; color: var(--text-primary); font: inherit; font-size: 14px; }
 .resource-search input::placeholder { color: var(--ci-secondary-text); opacity: 1; }
 .resource-search input::-webkit-search-cancel-button { display: none; }
 .file-list-area { flex: none; overflow-y: visible; }
