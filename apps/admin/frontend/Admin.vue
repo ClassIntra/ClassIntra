@@ -901,6 +901,7 @@
                 </div>
                 <p v-else class="ann-field-hint">没有匹配的同学</p>
                 <p class="ann-field-hint">已选 {{ newAnnAudienceIds.length }} 人{{ audienceUsers.length ? ' / 共 ' + audienceUsers.length + ' 人' : '' }}</p>
+                <p class="ann-field-hint">外班同学需要同时勾选下方「跨班」，否则只在本班保存名单、对端收不到</p>
               </div>
             </div>
             <div class="form-group">
@@ -952,7 +953,7 @@
                   <i class="fa-solid fa-tower-broadcast" aria-hidden="true"></i> 同步到对端班级
                 </button>
               </div>
-              <p class="ann-field-hint">勾选后公告会推送到已登记的对端班（对端一律全班可见，作者会标注来源班）；失败会在发布提示里逐班报告</p>
+              <p class="ann-field-hint">勾选后公告会按所选名单同步到已登记的对端班（对端只显示本班真实账号里的名单成员；全班发送则对端全班可见）；失败会在发布提示里逐班报告</p>
             </div>
             <button class="btn-primary" @click="createAnnouncement" :disabled="!canPublishAnn">{{ newAnnType === 'activity' ? '发布活动' : '发布' }}</button>
           </div>
@@ -2216,6 +2217,15 @@
             </div>
             <p v-else class="ann-field-hint">还没有活动页</p>
           </div>
+          <div class="form-group">
+            <label class="form-label">跨班</label>
+            <div class="qp-pick-list">
+              <button type="button" class="qp-pick-chip" :class="{ selected: editAnnCross }" @click="editAnnCross = !editAnnCross">
+                <i class="fa-solid fa-tower-broadcast" aria-hidden="true"></i> 同步到对端班级
+              </button>
+            </div>
+            <p class="ann-field-hint">勾选后按名单同步到对端班（对端只显示本班真实账号里的名单成员）；取消勾选会从对端撤下</p>
+          </div>
           <div class="modal-actions">
             <button class="btn-cancel" @click="showEditAnnouncementModal = false">取消</button>
             <button class="btn-confirm" @click="saveEditAnnouncement" :disabled="!canSaveEditAnn">保存</button>
@@ -2703,6 +2713,7 @@ export default {
       editAnnDeadline: '',
       editAnnStatus: 'published',
       editAnnPublishAt: '',
+      editAnnCross: false,
       // Monitor
       serverStats: { cpu: 0, memory: 0, disk: 0, online_users: 0, uptime: '-', version: '1.0.0', total_users: 0, storage_used: '0 MB', last_user_login: '-', group_count: 0, _loaded: false },
       monitorTimer: null,
@@ -4686,6 +4697,7 @@ export default {
       this.editAnnDeadline = item.deadline || '';
       this.editAnnStatus = item.status || 'published';
       this.editAnnPublishAt = item.publish_at || '';
+      this.editAnnCross = !!item.cross_class;
       if (this.editAnnAudience === 'users' && !this.audienceUsers.length) this.loadAudienceUsers();
       this.showEditAnnouncementModal = true;
     },
@@ -4738,6 +4750,7 @@ export default {
         audience: self.editAnnAudience,
         audience_ids: self.editAnnAudienceIds.slice(),
         deadline: self.editAnnDeadline,
+        cross_class: !!self.editAnnCross,
         publish_at: self.editAnnStatus === 'scheduled' ? self.editAnnPublishAt : undefined
       }).then(function() {
         self.showEditAnnouncementModal = false;

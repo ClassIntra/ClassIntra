@@ -169,10 +169,15 @@ export default {
     };
     this._quickpageClock = setInterval(this._quickpageClockTick, 1000);
     document.addEventListener('visibilitychange', this._quickpageClockTick);
+    // 公告实时变更：管理员编辑/撤回公告后，正停在本页的旧收件人也要立刻收敛
+    // （否则被移出名单的人会一直看着一份已被撤回的公告，直到自己手动刷新）。
+    this._announceRealtimeHandler = function() { self.loadAnnouncements(); };
+    window.addEventListener('classintra:announcements-changed', this._announceRealtimeHandler);
   },
   beforeDestroy: function() {
     if (this._quickpageClock) clearInterval(this._quickpageClock);
     if (this._quickpageClockTick) document.removeEventListener('visibilitychange', this._quickpageClockTick);
+    if (this._announceRealtimeHandler) window.removeEventListener('classintra:announcements-changed', this._announceRealtimeHandler);
   },
   methods: {
     // 公告是顶层页：返回语义 = 回桌面（模态模型），与 AppShell 保持一致。

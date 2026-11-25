@@ -479,11 +479,18 @@ test('活动入口随实际展示时钟跨开始/结束边界出现和消失，�
   var now = new Date('2026-11-22T10:00:00Z').getTime();
   Date.now = function() { return now; };
   var previousDocument = globalThis.document;
+  var previousWindow = globalThis.window;
   var listeners = {};
+  var windowListeners = {};
   globalThis.document = {
     hidden: false,
     addEventListener: function(name, handler) { listeners[name] = handler; },
     removeEventListener: function(name, handler) { if (listeners[name] === handler) delete listeners[name]; }
+  };
+  globalThis.window = {
+    addEventListener: function(name, handler) { windowListeners[name] = handler; },
+    removeEventListener: function(name, handler) { if (windowListeners[name] === handler) delete windowListeners[name]; },
+    dispatchEvent: function() {}
   };
   var item = announcement({ quickpage: 'campus' });
   var vm = harness('Announcements', {
@@ -508,6 +515,8 @@ test('活动入口随实际展示时钟跨开始/结束边界出现和消失，�
     assert.ok(find(vm._render(), 'ann-activity-open'), '后台不逐秒重绘公告');
     globalThis.document.hidden = false;
     assert.equal(typeof listeners.visibilitychange, 'function');
+    // 公告实时刷新监听：编辑/撤回后停留本页的旧收件人也要立刻收敛
+    assert.equal(typeof windowListeners['classintra:announcements-changed'], 'function');
     listeners.visibilitychange();
     assert.equal(walk(vm._render(), function(node) { return hasClass(node, 'ann-activity-open'); }).length, 0);
     assert.equal(walk(vm._render(), function(node) { return node.tag === 'iframe'; }).length, 0);
@@ -516,7 +525,8 @@ test('活动入口随实际展示时钟跨开始/结束边界出现和消失，�
     pages.Announcements.options.beforeDestroy.call(vm);
     assert.equal(jobs[0].canceled, true);
     assert.equal(listeners.visibilitychange, undefined);
-  } finally { vm.$destroy(); Date.now = originalNow; globalThis.document = previousDocument; }
+    assert.equal(windowListeners['classintra:announcements-changed'], undefined);
+  } finally { vm.$destroy(); Date.now = originalNow; globalThis.document = previousDocument; globalThis.window = previousWindow; }
 });
 
 test('刷新移除活动分类时复位全部与activeIndex，仍存在的分类和阅读同步保留', async function() {

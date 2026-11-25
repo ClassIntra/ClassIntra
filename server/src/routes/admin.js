@@ -929,7 +929,9 @@ function normalizeQuickpageRefs(req) {
 // 把公告转发给 xy_peer 登记表里的对端班：POST 对端 /api/interclass/announcements/ingest。
 // 鉴权走班际通道的 HMAC 载荷签名（canonical = ts|ref|from_server，RELAY_SECRET 做密钥），
 // 与 cross-pay 同款——裸密钥头会被 Cluss（独立项目、持有同款 RELAY_SECRET）伪造公告。
-// v1 一律全班广播；对端按自己的注册表过滤快页引用。
+// 编辑 / 取消跨班 / 删除也走同一条通道：action=upsert 覆盖内容与受众，action=delete
+// 撤掉对端副本——否则「重新选人」只改本班，旧收件人在对端会一直看到。
+// 签名 canonical 保持三字段不变（老对端验签不受影响）；action/受众与正文同属载荷。
 // 返回逐班投递报告 [{server_id, ok, error}]，每个对端 6s 超时。
 function relayAnnouncementToPeers(payload) {
   var peersSvc = require('../services/peers');
@@ -943,12 +945,17 @@ function relayAnnouncementToPeers(payload) {
     ts: ts,
     ref: payload.ref,
     from_server: payload.from_server,
+    action: payload.action === 'delete' ? 'delete' : 'upsert',
     title: payload.title,
     content: payload.content,
     type: payload.type,
     quickpages: payload.quickpages,
     deadline: payload.deadline,
     author_name: payload.author_name,
+    // 受众随公告一起下发：对端按自己的本地真实账号过滤名单，
+    // audience=all 才全班可见——选人发送不会在对端变成全班广播。
+    audience: payload.audience === 'users' ? 'users' : 'all',
+    audience_ids: payload.audience_ids || '[]',
     sig: require('crypto').createHmac('sha256', secret)
       .update([String(ts), String(payload.ref || ''), String(payload.from_server || '')].join('|'))
       .digest('hex')
@@ -1146,8 +1153,10 @@ router.post('/announcements', auth.requirePermission('manage_announcements'), fu
     var relayReport = [];
     if (crossClass && status === 'published') {
       relayReport = relayAnnouncementToPeers({
+        action: 'upsert',
         title: title.trim(), content: content, type: type,
         quickpages: JSON.stringify(quickpageList), deadline: deadline,
+        audience: audience, audience_ids: JSON.stringify(audienceIds),
         author_name: authorName, from_server: require('../services/peers').serverId(),
         ref: String(result.lastInsertRowid)
       });
@@ -1185,10 +1194,31 @@ router.patch('/announcements/:id/pin', auth.requirePermission('manage_announceme
 router.delete('/announcements/:id', auth.requirePermission('manage_announcements'), function(req, res) {
   var id = req.params.id;
   try {
+    var existing = db.prepare('SELECT id, title, cross_class FROM announcements WHERE id = ?').get(id);
     db.prepare('DELETE FROM announcements WHERE id = ?').run(id);
+    // 已读回执跟着公告一起清掉，避免打读表残留（按公告 id 自然失效）
+    db.prepare('DELETE FROM announcement_reads WHERE announcement_id = ?').run(id);
     logAction(req.user.user_id, 'delete_announcement', String(id), '');
-    pushAnnouncementsChanged('deleted', id);
-    res.json({ code: 200, message: '公告已删除' });
+    // 跨班公告删除也要让对端撤下副本，否则对端会一直留着一份「已删除」的公告
+    var relayReport = [];
+    if (existing && existing.cross_class) {
+      relayReport = relayAnnouncementToPeers({
+        action: 'delete', ref: String(id), title: existing.title || '', content: '',
+        from_server: require('../services/peers').serverId()
+      });
+    }
+    var relayPromise = (relayReport && typeof relayReport.then === 'function') ? relayReport : Promise.resolve(relayReport || []);
+    relayPromise.then(function(relay) {
+      pushAnnouncementsChanged('deleted', id);
+      var failed = (relay || []).filter(function(r) { return !r.ok; });
+      var msg = '公告已删除';
+      if (relay && relay.length) {
+        msg += failed.length
+          ? '；跨班撤回失败：' + failed.map(function(f) { return f.server_id + '(' + f.error + ')'; }).join('、')
+          : '；已同步撤回 ' + relay.length + ' 个对端班';
+      }
+      res.json({ code: 200, message: msg, data: { relay: relay || [] } });
+    });
   } catch (e) {
     res.status(500).json({ code: 500, message: '删除失败' });
   }
@@ -1203,7 +1233,7 @@ router.put('/announcements/:id', auth.requirePermission('manage_announcements'),
   var quickpageList = normalizeQuickpageRefs(req);
   if (quickpageList === null) return res.status(400).json({ code: 400, message: '关联的快页不存在' });
   try {
-    var existing = db.prepare('SELECT id, type, audience, audience_ids, deadline, status, publish_at FROM announcements WHERE id = ?').get(id);
+    var existing = db.prepare('SELECT id, type, audience, audience_ids, deadline, status, publish_at, cross_class FROM announcements WHERE id = ?').get(id);
     if (!existing) return res.status(404).json({ code: 404, message: '公告不存在' });
     // 最终类型：未传 type 时沿用存量类型（活动类编辑同样允许正文为空、标题兜底）
     var finalType = type || existing.type || 'notice';
@@ -1255,14 +1285,60 @@ router.put('/announcements/:id', auth.requirePermission('manage_announcements'),
         effPublishAt = '';
       }
     }
+    // ── 跨班开关（2026-11-25）──
+    // 编辑弹窗现在也能勾/取消跨班；未传字段沿用存量（兼容旧调用方）
+    var crossClass = (typeof req.body.cross_class === 'boolean')
+      ? (req.body.cross_class ? 1 : 0)
+      : (existing.cross_class ? 1 : 0);
     if (type) {
-      db.prepare('UPDATE announcements SET title = ?, content = ?, type = ?, quickpage = ?, quickpages = ?, audience = ?, audience_ids = ?, deadline = ?, status = ?, publish_at = ? WHERE id = ?').run(title.trim(), content, type, quickpageList[0] || '', JSON.stringify(quickpageList), audience, JSON.stringify(audienceIds), deadline, effStatus, effPublishAt, id);
+      db.prepare('UPDATE announcements SET title = ?, content = ?, type = ?, quickpage = ?, quickpages = ?, audience = ?, audience_ids = ?, deadline = ?, status = ?, publish_at = ?, cross_class = ? WHERE id = ?').run(title.trim(), content, type, quickpageList[0] || '', JSON.stringify(quickpageList), audience, JSON.stringify(audienceIds), deadline, effStatus, effPublishAt, crossClass, id);
     } else {
-      db.prepare('UPDATE announcements SET title = ?, content = ?, quickpage = ?, quickpages = ?, audience = ?, audience_ids = ?, deadline = ?, status = ?, publish_at = ? WHERE id = ?').run(title.trim(), content, quickpageList[0] || '', JSON.stringify(quickpageList), audience, JSON.stringify(audienceIds), deadline, effStatus, effPublishAt, id);
+      db.prepare('UPDATE announcements SET title = ?, content = ?, quickpage = ?, quickpages = ?, audience = ?, audience_ids = ?, deadline = ?, status = ?, publish_at = ?, cross_class = ? WHERE id = ?').run(title.trim(), content, quickpageList[0] || '', JSON.stringify(quickpageList), audience, JSON.stringify(audienceIds), deadline, effStatus, effPublishAt, crossClass, id);
+    }
+    // 受众收窄后清掉不在新名单里的已读回执：否则「已读 x/y」会多出旧收件人，
+    // 且他们那次已读记录对应的是旧版公告内容，留着只会误导。
+    if (audience === 'users' && audienceIds.length) {
+      try {
+        var marks = audienceIds.map(function() { return '?'; }).join(',');
+        var delStmt = db.prepare('DELETE FROM announcement_reads WHERE announcement_id = ? AND user_id NOT IN (' + marks + ')');
+        delStmt.run.apply(delStmt, [id].concat(audienceIds));
+      } catch (e) { /* 已读清理失败不影响公告保存 */ }
     }
     logAction(req.user.user_id, 'edit_announcement', String(id), title.trim());
-    pushAnnouncementsChanged('updated', id);
-    res.json({ code: 200, message: '公告已更新' });
+    // ── 跨班同步（2026-11-25）──
+    // 编辑后必须把新内容/新受众推给对端：只改本班的话，被移出名单的旧收件人在
+    // 对端仍然看得到。取消跨班 = 让对端撤下副本；定时中的公告不发（到点由扫描器发）。
+    var relayReport = [];
+    if (effStatus === 'published') {
+      if (crossClass) {
+        relayReport = relayAnnouncementToPeers({
+          action: 'upsert',
+          title: title.trim(), content: content, type: finalType,
+          quickpages: JSON.stringify(quickpageList), deadline: deadline,
+          audience: audience, audience_ids: JSON.stringify(audienceIds),
+          author_name: req.user.net_name || req.user.real_name || '',
+          from_server: require('../services/peers').serverId(),
+          ref: String(id)
+        });
+      } else if (existing.cross_class) {
+        relayReport = relayAnnouncementToPeers({
+          action: 'delete', ref: String(id), title: title.trim(), content: '',
+          from_server: require('../services/peers').serverId()
+        });
+      }
+    }
+    var relayPromise = (relayReport && typeof relayReport.then === 'function') ? relayReport : Promise.resolve(relayReport || []);
+    relayPromise.then(function(relay) {
+      pushAnnouncementsChanged('updated', id);
+      var failed = (relay || []).filter(function(r) { return !r.ok; });
+      var msg = '公告已更新';
+      if (relay && relay.length) {
+        msg += failed.length
+          ? '；跨班同步失败：' + failed.map(function(f) { return f.server_id + '(' + f.error + ')'; }).join('、')
+          : '；已同步到 ' + relay.length + ' 个对端班';
+      }
+      res.json({ code: 200, message: msg, data: { relay: relay || [] } });
+    });
   } catch (e) {
     res.status(500).json({ code: 500, message: '更新失败' });
   }
@@ -2890,7 +2966,7 @@ router.get('/remote-response/:requestId', function(req, res) {
 // 各进程广播给各自的 WS 连接，无实际重复触达）。
 setInterval(function() {
   try {
-    var rows = db.prepare("SELECT id, title, type, content, author_name, quickpages, deadline, cross_class, publish_at FROM announcements WHERE status = 'scheduled' AND publish_at != ''").all();
+    var rows = db.prepare("SELECT id, title, type, content, author_name, quickpages, deadline, cross_class, publish_at, audience, audience_ids FROM announcements WHERE status = 'scheduled' AND publish_at != ''").all();
     for (var i = 0; i < rows.length; i++) {
       var r = rows[i];
       var due = new Date(String(r.publish_at).replace('T', ' ')).getTime();
@@ -2899,11 +2975,14 @@ setInterval(function() {
       if (!upd.changes) continue; // 另一个进程已翻转
       logAction('system', 'scheduled_announcement_published', String(r.id), r.title);
       if (r.cross_class) {
+        // ref 统一用公告 id：编辑/删除时用同一个 ref 才能对上对端已摄取的副本
         relayAnnouncementToPeers({
+          action: 'upsert',
           title: r.title, content: r.content || '', type: r.type || 'notice',
           quickpages: r.quickpages || '[]', deadline: r.deadline || '',
+          audience: r.audience || 'all', audience_ids: r.audience_ids || '[]',
           author_name: r.author_name || '', from_server: require('../services/peers').serverId(),
-          ref: 'sched-' + r.id
+          ref: String(r.id)
         }).then(function(rep) {
           var failed = rep.filter(function(x) { return !x.ok; });
           if (failed.length) console.error('[announcements] 定时跨班同步失败:', JSON.stringify(failed));
