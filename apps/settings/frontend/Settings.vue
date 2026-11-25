@@ -1593,10 +1593,7 @@ export default {
   transition: border-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
 }
 
-.form-input:focus {
-  border-color: var(--primary-color);
-  color: var(--text-primary);
-}
+.form-input:focus { color: var(--text-primary); }
 
 /* disabled 值：iOS 里是灰色「只读值」，浏览器默认会给它更低的不透明度 + 灰底 */
 .form-input:disabled {

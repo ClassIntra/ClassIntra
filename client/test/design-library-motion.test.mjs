@@ -179,7 +179,7 @@ for (const mode of modes) {
     assert.equal(computed('Button.css', ['.ios27-btn', '.ios27-btn:disabled'], mode).opacity, '0.4');
     assert.equal(computed('Toggle.css', ['.ios27-toggle', '.ios27-toggle.is-checked'], mode)['background-color'], 'var(--color-green)');
     assert.equal(computed('TabBar.css', ['.ios27-tabbar-item', '.ios27-tabbar-item.is-active'], mode).color, 'var(--color-blue)');
-    assert.ok(computed('TextField.css', ['.ios27-textfield-input', '.ios27-textfield-input:focus-visible'], mode)['box-shadow']);
+    assert.equal(computed('TextField.css', ['.ios27-textfield-input', '.ios27-textfield-input:focus-visible'], mode)['box-shadow'], undefined, '焦点态不得再用蓝色光晕提示');
     assert.equal(computed('Sheet.css', ['.ios27-sheet'], mode).transform, undefined, 'CSS must not override the inline drag/dismiss transform');
     assert.equal(computed('Sheet.css', ['.ios27-sheet', '.ios27-sheet.is-dragging'], mode).transform, undefined);
   });

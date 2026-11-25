@@ -296,11 +296,7 @@ export default {
   box-sizing: border-box;
 }
 
-.modal-input:focus {
-  border-color: var(--primary-color);
-  box-shadow: 0 0 0 3px var(--primary-light);
-  outline: none;
-}
+.modal-input:focus { outline: none; }
 
 .modal-footer {
   display: flex;

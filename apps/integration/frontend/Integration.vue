@@ -368,11 +368,7 @@ export default {
   resize: vertical;
 }
 .form-item input:focus,
-.form-item textarea:focus {
-  border-color: var(--primary-color);
-  outline: none;
-  box-shadow: 0 0 0 3px var(--primary-light);
-}
+.form-item textarea:focus { outline: none; }
 
 .scopes-grid {
   display: grid;

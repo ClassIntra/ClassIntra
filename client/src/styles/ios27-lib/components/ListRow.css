@@ -32,10 +32,7 @@
   transition: none;
 }
 
-.ios27-list-row--interactive:focus-visible:not([data-ci-focus]) {
-  outline: none;
-  box-shadow: 0 0 0 4px rgba(0, 136, 255, 0.35);
-}
+.ios27-list-row--interactive:focus-visible:not([data-ci-focus]) { outline: none; }
 
 .ios27-list-row--interactive:active {
   background-color: var(--fill-primary);

@@ -69,12 +69,13 @@
   box-shadow: none !important;
 }
 
-// 4) 搜索容器与外层包裹：焦点落在内层输入时应完全无痕
+// 4) 搜索容器与外层包裹：焦点落在内层输入时只压轮廓，不碰容器自身的玻璃阴影。
+//    这些容器的静止态本来就有 box-shadow（如音乐搜索胶囊）；聚焦时清掉它反而
+//    会让外观突变，看起来像换了一圈“焦点框”。蓝色 focus-within 光晕已在各源样式中删除。
 #app [class*='search']:focus-within,
 #app .search-box:focus-within,
 #app .browser-url-wrap:focus-within,
 #app .input-wrap.input-focused,
 #app .ios-search-bar:focus-within {
   outline: none !important;
-  box-shadow: none !important;
 }

@@ -578,11 +578,7 @@ export default {
   line-height: 24px;
 }
 
-.form-input:focus {
-  outline: none;
-  border-color: transparent;
-  box-shadow: none;
-}
+.form-input:focus { outline: none; }
 
 .form-input::placeholder {
   color: var(--auth-text-3);
@@ -1022,12 +1018,7 @@ export default {
   border-color: var(--ci-divider);
 }
 
-.sheet-input:focus {
-  outline: none;
-  border-color: var(--ci-link-text);
-  background: var(--bg-color);
-  box-shadow: 0 0 0 3.5px rgba(var(--primary-rgb), 0.35);
-}
+.sheet-input:focus { outline: none; }
 
 .sheet-input::placeholder {
   color: var(--ci-secondary-text);

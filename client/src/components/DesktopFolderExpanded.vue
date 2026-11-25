@@ -214,9 +214,7 @@ export default {
   line-height: 32px;
 }
 
-.folder-name-input:focus {
-  background: var(--ci-sidebar-bg);
-}
+
 
 .folder-name-input[readonly] {
   cursor: pointer;

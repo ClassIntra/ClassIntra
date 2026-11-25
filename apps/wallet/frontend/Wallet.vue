@@ -3365,7 +3365,7 @@ export default {
   font-size: 15px;
   outline: none;
 }
-.fld input:focus { border-color: var(--primary-color); }
+
 .fld-tip {
   margin: 2px 0 12px;
   font-size: 13px;

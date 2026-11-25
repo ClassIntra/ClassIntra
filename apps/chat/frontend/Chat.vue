@@ -5634,9 +5634,7 @@ export default {
   outline: none;
 }
 
-.money-row input:focus {
-  border-color: var(--primary-color);
-}
+
 
 .money-tip {
   margin: 4px 0 12px;
@@ -5660,7 +5658,7 @@ export default {
 }
 
 .composer-field > .chat-input { flex-shrink: 1; flex: 1; min-width: 0; min-height: 44px; height: 44px; max-height: 120px; padding: 10px 8px 10px 16px; border: 0; border-radius: var(--radius-2xl); font-size: 16px; line-height: 24px; color: var(--text-primary); background: transparent; resize: none; font-family: inherit; box-sizing: border-box; outline: none; }
-.chat-input:focus { background: transparent; box-shadow: none; }
+
 .send-btn { display: flex; align-items: center; justify-content: center; width: 44px; min-width: 44px; min-height: 44px; padding: 0; border-radius: 50%; background: transparent; }
 .send-glyph { display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 50%; background: var(--ci-action-fill); color: var(--ci-action-text, #fff); transition: transform var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard); }
 .send-btn:disabled { opacity: 1; cursor: default; }
@@ -5816,9 +5814,7 @@ export default {
   transition: border-color var(--duration-normal) var(--ease-standard);
 }
 
-.form-input:focus {
-  border-color: var(--primary-color);
-}
+
 
 .modal-actions {
   display: flex;
@@ -6451,7 +6447,7 @@ export default {
 .search-input-wrap { flex: 1 1 160px; min-width: 0; display: flex; align-items: center; padding-left: 12px; min-height: 44px; background: transparent; border: 0; border-radius: var(--radius-2xl); }
 .search-input-icon { margin-right: 8px; color: var(--text-secondary); flex-shrink: 0; }
 .search-input { flex: 1; min-width: 0; width: 100%; height: 44px; border: 0; background: transparent; font-size: 16px; color: var(--text-primary); outline: none; }
-.search-input-wrap:focus-within { box-shadow: none; }
+
 .search-nav { display: flex; align-items: center; flex-shrink: 0; margin-left: auto; }
 .search-nav-count { min-width: 48px; padding: 0 4px; color: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; text-align: center; }
 .search-nav-btn { display: flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 0; border-radius: 50%; background: transparent; color: var(--text-primary); }
@@ -7398,7 +7394,7 @@ export default {
   outline: none;
   box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.18);
 }
-.open-pk-phrase input:focus { border-color: #FFD876; background: rgba(90, 12, 8, 0.3); }
+
 .open-pk-phrase input::placeholder { color: rgba(255, 237, 203, 0.55); }
 .open-pk-phrase-tip { margin-top: 8px; font-size: 11px; color: rgba(255, 237, 203, 0.65); }
 

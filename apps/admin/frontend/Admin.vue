@@ -6274,11 +6274,7 @@ export default {
   transition: border-color var(--duration-fast) var(--ease-standard);
 }
 
-.search-input:focus {
-  border-color: var(--primary-color);
-  box-shadow: 0 0 0 3px var(--primary-light);
-  outline: none;
-}
+.search-input:focus { outline: none; }
 
 .filter-select {
   height: 44px;
@@ -6296,11 +6292,7 @@ export default {
   cursor: pointer;
 }
 
-.filter-select:focus {
-  border-color: var(--primary-color);
-  box-shadow: 0 0 0 3px var(--primary-light);
-  outline: none;
-}
+.filter-select:focus { outline: none; }
 
 .filter-select-sm {
   height: 44px;
@@ -7328,10 +7320,7 @@ export default {
   font-family: inherit;
 }
 
-.broadcast-input:focus {
-  border-color: var(--primary-color);
-  outline: none;
-}
+.broadcast-input:focus { outline: none; }
 
 /* ====== 大字广播 ====== */
 .bt-char-count {
@@ -8109,10 +8098,7 @@ export default {
   transition: border-color var(--duration-normal) var(--ease-standard);
 }
 
-.search-input-sm:focus {
-  border-color: var(--primary-color);
-  outline: none;
-}
+.search-input-sm:focus { outline: none; }
 
 .resource-list {
   background: var(--card-bg);
@@ -8398,11 +8384,7 @@ export default {
   box-sizing: border-box;
 }
 
-.form-input:focus {
-  border-color: var(--primary-color);
-  box-shadow: 0 0 0 3px var(--primary-light);
-  outline: none;
-}
+.form-input:focus { outline: none; }
 
 .form-input:disabled {
   opacity: 0.6;

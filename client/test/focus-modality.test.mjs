@@ -21,28 +21,55 @@ test('复选与单选属于操作控件而非编辑框，鼠标无环、键盘�
  }
  const protectedToggle=f.element({input:true,type:'checkbox',protected:true});f.focus(protectedToggle);assert.deepEqual(protectedToggle.attrs,{});dispose();
 });
-test('编辑框蓝色阴影不落到已追踪复选与单选，未追踪编辑框和冻结区域保持原样',()=>{
- const require=createRequire(import.meta.url),postcss=require('postcss');
- const source=readFileSync(new URL('../src/styles/global.scss',import.meta.url),'utf8');
- const css=postcss.parse((source.match(/^input:focus[^\{]*\{[^\}]*\}/gm)||[]).join('\n'));
- const rules=[];css.walkRules(r=>{if(r.selectors.includes('input:focus'))rules.push(r);});
- assert.equal(rules.length,0,'不能把文字编辑光晕应用于所有input');
- let editor=false;css.walkRules(r=>{if(r.selectors.includes('input:focus:not([data-ci-focus])'))editor=r.nodes.some(d=>d.prop==='box-shadow');});assert.ok(editor,'普通编辑框仍应保留原有输入提示');
+test('编辑框焦点光晕不再逐处声明，统一由全站压制规则取消',()=>{
+ const global=readFileSync(new URL('../src/styles/global.scss',import.meta.url),'utf8');
+ assert.doesNotMatch(global,/^input:focus:not\(\[data-ci-focus\]\)/m,'不能把文字编辑光晕应用于所有input');
+ const noFocus=readFileSync(new URL('../src/styles/_no-focus-ring.scss',import.meta.url),'utf8');
+ assert.match(noFocus,/#app input:focus[\s\S]*?box-shadow:\s*none\s*!important/,'输入焦点光晕必须被全局压制');
 });
-test('搜索框内层输入不再叠全局蓝色焦点框（点击后不应在放大镜旁出现蓝框）',()=>{
+test('搜索框内层输入不再叠焦点框（点击后不应在放大镜旁出现蓝框或边框变色）',()=>{
  const source=readFileSync(new URL('../src/styles/global.scss',import.meta.url),'utf8');
  const block=source.match(/#app \[class\*='search'\] input:focus[\s\S]*?\{([\s\S]*?)\}/);
  assert.ok(block,'需要覆盖 #app 下搜索容器内输入的焦点样式');
  assert.match(block[1],/outline:\s*none/);
- assert.match(block[1],/box-shadow:\s*none/);
+ assert.doesNotMatch(block[1],/box-shadow|border-color|background/,'搜索框聚焦时不得改边框、背景或阴影');
+ const noFocus=readFileSync(new URL('../src/styles/_no-focus-ring.scss',import.meta.url),'utf8');
+ assert.match(noFocus,/\[class\*='search'\]:focus-within/,'搜索容器同样要被全站压制覆盖');
 });
-test('全站焦点不再使用主题蓝：轮廓跟随文字色，输入与搜索容器不再有蓝色光晕',()=>{
+test('全站焦点不再使用主题蓝，也不靠边框、背景或阴影变化提示焦点',()=>{
  const source=readFileSync(new URL('../src/styles/global.scss',import.meta.url),'utf8');
  assert.match(source,/#app :focus\s*\{[^}]*outline-color:\s*currentColor\s*!important/);
  const inputBlock=source.match(/#app input:focus,\s*\n#app input:focus-visible[\s\S]*?\{([\s\S]*?)\}/);
  assert.ok(inputBlock,'需要统一重置输入焦点');
- assert.match(inputBlock[1],/box-shadow:\s*none/);
  assert.match(inputBlock[1],/outline:\s*none/);
- assert.match(source,/#app \.ios27-searchbar-field:focus-within\s*\{\s*box-shadow:\s*none/);
+ assert.doesNotMatch(inputBlock[1],/box-shadow|border-color/,'输入焦点不得靠辉光或边框变色提示');
+ const noFocus=readFileSync(new URL('../src/styles/_no-focus-ring.scss',import.meta.url),'utf8');
+ assert.match(noFocus,/#app :focus,[\s\S]*?outline:\s*none\s*!important/);
+ assert.match(noFocus,/#app input:focus[\s\S]*?box-shadow:\s*none\s*!important/);
+});
+test('防回归：源码中任何 :focus 规则都不得再改边框、背景或阴影',()=>{
+ const { readdirSync, statSync } = createRequire(import.meta.url)('node:fs');
+ const base=new URL('../../',import.meta.url);
+ const bad=[];
+ function walk(url){
+  for(const entry of readdirSync(url,{withFileTypes:true})){
+   const child=new URL(entry.name,url);
+   if(['node_modules','dist','build-dist','.git','logs'].includes(entry.name))continue;
+   if(statSync(child).isDirectory()){walk(new URL(entry.name+'/',url));continue;}
+   if(!/\.(vue|scss|css)$/.test(entry.name))continue;
+   if(entry.name==='_no-focus-ring.scss')continue;
+   let text=readFileSync(child,'utf8');
+   if(entry.name.endsWith('.vue')){const i=text.indexOf('<style');if(i<0)continue;text=text.slice(i);}
+   const re=/([^{}]*:(?:focus|focus-within|focus-visible)[^{}]*)\{([^{}]*)\}/g;
+   let m;
+   while((m=re.exec(text))){
+    const sel=m[1].trim().split(/\s*\n\s*/).pop().trim();
+    if(/:hover|input-error|autofill/.test(sel))continue;
+    if(/(border-color|box-shadow|background(?:-color)?)\s*:/.test(m[2]))bad.push(entry.name+' :: '+sel.slice(0,70));
+   }
+  }
+ }
+ walk(new URL('apps/',base));walk(new URL('client/src/',base));
+ assert.deepEqual(bad,[],'焦点框又回到了源码里：'+bad.join(' | '));
 });
 

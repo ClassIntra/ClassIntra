@@ -342,10 +342,7 @@ export default {
   border-color: var(--ci-divider);
 }
 
-.picker-search-input:focus {
-  outline: none;
-  border-color: var(--primary-color);
-}
+.picker-search-input:focus { outline: none; }
 
 /* 类型筛选标签 */
 .picker-tabs {

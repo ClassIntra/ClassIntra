@@ -45,11 +45,7 @@
   color: var(--label-tertiary);
 }
 
-.ios27-textfield-input:focus-visible {
-  outline: none;
-  border-color: var(--color-blue);
-  box-shadow: 0 0 0 4px rgba(0, 136, 255, 0.35);
-}
+.ios27-textfield-input:focus-visible { outline: none; }
 
 .ios27-textfield--disabled .ios27-textfield-input,
 .ios27-textfield-input:disabled {
@@ -90,10 +86,7 @@
   opacity: 0.7;
 }
 
-.ios27-textfield-clear:focus-visible:not([data-ci-focus]) {
-  outline: none;
-  box-shadow: 0 0 0 4px rgba(0, 136, 255, 0.35);
-}
+.ios27-textfield-clear:focus-visible:not([data-ci-focus]) { outline: none; }
 
 @media (prefers-reduced-motion: reduce) {
   .ios27-textfield-input,

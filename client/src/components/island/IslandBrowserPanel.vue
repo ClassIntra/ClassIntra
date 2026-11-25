@@ -113,7 +113,7 @@ export default {
 .browser-go:focus,
 .panel-close:focus { outline: 2px solid var(--island-black-text, #f5f5f7); outline-offset: -3px; }
 /* 地址栏在黑色岛内独立呈现，覆盖共享输入框的蓝色聚焦阴影。 */
-.browser-input:focus { outline: none; box-shadow: none; }
+.browser-input:focus { outline: none; }
 .browser-home { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 44px; margin-top: 8px; padding: 8px 12px; border: 0; border-radius: var(--island-black-inner-radius, 16px); color: var(--island-black-secondary, #c7c7cc); background: transparent; font: inherit; font-size: 13px; cursor: pointer; }
 .browser-home:hover { background: var(--island-black-hover, #242426); color: #fff; }
 .browser-home:focus { outline: 2px solid #f5f5f7; outline-offset: -3px; }

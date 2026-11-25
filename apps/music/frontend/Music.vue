@@ -4408,10 +4408,7 @@ export default {
   box-sizing: border-box;
 }
 
-.modal-input:focus {
-  border-color: var(--primary-color);
-  background: var(--primary-light);
-}
+
 
 .modal-input::placeholder {
   color: var(--ci-secondary-text);
@@ -6115,7 +6112,7 @@ export default {
   transition: border-color var(--duration-fast) var(--ease-standard);
 }
 
-.ncm-login-input:focus { border-color: var(--primary-color); }
+
 .ncm-login-input::placeholder { color: var(--ci-secondary-text); }
 
 .ncm-captcha-btn {

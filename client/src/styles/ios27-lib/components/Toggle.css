@@ -38,10 +38,7 @@
   background-color: var(--color-green);
 }
 
-.ios27-toggle:focus-visible:not([data-ci-focus]) {
-  outline: none;
-  box-shadow: 0 0 0 4px rgba(0, 136, 255, 0.35);
-}
+.ios27-toggle:focus-visible:not([data-ci-focus]) { outline: none; }
 
 .ios27-toggle:disabled,
 .ios27-toggle[aria-disabled='true'] {

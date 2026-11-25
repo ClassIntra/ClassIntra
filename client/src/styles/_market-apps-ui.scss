@@ -165,7 +165,7 @@
   -webkit-backdrop-filter: none;
   backdrop-filter: none;
   &::placeholder { color: var(--ci-secondary-text); opacity: 1; }
-  &:focus { border-color: var(--ci-link-text); outline: 2px solid var(--ci-link-text); outline-offset: -2px; box-shadow: none; }
+  &:focus { outline: 2px solid var(--ci-link-text); outline-offset: -2px; }
 }
 
 @mixin ci-market-caption {

@@ -2311,11 +2311,7 @@ export default {
 .browser-url-wrap > * + * {
   margin-left: 8px;
 }
-.browser-url-wrap:focus-within {
-  border-color: var(--primary-color);
-  background: var(--card-bg);
-  box-shadow: 0 0 0 3px rgba(var(--primary-rgb, 0, 122, 255), 0.12);
-}
+
 
 .browser-url-icon {
   color: var(--text-tertiary);
@@ -3007,7 +3003,7 @@ export default {
 /* 隐藏地址栏时（社区内嵌浏览）把工具组推到右侧，保持「返回在左、工具在右」。 */
 .browser-toolbar--no-address .browser-tools { margin-left: auto; }
 .browser-address .browser-url-wrap { min-width: 0; border: 0; background: transparent; box-shadow: none; }
-.browser-address .browser-url-wrap:focus-within { border: 0; box-shadow: none; }
+.browser-address .browser-url-wrap:focus-within { border: 0; }
 .browser-navigation > * + *, .browser-tools > * + * { margin-left: 8px; }
 .browser-address > * + * { margin-left: 4px; }
 @media (max-width: 700px) { .browser-toolbar { flex-wrap: wrap; row-gap: 8px; } .browser-address { order: -1; flex: 1 0 100%; margin-bottom: 0; } .browser-tools { flex: 0 1 auto; margin-left: auto; } .browser-list, .browser-tabs { padding-left: 12px; padding-right: 12px; } .browser-compat-error { flex-wrap: wrap; width: calc(100% - 24px); } }

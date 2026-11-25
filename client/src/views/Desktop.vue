@@ -3431,10 +3431,7 @@ export default {
   box-sizing: border-box;
   transition: border-color var(--duration-fast) var(--ease-standard);
 }
-.wc-select:focus, .wc-input:focus {
-  outline: none;
-  border-color: var(--primary-color);
-}
+.wc-select:focus, .wc-input:focus { outline: none; }
 /* iOS 风格开关 */
 .wc-switch-wrap {
   display: flex;

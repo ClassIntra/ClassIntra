@@ -100,13 +100,9 @@
   outline: none;
 }
 
-.ios27-slider-input:focus-visible::-webkit-slider-thumb {
-  box-shadow: 0 0 0 4px rgba(0, 136, 255, 0.35);
-}
 
-.ios27-slider-input:focus-visible::-moz-range-thumb {
-  box-shadow: 0 0 0 4px rgba(0, 136, 255, 0.35);
-}
+
+
 
 @media (prefers-reduced-motion: reduce) {
   .ios27-slider-input::-webkit-slider-thumb {

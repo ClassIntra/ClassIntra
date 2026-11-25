@@ -447,11 +447,7 @@ input, textarea, select {
   transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
 }
 
-/* 复选/单选接入输入方式追踪后不使用文字编辑光晕；编辑框和未追踪区域原样保留。 */
-input:focus:not([data-ci-focus]), textarea:focus, select:focus {
-  border-color: var(--border-color);
-  box-shadow: none;
-}
+
 
 /* 全局 placeholder 颜色 - 使用 text-tertiary 让占位符柔和 */
 input::placeholder,
@@ -490,11 +486,7 @@ button:focus-visible:not([data-ci-focus]),
 .btn-primary:focus-visible:not([data-ci-focus]),
 .btn-secondary:focus-visible:not([data-ci-focus]),
 .btn-danger:focus-visible:not([data-ci-focus]),
-a:focus-visible:not([data-ci-focus]) {
-  outline: none;
-  outline-offset: 0;
-  box-shadow: none;
-}
+a:focus-visible:not([data-ci-focus]) { outline: none; outline-offset: 0; }
 
 /* 搜索框的内层输入是无边框透明输入：不再吃全局的输入光晕与键盘焦点环。
    浏览器对文本输入在鼠标/触摸点击时也会命中 :focus-visible，若沿用全局规则，
@@ -506,11 +498,7 @@ a:focus-visible:not([data-ci-focus]) {
 #app input[class*='search']:focus,
 #app input[class*='search']:focus-visible,
 #app [class*='search'] input:focus,
-#app [class*='search'] input:focus-visible {
-  border-color: var(--border-color);
-  box-shadow: none;
-  outline: none;
-}
+#app [class*='search'] input:focus-visible { outline: none; }
 
 /* 全站去蓝框：
    - 键盘焦点轮廓改为元素自身文字色（链接固定用正文色），不再使用主题蓝；
@@ -531,38 +519,19 @@ a:focus-visible:not([data-ci-focus]) {
 #app textarea:focus,
 #app textarea:focus-visible,
 #app select:focus,
-#app select:focus-visible {
-  border-color: var(--border-color);
-  box-shadow: none;
-  outline: none;
-}
+#app select:focus-visible { outline: none; }
 /* 复选/单选同样不画焦点框（键盘可见焦点已全站取消，见 _no-focus-ring.scss） */
 #app input[type='checkbox']:focus-visible,
 #app input[type='radio']:focus-visible {
   outline: none;
   outline-offset: 0;
 }
-#app .input-wrap.input-focused:not(.input-error),
-#app .browser-url-wrap:focus-within {
-  border-color: var(--border-color);
-  box-shadow: none;
-}
-#app .ios27-searchbar-field:focus-within {
-  box-shadow: none;
-}
-#app .search-box:focus-within {
-  border-color: var(--border-color);
-}
-#app .ios27-searchbar-cancel:focus-visible,
-#app .ios27-textfield-clear:focus-visible {
-  box-shadow: none;
-}
-#app .ios27-slider-input:focus-visible::-webkit-slider-thumb {
-  box-shadow: none;
-}
-#app .ios27-slider-input:focus-visible::-moz-range-thumb {
-  box-shadow: none;
-}
+
+
+
+
+
+
 
 .input-error {
   border-color: var(--danger-color) !important;
@@ -1521,11 +1490,7 @@ input[type="radio"]:checked::after {
 .ios-input::placeholder {
   color: var(--text-tertiary);
 }
-.ios-input:focus {
-  border-color: var(--primary-color);
-  background: var(--card-bg);
-  box-shadow: 0 0 0 3px rgba(var(--primary-rgb, 0, 122, 255), 0.12);
-}
+
 
 // 状态指示色：用于收藏按钮、激活态等
 .state-active {

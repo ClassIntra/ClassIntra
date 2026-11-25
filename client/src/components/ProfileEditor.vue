@@ -697,7 +697,7 @@ export default {
   line-height: 24px;
   border-color: var(--ci-divider);
 }
-.pe-input:focus { border-color: var(--primary-color); }
+
 .pe-input:disabled { opacity: 0.55; }
 
 .pe-lock {

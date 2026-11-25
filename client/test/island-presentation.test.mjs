@@ -203,8 +203,8 @@ test('浏览器优先聚焦网址，输入框确认与取消各触发一次，�
     handlers.forEach(function(handler) { handler(keyboard(key, {})); });
   });
   assert.deepEqual(events, ['submit', 'cancel']);
-  assert.equal(styleOf('IslandBrowserPanel', '.browser-input:focus')['box-shadow'], 'none');
-  assert.equal(styleOf('IslandBrowserPanel', '.browser-input:focus').outline, 'none', '网址只在圆角外框显示单一焦点环');
+  assert.equal(styleOf('IslandBrowserPanel', '.browser-input:focus')['box-shadow'], undefined, '焦点不靠蓝色光晕提示');
+  assert.equal(styleOf('IslandBrowserPanel', '.browser-input:focus').outline, 'none', '网址聚焦时不再画焦点环');
 });
 
 test('岛体键盘只激活自身，Escape收起后恢复焦点，不抢内部控件按键', async function() {

@@ -533,11 +533,7 @@ export default {
   line-height: 24px;
 }
 
-.form-input:focus {
-  outline: none;
-  border-color: transparent;
-  box-shadow: none;
-}
+.form-input:focus { outline: none; }
 
 .form-input::placeholder {
   color: var(--auth-text-3);
