@@ -21,11 +21,6 @@
       </nav>
 
       <div class="community-content">
-        <!-- 班级集市：独立组件，社区本体不再膨胀 -->
-        <div v-if="activeTab === 'market'" class="content-panel market-panel">
-          <MarketStreet />
-        </div>
-
         <!-- 论坛 -->
         <div v-if="activeTab === 'forum'" class="content-panel forum-panel">
           <div class="content-header forum-toolbar" role="toolbar" aria-label="论坛工具">
@@ -333,6 +328,11 @@
               <p class="empty-desc">用左上角「发帖」爆料第一条热事</p>
             </div>
           </div>
+        </div>
+
+        <!-- 班级集市：排在热事榜下方，独立组件社区本体不再膨胀 -->
+        <div v-if="activeTab === 'market'" class="content-panel market-panel">
+          <MarketStreet />
         </div>
 
         <!-- 我的 -->
@@ -1360,9 +1360,9 @@ export default {
     return {
       tabs: [
         { key: 'forum', label: '论坛', icon: 'fa-solid fa-comments' },
-        { key: 'market', label: '集市', icon: 'fa-solid fa-store' },
         { key: 'food', label: '美食榜', icon: 'fa-solid fa-utensils' },
         { key: 'hot', label: '热事榜', icon: 'fa-solid fa-fire' },
+        { key: 'market', label: '集市', icon: 'fa-solid fa-store' },
         { key: 'mine', label: '我的', icon: 'fa-solid fa-user' }
       ],
       activeTab: 'forum',

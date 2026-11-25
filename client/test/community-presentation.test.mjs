@@ -296,6 +296,18 @@ test('listing still converts yuan to cents and preserves unlimited inventory', a
   } finally { vm.$destroy(); }
 });
 
+test('集市排在热事榜下方，顶部工具区不再重复摆摊入口', () => {
+  const keys = community.options.data().tabs.map(tab => tab.key);
+  assert.deepEqual(keys, ['forum', 'food', 'hot', 'market', 'mine']);
+  const marketTemplate = market.descriptor.template.content;
+  const gate = marketTemplate.slice(marketTemplate.indexOf('class="ms-tools"'), marketTemplate.indexOf('</header>'));
+  assert.doesNotMatch(gate, /摆摊|focusStand/);
+  assert.match(marketTemplate, /class="ms-vacant"[^>]*@click="focusStand"/, '空摊位引导仍是发布入口');
+  const hotAt = community.descriptor.template.content.indexOf("activeTab === 'hot'");
+  const marketAt = community.descriptor.template.content.indexOf("activeTab === 'market'");
+  assert.ok(hotAt < marketAt, '集市面板须排在热事榜面板之后');
+});
+
 test('complex overlays inherit Regular material; content and inner controls never add blur layers', () => {
   for (const [component, selector] of [[community, '.results-modal'], [community, '.confirm-box'], [market, '.ms-counter']]) {
     assert.ok(new RegExp(`class="[^"]*modal-box[^"]*${selector.slice(1)}|class="[^"]*${selector.slice(1)}[^"]*modal-box`).test(component.descriptor.template.content), `${selector} should inherit shared Regular material`);

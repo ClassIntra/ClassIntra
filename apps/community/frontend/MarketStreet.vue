@@ -1,6 +1,6 @@
 <template>
   <div class="market-street">
-    <!-- 商品是首屏主角；摆摊、订单和刷新只占一行工具区。 -->
+    <!-- 商品是首屏主角；订单和刷新只占一行工具区，发布走空摊引导与我的摊位登记台。 -->
     <header class="ms-gate">
       <div class="ms-gate-inner">
         <h2 class="ms-title">在售好物</h2>
@@ -8,7 +8,6 @@
       </div>
       <div class="ms-tools">
         <button class="ms-text-btn" type="button" @click="$refs.orders && $refs.orders.scrollIntoView({ block: 'start' })">我的订单</button>
-        <button class="ms-btn primary" type="button" @click="focusStand"><i class="fa-solid fa-plus" aria-hidden="true"></i> 摆摊</button>
         <button class="ms-refresh" type="button" @click="load" :disabled="loading" aria-label="刷新集市" title="刷新集市"><i class="fa-solid fa-rotate-right"></i></button>
       </div>
     </header>
