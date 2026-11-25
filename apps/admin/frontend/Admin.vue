@@ -6261,16 +6261,21 @@ export default {
   justify-content: flex-start;
 }
 
+/* 内容区工具栏与顶部导航搜索框共用同一套玻璃材质，避免实心块显得过重。 */
 .search-input {
   width: 224px;
   max-width: 100%;
   height: 44px;
+  box-sizing: border-box;
   padding: 0 14px;
-  border: 1px solid var(--border-color);
+  border: 1px solid var(--ci-glass-border, var(--border-color));
   border-radius: var(--radius-pill);
   font-size: 15px;
   color: var(--text-primary);
-  background: var(--card-bg);
+  background: var(--ci-glass-fill, var(--card-bg));
+  box-shadow: var(--ci-glass-shadow, none);
+  -webkit-backdrop-filter: blur(var(--ci-glass-blur, 18px));
+  backdrop-filter: blur(var(--ci-glass-blur, 18px));
   transition: border-color var(--duration-fast) var(--ease-standard);
 }
 
@@ -6278,12 +6283,16 @@ export default {
 
 .filter-select {
   height: 44px;
+  box-sizing: border-box;
   padding: 0 30px 0 12px;
-  border: 1px solid var(--border-color);
+  border: 1px solid var(--ci-glass-border, var(--border-color));
   border-radius: var(--radius-md);
   font-size: var(--font-size-sm);
   color: var(--text-primary);
-  background: var(--card-bg);
+  background-color: var(--ci-glass-fill, var(--card-bg));
+  box-shadow: var(--ci-glass-shadow, none);
+  -webkit-backdrop-filter: blur(var(--ci-glass-blur, 18px));
+  backdrop-filter: blur(var(--ci-glass-blur, 18px));
   -webkit-appearance: none;
   appearance: none;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%23999' d='M6 8L1 3h10z'/%3E%3C/svg%3E");
@@ -6296,12 +6305,16 @@ export default {
 
 .filter-select-sm {
   height: 44px;
+  box-sizing: border-box;
   padding: 0 28px 0 10px;
-  border: 1px solid var(--border-color);
+  border: 1px solid var(--ci-glass-border, var(--border-color));
   border-radius: var(--radius-sm);
   font-size: var(--font-size-caption);
   color: var(--text-primary);
-  background: var(--card-bg);
+  background-color: var(--ci-glass-fill, var(--card-bg));
+  box-shadow: var(--ci-glass-shadow, none);
+  -webkit-backdrop-filter: blur(var(--ci-glass-blur, 18px));
+  backdrop-filter: blur(var(--ci-glass-blur, 18px));
   -webkit-appearance: none;
   appearance: none;
   background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='%23999' d='M6 8L1 3h10z'/%3E%3C/svg%3E");

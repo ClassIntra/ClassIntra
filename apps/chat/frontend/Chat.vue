@@ -6641,7 +6641,9 @@ export default {
 /* Landscape tablet optimization —— 侧栏几何随 iOS 27 规格(320/行 44/pill),
    不再压缩;仅保留消息区/输入区的本地密度调整 */
 @media (min-width: 1024px) and (orientation: landscape) {
-  .chat-title-float { max-width: calc(100% - 248px); }
+  /* 宽屏侧栏常驻，当前会话在侧栏已高亮；中央标题胶囊与它重复且会压在消息上，隐去。
+     窄屏侧栏变抽屉时才显示，保留上下文。 */
+  .chat-title-float { display: none; }
   .chat-messages { padding: calc(var(--ios27-safearea-top, 24px) + var(--ios27-space-2, 8px) + 48px + var(--ios27-space-3, 12px)) 20px 16px; }
   .chat-input-area { padding: 0; }
 }
