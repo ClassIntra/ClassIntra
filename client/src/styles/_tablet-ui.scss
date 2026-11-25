@@ -122,7 +122,23 @@ body { font-family: var(--font-family); }
 .settings-page .form-help, .settings-page .sub-title { color: var(--ci-secondary-text); }
 .chat-page .chat-item-info { padding-top: 6px; padding-bottom: 6px; }
 .chat-page .search-clear { min-width: 44px; min-height: 44px; }
-.chat-page .sidebar-search .ios27-searchbar-field { width: 100%; }
+/* 聊天侧栏搜索框与其它应用导航带搜索框统一为玻璃胶囊：半透明底 + 细边框 + 背景模糊，
+   不再使用 iOS 库默认的实心灰底（--fill-secondary），仍为 44px 且与返回键同排。 */
+.chat-page .sidebar-search .ios27-searchbar-field {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 4px 0 12px;
+  border: 1px solid var(--ci-glass-border);
+  border-radius: var(--ci-radius-control);
+  background: var(--ci-glass-fill);
+  box-shadow: var(--ci-glass-shadow);
+  -webkit-backdrop-filter: blur(var(--ci-glass-blur)) saturate(1.25);
+  backdrop-filter: blur(var(--ci-glass-blur)) saturate(1.25);
+}
+.chat-page .sidebar-search .ios27-searchbar-icon { color: var(--ci-secondary-text); }
+.chat-page .sidebar-search .ios27-searchbar-icon svg { width: 15px; height: 15px; }
+.chat-page .sidebar-search .ios27-searchbar-input { font-size: 15px; }
+.chat-page .sidebar-search .ios27-searchbar-input::placeholder { color: var(--ci-secondary-text); opacity: 1; }
 .chat-page .chat-input:focus { outline: 2px solid var(--primary-color); outline-offset: -2px; }
 .chat-page .chat-input { padding: 10px 12px; height: 44px; line-height: 24px; }
 .chat-page .send-btn { font-size: 15px; padding: 8px 17px; }
