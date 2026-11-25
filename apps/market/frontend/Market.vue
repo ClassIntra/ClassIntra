@@ -1771,11 +1771,11 @@ h1, h2, h3, h4, p { margin: 0; }
 .market-content { display: flex; flex: 1; min-height: 0; overflow: hidden; }
 .market-sidebar { flex: 0 0 216px; width: 216px; min-height: 0; padding: 12px; border-right: 1px solid var(--ci-divider); background: var(--ci-sidebar-bg); overflow-y: auto; }
 .market-nav-tools { display: flex; align-items: center; box-sizing: border-box; height: 44px; margin: 0 0 12px 56px; padding: 2px; border: 1px solid var(--ci-glass-border); border-radius: 999px; background: var(--ci-glass-fill); -webkit-backdrop-filter: blur(var(--ci-glass-blur)); backdrop-filter: blur(var(--ci-glass-blur)); }
-.market-nav-manage { display: flex; flex: 0 0 40px; align-items: center; justify-content: center; width: 40px; height: 40px; min-width: 40px; min-height: 40px; padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--ci-link-text); font-size: 15px; }
+.market-nav-manage { display: flex; flex: 0 0 40px; align-items: center; justify-content: center; width: 40px; height: 40px; min-width: 40px; min-height: 40px; padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--text-primary); font-size: 15px; }
 .market-nav-manage:active { transform: scale(.94); }
 .market-nav-source { flex: 1; min-width: 0; height: 38px; padding: 0 10px 0 8px; border: 0; border-radius: 999px; background: transparent; color: var(--text-primary); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; appearance: none; -webkit-appearance: none; text-overflow: ellipsis; }
 .market-nav-source option { background: var(--card-bg); color: var(--text-primary); font-weight: 400; }
-.market-refresh-action { color: var(--text-primary); }
+.market-refresh-action { display: flex; align-items: center; justify-content: center; width: 44px; min-width: 44px; height: 44px; padding: 0; color: var(--text-primary); }
 .market-refresh-action:disabled { opacity: .5; cursor: default; }
 .market-refresh-action i.spinning { animation: market-spin 1s linear infinite; }
 @keyframes market-spin { to { transform: rotate(360deg); } }
@@ -1791,7 +1791,7 @@ h1, h2, h3, h4, p { margin: 0; }
 .market-tab.active .tab-count { color: var(--ci-link-text); }
 .market-main { flex: 1; min-width: 0; min-height: 0; padding: 12px 24px 32px; overflow-y: auto; -webkit-overflow-scrolling: touch; }
 .market-toolbar { display: flex; flex-direction: column; margin-bottom: 12px; }
-.toolbar-row { display: flex; align-items: center; justify-content: space-between; min-width: 0; }
+.toolbar-row { display: flex; align-items: center; justify-content: space-between; min-width: 0; padding-right: 44px; }
 .toolbar-lead { flex: 1 1 180px; min-width: 0; margin: 4px; }
 .toolbar-lead h2 { color: var(--text-primary); font-size: 26px; line-height: 32px; font-weight: 700; }
 .toolbar-lead p { margin-top: 4px; color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; }

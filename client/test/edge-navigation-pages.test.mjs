@@ -44,6 +44,14 @@ test('实际侧栏标题可局部flow，但绝不能重新占据整个视口顶�
   assert.match(pages.get('Music').parts.template.content, /class="library-switch"/);
 });
 
+test('市场右上角刷新为44px独立圆钮，不与搜索框重叠，源图标不抢链接蓝',()=>{
+  const market=pages.get('Market');
+  assert.equal(market.rule('.market-refresh-action').width,'44px');
+  assert.equal(market.rule('.market-refresh-action').padding,'0');
+  assert.equal(market.rule('.toolbar-row')['padding-right'],'44px','搜索框须为右上角刷新让位');
+  assert.equal(market.rule('.market-nav-manage').color,'var(--text-primary)');
+});
+
 test('导航带搜索框与返回键同高，插件关闭时音乐侧栏首项不压返回键',()=>{
   assert.equal(pages.get('Resource').rule('.resource-search').height,'44px','资源库搜索框须与其他应用导航搜索框同为 44px');
   assert.equal(pages.get('Resource').rule('.resource-search input').height,'42px');
