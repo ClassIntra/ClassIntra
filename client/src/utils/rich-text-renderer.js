@@ -115,6 +115,22 @@ function getVideoMime(url) {
 }
 
 /**
+ * 媒体 URL 的登录凭据后缀（?token=…）
+ * 跨站 iframe（阅读器全屏直嵌本站）里 <img>/<video>/<a> 不带 SameSite=Lax cookie，
+ * 云盘文件只能靠 URL 里的 token 认证（服务端 extractToken 支持查询参数）。
+ * token 轮换后旧 token 失效：media-auth 的 error 兜底会就地换新 token 重试。
+ */
+function mediaAuthSuffix(url) {
+  try {
+    var t = localStorage.getItem('token') || '';
+    if (!t) return '';
+    return (url.indexOf('?') > -1 ? '&' : '?') + 'token=' + encodeURIComponent(t);
+  } catch (e) {
+    return '';
+  }
+}
+
+/**
  * 根据媒体类型生成对应的内联 HTML 元素
  * @param {string} url - 已转义的媒体 URL
  * @param {'image'|'video'|'audio'} type - 媒体类型
@@ -132,6 +148,7 @@ function generateMediaHtml(url, type) {
         src = url + '?w=800';
       }
     }
+    src += mediaAuthSuffix(src);
     // 内联 SVG 占位图：文件已删除
     var deletedSvg = '<svg xmlns=%22http://www.w3.org/2000/svg%22 width=%22200%22 height=%22200%22>' +
       '<rect fill=%22%23e8e8e8%22 width=%22200%22 height=%22200%22 rx=%228%22/>' +
@@ -145,14 +162,16 @@ function generateMediaHtml(url, type) {
     // 把 src 永久换成占位图，于是「文件已删除」一旦出现就再也回不来 —— 即使几秒后
     // 字节已到位，用户不刷新页面永远看不到图。这里改为有限次重试（带 cache-buster
     // 绕开被缓存的 404），全部失败后才降级成占位图。
+    // ⚠️ 重试基于**当前 src**（保留 token/_r 等既有参数）而不是裸 data-media-url：
+    //    跨站 iframe 场景 src 里带着 token，回到裸 URL 会丢凭据 → 必 401 →
+    //    降级「文件已删除」；media-auth 的捕获层兜底会先补 token，此处跟随即可。
     var retryScript =
       'var _i=this,_n=parseInt(_i.getAttribute(\'data-ci-retry\')||\'0\',10);' +
       'if(_i.src.indexOf(\'data:image/svg+xml\')===-1){' +
         'if(_n<3){' +
           '_i.setAttribute(\'data-ci-retry\',String(_n+1));' +
           'setTimeout(function(){' +
-            'var _u=_i.getAttribute(\'data-media-url\')||_i.src;' +
-            '_i.src=_u+\'?w=800&_r=\'+Date.now();' +
+            '_i.src=_i.src+(_i.src.indexOf(\'?\')>-1?\'&\':\'?\')+\'_r=\'+Date.now();' +
           '},[600,1500,3000][_n]);' +
         '}else{' +
           '_i.src=\'' + deletedPlaceholder + '\';' +
@@ -164,7 +183,7 @@ function generateMediaHtml(url, type) {
   }
   if (type === 'video') {
     return '<div class="msg-media-wrapper msg-video-wrapper msg-media" data-media-url="' + url + '" data-media-type="video">' +
-      '<video class="msg-video" data-media-url="' + url + '" data-media-type="video" src="' + url + '" preload="metadata" playsinline webkit-playsinline muted></video>' +
+      '<video class="msg-video" data-media-url="' + url + '" data-media-type="video" src="' + url + mediaAuthSuffix(url) + '" preload="metadata" playsinline webkit-playsinline muted></video>' +
       '<div class="msg-media-play"><i class="fa-solid fa-play"></i></div>' +
       '</div>';
   }
@@ -176,7 +195,7 @@ function generateMediaHtml(url, type) {
     var dot = url.lastIndexOf('.');
     if (dot > -1 && url.length - dot <= 6) extLabel = url.substring(dot + 1).toUpperCase();
     return '<a class="msg-file-card" data-media-url="' + url + '" data-media-type="file" ' +
-      'href="' + url + '?download=1" target="_blank" rel="noopener" download>' +
+      'href="' + url + '?download=1' + mediaAuthSuffix(url + '?download=1') + '" target="_blank" rel="noopener" download>' +
       '<i class="fa-solid fa-paperclip"></i>' +
       '<span class="msg-file-ext">' + (extLabel ? escapeHtml(extLabel) : '文件') + '</span>' +
       '<span class="msg-file-hint">点击下载</span>' +

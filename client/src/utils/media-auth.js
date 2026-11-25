@@ -25,8 +25,13 @@ function withToken(url) {
   try {
     var u = new URL(url, location.href);
     if (u.origin !== location.origin) return url;   // 外站资源不掺和
-    if (u.searchParams.has('token')) return url;
     var t = currentToken();
+    if (u.searchParams.has('token')) {
+      // 已带 token 仍失败 = token 过期/轮换：就地换成当前 token 再试一次
+      if (!t || u.searchParams.get('token') === t) return url;
+      u.searchParams.set('token', t);
+      return u.pathname + u.search + u.hash;
+    }
     if (!t) return url;
     u.searchParams.set('token', t);
     return u.pathname + u.search + u.hash;
