@@ -1,17 +1,9 @@
 <template>
   <div class="music-page">
     <div class="music-list-page" :class="{ 'library-open': libraryNavOpen }" :aria-hidden="playerVisible ? 'true' : null">
-      <AppNavBar title="音乐" :show-back="true">
-        <template #actions>
-          <button type="button" class="library-nav-toggle" :aria-expanded="libraryNavOpen ? 'true' : 'false'" aria-controls="music-library-nav" aria-label="切换曲库侧栏" @click="libraryNavOpen = !libraryNavOpen">
-            <i class="fa-solid fa-list" aria-hidden="true"></i>
-          </button>
-          <div class="music-nav-count" v-if="isNcmTab">{{ ncmCountLabel }}</div>
-          <div class="music-nav-count" v-else-if="songs.length > 0">{{ filteredSongs.length }} / {{ songs.length }}</div>
-        </template>
-      </AppNavBar>
+      <AppNavBar title="音乐" :show-back="true" />
 
-      <div class="list-layout" :class="{ 'with-mini-player': currentSong }">
+      <div class="list-layout" :class="{ 'with-mini-player': currentSong }" @touchstart.passive="onLibraryEdgeTouchStart" @touchend.passive="onLibraryEdgeTouchEnd">
         <button v-if="libraryNavOpen" type="button" class="library-backdrop" aria-label="关闭曲库侧栏" @click="libraryNavOpen = false"></button>
         <div id="music-library-nav" class="list-sidebar scrollbar-thin" :class="{ 'no-ncm': !ncmAvailable }" aria-label="音乐资料库" @keydown.esc="libraryNavOpen = false">
           <div class="sidebar-nav">
@@ -1483,6 +1475,23 @@ export default {
     this.stopQrPolling();
   },
   methods: {
+    // 窄屏曲库侧栏改为左边缘右滑呼出，不再在导航带放图标占用搜索框宽度。
+    onLibraryEdgeTouchStart: function(event) {
+      if ((typeof window !== 'undefined' && window.innerWidth > 700) || this.libraryNavOpen) {
+        this._libraryEdgeStart = null;
+        return;
+      }
+      var touch = event.changedTouches && event.changedTouches[0];
+      this._libraryEdgeStart = touch ? { x: touch.clientX, y: touch.clientY } : null;
+    },
+    onLibraryEdgeTouchEnd: function(event) {
+      var start = this._libraryEdgeStart;
+      this._libraryEdgeStart = null;
+      if (!start || this.libraryNavOpen) return;
+      var touch = event.changedTouches && event.changedTouches[0];
+      if (!touch) return;
+      if (start.x <= 28 && touch.clientX - start.x > 48 && Math.abs(touch.clientY - start.y) < 80) this.libraryNavOpen = true;
+    },
     syncPlayerFocus: function(visible) {
       if (visible) {
         // 切歌仍然属于同一次播放层，不能重复绑定和把焦点抢回层根。
@@ -3392,15 +3401,7 @@ export default {
 /* 标题与「资源仓库」同规格：26px / 700 / 32 行高，起点与返回键右侧留白一致 */
 .music-list-page >>> .anb-title { font-size: 26px; line-height: 32px; font-weight: 700; margin-left: 8px; }
 
-.music-nav-count {
-  font-size: 13px;
-  color: var(--ci-secondary-text);
-  font-variant-numeric: tabular-nums;
-  flex-shrink: 0;
-}
-
 /* ========== List Layout: Sidebar + Content ========== */
-.library-nav-toggle { display: none; width: 44px; height: 44px; align-items: center; justify-content: center; flex-shrink: 0; padding: 0; border: none; border-radius: var(--ci-radius-control, 999px); color: var(--text-primary); background: transparent; cursor: pointer; }
 .library-backdrop { display: none; position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 8; border: 0; background: rgba(8, 15, 28, 0.3); }
 .music-page button:focus, .music-page select:focus, .music-page [tabindex='0']:focus { outline: 2px solid var(--ci-link-text); outline-offset: -2px; }
 .music-page input:focus { outline: 2px solid var(--ci-link-text); outline-offset: -2px; }
@@ -5786,8 +5787,6 @@ export default {
   .album-art-wrap { max-width: 420px; }
 }
 @media (max-width: 700px) {
-  .library-nav-toggle { display: flex; }
-  .music-nav-count { max-width: 128px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .list-layout { margin: 0 12px 12px; }
   .list-sidebar { position: absolute; top: 0; bottom: 0; left: 0; z-index: 9; width: 224px; max-width: calc(100% - 44px); transform: translateX(-105%); visibility: hidden; transition: transform 0.22s ease-out; }
   .library-open .list-sidebar { transform: translateX(0); visibility: visible; }
@@ -6431,7 +6430,7 @@ export default {
 /* 资料库画面铺到顶部，播放器页仍使用自己的独立沉浸工具。 */
 .list-layout { margin-top: 0; }
 .library-caption { min-height: 48px; margin: 0 0 8px; padding: 4px 8px 4px 52px; display: flex; align-items: center; box-sizing: border-box; font-size: 22px; line-height: 28px; font-weight: 600; }
-.list-search { padding-right: 144px; }
-@media (max-width: 700px) { .list-search { padding-left: 60px; padding-right: 132px; } }
+/* 不再为顶部数量标签预留右侧空档，搜索框铺满内容区。 */
+@media (max-width: 700px) { .list-search { padding-left: 60px; } }
 
 </style>

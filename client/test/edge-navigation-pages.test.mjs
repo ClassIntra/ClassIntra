@@ -59,6 +59,13 @@ test('导航带搜索框与返回键同高，插件关闭时音乐侧栏首项�
   assert.match(pages.get('Music').parts.template.content,/:class="\{ 'no-ncm': !ncmAvailable \}"/);
 });
 
+test('音乐导航不显示首数与列表图标，搜索框收回预留的右侧空间',()=>{
+  const music=pages.get('Music');
+  assert.doesNotMatch(music.parts.template.content,/music-nav-count|library-nav-toggle/,'顶部不得再显示数量与列表图标');
+  assert.doesNotMatch(music.parts.styles[0].content,/\.list-search\s*\{[^}]*padding-right:\s*144px/,'搜索框右侧不应为数量标签留白');
+  assert.match(music.parts.template.content,/onLibraryEdgeTouchStart/,'窄屏曲库改由左边缘手势呼出');
+});
+
 test('天气的独立操作钮沿用返回钮的深色材质，而非残留亮白圆片',()=>{
   const weather=pages.get('Weather');
   assert.equal(weather.rule('#app .weather-page ::v-deep .anb-actions-float .ci-floating-control').color,'#fff');
