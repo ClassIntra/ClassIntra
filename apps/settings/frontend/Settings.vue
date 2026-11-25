@@ -401,6 +401,12 @@
             <div class="form-card">
               <div class="form-row">
                 <label class="form-label">
+                  <i class="fa-solid fa-arrows-rotate form-row-icon"></i>刷新页面
+                </label>
+                <button class="btn-outline" @click="refreshPage">刷新</button>
+              </div>
+              <div class="form-row">
+                <label class="form-label">
                   <i class="fa-solid fa-broom form-row-icon"></i>清除缓存
                 </label>
                 <button class="btn-outline" @click="clearCache">清除</button>
@@ -412,7 +418,7 @@
                 <button class="btn-danger-outline" @click="logout">退出</button>
               </div>
               <div class="data-info">
-                <p class="data-info-text"><i class="fa-solid fa-circle-info data-info-icon"></i>清除缓存将删除本地存储的临时数据和浏览器缓存，并刷新页面。不会影响您的账户信息。</p>
+                <p class="data-info-text"><i class="fa-solid fa-circle-info data-info-icon"></i>刷新页面将重新加载以获取最新内容，不会清除本地数据；清除缓存会删除本地临时数据和浏览器缓存并刷新页面。两者均不影响您的账户信息。</p>
               </div>
             </div>
           </div>
@@ -987,6 +993,10 @@ export default {
       });
     },
     // Data management methods
+    // 刷新页面：仅重新加载以获取最新网页内容，不清除任何本地数据（区别于清除缓存）
+    refreshPage: function() {
+      window.location.reload();
+    },
     clearCache: function() {
       var self = this;
       self.$modal.confirm({
