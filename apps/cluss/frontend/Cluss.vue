@@ -1,6 +1,7 @@
 <template>
   <div class="cluss-page">
-      <AppNavBar title="Cluss" />
+      <!-- 不注入宿主返回球：Cluss 内嵌页自带「返回 ClassIntra」入口（postMessage 退出），
+           再加一颗就是两个返回并排。只有下方的降级兜底态没有 iframe，才单独给返回出口。 -->
       <!-- 主内容区：内嵌 Cluss（独立部署，默认同机 9003 端口），全屏无标题栏 -->
       <div class="cluss-content">
         <iframe
@@ -19,6 +20,7 @@
           <i class="fa-solid fa-plug-circle-xmark"></i>
           <p>{{ downMessage }}</p>
           <div class="cluss-fallback-btns">
+            <button class="capsule-btn cluss-open-btn" @click="goBack">返回桌面</button>
             <button v-if="downRetryable" class="capsule-btn cluss-open-btn" @click="retry">重试</button>
             <!-- 最后一条路：绕过反代直接连 9003。HTTPS 页面里点它会被浏览器
                  拦（混合内容），但至少给了明确的下一步；同一台机器上 Cluss
@@ -39,7 +41,6 @@
 </template>
 
 <script>
-import AppNavBar from '@/components/AppNavBar.vue';
 // Cluss 联动应用：把独立部署的 Cluss（引导式 AI 解题）以全屏 iframe 嵌入。
 //
 // 两条链路，按当前协议二选一：
@@ -63,7 +64,6 @@ var PROBE_TIMEOUT_MS = 6000;
 
 export default {
   name: 'Cluss',
-  components: { AppNavBar: AppNavBar },
   data: function() {
     return {
       clussUrl: '',
@@ -165,6 +165,10 @@ export default {
     openInNewWindow: function() {
       // 带上当前 token，避免新窗口里还要再登一次
       window.open(this.buildUrl(CLUSS_MOUNT + '/'), '_blank');
+    },
+    // 只在降级兜底态出现：没有 iframe 时给一个回桌面的出口
+    goBack: function() {
+      this.$router.push({ name: 'Desktop' }).catch(function() {});
     }
   }
 };
@@ -182,14 +186,12 @@ export default {
   z-index: 9999;
 }
 
-/* 顶部让出自己那颗浮动返回球的净空（56+安全区）：iframe 内容从球下方起排，
-   页面自身的返回入口保留不动 */
+/* 宿主返回球已移除，iframe 从顶部铺满；内嵌页自带返回入口，两侧都不会被遮 */
 .cluss-content {
   flex: 1;
   display: flex;
   position: relative;
   overflow: hidden;
-  padding-top: var(--ci-app-chrome-h, 56px);
 }
 
 .cluss-iframe {
