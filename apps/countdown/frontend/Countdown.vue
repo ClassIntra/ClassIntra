@@ -797,9 +797,9 @@ export default {
 .state-text { font-size: 17px; line-height: 24px; font-weight: 600; margin: 8px 0 0; color: var(--text-primary); }
 .state-sub { font-size: 13px; line-height: 20px; margin: 8px 0 0; }
 .state-retry { margin-top: 16px; padding: 8px 20px; border: 0; border-radius: var(--ci-radius-control, 999px); background: var(--ci-action-fill); color: #fff; font-size: 15px; font-weight: 600; }
-.search-bar { display: flex; align-items: center; min-height: 48px; margin-bottom: 20px; padding: 2px 6px 2px 16px; border: 1px solid var(--ci-glass-border); border-radius: var(--ci-radius-control, 999px); background: var(--ci-glass-fill); box-shadow: var(--ci-glass-shadow); -webkit-backdrop-filter: blur(var(--ci-glass-blur)); backdrop-filter: blur(var(--ci-glass-blur)); }
+.search-bar { display: flex; align-items: center; box-sizing: border-box; min-height: 44px; height: 44px; margin-bottom: 20px; padding: 0 6px 0 12px; border: 1px solid var(--ci-glass-border); border-radius: var(--ci-radius-control, 999px); background: var(--ci-glass-fill); box-shadow: var(--ci-glass-shadow); -webkit-backdrop-filter: blur(var(--ci-glass-blur)); backdrop-filter: blur(var(--ci-glass-blur)); }
 .search-bar > i { margin-right: 10px; color: var(--ci-secondary-text); font-size: 15px; }
-.search-input { flex: 1; min-width: 0; min-height: 44px; padding: 8px 4px; border: 0; border-radius: var(--ci-radius-row, 12px); background: transparent; color: var(--text-primary); font-family: inherit; font-size: 16px; line-height: 24px; }
+.search-input { flex: 1; min-width: 0; min-height: 42px; padding: 0 4px; border: 0; border-radius: var(--ci-radius-row, 12px); background: transparent; color: var(--text-primary); font-family: inherit; font-size: 15px; line-height: 24px; outline: none; }
 .search-input::placeholder { color: var(--ci-secondary-text); opacity: 1; }
 .search-clear { flex-shrink: 0; width: 44px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--ci-secondary-text); font-size: 14px; }
 /* 事件色仅作装饰，正文和数字使用语义色，兼顾自选浅色与深色主题。 */

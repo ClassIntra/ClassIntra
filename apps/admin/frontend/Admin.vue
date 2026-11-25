@@ -9818,7 +9818,7 @@ export default {
 .xy-status.cancelled { color: var(--text-tertiary); background: rgba(127, 127, 127, 0.12); }
 
 /* 本地侧栏标题不再形成贯穿主内容的顶栏。 */
-.admin-nav { min-height: 64px; padding-top: 10px; padding-bottom: 10px; }
-.admin-nav >>> .anb-back { top: 10px; }
+.admin-nav { min-height: 64px; padding-top: 12px; padding-bottom: 8px; }
+.admin-nav >>> .anb-back { top: 12px; }
 
 </style>

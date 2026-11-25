@@ -3773,9 +3773,11 @@ export default {
   align-items: center;
   background: var(--ci-glass-fill);
   border: 1px solid var(--ci-glass-border);
+  box-sizing: border-box;
   border-radius: var(--ci-radius-control, 999px);
   padding: 0 4px 0 16px;
-  min-height: 48px;
+  min-height: 44px;
+  height: 44px;
   box-shadow: var(--ci-glass-shadow);
   -webkit-backdrop-filter: blur(var(--ci-glass-blur));
   backdrop-filter: blur(var(--ci-glass-blur));
@@ -5790,7 +5792,7 @@ export default {
   .library-backdrop { display: block; }
   .list-search { padding: 6px 12px; }
   .library-heading { padding: 8px 16px 12px; }
-  .list-search .ncm-suggest { left: 12px; width: calc(100% - 24px); top: 60px; }
+  .list-search .ncm-suggest { left: 12px; width: calc(100% - 24px); top: 56px; }
   .playlist-header { flex-direction: column; align-items: stretch; padding: 12px 16px; }
   .playlist-header-actions { margin-top: 12px; }
   .playlist-header > * + * { margin-left: 0; }

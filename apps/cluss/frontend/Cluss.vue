@@ -1,6 +1,6 @@
 <template>
   <div class="cluss-page">
-      <AppNavBar title="Cluss" :show-title="true" />
+      <AppNavBar title="Cluss" />
       <!-- 主内容区：内嵌 Cluss（独立部署，默认同机 9003 端口），全屏无标题栏 -->
       <div class="cluss-content">
         <iframe

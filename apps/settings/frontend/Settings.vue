@@ -1233,14 +1233,6 @@ export default {
   font-family: inherit;
 }
 
-/* Chrome 80 不依赖 :focus-visible，键盘焦点始终有清晰边界。 */
-.settings-page button:focus,
-.settings-page input:focus,
-.settings-nav-bar >>> .anb-back:focus {
-  outline: 2px solid var(--ios27-focus-ring-color, var(--primary-color));
-  outline-offset: 3px;
-}
-
 .settings-body {
   flex: 1;
   display: flex;
@@ -3131,7 +3123,7 @@ export default {
 
 
 /* 仅侧栏的真实标题留在流内；右侧设置阅读区始终从y=0开始。 */
-.settings-nav-bar { min-height: 64px; padding-top: 10px; padding-bottom: 10px; }
-.settings-nav-bar >>> .anb-back { top: 10px; }
+.settings-nav-bar { min-height: 64px; padding-top: 12px; padding-bottom: 8px; }
+.settings-nav-bar >>> .anb-back { top: 12px; }
 
 </style>

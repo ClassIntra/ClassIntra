@@ -284,11 +284,6 @@ export default {
   margin-left: 8px;
 }
 
-.anb-actions-float >>> button:focus {
-  outline: var(--ios27-focus-ring-width, 2px) solid var(--ios27-focus-ring-color, #0088ff);
-  outline-offset: var(--ios27-focus-ring-offset, 2px);
-}
-
 /* Large Title 区:内容层,无玻璃底 */
 .anb-large-title-area {
   display: flex;

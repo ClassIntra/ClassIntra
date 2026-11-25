@@ -2,10 +2,6 @@
   <div class="integration-page">
     <AppNavBar title="集成管理" />
     <div class="integration-scroll">
-    <div class="page-header">
-      <p class="page-subtitle">管理外部系统与 ClassIntra 的集成连接</p>
-    </div>
-
     <div v-if="!isAdmin" class="permission-denied">
       <i class="fa-solid fa-lock"></i>
       <p>仅管理员可访问此页面</p>
@@ -282,28 +278,7 @@ export default {
   line-height: 1.5;
 }
 .integration-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 12px var(--ci-app-gutter) 32px; }
-.integration-content, .page-header { max-width: 1040px; margin-left: auto; margin-right: auto; }
-
-.page-header {
-  margin-bottom: 24px;
-}
-.page-title {
-  font-size: 28px;
-  font-weight: 700;
-  color: var(--text-primary);
-  margin: 0 0 8px;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-}
-.page-title i {
-  color: var(--primary-color);
-}
-.page-subtitle {
-  color: var(--text-secondary);
-  font-size: 14px;
-  margin: 0;
-}
+.integration-content { max-width: 1040px; margin-left: auto; margin-right: auto; }
 
 .permission-denied {
   text-align: center;
@@ -531,9 +506,5 @@ export default {
     grid-template-columns: 1fr;
   }
 }
-
-/* 顶部摘要就是内容，滚动视口不扣除导航高度。 */
-.page-header { min-height: 44px; display: flex; align-items: center; padding-left: 56px; box-sizing: border-box; }
-.page-subtitle { margin-top: 0; margin-bottom: 0; }
 
 </style>

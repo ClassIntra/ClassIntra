@@ -1803,10 +1803,11 @@ h1, h2, h3, h4, p { margin: 0; }
 .refresh-btn, .app-action, .secondary-action, .danger-action, .primary-action, .control-action, .market-error button { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 8px 16px; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-control); background: var(--card-bg); color: var(--ci-link-text); font-size: 14px; line-height: 24px; font-weight: 600; white-space: nowrap; }
 .refresh-btn { padding: 8px 12px; flex-shrink: 0; }
 .refresh-btn > i { margin-right: 6px; }
-.market-search { display: flex; align-items: center; flex: 1; min-width: 0; min-height: 48px; padding: 0 16px; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-control); background: var(--card-bg); }
+/* 与其它应用导航搜索框统一为 44px 玻璃胶囊：半透明底 + 细边框 + 背景模糊 */
+.market-search { display: flex; align-items: center; box-sizing: border-box; flex: 1; min-width: 0; height: 44px; padding: 0 12px; border: 1px solid var(--ci-glass-border); border-radius: var(--ci-radius-control); background: var(--ci-glass-fill); box-shadow: var(--ci-glass-shadow); -webkit-backdrop-filter: blur(var(--ci-glass-blur)); backdrop-filter: blur(var(--ci-glass-blur)); }
 .market-tool i { margin: 0; }
-.market-search > i { margin-right: 10px; color: var(--ci-secondary-text); font-size: 16px; }
-.market-search input { flex: 1; width: 0; min-width: 0; min-height: 44px; padding: 8px 0; border: none; background: transparent; color: var(--text-primary); font-size: 16px; line-height: 24px; }
+.market-search > i { margin-right: 10px; color: var(--ci-secondary-text); font-size: 15px; }
+.market-search input { flex: 1; width: 0; min-width: 0; height: 42px; padding: 0; border: none; background: transparent; color: var(--text-primary); font-size: 15px; line-height: 24px; outline: none; }
 .market-search input::placeholder { color: var(--ci-secondary-text); opacity: 1; }
 .group-chips { display: flex; align-items: center; margin-top: 10px; overflow-x: auto; scrollbar-width: none; }
 .group-chip { display: flex; align-items: center; flex-shrink: 0; min-height: 44px; padding: 8px 14px; border: none; border-radius: var(--ci-radius-control); background: transparent; color: var(--ci-secondary-text); font-size: 14px; line-height: 24px; white-space: nowrap; }
