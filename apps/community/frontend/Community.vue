@@ -3,7 +3,8 @@
     <AppNavBar title="社区" />
     <div class="community-body">
       <nav class="community-sidebar" aria-label="社区导航">
-        <div class="sidebar-caption">浏览</div>
+        <!-- 导航带放主操作：发帖（不再用“浏览”这类说明文字占位） -->
+        <button type="button" class="community-quick" @click="openCreatePost"><i class="fa-solid fa-pen-to-square" aria-hidden="true"></i><span>发帖</span></button>
         <div class="sidebar-menu">
           <button
             v-for="tab in tabs"
@@ -53,9 +54,6 @@
                 <button class="view-switch-btn" :class="{ active: forumView === 'waterfall' }" :aria-pressed="forumView === 'waterfall' ? 'true' : 'false'" @click="setForumView('waterfall')" title="瀑布流视图" aria-label="切换到瀑布流视图"><i class="fa-solid fa-table-cells-large"></i></button>
                 <button class="view-switch-btn" :class="{ active: forumView === 'list' }" :aria-pressed="forumView === 'list' ? 'true' : 'false'" @click="setForumView('list')" title="列表视图" aria-label="切换到列表视图"><i class="fa-solid fa-list"></i></button>
               </div>
-              <button class="btn-primary btn-create" @click="openCreatePost">
-                <i class="fa-solid fa-plus"></i> 发帖
-              </button>
             </div>
           </div>
           <!-- 标签过滤 -->
@@ -3164,9 +3162,10 @@ export default {
 .community-page button:focus, .community-page [tabindex='0']:focus, .community-page input:focus, .community-page textarea:focus, .community-page select:focus { outline: 2px solid var(--primary-color); outline-offset: -2px; }
 .community-page input::placeholder, .community-page textarea::placeholder { color: var(--ci-secondary-text); opacity: 1; }
 .community-body { display: flex; flex: 1; min-height: 0; overflow: hidden; }
-/* 顶距让出返回玻璃球净空（56+安全区）：「浏览」小标与侧栏首项不再压在返回键下 */
-.community-sidebar { display: flex; flex-direction: column; flex-shrink: 0; width: 220px; padding: var(--ci-app-chrome-h, 56px) 12px 16px; background: var(--ci-sidebar-bg); border-right: .5px solid var(--ci-divider); box-sizing: border-box; }
-.sidebar-caption { padding: 0 14px 10px; color: var(--ci-secondary-text); font-size: 13px; font-weight: 600; }
+.community-sidebar { display: flex; flex-direction: column; flex-shrink: 0; width: 220px; padding: 12px 12px 16px; background: var(--ci-sidebar-bg); border-right: .5px solid var(--ci-divider); box-sizing: border-box; }
+.community-quick { display: inline-flex; align-items: center; justify-content: center; gap: 6px; align-self: flex-start; box-sizing: border-box; height: 44px; margin: 0 0 12px 56px; padding: 0 15px; border: 1px solid var(--ci-glass-border); border-radius: 999px; background: var(--ci-glass-fill); color: var(--text-primary); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; -webkit-backdrop-filter: blur(var(--ci-glass-blur)); backdrop-filter: blur(var(--ci-glass-blur)); }
+.community-quick i { font-size: 15px; }
+.community-quick:active { transform: scale(.97); }
 .sidebar-menu { display: flex; flex: 1; min-height: 0; flex-direction: column; }
 .sidebar-menu-item { display: flex; align-items: center; width: 100%; min-height: 48px; margin: 2px 0; padding: 10px 14px; border: 0; border-radius: var(--ci-radius-row); background: transparent; color: var(--text-primary); text-align: left; font-size: 16px; }
 .sidebar-menu-item i { width: 22px; margin-right: 12px; color: var(--ci-link-text); text-align: center; font-size: 20px; }
@@ -3289,7 +3288,6 @@ export default {
 .btn-secondary { color: var(--ci-link-text); background: transparent; }
 .btn-danger { color: #fff; background: var(--danger-color); }
 .btn-primary > :not(:last-child), .btn-secondary > :not(:last-child) { margin-right: 6px; }
-.btn-create { flex-shrink: 0; padding: 10px 16px; white-space: nowrap; }
 .btn-delete-detail, .btn-featured-toggle { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 44px; height: 44px; padding: 0; border: 0; border-radius: var(--ci-radius-row); background: transparent; color: var(--ci-secondary-text); }
 .btn-delete-detail { color: var(--danger-color); }
 .btn-featured-toggle.featured { color: var(--ci-link-text); }
@@ -4129,7 +4127,9 @@ export default {
 /* 主内容到顶；仅侧栏首行与返回避让，不能给整页加一条空白。 */
 .community-sidebar { padding-top: 4px; }
 .sidebar-caption { min-height: 48px; display: flex; align-items: center; padding-left: 60px; box-sizing: border-box; }
-@media (max-width: 759px) { .community-sidebar { padding-left: 72px; } .sidebar-caption { display: none; } }
+@media (max-width: 759px) { .community-sidebar { padding-left: 72px; } .sidebar-caption { display: none; }
+  /* 窄屏侧栏已整体右移避让返回键，发帖胶囊回落到同一左边界 */
+  .community-quick { margin: calc(8px + env(safe-area-inset-top, 0px)) 0 8px 0; } }
 
 
 /* 玻璃只围绕输入或单个操作，不能由未定位的背景层连成整条。 */

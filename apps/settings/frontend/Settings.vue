@@ -3,6 +3,7 @@
     <div class="settings-body">
       <div class="settings-sidebar">
         <AppNavBar class="settings-nav-bar" title="设置" :floating="false" />
+        <div class="settings-nav-search"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input v-model="navSearch" type="search" placeholder="搜索设置" aria-label="搜索设置分类" /></div>
         <nav class="sidebar-nav" aria-label="设置分类">
           <button
             v-for="nav in visibleNavItems"
@@ -520,6 +521,7 @@ export default {
         net_name: ''
       },
       profileLoading: false,
+      navSearch: '',
       securityForm: {
         current_password: '',
         new_password: '',
@@ -587,7 +589,9 @@ export default {
       return user && user.officer_title ? user.officer_title : '';
     },
     visibleNavItems: function() {
-      return this.navItems;
+      var q = (this.navSearch || '').trim().toLowerCase();
+      if (!q) return this.navItems;
+      return this.navItems.filter(function(n) { return n.label.toLowerCase().indexOf(q) !== -1; });
     },
     activeNavLabel: function() {
       for (var i = 0; i < this.visibleNavItems.length; i++) {
@@ -1243,6 +1247,7 @@ export default {
      注意：这里保留的只是颜色参数。80px 的 backdrop-filter 已删——侧栏背后是
      页面自己的不透明底色，糊纯色 0 像素作用（chat 侧栏实测），只剩每帧重采样。 */
   width: var(--ios27-sidebar-width, 248px);
+  position: relative;
   margin: 0;
   border-radius: 0;
   border-right: 0.5px solid var(--ci-divider, var(--separator-color));
@@ -1259,6 +1264,11 @@ export default {
 }
 
 /* AppNavBar 仍负责真实返回行为，只在本页重排其标题和返回控件。 */
+.settings-nav-search { position: absolute; z-index: 21; top: calc(12px + env(safe-area-inset-top, 0px)); left: calc(68px + env(safe-area-inset-left, 0px)); right: 12px; display: flex; align-items: center; box-sizing: border-box; height: 44px; padding: 0 12px; border: 1px solid var(--ci-glass-border); border-radius: 999px; background: var(--ci-glass-fill); -webkit-backdrop-filter: blur(var(--ci-glass-blur)); backdrop-filter: blur(var(--ci-glass-blur)); }
+.settings-nav-search i { margin-right: 8px; color: var(--ci-secondary-text); font-size: 15px; }
+.settings-nav-search input { flex: 1; width: 0; min-width: 0; height: 42px; padding: 0; border: 0; background: transparent; color: var(--text-primary); font: inherit; font-size: 15px; }
+.settings-nav-search input::placeholder { color: var(--ci-secondary-text); opacity: 1; }
+.settings-nav-search input::-webkit-search-cancel-button { display: none; }
 .settings-nav-bar {
   display: flex;
   align-items: center;

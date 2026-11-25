@@ -57,12 +57,15 @@ test('钱包支付密码入口可由原生键盘激活，账号口径没有被�
   }
 });
 
-test('市场将下载源收进紧凑选择器，不让两排胶囊抢占目录首屏', () => {
-  const picker = byClass(market.ast, 'market-source-select');
+test('市场将下载源收进导航带紧凑选择器，不让两排胶囊抢占目录首屏', () => {
+  const picker = byClass(market.ast, 'market-nav-source');
   assert.ok(picker);
   assert.equal(picker.tag, 'select');
   assert.equal(picker.attrsMap['v-model'], 'selectedSource');
   assert.ok(picker.attrsMap['aria-label']);
+  // 刷新与下载源同住导航带胶囊，主区不再重复这两个控件
+  assert.ok(byClass(market.ast, 'market-nav-refresh'));
+  assert.equal(byClass(market.ast, 'market-source-select'), null);
   assert.equal(byClass(market.ast, 'source-chips'), null);
 });
 

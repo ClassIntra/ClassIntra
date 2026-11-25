@@ -423,7 +423,7 @@ test('活动和全文是兄弟原生入口，保留沙箱、角色时间窗、�
     assert.equal(frame.data.attrs.sandbox, 'allow-scripts');
     assert.equal(frame.data.attrs.src, '/resources/quickpages/campus.html');
     click(primary);
-    assert.deepEqual(calls.pop(), ['push', { name: 'Browser', query: { url: '/resources/quickpages/campus.html', fullscreen: '1', noaddr: '1' } }]);
+    assert.deepEqual(calls.pop(), ['push', { name: 'Browser', query: { url: '/resources/quickpages/campus.html', fullscreen: '1', noaddr: '1', from: 'announcements' } }]);
     click(fulltext);
     var dialog = calls.pop()[1];
     assert.ok(dialog.message.startsWith(item.content));
@@ -470,7 +470,7 @@ test('已渲染活动的旧按钮跨过截止时间或权限变化后，点击�
     vm.$store.state.auth.user.role = 'student';
     calls.length = 0;
     click(validButton);
-    assert.deepEqual(calls.pop(), ['push', { name: 'Browser', query: { url: '/resources/quickpages/campus.html', fullscreen: '1', noaddr: '1' } }]);
+    assert.deepEqual(calls.pop(), ['push', { name: 'Browser', query: { url: '/resources/quickpages/campus.html', fullscreen: '1', noaddr: '1', from: 'announcements' } }]);
   } finally { vm.$destroy(); Date.now = originalNow; }
 });
 

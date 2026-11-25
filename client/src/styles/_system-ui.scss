@@ -253,7 +253,6 @@
 // Clear 档的 20% 着色只够压住壁纸；下面这几处底下是**会滚动的正文/列表**，
 // 没有模糊搅匀就会透出锐利文字。它们改用 Regular 浓度，其余 Clear 表面（Dock、媒体控件）不动。
 #app .folder-tabs,
-#app .library-switch,
 #app .chat-title-float {
   background: var(--ci-panel-fill);
 }

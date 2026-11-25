@@ -91,6 +91,7 @@ const out = await evalJS(`(function(){
       return [].slice.call(p.children).map(function(c){ var r=c.getBoundingClientRect(); return { cls:c.className, top:Math.round(r.top), bottom:Math.round(r.bottom), h:Math.round(r.height), scrollH:c.scrollHeight }; });
     })(),
     widgetsBox: box('.desktop-widgets'),
+    widgetRects: [].slice.call(document.querySelectorAll('.desktop-widget')).map(function(w){ var r=w.getBoundingClientRect(); return { top:Math.round(r.top), left:Math.round(r.left), w:Math.round(r.width), h:Math.round(r.height), style:w.getAttribute('style') }; }),
     rowTops: (function(){
       var p = document.querySelector('.desktop-page .desktop-grid');
       if (!p) return null;
@@ -105,6 +106,17 @@ const out = await evalJS(`(function(){
       var s = document.querySelectorAll('.desktop-page .desktop-slot');
       if (!s.length) return null;
       return Math.round(s[s.length - 1].getBoundingClientRect().bottom);
+    })(),
+    iconRows: (function(){
+      var out = [];
+      [].slice.call(document.querySelectorAll('.desktop-page .desktop-slot')).forEach(function(s){
+        var img = s.querySelector('.app-icon-label') || s.querySelector('.app-icon-fallback');
+        if (!img) return;
+        var r = s.getBoundingClientRect();
+        var st = getComputedStyle(s);
+        out.push({ label: (img.textContent || '').slice(0, 8), top: Math.round(r.top), vis: st.visibility, opacity: st.opacity, display: st.display });
+      });
+      return out;
     })(),
     gridChildren: (function(){
       var g = document.querySelector('.desktop-page .desktop-grid');
@@ -131,6 +143,9 @@ const out = await evalJS(`(function(){
 console.log(JSON.stringify(out, null, 2));
 
 if (process.env.SHOT) {
+  // 隐藏浮层（公告浮窗/灵动岛/桌宠），只看网格几何本身
+  await evalJS("(function(){[].forEach.call(document.querySelectorAll('.announcement-float,.island,.ci-pet-body,[class*=\"pet\"],[class*=\"island\"]'),function(e){e.style.display='none'})})()");
+  await sleep(300);
   const shot = await send('Page.captureScreenshot', { format: 'png' });
   const { writeFileSync, mkdirSync } = await import('node:fs');
   mkdirSync(REPO + '/backups', { recursive: true });

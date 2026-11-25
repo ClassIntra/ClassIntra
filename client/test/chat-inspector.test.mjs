@@ -200,10 +200,15 @@ test('信息面板动画不对祖先做透明度淡化，防止玻璃在运动�
   assert.ok(rules.every(rule => !rule.nodes.some(node => node.prop === 'opacity')));
 });
 
-test('聊天顶栏返回、会话列表、搜索、齿轮和搜索导航都使用已有 SystemSymbol', t => {
+test('聊天顶栏返回沿用 AppNavBar 同款 chevron，会话列表/搜索/齿轮/搜索导航使用已有 SystemSymbol', t => {
   const h = harness(t);
+  // 返回键刻意不用 SystemSymbol，改用手写 chevron（与 anb-back 同一 16px 描边图标）
+  const backNode = find(compiled.ast, child => child.attrsMap && child.attrsMap['@click'] === 'goBackFromFloat');
+  assert.ok(backNode, 'goBackFromFloat');
+  const backTree = renderer(backNode).render.call(h.vm);
+  assert.ok(find(backTree, child => child.tag === 'svg'), 'goBackFromFloat 使用统一 chevron');
   for (const [action, symbol] of [
-    ['goBackFromFloat', 'back'], ['sidebarOpen = !sidebarOpen', 'menu'],
+    ['sidebarOpen = !sidebarOpen', 'menu'],
     ['toggleSearch', 'search'], ['openSettings', 'gear'],
     ['gotoPrevMatch', 'chevron-up'], ['gotoNextMatch', 'chevron-down']
   ]) {

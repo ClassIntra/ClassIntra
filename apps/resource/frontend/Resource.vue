@@ -1,12 +1,27 @@
 <template>
   <div class="resource-page">
     <AppNavBar title="资源仓库">
+      <!-- 搜索框直接占据导航带，位于云盘等操作按钮左侧，不再单开一行 -->
+      <template slot="center-extra">
+        <div class="resource-search">
+          <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+          <input ref="searchInput" v-model="searchQuery" type="search" placeholder="搜索文件或文件夹" aria-label="搜索文件或文件夹" @keyup.enter="doSearch" />
+          <select v-model="searchType" class="resource-search-type" aria-label="资源类型">
+            <option value="">全部</option>
+            <option value="folder">文件夹</option>
+            <option value="video">视频</option>
+            <option value="audio">音频</option>
+            <option value="image">图片</option>
+            <option value="document">文档</option>
+            <option value="text">文本</option>
+            <option value="archive">压缩包</option>
+          </select>
+          <button v-if="searchResults !== null" type="button" class="resource-search-close" @click="closeSearch" aria-label="关闭搜索"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+        </div>
+      </template>
       <template slot="actions">
         <button class="nav-action-btn" @click="$router.push('/cloud')" title="我的云盘" aria-label="我的云盘">
           <i class="fa-solid fa-cloud"></i>
-        </button>
-        <button class="nav-action-btn" @click="toggleSearch" :aria-pressed="searchActive ? 'true' : 'false'" title="搜索" aria-label="搜索">
-          <i class="fa-solid fa-magnifying-glass"></i>
         </button>
         <button class="nav-action-btn" @click="showHistory = !showHistory" :aria-expanded="showHistory ? 'true' : 'false'" title="历史记录" aria-label="历史记录">
           <i class="fa-solid fa-clock-rotate-left"></i>
@@ -18,40 +33,6 @@
     </AppNavBar>
 
     <div class="resource-body">
-      <div class="resource-heading">
-        <div>
-          <h2>{{ searchResults !== null ? '搜索资源' : '资源仓库' }}</h2>
-          <p>{{ searchResults !== null ? '在仓库中查找文件与文件夹' : '浏览共享文件与课堂资料' }}</p>
-        </div>
-        <span v-if="!loading && !error" class="resource-count">{{ searchResults !== null ? searchResults.length : files.length }} 项</span>
-      </div>
-      <div v-if="searchActive" class="search-bar">
-        <div class="search-input-wrap">
-          <i class="fa-solid fa-magnifying-glass search-icon"></i>
-          <input
-            v-model="searchQuery"
-            type="search"
-            aria-label="搜索文件或文件夹"
-            placeholder="搜索文件或文件夹..."
-            class="search-input"
-            @keyup.enter="doSearch"
-            ref="searchInput"
-          />
-          <select v-model="searchType" class="search-type-select" aria-label="资源类型">
-            <option value="">全部类型</option>
-            <option value="folder">文件夹</option>
-            <option value="video">视频</option>
-            <option value="audio">音频</option>
-            <option value="image">图片</option>
-            <option value="document">文档</option>
-            <option value="text">文本</option>
-            <option value="archive">压缩包</option>
-          </select>
-          <button class="search-go-btn" @click="doSearch">搜索</button>
-          <button class="search-close-btn" @click="closeSearch" aria-label="关闭搜索"><i class="fa-solid fa-xmark"></i></button>
-        </div>
-      </div>
-
       <div class="breadcrumb-bar" ref="breadcrumbBar">
         <button class="breadcrumb-crumb" @click="navigateTo('')" aria-label="返回资源根目录">
           <i class="fa-solid fa-house"></i>
@@ -65,7 +46,6 @@
           >{{ crumb.name }}</button>
         </span>
       </div>
-
       <div v-if="loading" class="loading-area">
         <div class="loading-spinner"></div>
         <span>加载中...</span>
@@ -310,7 +290,6 @@ export default {
       breadcrumbs: [],
       loading: false,
       error: '',
-      searchActive: false,
       searchQuery: '',
       searchType: '',
       searchResults: null,
@@ -454,17 +433,7 @@ export default {
       var min = d.getMinutes().toString().padStart(2, '0');
       return m + '-' + day + ' ' + h + ':' + min;
     },
-    toggleSearch: function() {
-      this.searchActive = !this.searchActive;
-      if (this.searchActive) {
-        var self = this;
-        this.$nextTick(function() {
-          if (self.$refs.searchInput) self.$refs.searchInput.focus();
-        });
-      }
-    },
     closeSearch: function() {
-      this.searchActive = false;
       this.searchQuery = '';
       this.searchType = '';
       this.searchResults = null;
@@ -1032,9 +1001,17 @@ button { min-width: 44px; min-height: 44px; cursor: pointer; border: 0; }
 [data-glass='flat'] .search-input-wrap, [data-perf='low'] .search-input-wrap, [data-glass-transparency='fully-tinted'] .search-input-wrap { background: var(--card-bg); -webkit-backdrop-filter: none; backdrop-filter: none; }
 
 /* 标题、路径与文件在同一滚动面，旧导航区域现在可以真正显示文件内容。 */
-.resource-body { display: block; overflow-y: auto; -webkit-overflow-scrolling: touch; }
-.resource-heading { min-height: 56px; padding-top: 4px; padding-left: 56px; padding-right: 232px; box-sizing: border-box; }
+/* 顶部让出悬浮导航带（返回键 + 导航搜索），内容滚动时才从玻璃下穿过 */
+.resource-body { display: block; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: calc(60px + env(safe-area-inset-top, 0px)) 20px 16px calc(20px + env(safe-area-inset-left, 0px)); }
+/* 搜索框长在导航带里：与返回键同排、在云盘等操作按钮左侧 */
+.resource-search { display: flex; align-items: center; box-sizing: border-box; flex: 1 1 auto; width: 100%; min-width: 0; height: 40px; margin-right: 8px; padding: 0 4px 0 13px; border: 1px solid var(--ci-glass-border); border-radius: 999px; background: var(--ci-glass-fill); -webkit-backdrop-filter: blur(var(--ci-glass-blur)); backdrop-filter: blur(var(--ci-glass-blur)); pointer-events: auto; }
+.resource-search > i { flex-shrink: 0; color: var(--ci-secondary-text); font-size: 14px; }
+.resource-search input { flex: 1; width: 0; min-width: 0; height: 38px; margin-left: 8px; padding: 0; border: 0; background: transparent; color: var(--text-primary); font: inherit; font-size: 14px; }
+.resource-search input::placeholder { color: var(--ci-secondary-text); opacity: 1; }
+.resource-search input::-webkit-search-cancel-button { display: none; }
+.resource-search-type { flex-shrink: 0; max-width: 78px; height: 32px; padding: 0 2px; border: 0; background: transparent; color: var(--ci-secondary-text); font: inherit; font-size: 12px; }
+.resource-search-close { flex-shrink: 0; width: 32px; height: 32px; padding: 0; border: 0; background: transparent; color: var(--ci-secondary-text); }
 .file-list-area { flex: none; overflow-y: visible; }
-@media (max-width: 700px) { .resource-heading { padding-top: 64px; padding-left: 4px; padding-right: 4px; } }
+@media (max-width: 700px) { .resource-search { max-width: none; margin-right: 4px; } .resource-search-type { display: none; } }
 
 </style>

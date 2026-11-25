@@ -4920,8 +4920,6 @@ export default {
   flex-shrink: 0;
   min-height: 0;
   overflow: hidden;
-  /* 标题移除后仍给浮层返回键留出 44px 操作带 + 安全间距，tab 不再压到按钮 */
-  padding-top: calc(56px + env(safe-area-inset-top, 0px));
 }
 
 .chat-sidebar-title {
@@ -4955,7 +4953,8 @@ export default {
 .sidebar-search {
   order: 1;
   flex-shrink: 0;
-  padding: 0 12px 10px;
+  /* 与返回键同一行：左侧让出 68px 操作区，搜索直接占用原本的空白导航带 */
+  padding: calc(12px + env(safe-area-inset-top, 0px)) 12px 10px calc(68px + env(safe-area-inset-left, 0px));
 }
 
 

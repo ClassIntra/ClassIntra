@@ -3,7 +3,13 @@
     <AppNavBar title="应用市场" />
     <div class="market-content scrollbar-thin">
       <aside class="market-sidebar">
-        <!-- 应用名移到导航栏（与其他应用统一），侧栏标题不再重复 -->
+        <!-- 导航带承载下载源与刷新；主区不再重复这两个控件 -->
+        <div class="market-nav-tools">
+          <select v-model="selectedSource" class="market-nav-source" :title="currentSourceLabel" aria-label="选择应用下载源">
+            <option v-for="source in navSources" :key="source.id" :value="source.id">{{ source.label }}</option>
+          </select>
+          <button type="button" class="market-nav-refresh" title="刷新目录" aria-label="刷新市场目录" :disabled="loading || actionLoading" @click="loadMarket"><i class="fa-solid fa-rotate" :class="{ spinning: loading }" aria-hidden="true"></i></button>
+        </div>
         <nav class="market-tabs" aria-label="市场分区">
           <button
             v-for="tab in tabs"
@@ -25,15 +31,9 @@
           <div class="toolbar-row">
             <div class="market-search">
               <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
-              <input v-model="searchQuery" type="search" aria-label="搜索应用、插件或主题" placeholder="搜索应用、插件或主题" />
+              <input ref="marketSearchInput" v-model="searchQuery" type="search" aria-label="搜索应用、插件或主题" placeholder="搜索应用、插件或主题" />
             </div>
             <div class="market-toolbar-actions">
-              <select v-model="selectedSource" class="market-source-select" aria-label="选择应用下载源">
-                <option v-for="source in sources" :key="source.id" :value="source.id">{{ source.label }}</option>
-              </select>
-              <button type="button" class="refresh-btn market-tool" title="刷新目录" aria-label="刷新市场目录" :disabled="loading || actionLoading" @click="loadMarket">
-                <i class="fa-solid fa-rotate" :class="{ spinning: loading }"></i>
-              </button>
               <!-- 市场源管理：第三方可自建 market 仓，班级直接接入 -->
               <button v-if="isManager" type="button" class="refresh-btn market-tool" title="管理下载源" aria-label="管理市场下载源" @click="openSourcePanel">
                 <i class="fa-solid fa-tower-broadcast"></i>
@@ -792,6 +792,22 @@ export default {
     };
   },
   computed: {
+    // 导航带只有 136px：源名去掉括号说明，只保留能区分源的最短标识
+    navSources: function() {
+      return (this.sources || []).map(function (source) {
+        var label = String(source.label || '');
+        var short = label.replace(/\s*[（(][^）)]*[）)]\s*$/, '').trim();
+        // Gitee/GitHub 前缀相同，用括号里的站点名区分才看得懂
+        var inside = /[（(]([^）)]+)[）)]\s*$/.exec(label);
+        if (inside && /^(gitee|github|gitlab)$/i.test(inside[1].trim())) short = inside[1].trim();
+        return { id: source.id, label: short || label || source.id, full: label };
+      });
+    },
+    currentSourceLabel: function() {
+      var id = this.selectedSource;
+      var hit = this.navSources.filter(function (item) { return item.id === id; })[0];
+      return hit ? hit.full : '';
+    },
     // 分区标签（应用 / 插件）：count 显示在徽标中
     tabs: function() {
       return [
@@ -959,6 +975,10 @@ export default {
     // 能力清单 → 展示元数据（模板里用，返回 [{name,label,icon,level,description}]）
     describeCaps: function(names) {
       return describeCapabilities(names);
+    },
+    focusMarketSearch: function() {
+      var el = this.$refs.marketSearchInput;
+      if (el) { el.focus(); el.scrollIntoView({ block: 'nearest' }); }
     },
     loadMarket: function() {
       var self = this;
@@ -1750,8 +1770,13 @@ button:disabled { opacity: .5; cursor: default; }
 button:focus, input:focus, select:focus { outline: 2px solid var(--ci-link-text); outline-offset: 2px; }
 h1, h2, h3, h4, p { margin: 0; }
 .market-content { display: flex; flex: 1; min-height: 0; overflow: hidden; }
-/* 侧栏顶距 = 返回玻璃球净空（56+安全区）：「应用市场」标题与侧栏标签不再压在返回键下 */
-.market-sidebar { flex: 0 0 216px; width: 216px; min-height: 0; padding: var(--ci-app-chrome-h, 56px) 12px 12px; border-right: 1px solid var(--ci-divider); background: var(--ci-sidebar-bg); overflow-y: auto; }
+.market-sidebar { flex: 0 0 216px; width: 216px; min-height: 0; padding: 12px; border-right: 1px solid var(--ci-divider); background: var(--ci-sidebar-bg); overflow-y: auto; }
+.market-nav-tools { display: flex; align-items: center; box-sizing: border-box; height: 44px; margin: 0 0 12px 56px; padding: 2px; border: 1px solid var(--ci-glass-border); border-radius: 999px; background: var(--ci-glass-fill); -webkit-backdrop-filter: blur(var(--ci-glass-blur)); backdrop-filter: blur(var(--ci-glass-blur)); }
+.market-nav-source { flex: 1; min-width: 0; height: 38px; padding: 0 2px 0 12px; border: 0; border-radius: 999px; background: transparent; color: var(--text-primary); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; appearance: none; -webkit-appearance: none; text-overflow: ellipsis; }
+.market-nav-source option { background: var(--card-bg); color: var(--text-primary); font-weight: 400; }
+.market-nav-refresh { flex: 0 0 40px; width: 40px; height: 40px; min-height: 40px; padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--text-primary); font-size: 15px; cursor: pointer; }
+.market-nav-refresh:active { transform: scale(.94); }
+.market-nav-refresh:disabled { opacity: .5; cursor: default; }
 .sidebar-heading { padding: 8px 12px 20px; }
 .sidebar-heading h1 { font-size: 26px; line-height: 32px; font-weight: 700; }
 .sidebar-heading p { margin-top: 6px; font-size: 13px; line-height: 20px; color: var(--ci-secondary-text); }
@@ -1779,9 +1804,7 @@ h1, h2, h3, h4, p { margin: 0; }
 .refresh-btn { padding: 8px 12px; flex-shrink: 0; }
 .refresh-btn > i { margin-right: 6px; }
 .market-search { display: flex; align-items: center; flex: 1; min-width: 0; min-height: 48px; padding: 0 16px; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-control); background: var(--card-bg); }
-.market-source-select { width: 136px; max-width: 100%; min-height: 44px; padding: 8px 6px; border: none; border-radius: var(--ci-radius-row); background: transparent; color: var(--ci-secondary-text); font-family: inherit; font-size: 13px; cursor: pointer; }
-.market-source-select option { background: var(--card-bg); color: var(--text-primary); }
-.market-toolbar-actions .market-tool { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border-color: transparent; background: transparent; }
+.market-toolbar-actions .market-tool { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; min-height: 44px; padding: 0; border: 1px solid var(--ci-glass-border); border-radius: 999px; background: var(--ci-glass-fill); color: var(--text-primary); -webkit-backdrop-filter: blur(var(--ci-glass-blur)); backdrop-filter: blur(var(--ci-glass-blur)); }
 .market-tool i { margin: 0; }
 .market-search > i { margin-right: 10px; color: var(--ci-secondary-text); font-size: 16px; }
 .market-search input { flex: 1; width: 0; min-width: 0; min-height: 44px; padding: 8px 0; border: none; background: transparent; color: var(--text-primary); font-size: 16px; line-height: 24px; }
@@ -2019,9 +2042,10 @@ h1, h2, h3, h4, p { margin: 0; }
   .toolbar-lead { flex-basis: 100%; }
   .toolbar-lead h2 { font-size: 24px; line-height: 30px; }
   .toolbar-row { flex-wrap: wrap; }
-  .market-search { flex-basis: 100%; }
-  .market-toolbar-actions { justify-content: flex-end; width: 100%; margin: 4px 0 0; }
-  .market-source-select { width: auto; max-width: calc(100% - 112px); margin-right: auto; }
+  .market-nav-tools { margin-top: calc(12px + env(safe-area-inset-top, 0px)); }
+  /* 窄屏把源管理收进搜索同一行，避免单独一行只挂一个圆钮 */
+  .market-search { flex: 1 1 auto; }
+  .market-toolbar-actions { flex: 0 0 auto; justify-content: flex-end; width: auto; margin: 0 0 0 8px; }
   .source-chips { flex: 1; max-width: none; }
   .app-grid { grid-template-columns: minmax(0, 1fr); }
   .section-heading { align-items: flex-start; }
@@ -2045,6 +2069,7 @@ h1, h2, h3, h4, p { margin: 0; }
 
 /* 主区与侧栏背景都到顶，侧栏标题只在返回按钮旁让位。 */
 .sidebar-heading { min-height: 48px; padding-top: 4px; padding-bottom: 8px; padding-left: 60px; box-sizing: border-box; }
+/* 窄屏隐藏标题行（侧栏横向排），此时首个 tab 直接缩进让出返回区 */
 @media (max-width: 700px) { .market-sidebar { padding-top: 4px; } .market-tabs { margin-left: 60px; } }
 
 </style>

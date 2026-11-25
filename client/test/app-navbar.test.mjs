@@ -236,11 +236,12 @@ test('非 managed 返回先发事件，有历史时 go(-1)，无历史时回桌�
   assert.deepEqual(navigation(t, {}, 1), [['back'], ['push', { name: 'Desktop' }]]);
 });
 
-test('导航采用可换行低矮布局，返回与工具保留 44px 操作区且不用新 CSS 语法', () => {
+test('导航采用可换行低矮布局，返回与工具保留 44px 操作区，顶距带真实安全区', () => {
   const root = declarations('.anb-root');
   assert.equal(root.display, 'flex');
   assert.equal(root['flex-wrap'], 'wrap');
-  assert.equal(root.padding, '4px 16px');
+  // 顶部 12px + 安全区，与 --ci-app-chrome-h（12+44）同一口径
+  assert.equal(root.padding, 'calc(12px + env(safe-area-inset-top, 0px)) calc(16px + env(safe-area-inset-right, 0px)) 4px calc(16px + env(safe-area-inset-left, 0px))');
   const back = declarations('.anb-back');
   assert.equal(back.height, '44px');
   assert.equal(back['min-width'], '44px');

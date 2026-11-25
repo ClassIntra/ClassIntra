@@ -12,6 +12,9 @@
         <button class="nav-action-btn" @click="openClussImport" title="从 Cluss 导入" aria-label="从 Cluss 导入">
           <i class="fa-solid fa-cloud-arrow-down"></i>
         </button>
+        <button class="nav-action-btn" @click="showImport = true" title="导入分享分组" aria-label="导入分享分组">
+          <i class="fa-solid fa-file-import"></i>
+        </button>
         <button v-if="isAdmin" class="nav-action-btn" :class="{ 'review-active': reviewMode }" @click="toggleReviewMode" title="上传审核" aria-label="上传审核">
           <i class="fa-solid fa-shield-halved"></i>
         </button>
@@ -19,12 +22,9 @@
     </AppNavBar>
 
     <div class="cloud-content">
-      <div class="cloud-heading">
-        <div>
-          <h2>{{ reviewMode ? '上传审核' : '我的文件' }}</h2>
-          <p>{{ reviewMode ? '管理班级上传内容' : '文件、分组与跨设备上传' }}</p>
-        </div>
-        <span v-if="!loading" class="cloud-count">{{ reviewMode ? reviewFiles.length : files.length }} 项</span>
+      <!-- 导航带只留返回 + 数量，不再用大标题占位 -->
+      <div class="cloud-chrome">
+        <span v-if="!loading" class="cloud-count-pill">{{ reviewMode ? reviewFiles.length : files.length }} 项</span>
       </div>
       <!-- 上传码卡片（审核模式下隐藏） -->
       <div v-if="!reviewMode" class="upload-code-card">
@@ -327,12 +327,7 @@
       <span class="invalid-banner-action">查看/清除</span>
     </div>
 
-    <!-- 导入分组弹窗 -->
-    <div class="import-section">
-      <button class="import-btn" @click="showImport = true">
-        <i class="fa-solid fa-download"></i> 导入分享分组
-      </button>
-    </div>
+    <!-- 导入分组弹窗（入口在顶部导航） -->
     <div v-if="showImport" class="modal-overlay" @click.self="showImport = false">
       <div ref="importDialog" class="modal-sheet" role="dialog" aria-modal="true" tabindex="-1" aria-label="导入分享分组">
         <h3>导入分享分组</h3>
@@ -1152,10 +1147,8 @@ button:focus, input:focus, select:focus, .file-card:focus { outline: 2px solid v
 .nav-action-btn { display: flex; align-items: center; justify-content: center; min-width: 44px; height: 44px; padding: 0 10px; border-radius: var(--ci-radius-control); background: transparent; color: var(--ci-link-text); }
 .nav-action-btn:hover, .nav-action-btn.review-active { background: var(--primary-light); }
 .cloud-content { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 20px 16px; -webkit-overflow-scrolling: touch; }
-.cloud-heading { display: flex; align-items: center; justify-content: space-between; padding: 0 4px 12px; }
-.cloud-heading h2 { margin: 0; font-size: 26px; line-height: 32px; }
-.cloud-heading p { margin: 2px 0 0; color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; }
-.cloud-count { margin-left: 12px; padding: 4px 12px; border-radius: var(--ci-radius-control); background: var(--card-bg); color: var(--ci-secondary-text); font-size: 13px; white-space: nowrap; }
+.cloud-chrome { display: flex; align-items: center; height: 56px; padding-left: 56px; box-sizing: border-box; }
+.cloud-count-pill { display: inline-flex; align-items: center; height: 32px; padding: 0 14px; border: 1px solid var(--ci-glass-border); border-radius: 999px; background: var(--ci-glass-fill); color: var(--ci-secondary-text); font-size: 13px; font-weight: 500; }
 /* 上传码与说明并列，保留时间与安全提示，避免挤掉首屏文件。 */
 .upload-code-card { display: grid; grid-template-columns: 224px minmax(0, 1fr); grid-column-gap: 24px; margin-bottom: 12px; padding: 12px 16px; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-group); background: var(--card-bg); }
 .upload-code-header { display: flex; align-items: center; justify-content: space-between; grid-column: 1; grid-row: 1; min-height: 44px; }

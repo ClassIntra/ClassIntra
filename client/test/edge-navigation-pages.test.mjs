@@ -39,7 +39,9 @@ test('首行的正文/功能工具局部避让返回，而不是给所有正文�
 });
 test('实际侧栏标题可局部flow，但绝不能重新占据整个视口顶边',()=>{
   for(const name of ['Settings','Admin']) assert.match(pages.get(name).parts.template.content,/:floating="false"/);
+  // 音乐资料库铺到顶部：首行与返回球同排的是 44px 库切换器（library-switch），不再是文字标题
   assert.ok(!pages.get('Music').rule('.list-layout')['margin-top'] || pages.get('Music').rule('.list-layout')['margin-top']==='0');
+  assert.match(pages.get('Music').parts.template.content, /class="library-switch"/);
 });
 
 test('天气的独立操作钮沿用返回钮的深色材质，而非残留亮白圆片',()=>{

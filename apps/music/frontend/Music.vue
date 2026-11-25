@@ -15,15 +15,17 @@
         <button v-if="libraryNavOpen" type="button" class="library-backdrop" aria-label="关闭曲库侧栏" @click="libraryNavOpen = false"></button>
         <div id="music-library-nav" class="list-sidebar scrollbar-thin" aria-label="音乐资料库" @keydown.esc="libraryNavOpen = false">
           <div class="sidebar-nav">
+            <!-- 顶部不再放文字占位：库切换器直接与浮动返回球同排，占满 44px 导航带 -->
             <!-- 库切换器：插件已安装时显示，网易云为主库 -->
-            <div v-if="ncmAvailable" class="library-switch">
-              <button class="library-switch-btn" :aria-pressed="(librarySource === 'ncm') ? 'true' : 'false'" :class="{ active: librarySource === 'ncm' }" @click="switchLibrary('ncm')">
+            <div v-if="ncmAvailable" class="library-switch" :data-active="librarySource">
+              <span class="library-switch-thumb" aria-hidden="true"></span>
+              <button class="library-switch-btn" title="网易云音乐" aria-label="网易云音乐" :aria-pressed="(librarySource === 'ncm') ? 'true' : 'false'" :class="{ active: librarySource === 'ncm' }" @click="switchLibrary('ncm')">
                 <i class="fa-solid fa-cloud"></i>
-                <span>网易云</span>
+                <span>网易</span>
               </button>
-              <button class="library-switch-btn" :aria-pressed="(librarySource === 'local') ? 'true' : 'false'" :class="{ active: librarySource === 'local' }" @click="switchLibrary('local')">
+              <button class="library-switch-btn" title="本地音乐" aria-label="本地音乐" :aria-pressed="(librarySource === 'local') ? 'true' : 'false'" :class="{ active: librarySource === 'local' }" @click="switchLibrary('local')">
                 <i class="fa-solid fa-hard-drive"></i>
-                <span>本地音乐</span>
+                <span>本地</span>
               </button>
             </div>
 
@@ -3408,9 +3410,7 @@ export default {
   min-height: 0;
   overflow: hidden;
   position: relative;
-  /* 顶部让出浮动返回玻璃球（12+44=56，含安全区）：歌单侧栏首行不再被压住，
-     卡片下方留白由音乐页自己的背景透出，视觉上是「内容卡片下移」而非加灰条 */
-  margin: var(--ci-app-chrome-h, 56px) 16px 16px;
+  margin: 0 16px 16px;
   border: 1px solid var(--ci-divider);
   border-radius: var(--ci-radius-panel, 28px);
   background: var(--card-bg);
@@ -3443,51 +3443,77 @@ export default {
 
 /* 库切换器（iPadOS 分段控件风格）：网易云为主库 / 本地音乐 */
 .library-switch {
+  position: relative;
   display: flex;
-  margin: 0 0 12px;
-  padding: 4px;
-  border-radius: var(--ci-radius-control, 999px);
+  align-items: stretch;
+  box-sizing: border-box;
+  /* 与返回键同高同排：44px 一体化分段控件，内部滑块做位移动画 */
+  height: 44px;
+  margin: 0 0 12px 39px;
+  padding: 2px;
+  border-radius: 999px;
   border: 1px solid var(--ci-glass-border);
-  background: var(--ci-glass-fill);
-  box-shadow: var(--ci-glass-shadow);
+  background: rgba(120, 120, 128, 0.16);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.08);
   -webkit-backdrop-filter: blur(var(--ci-glass-blur));
   backdrop-filter: blur(var(--ci-glass-blur));
 }
+.library-switch-thumb {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 2px;
+  width: calc(50% - 2px);
+  border-radius: 999px;
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
+  transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+  pointer-events: none;
+}
+.library-switch[data-active="local"] .library-switch-thumb {
+  transform: translateX(100%);
+}
 .library-switch > * + * {
-  margin-left: 3px;
+  margin-left: 2px;
 }
 
 .library-switch-btn {
-  flex: 1;
+  position: relative;
+  z-index: 1;
+  flex: 1 1 0;
+  min-width: 0;
+  box-sizing: border-box;
+  height: 40px;
+  min-height: 40px;
   display: flex;
   align-items: center;
   justify-content: center;
-  min-height: 44px;
-  padding: 6px 8px;
-  border: none;
-  border-radius: var(--ci-radius-control, 999px);
+  padding: 0 6px;
+  border: 0;
+  border-radius: 999px;
   background: transparent;
   color: var(--ci-secondary-text);
   font-size: 13px;
-  font-weight: var(--font-weight-medium);
+  font-weight: 500;
   cursor: pointer;
   -webkit-user-select: none;
   user-select: none;
-  transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard);
+  transition: color var(--duration-fast) var(--ease-standard);
 }
 
-.library-switch-btn > * + * {
-  margin-left: 6px;
-}
+.library-switch-btn span { display: inline; white-space: nowrap; }
 
-.library-switch-btn i { font-size: 11px; }
+.library-switch-btn i { font-size: 15px; margin-right: 5px; }
+.library-switch-btn:active { opacity: 0.7; }
 
 .library-switch-btn.active {
-  background: var(--card-bg);
   color: var(--text-primary);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1);
 }
 
+[data-theme='dark'] .library-switch-thumb {
+  background: rgba(255, 255, 255, 0.18);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.32);
+}
 [data-theme='dark'] .library-switch-btn.active {
   background: rgba(255, 255, 255, 0.12);
   color: #fff;
@@ -3756,10 +3782,7 @@ export default {
   margin-left: 10px;
 }
 
-.search-box:focus-within {
-  border-color: var(--ci-link-text);
-  background: var(--ci-glass-fill);
-}
+/* 聚焦不再把搜索框描边换成链接蓝（全站无焦点框，见 client/src/styles/_no-focus-ring.scss） */
 
 .search-box i { color: var(--ci-secondary-text); font-size: 15px; }
 
@@ -6393,12 +6416,11 @@ export default {
 
 [data-perf='low'] .music-page .mini-player, [data-glass='flat'] .music-page .mini-player { background: var(--card-bg); backdrop-filter: none; -webkit-backdrop-filter: none; }
 
-[data-perf='low'] .music-page .search-box, [data-glass='flat'] .music-page .search-box, [data-glass-transparency='fully-tinted'] .music-page .search-box,
-[data-perf='low'] .music-page .library-switch, [data-glass='flat'] .music-page .library-switch, [data-glass-transparency='fully-tinted'] .music-page .library-switch { background: var(--card-bg); backdrop-filter: none; -webkit-backdrop-filter: none; }
+[data-perf='low'] .music-page .search-box, [data-glass='flat'] .music-page .search-box, [data-glass-transparency='fully-tinted'] .music-page .search-box { background: var(--card-bg); backdrop-filter: none; -webkit-backdrop-filter: none; }
 
 @media (prefers-reduced-transparency: reduce) {
   .player-page { --player-chrome-fill: var(--player-chrome-solid); }
-  .mini-player, .sleep-menu, .search-box, .library-switch { background: var(--card-bg); backdrop-filter: none; -webkit-backdrop-filter: none; }
+  .mini-player, .sleep-menu, .search-box { background: var(--card-bg); backdrop-filter: none; -webkit-backdrop-filter: none; }
 }
 
 

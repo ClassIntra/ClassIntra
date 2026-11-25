@@ -1267,6 +1267,9 @@ var actions = {
   // capacityRows：当前屏幕能完整显示的行数（≤ layout.rows）。
   // 只调整内存布局、不自动下发保存，避免把某一台设备的屏幕尺寸固化进跨设备布局；
   // 后续任何桌面操作保存时会一并落盘。返回迁移数量。
+  // 双向：顺延之外还做「回收」——前页有空位时，把后页的普通应用图标回填
+  // （历史行为只推不拉，短屏时期被挤到第 2 页的图标在屏幕恢复 4 行后永远回不来）。
+  // 文件夹与小组件保持原页不动：用户按页归类的整理语义只对它们有意义。
   reflowOverflow: function(context, capacityRows) {
     var layout = context.state.layout;
     if (!layout) return 0;
@@ -1306,6 +1309,38 @@ var actions = {
           // 页数已达上限：留在原位，渲染端按可视行数兜底隐藏
           page.slots[si] = slot;
         }
+      }
+    }
+    // 回收：从后往前扫，普通应用（1×1）优先回填更早页面的空位
+    for (var from = clones.pages.length - 1; from >= 1; from--) {
+      var srcPage = clones.pages[from];
+      if (!srcPage || !Array.isArray(srcPage.slots)) continue;
+      for (var ti = 0; ti < srcPage.slots.length; ti++) {
+        var item = srcPage.slots[ti];
+        if (!item) continue;
+        if (item.type === 'folder') continue;   // 文件夹不跨页回收
+        var pulled = false;
+        for (var back = 0; back < from && !pulled; back++) {
+          var dstPage = clones.pages[back];
+          if (!dstPage || !Array.isArray(dstPage.slots)) continue;
+          var dstWidgets = (clones.widgets && clones.widgets[dstPage.id]) || [];
+          if (placeWithinCapacity(dstPage, item, clones.folders, rows, dstWidgets)) {
+            srcPage.slots[ti] = null;
+            moved++;
+            pulled = true;
+          }
+        }
+      }
+    }
+    // 回收后整页空掉（且无小组件）的尾页直接删除，分页点不残留空页
+    for (var last = clones.pages.length - 1; last >= 1; last--) {
+      var tail = clones.pages[last];
+      var hasWidget = !!(clones.widgets && clones.widgets[tail.id] && clones.widgets[tail.id].length);
+      var hasItem = Array.isArray(tail.slots) && tail.slots.some(function(s) { return !!s; });
+      if (!hasWidget && !hasItem) {
+        clones.pages.splice(last, 1);
+      } else {
+        break;   // 只清连续尾页，中间页保留用户分页
       }
     }
     if (moved > 0) context.commit('SET_LAYOUT', clones);

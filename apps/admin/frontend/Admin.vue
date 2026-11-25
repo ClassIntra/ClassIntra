@@ -2,10 +2,11 @@
   <div class="admin-page">
     <aside class="admin-sidebar" aria-label="管控中心导航">
     <AppNavBar title="管控中心" class="admin-nav" :floating="false" />
+    <div class="admin-nav-search"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i><input v-model="tabSearch" type="search" placeholder="搜索功能" aria-label="搜索管理功能" /></div>
     <!-- Tab Navigation -->
     <nav class="admin-tabs" aria-label="管理分类">
       <button
-        v-for="tab in visibleTabs"
+        v-for="tab in filteredTabs"
         :key="tab.key"
         class="admin-tab"
         :class="{ active: activeTab === tab.key }"
@@ -2451,6 +2452,7 @@ export default {
   data: function() {
     return {
       activeTab: '',
+      tabSearch: '',
       showTempPassword: false,
       tempPasswordInfo: {},
       tabs: [
@@ -2877,6 +2879,11 @@ export default {
         return false;
       });
     },
+    filteredTabs: function() {
+      var q = (this.tabSearch || '').trim().toLowerCase();
+      if (!q) return this.visibleTabs;
+      return this.visibleTabs.filter(function(t) { return (t.label || '').toLowerCase().indexOf(q) !== -1; });
+    },
     // ===== 大字广播 =====
     canSendBigText: function() {
       var f = this.bigTextForm;
@@ -3254,6 +3261,11 @@ export default {
     // ======== Tab Management ========
     switchTab: function(tabKey) {
       this.activeTab = tabKey;
+    },
+    refreshCurrentTab: function() {
+      if (!this.activeTab) return;
+      this.loadTabData(this.activeTab);
+      this.loadServerStats();
     },
     loadTabData: function(tabKey) {
       // 权限管理标签页每次切换都重新加载，确保权限数据最新
@@ -6104,6 +6116,7 @@ export default {
 }
 
 .admin-sidebar {
+  position: relative;
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
@@ -6113,6 +6126,11 @@ export default {
   border-right: 1px solid var(--ci-divider);
 }
 .admin-nav { min-height: 60px; padding: calc(12px + env(safe-area-inset-top, 0px)) 12px 4px calc(16px + env(safe-area-inset-left, 0px)); }
+.admin-nav-search { position: absolute; z-index: 21; top: calc(12px + env(safe-area-inset-top, 0px)); left: calc(68px + env(safe-area-inset-left, 0px)); right: 12px; display: flex; align-items: center; box-sizing: border-box; height: 44px; padding: 0 12px; border: 1px solid var(--ci-glass-border); border-radius: 999px; background: var(--ci-glass-fill); }
+.admin-nav-search i { margin-right: 7px; color: var(--ci-secondary-text); font-size: 14px; }
+.admin-nav-search input { flex: 1; width: 0; min-width: 0; height: 42px; padding: 0; border: 0; background: transparent; color: var(--text-primary); font: inherit; font-size: 14px; }
+.admin-nav-search input::placeholder { color: var(--ci-secondary-text); opacity: 1; }
+.admin-nav-search input::-webkit-search-cancel-button { display: none; }
 .admin-nav >>> .anb-spacer { display: none; }
 .admin-nav >>> .anb-back { position: absolute; top: 12px; left: 16px; width: 44px; height: 44px; min-width: 44px; min-height: 44px; padding: 0; }
 .admin-nav >>> .anb-title-pill {

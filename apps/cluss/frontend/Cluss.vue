@@ -1,6 +1,6 @@
 <template>
   <div class="cluss-page">
-      <AppNavBar title="Cluss" />
+      <AppNavBar title="Cluss" :show-title="true" />
       <!-- 主内容区：内嵌 Cluss（独立部署，默认同机 9003 端口），全屏无标题栏 -->
       <div class="cluss-content">
         <iframe
@@ -182,11 +182,14 @@ export default {
   z-index: 9999;
 }
 
+/* 顶部让出自己那颗浮动返回球的净空（56+安全区）：iframe 内容从球下方起排，
+   页面自身的返回入口保留不动 */
 .cluss-content {
   flex: 1;
   display: flex;
   position: relative;
   overflow: hidden;
+  padding-top: var(--ci-app-chrome-h, 56px);
 }
 
 .cluss-iframe {

@@ -673,13 +673,20 @@ export default {
       var slotCount = 6 * rows;
       return (this.pages || []).map(function(page, pageIndex) {
         var widgets = self.visibleWidgetsByPage(page.id);
-        // 可视行数以外的槽位不渲染；小组件占格造成的溢出已由 reflowOverflow 顺延到下一页。
+        // 可视行数以外的槽位不渲染。小组件与图标共用同一网格：先把小组件占的格子
+        // 从槽位渲染数里扣掉，否则 24 槽 + 组件格 > 容量，dense 流会撑出隐式第 5 行
+        // （图标页出现一条幽灵空行、页面凭空可滚动）。
+        var widgetCells = 0;
+        for (var wi = 0; wi < widgets.length; wi++) {
+          widgetCells += Math.max(1, (widgets[wi].w || 2) * (widgets[wi].h || 1));
+        }
+        var slots = page.slots || [];
+        var renderCount = Math.max(0, Math.min(slotCount - widgetCells, slots.length));
         // 大文件夹：跨度与覆盖格（covered 索引跳过渲染，span 由 slot div 承载）
         var layoutFolders = (self.$store.state.desktop.layout || {}).folders || {};
         var covered = {};
         var spans = {};
-        var slots = page.slots || [];
-        for (var j = 0; j < slots.length && j < slotCount; j++) {
+        for (var j = 0; j < slots.length && j < renderCount; j++) {
           var s = slots[j];
           if (!s || s.type !== 'folder') continue;
           var f = layoutFolders[s.id];
@@ -697,7 +704,7 @@ export default {
             }
           }
         }
-        return { widgets: widgets, slots: (page.slots || []).slice(0, slotCount), covered: covered, spans: spans };
+        return { widgets: widgets, slots: slots.slice(0, renderCount), covered: covered, spans: spans };
       });
     },
     // 应用可见性查找表：把「注册表元数据 + 角色过滤 + 管控过滤」一次性归并。
