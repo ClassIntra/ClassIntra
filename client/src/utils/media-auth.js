@@ -10,17 +10,18 @@
 // 方案：资源加载失败时自动补 ?token=（localStorage 里的登录 token）重试一次。
 // 服务端 extractToken 早已支持查询参数（utils/constants.js），零服务端改动；
 // 在 document 层集中捕获 error 事件即可覆盖所有拼 URL 的调用点，无需逐个改造。
-// 外站资源、已带 token 的地址、无 token 可用、同一地址已补过一次的，都不重试，
-// 防止死循环。
-
-var RETRY_FLAG = 'data-media-auth-retry';
+// 覆盖 /api/ 与 /resources/（botmedia 等鉴权静态路由）两类本站鉴权路径；
+// 外站资源、已带 token 的地址、无 token 可用的，都不重试；
+// 终止条件就是「src 已含 token 仍失败」（withToken 原样返回），天然防死循环。
 
 function currentToken() {
   try { return localStorage.getItem('token') || ''; } catch (e) { return ''; }
 }
 
 function withToken(url) {
-  if (!url || url.indexOf('/api/') === -1) return url;
+  // /api/ 与 /resources/ 都有鉴权（botmedia 挂在 /resources/ 下），都需要补 token
+  if (!url) return url;
+  if (url.indexOf('/api/') === -1 && url.indexOf('/resources/') === -1) return url;
   try {
     var u = new URL(url, location.href);
     if (u.origin !== location.origin) return url;   // 外站资源不掺和
@@ -38,9 +39,7 @@ function retry(el) {
   var src = el.currentSrc || el.getAttribute('src') || '';
   if (!src) return;
   var next = withToken(src);
-  if (next === src) return;                          // 无需补 token
-  if (el.getAttribute(RETRY_FLAG) === src) return;   // 同一地址只补一次，防死循环
-  el.setAttribute(RETRY_FLAG, src);
+  if (next === src) return;   // 无需补 token（含已带 token 仍失败的，到此终止，不死循环）
   if (el.tagName && el.tagName.toLowerCase() === 'source') {
     el.setAttribute('src', next);
     var media = el.parentNode;
