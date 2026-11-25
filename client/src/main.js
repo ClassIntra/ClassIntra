@@ -103,6 +103,7 @@
 })();
 
 import '@/utils/storage-compat'; // 必须最先求值：赶在其它模块（如 store/auth）导入期访问 localStorage 之前
+import '@/utils/media-auth'; // 跨站 iframe 媒体 401 兜底：捕获 error 后补 ?token= 重试
 import Vue from 'vue';
 import '@/utils/media-coordinator'; // 全局音视频互斥：任何一处播放自动暂停其他
 import App from './App.vue';

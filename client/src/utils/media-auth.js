@@ -1,0 +1,68 @@
+// 跨站 iframe 下媒体资源的凭据兜底（配合服务端 extractToken 的 ?token= 支持）
+//
+// 背景：阅读器（spark.changyan.com）用全屏 iframe 直嵌本站时，本站相对它就是
+// 「跨站」。登录 cookie 是 SameSite=Lax，跨站 iframe 里的 <img>/<video>/<audio>
+// 请求浏览器一律不带 cookie —— 而 /api/cloud/files、头像这类资源只能靠 cookie
+// 认证（它们带不了 Authorization 头），于是全部 401：表现为「页面和接口都正常，
+// 图片视频全挂」。XHR 走 Authorization 头不受影响，这正是
+// server/src/middleware/auth.js 里「XHR 一切正常、图片全部加载失败」注释预警的场景。
+//
+// 方案：资源加载失败时自动补 ?token=（localStorage 里的登录 token）重试一次。
+// 服务端 extractToken 早已支持查询参数（utils/constants.js），零服务端改动；
+// 在 document 层集中捕获 error 事件即可覆盖所有拼 URL 的调用点，无需逐个改造。
+// 外站资源、已带 token 的地址、无 token 可用、同一地址已补过一次的，都不重试，
+// 防止死循环。
+
+var RETRY_FLAG = 'data-media-auth-retry';
+
+function currentToken() {
+  try { return localStorage.getItem('token') || ''; } catch (e) { return ''; }
+}
+
+function withToken(url) {
+  if (!url || url.indexOf('/api/') === -1) return url;
+  try {
+    var u = new URL(url, location.href);
+    if (u.origin !== location.origin) return url;   // 外站资源不掺和
+    if (u.searchParams.has('token')) return url;
+    var t = currentToken();
+    if (!t) return url;
+    u.searchParams.set('token', t);
+    return u.pathname + u.search + u.hash;
+  } catch (e) {
+    return url;
+  }
+}
+
+function retry(el) {
+  var src = el.currentSrc || el.getAttribute('src') || '';
+  if (!src) return;
+  var next = withToken(src);
+  if (next === src) return;                          // 无需补 token
+  if (el.getAttribute(RETRY_FLAG) === src) return;   // 同一地址只补一次，防死循环
+  el.setAttribute(RETRY_FLAG, src);
+  if (el.tagName && el.tagName.toLowerCase() === 'source') {
+    el.setAttribute('src', next);
+    var media = el.parentNode;
+    if (media && typeof media.load === 'function') {
+      try { media.load(); } catch (e) { /* 已卸载的媒体元素忽略 */ }
+    }
+    return;
+  }
+  el.setAttribute('src', next);
+}
+
+var installed = false;
+export function installMediaAuth() {
+  if (installed) return;
+  installed = true;
+  // error 事件不冒泡，必须在捕获阶段于 document 层统一监听
+  document.addEventListener('error', function (e) {
+    var t = e.target;
+    if (!t || !t.tagName) return;
+    var tag = t.tagName.toLowerCase();
+    if (tag === 'img' || tag === 'video' || tag === 'audio' || tag === 'source') retry(t);
+  }, true);
+}
+
+installMediaAuth();
