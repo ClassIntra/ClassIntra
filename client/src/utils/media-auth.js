@@ -13,6 +13,12 @@
 // 覆盖 /api/ 与 /resources/（botmedia 等鉴权静态路由）两类本站鉴权路径；
 // 外站资源、已带 token 的地址、无 token 可用的，都不重试；
 // 终止条件就是「src 已含 token 仍失败」（withToken 原样返回），天然防死循环。
+//
+// 修复成功时在捕获阶段吞掉这次 error（stopPropagation）：
+// 组件的 @error 回调（社区/个人页封面降级成渐变、音乐封面隐藏、聊天图片
+// 占位图）挂在元素自身，属于冒泡阶段，本来会先于重试成功就把 UI 判死。
+// 捕获阶段先改 src 再吞事件，等于「这次失败不算数」，只有带 token 仍失败
+// 的二次错误才会传到组件，降级逻辑依旧兜底。
 
 function currentToken() {
   try { return localStorage.getItem('token') || ''; } catch (e) { return ''; }
@@ -45,18 +51,19 @@ export function withToken(url) {
 
 function retry(el) {
   var src = el.currentSrc || el.getAttribute('src') || '';
-  if (!src) return;
+  if (!src) return false;
   var next = withToken(src);
-  if (next === src) return;   // 无需补 token（含已带 token 仍失败的，到此终止，不死循环）
+  if (next === src) return false;   // 无需补 token（含已带 token 仍失败的，到此终止，不死循环）
   if (el.tagName && el.tagName.toLowerCase() === 'source') {
     el.setAttribute('src', next);
     var media = el.parentNode;
     if (media && typeof media.load === 'function') {
       try { media.load(); } catch (e) { /* 已卸载的媒体元素忽略 */ }
     }
-    return;
+    return true;
   }
   el.setAttribute('src', next);
+  return true;
 }
 
 var installed = false;
@@ -68,7 +75,13 @@ export function installMediaAuth() {
     var t = e.target;
     if (!t || !t.tagName) return;
     var tag = t.tagName.toLowerCase();
-    if (tag === 'img' || tag === 'video' || tag === 'audio' || tag === 'source') retry(t);
+    if (tag !== 'img' && tag !== 'video' && tag !== 'audio' && tag !== 'source') return;
+    // 仅在「确实换上了带 token 的新地址」时吞掉 error：
+    // 组件的失败降级留给带 token 后仍失败的那次
+    if (retry(t)) {
+      e.stopPropagation();
+      e.preventDefault();
+    }
   }, true);
 }
 

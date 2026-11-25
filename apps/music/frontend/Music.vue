@@ -946,6 +946,7 @@ import AppNavBar from '@/components/AppNavBar.vue';
 import api from '@/utils/api';
 import audioManager from '@/utils/audio-manager';
 import { bindControlledDialog, releaseControlledDialogs } from '@/utils/dialog-focus';
+import { withToken } from '@/utils/media-auth';
 
 var EFFECT_MODES = ['full', 'glow', 'blur', 'none'];
 var EFFECT_LABELS = { full: '全效果', glow: '流光', blur: '模糊', none: '无效果' };
@@ -1262,10 +1263,15 @@ export default {
     hasLyrics: function() {
       return this.currentSong && this.currentSong.hasLyrics && this.lyrics && this.lyrics.lines.length > 0;
     },
+    // 封面当 CSS 背景图用时（模糊底图/流光）没有 error 事件，跨站 iframe 下
+    // 401 会静默丢图，只能在构造样式时直接带凭据。
+    authedCoverUrl: function() {
+      return withToken((this.currentSong && this.currentSong.coverUrl) || '');
+    },
     bgImageStyle: function() {
       if (this.effectMode === 'none') return { opacity: 0 };
       if (this.currentSong && this.currentSong.coverUrl) {
-        return { backgroundImage: "url('" + this.currentSong.coverUrl + "')", opacity: this.bgCrossfadeActive ? 0 : 1 };
+        return { backgroundImage: "url('" + this.authedCoverUrl + "')", opacity: this.bgCrossfadeActive ? 0 : 1 };
       }
       var h = this.currentSong ? hue(this.currentSong.title) : 220;
       return { background: 'linear-gradient(135deg, hsl(' + h + ',40%,15%), hsl(' + ((h + 60) % 360) + ',30%,10%))', opacity: this.bgCrossfadeActive ? 0 : 1 };
@@ -1274,7 +1280,7 @@ export default {
       if (this.effectMode === 'none') return { opacity: 0 };
       if (!this.bgCrossfadeActive) return { opacity: 0 };
       if (this.currentSong && this.currentSong.coverUrl) {
-        return { backgroundImage: "url('" + this.currentSong.coverUrl + "')", opacity: 1 };
+        return { backgroundImage: "url('" + this.authedCoverUrl + "')", opacity: 1 };
       }
       var h = this.currentSong ? hue(this.currentSong.title) : 220;
       return { background: 'linear-gradient(135deg, hsl(' + h + ',40%,15%), hsl(' + ((h + 60) % 360) + ',30%,10%))', opacity: 1 };
@@ -1288,7 +1294,7 @@ export default {
     },
     albumShadowStyle: function() {
       if (this.currentSong && this.currentSong.coverUrl) {
-        return { backgroundImage: "url('" + this.currentSong.coverUrl + "')" };
+        return { backgroundImage: "url('" + this.authedCoverUrl + "')" };
       }
       return {};
     },
