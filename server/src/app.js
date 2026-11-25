@@ -29,7 +29,10 @@ app.use(helmet({
   crossOriginEmbedderPolicy: false,
   crossOriginOpenerPolicy: false,
   crossOriginResourcePolicy: false,
-  originAgentCluster: false
+  originAgentCluster: false,
+  // 关闭 X-Frame-Options：阅读器切网后要用全屏 iframe 直接内嵌本站（同网段直连），
+  // 有 SAMEORIGIN 会被浏览器拒之门外；本站仅在局域网/隧道网关后提供，隧道不下发本应用
+  frameguard: false
 }));
 var corsOrigins = process.env.CORS_ORIGINS || '';
 var corsOptions;
