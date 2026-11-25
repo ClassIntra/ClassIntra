@@ -213,10 +213,7 @@
                 <i :class="sortMode === 'featured' ? 'fa-regular fa-star' : 'fa-regular fa-comments'"></i>
               </div>
               <p class="empty-title">{{ sortMode === 'featured' ? '暂无精选帖子' : (searchKeyword ? '没有找到相关帖子' : '暂无帖子') }}</p>
-              <p class="empty-desc">{{ sortMode === 'featured' ? '优质帖子将被管理员设为精选' : (searchKeyword ? '试试其他关键词吧' : '快来发第一条帖子吧') }}</p>
-              <button v-if="sortMode !== 'featured' && !searchKeyword" class="btn-primary" @click="openCreatePost">
-                <i class="fa-solid fa-pen-to-square"></i> 发第一条帖子
-              </button>
+              <p class="empty-desc">{{ sortMode === 'featured' ? '优质帖子将被管理员设为精选' : (searchKeyword ? '试试其他关键词吧' : '用左上角「发帖」发布第一条') }}</p>
             </div>
             <div v-if="loading && displayPosts.length > 0" class="skeleton-list" aria-busy="true" aria-label="加载中">
               <div v-for="i in 2" :key="'sk-more' + i" class="skeleton-item">
@@ -239,9 +236,6 @@
         <div v-if="activeTab === 'food'" class="content-panel">
           <div class="content-header">
             <h2 class="content-title"><i class="fa-solid fa-utensils" style="color:var(--accent-community);margin-right:8px"></i>美食榜</h2>
-            <button class="btn-primary btn-create" @click="showCreateFood = true">
-              <i class="fa-solid fa-plus"></i> 推荐
-            </button>
           </div>
           <div class="content-list scrollbar-thin">
             <div
@@ -286,10 +280,7 @@
                 <i class="fa-solid fa-bowl-food"></i>
               </div>
               <p class="empty-title">暂无美食推荐</p>
-              <p class="empty-desc">快来推荐第一道菜吧</p>
-              <button class="btn-primary" @click="showCreateFood = true">
-                <i class="fa-solid fa-plus"></i> 推荐美食
-              </button>
+              <p class="empty-desc">用左上角「发帖」推荐第一道菜</p>
             </div>
           </div>
         </div>
@@ -298,9 +289,6 @@
         <div v-if="activeTab === 'hot'" class="content-panel">
           <div class="content-header">
             <h2 class="content-title"><i class="fa-solid fa-fire" style="color:var(--danger-color);margin-right:8px"></i>热事榜</h2>
-            <button class="btn-primary btn-create" @click="showCreateHot = true">
-              <i class="fa-solid fa-plus"></i> 爆料
-            </button>
           </div>
           <div class="content-list scrollbar-thin">
             <div
@@ -342,10 +330,7 @@
                 <i class="fa-solid fa-fire-flame-curved"></i>
               </div>
               <p class="empty-title">暂无热事爆料</p>
-              <p class="empty-desc">快来爆料第一条热事吧</p>
-              <button class="btn-primary" @click="showCreateHot = true">
-                <i class="fa-solid fa-plus"></i> 爆料热事
-              </button>
+              <p class="empty-desc">用左上角「发帖」爆料第一条热事</p>
             </div>
           </div>
         </div>
@@ -4124,12 +4109,12 @@ export default {
   .forum-toolbar, .full-detail-header, .image-menu-popup { background: var(--card-bg); -webkit-backdrop-filter: none; backdrop-filter: none; }
 }
 
-/* 主内容到顶；仅侧栏首行与返回避让，不能给整页加一条空白。 */
-.community-sidebar { padding-top: 4px; }
-.sidebar-caption { min-height: 48px; display: flex; align-items: center; padding-left: 60px; box-sizing: border-box; }
+/* 主内容到顶；侧栏首行与返回键同排（top=12），只在返回键右侧排一个胶囊 */
+.community-sidebar { padding-top: 12px; }
+.sidebar-caption { min-height: 40px; display: flex; align-items: center; padding-left: 60px; box-sizing: border-box; }
 @media (max-width: 759px) { .community-sidebar { padding-left: 72px; } .sidebar-caption { display: none; }
   /* 窄屏侧栏已整体右移避让返回键，发帖胶囊回落到同一左边界 */
-  .community-quick { margin: calc(8px + env(safe-area-inset-top, 0px)) 0 8px 0; } }
+  .community-quick { margin: calc(0px + env(safe-area-inset-top, 0px)) 0 8px 0; } }
 
 
 /* 玻璃只围绕输入或单个操作，不能由未定位的背景层连成整条。 */

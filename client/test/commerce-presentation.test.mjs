@@ -63,8 +63,10 @@ test('市场将下载源收进导航带紧凑选择器，不让两排胶囊抢�
   assert.equal(picker.tag, 'select');
   assert.equal(picker.attrsMap['v-model'], 'selectedSource');
   assert.ok(picker.attrsMap['aria-label']);
-  // 刷新与下载源同住导航带胶囊，主区不再重复这两个控件
-  assert.ok(byClass(market.ast, 'market-nav-refresh'));
+  // 源管理与源选择同住导航带胶囊；刷新在右上角，主区不再重复这些控件
+  assert.ok(byClass(market.ast, 'market-nav-manage'));
+  assert.ok(byClass(market.ast, 'market-refresh-action'));
+  assert.equal(byClass(market.ast, 'market-nav-refresh'), null);
   assert.equal(byClass(market.ast, 'market-source-select'), null);
   assert.equal(byClass(market.ast, 'source-chips'), null);
 });

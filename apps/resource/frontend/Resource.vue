@@ -6,17 +6,6 @@
         <div class="resource-search">
           <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
           <input ref="searchInput" v-model="searchQuery" type="search" placeholder="搜索文件或文件夹" aria-label="搜索文件或文件夹" @keyup.enter="doSearch" />
-          <select v-model="searchType" class="resource-search-type" aria-label="资源类型">
-            <option value="">全部</option>
-            <option value="folder">文件夹</option>
-            <option value="video">视频</option>
-            <option value="audio">音频</option>
-            <option value="image">图片</option>
-            <option value="document">文档</option>
-            <option value="text">文本</option>
-            <option value="archive">压缩包</option>
-          </select>
-          <button v-if="searchResults !== null" type="button" class="resource-search-close" @click="closeSearch" aria-label="关闭搜索"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </div>
       </template>
       <template slot="actions">
@@ -841,15 +830,7 @@ button { min-width: 44px; min-height: 44px; cursor: pointer; border: 0; }
 .resource-heading h2 { margin: 0; font-size: 26px; line-height: 32px; font-weight: 700; }
 .resource-heading p { margin: 2px 0 0; font-size: 13px; line-height: 20px; color: var(--ci-secondary-text); }
 .resource-count { margin-left: 16px; padding: 4px 12px; border-radius: var(--ci-radius-control); background: var(--card-bg); color: var(--ci-secondary-text); font-size: 13px; white-space: nowrap; }
-.search-bar { padding: 0 0 12px; flex-shrink: 0; }
-.search-input-wrap { display: flex; align-items: center; padding: 4px 8px 4px 16px; border: 1px solid var(--ci-glass-border); border-radius: var(--ci-radius-group); background: var(--ci-glass-fill); box-shadow: var(--ci-glass-shadow); -webkit-backdrop-filter: blur(var(--ci-glass-blur)); backdrop-filter: blur(var(--ci-glass-blur)); }
-.search-input-wrap > * + * { margin-left: 8px; }
-.search-icon { color: var(--ci-secondary-text); font-size: 15px; }
-.search-input { flex: 1; width: 0; min-width: 0; min-height: 44px; border: none; background: transparent; color: var(--text-primary); }
 .search-input::placeholder { color: var(--ci-secondary-text); opacity: 1; }
-.search-type-select { max-width: 140px; min-height: 44px; border: 0; padding: 0 10px; border-radius: var(--ci-radius-row); background: var(--card-bg); color: var(--text-primary); }
-.search-go-btn { padding: 8px 18px; background: var(--ci-action-fill); color: #fff; border-radius: var(--ci-radius-control); font-weight: 600; }
-.search-close-btn { color: var(--ci-secondary-text); background: transparent; border-radius: var(--ci-radius-control); }
 .breadcrumb-bar { display: flex; align-items: center; flex-shrink: 0; min-height: 52px; padding: 4px 8px; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-group) var(--ci-radius-group) 0 0; background: var(--card-bg); overflow-x: auto; white-space: nowrap; scrollbar-width: none; }
 .breadcrumb-bar::-webkit-scrollbar { display: none; }
 .breadcrumb-group { display: flex; align-items: center; flex-shrink: 0; }
@@ -987,18 +968,12 @@ button { min-width: 44px; min-height: 44px; cursor: pointer; border: 0; }
   .resource-body { padding: 0 12px 12px; }
   .resource-heading h2 { font-size: 24px; }
   .file-grid-inner, .file-grid-search { grid-template-columns: minmax(0, 1fr); }
-  .search-input-wrap { flex-wrap: wrap; padding: 6px 8px; }
-  .search-input { flex-basis: calc(100% - 48px); }
-  .search-type-select { margin-left: 0; flex: 1; max-width: none; }
-  .search-go-btn { flex: 1; }
   .file-item { padding: 10px; }
   .file-meta > * + * { margin-left: 6px; }
   .file-date { display: none; }
 }
 @media (max-height: 450px) { .resource-heading { padding-bottom: 8px; } .resource-heading p { display: none; } .resource-heading h2 { font-size: 22px; line-height: 28px; } .history-panel { bottom: 8px; } .loading-area, .empty-state, .error-area { min-height: 112px; padding: 16px; } }
 @media (prefers-reduced-motion: reduce) { .file-item, .slide-right-enter-active, .slide-right-leave-active, .res-list-enter-active, .res-list-leave-active, .modal-fade-enter-active, .modal-fade-leave-active { transition: none; } .loading-spinner { animation: none; } }
-@media (prefers-reduced-transparency: reduce) { .search-input-wrap { background: var(--card-bg); -webkit-backdrop-filter: none; backdrop-filter: none; } }
-[data-glass='flat'] .search-input-wrap, [data-perf='low'] .search-input-wrap, [data-glass-transparency='fully-tinted'] .search-input-wrap { background: var(--card-bg); -webkit-backdrop-filter: none; backdrop-filter: none; }
 
 /* 标题、路径与文件在同一滚动面，旧导航区域现在可以真正显示文件内容。 */
 /* 顶部让出悬浮导航带（返回键 + 导航搜索），内容滚动时才从玻璃下穿过 */
@@ -1009,9 +984,7 @@ button { min-width: 44px; min-height: 44px; cursor: pointer; border: 0; }
 .resource-search input { flex: 1; width: 0; min-width: 0; height: 38px; margin-left: 8px; padding: 0; border: 0; background: transparent; color: var(--text-primary); font: inherit; font-size: 14px; }
 .resource-search input::placeholder { color: var(--ci-secondary-text); opacity: 1; }
 .resource-search input::-webkit-search-cancel-button { display: none; }
-.resource-search-type { flex-shrink: 0; max-width: 78px; height: 32px; padding: 0 2px; border: 0; background: transparent; color: var(--ci-secondary-text); font: inherit; font-size: 12px; }
-.resource-search-close { flex-shrink: 0; width: 32px; height: 32px; padding: 0; border: 0; background: transparent; color: var(--ci-secondary-text); }
 .file-list-area { flex: none; overflow-y: visible; }
-@media (max-width: 700px) { .resource-search { max-width: none; margin-right: 4px; } .resource-search-type { display: none; } }
+@media (max-width: 700px) { .resource-search { max-width: none; margin-right: 4px; } }
 
 </style>

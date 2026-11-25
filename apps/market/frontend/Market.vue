@@ -1,14 +1,19 @@
 <template>
   <div class="market-page">
-    <AppNavBar title="应用市场" />
+    <AppNavBar title="应用市场">
+      <!-- 刷新放在右上角工具区，与其他应用的刷新位置一致 -->
+      <template slot="actions">
+        <button type="button" class="nav-action-btn market-refresh-action" title="刷新目录" aria-label="刷新市场目录" :disabled="loading || actionLoading" @click="loadMarket"><i class="fa-solid fa-rotate" :class="{ spinning: loading }" aria-hidden="true"></i></button>
+      </template>
+    </AppNavBar>
     <div class="market-content scrollbar-thin">
       <aside class="market-sidebar">
-        <!-- 导航带承载下载源与刷新；主区不再重复这两个控件 -->
+        <!-- 市场源管理与下载源选择同住一个导航带胶囊 -->
         <div class="market-nav-tools">
+          <button v-if="isManager" type="button" class="market-nav-manage" title="管理下载源" aria-label="管理市场下载源" @click="openSourcePanel"><i class="fa-solid fa-tower-broadcast" aria-hidden="true"></i></button>
           <select v-model="selectedSource" class="market-nav-source" :title="currentSourceLabel" aria-label="选择应用下载源">
             <option v-for="source in navSources" :key="source.id" :value="source.id">{{ source.label }}</option>
           </select>
-          <button type="button" class="market-nav-refresh" title="刷新目录" aria-label="刷新市场目录" :disabled="loading || actionLoading" @click="loadMarket"><i class="fa-solid fa-rotate" :class="{ spinning: loading }" aria-hidden="true"></i></button>
         </div>
         <nav class="market-tabs" aria-label="市场分区">
           <button
@@ -32,12 +37,6 @@
             <div class="market-search">
               <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
               <input ref="marketSearchInput" v-model="searchQuery" type="search" aria-label="搜索应用、插件或主题" placeholder="搜索应用、插件或主题" />
-            </div>
-            <div class="market-toolbar-actions">
-              <!-- 市场源管理：第三方可自建 market 仓，班级直接接入 -->
-              <button v-if="isManager" type="button" class="refresh-btn market-tool" title="管理下载源" aria-label="管理市场下载源" @click="openSourcePanel">
-                <i class="fa-solid fa-tower-broadcast"></i>
-              </button>
             </div>
           </div>
           <!-- 分类筛选：只在「应用」分区、且确实存在多个分组时出现 -->
@@ -1772,11 +1771,14 @@ h1, h2, h3, h4, p { margin: 0; }
 .market-content { display: flex; flex: 1; min-height: 0; overflow: hidden; }
 .market-sidebar { flex: 0 0 216px; width: 216px; min-height: 0; padding: 12px; border-right: 1px solid var(--ci-divider); background: var(--ci-sidebar-bg); overflow-y: auto; }
 .market-nav-tools { display: flex; align-items: center; box-sizing: border-box; height: 44px; margin: 0 0 12px 56px; padding: 2px; border: 1px solid var(--ci-glass-border); border-radius: 999px; background: var(--ci-glass-fill); -webkit-backdrop-filter: blur(var(--ci-glass-blur)); backdrop-filter: blur(var(--ci-glass-blur)); }
-.market-nav-source { flex: 1; min-width: 0; height: 38px; padding: 0 2px 0 12px; border: 0; border-radius: 999px; background: transparent; color: var(--text-primary); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; appearance: none; -webkit-appearance: none; text-overflow: ellipsis; }
+.market-nav-manage { display: flex; flex: 0 0 40px; align-items: center; justify-content: center; width: 40px; height: 40px; min-width: 40px; min-height: 40px; padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--ci-link-text); font-size: 15px; }
+.market-nav-manage:active { transform: scale(.94); }
+.market-nav-source { flex: 1; min-width: 0; height: 38px; padding: 0 10px 0 8px; border: 0; border-radius: 999px; background: transparent; color: var(--text-primary); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; appearance: none; -webkit-appearance: none; text-overflow: ellipsis; }
 .market-nav-source option { background: var(--card-bg); color: var(--text-primary); font-weight: 400; }
-.market-nav-refresh { flex: 0 0 40px; width: 40px; height: 40px; min-height: 40px; padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--text-primary); font-size: 15px; cursor: pointer; }
-.market-nav-refresh:active { transform: scale(.94); }
-.market-nav-refresh:disabled { opacity: .5; cursor: default; }
+.market-refresh-action { color: var(--text-primary); }
+.market-refresh-action:disabled { opacity: .5; cursor: default; }
+.market-refresh-action i.spinning { animation: market-spin 1s linear infinite; }
+@keyframes market-spin { to { transform: rotate(360deg); } }
 .sidebar-heading { padding: 8px 12px 20px; }
 .sidebar-heading h1 { font-size: 26px; line-height: 32px; font-weight: 700; }
 .sidebar-heading p { margin-top: 6px; font-size: 13px; line-height: 20px; color: var(--ci-secondary-text); }
@@ -1793,8 +1795,6 @@ h1, h2, h3, h4, p { margin: 0; }
 .toolbar-lead { flex: 1 1 180px; min-width: 0; margin: 4px; }
 .toolbar-lead h2 { color: var(--text-primary); font-size: 26px; line-height: 32px; font-weight: 700; }
 .toolbar-lead p { margin-top: 4px; color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; }
-.market-toolbar-actions { display: flex; align-items: center; min-width: 0; max-width: 100%; margin-left: 12px; }
-.market-toolbar-actions > * + * { margin-left: 8px; }
 .source-chips { display: flex; min-width: 0; max-width: 300px; overflow-x: auto; scrollbar-width: none; }
 .source-chips::-webkit-scrollbar, .group-chips::-webkit-scrollbar { display: none; }
 .source-chip { flex-shrink: 0; min-height: 44px; padding: 8px 12px; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-control); background: var(--card-bg); color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; white-space: nowrap; }
@@ -1804,7 +1804,6 @@ h1, h2, h3, h4, p { margin: 0; }
 .refresh-btn { padding: 8px 12px; flex-shrink: 0; }
 .refresh-btn > i { margin-right: 6px; }
 .market-search { display: flex; align-items: center; flex: 1; min-width: 0; min-height: 48px; padding: 0 16px; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-control); background: var(--card-bg); }
-.market-toolbar-actions .market-tool { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; min-height: 44px; padding: 0; border: 1px solid var(--ci-glass-border); border-radius: 999px; background: var(--ci-glass-fill); color: var(--text-primary); -webkit-backdrop-filter: blur(var(--ci-glass-blur)); backdrop-filter: blur(var(--ci-glass-blur)); }
 .market-tool i { margin: 0; }
 .market-search > i { margin-right: 10px; color: var(--ci-secondary-text); font-size: 16px; }
 .market-search input { flex: 1; width: 0; min-width: 0; min-height: 44px; padding: 8px 0; border: none; background: transparent; color: var(--text-primary); font-size: 16px; line-height: 24px; }
@@ -2043,9 +2042,7 @@ h1, h2, h3, h4, p { margin: 0; }
   .toolbar-lead h2 { font-size: 24px; line-height: 30px; }
   .toolbar-row { flex-wrap: wrap; }
   .market-nav-tools { margin-top: calc(12px + env(safe-area-inset-top, 0px)); }
-  /* 窄屏把源管理收进搜索同一行，避免单独一行只挂一个圆钮 */
   .market-search { flex: 1 1 auto; }
-  .market-toolbar-actions { flex: 0 0 auto; justify-content: flex-end; width: auto; margin: 0 0 0 8px; }
   .source-chips { flex: 1; max-width: none; }
   .app-grid { grid-template-columns: minmax(0, 1fr); }
   .section-heading { align-items: flex-start; }
