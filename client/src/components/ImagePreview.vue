@@ -20,7 +20,7 @@
       </div>
 
       <div v-else-if="currentType === 'video'" class="media-preview-content video-preview-wrap" @click.stop="toggleChrome">
-        <video :key="currentUrl + '_' + videoRetryKey" ref="videoPlayer" class="preview-video-player" controls autoplay playsinline webkit-playsinline preload="auto" :src="currentUrl" @loadeddata="videoLoading = false" @canplay="videoLoading = false" @waiting="videoLoading = true" @playing="videoLoading = false" @error="onVideoError"></video>
+        <video :key="currentUrl + '_' + videoRetryKey" ref="videoPlayer" class="preview-video-player" controls autoplay playsinline webkit-playsinline preload="auto" :src="authedUrl" @loadeddata="videoLoading = false" @canplay="videoLoading = false" @waiting="videoLoading = true" @playing="videoLoading = false" @error="onVideoError"></video>
         <!-- 原生播放器把落在 <video> 上的点击全部吞掉（点视频不派发可用的 click），
              所以盖一层透明点击层来切换顶栏，底部 72px 留给播放/进度条 -->
         <div class="preview-video-catcher" @click.stop="toggleChrome"></div>
@@ -32,7 +32,7 @@
         <div class="audio-preview-card">
           <div class="audio-preview-icon"><i class="fa-solid fa-music" aria-hidden="true"></i></div>
           <p class="audio-preview-name">{{ currentName }}</p>
-          <audio :key="currentUrl + '_' + audioRetryKey" ref="audioPlayer" class="preview-audio-player" controls autoplay preload="metadata" :src="currentUrl" @loadeddata="audioLoading = false" @canplay="audioLoading = false" @waiting="audioLoading = true" @playing="audioLoading = false" @error="onAudioError"></audio>
+          <audio :key="currentUrl + '_' + audioRetryKey" ref="audioPlayer" class="preview-audio-player" controls autoplay preload="metadata" :src="authedUrl" @loadeddata="audioLoading = false" @canplay="audioLoading = false" @waiting="audioLoading = true" @playing="audioLoading = false" @error="onAudioError"></audio>
           <p v-if="audioLoading && !audioFailed" class="audio-status" role="status">音频加载中…</p>
           <div v-if="audioFailed" class="preview-image-failed audio-failed" role="alert"><span>音频加载失败</span><button type="button" aria-label="重试音频" @click.stop="retryAudio">重试</button></div>
         </div>
@@ -59,6 +59,7 @@
 <script>
 import api from '@/utils/api';
 import { bindControlledDialog, releaseControlledDialogs } from '@/utils/dialog-focus';
+import { withToken } from '@/utils/media-auth';
 
 var VIDEO_EXT_MAP = {
   '.mp4': 'video/mp4', '.mov': 'video/mp4', '.webm': 'video/webm',
@@ -144,6 +145,13 @@ export default {
     currentUrl: function() {
       return this.current.url;
     },
+    // 预览层的媒体也要自带凭据：全屏预览的 img/video/audio 挂在文档里，
+    // 失败时 media-auth 的捕获层兜底其实能救 —— 但会先闪一下「加载失败」的
+    // 错误态再恢复，体验不完整。这里在源头就带上 token，首帧直接成功。
+    // （blob:/data:/外站资源 withToken 原样返回）
+    authedUrl: function() {
+      return withToken(this.currentUrl);
+    },
     currentType: function() {
       return this.current.type || 'image';
     },
@@ -152,7 +160,7 @@ export default {
     },
     // 重试时换 src 才会真正重新发起请求（原实现只有 @load，失败是白屏）
     resolvedImageUrl: function() {
-      var url = this.currentUrl;
+      var url = this.authedUrl;
       if (!url) return '';
       if (!this.imageRetryKey || /^(data:|blob:)/.test(url)) return url;
       var sep = url.indexOf('?') >= 0 ? '&' : '?';
@@ -286,7 +294,7 @@ export default {
       var list = [this.items[(i + 1) % this.items.length], this.items[(i - 1 + this.items.length) % this.items.length]];
       for (var k = 0; k < list.length; k++) {
         if (list[k] && list[k].type === 'image' && list[k].url) {
-          try { var im = new Image(); im.src = list[k].url; } catch (e) {}
+          try { var im = new Image(); im.src = withToken(list[k].url); } catch (e) {}
         }
       }
     },
@@ -352,7 +360,8 @@ export default {
       // 预览来源可能来自帖子内容；下载入口不能将不可执行的图片src变成脚本导航。
       if (/[\u0000-\u001f\u007f]/.test(url) || !(/^(?:https?:\/\/|blob:https?:\/\/|\/(?!\/))/i.test(url) || /^data:image\/(?:png|jpe?g|gif|webp);base64,[a-z0-9+/=]+$/i.test(url))) return;
       var link = document.createElement('a');
-      link.href = url; link.download = this.currentName;
+      // 下载 <a> 跨站 iframe 里同样不带 SameSite cookie，云端文件必须带 token
+      link.href = withToken(url); link.download = this.currentName;
       link.target = '_blank'; link.rel = 'noopener noreferrer';
       document.body.appendChild(link); link.click(); document.body.removeChild(link);
     },

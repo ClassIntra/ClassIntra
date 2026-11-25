@@ -18,7 +18,10 @@ function currentToken() {
   try { return localStorage.getItem('token') || ''; } catch (e) { return ''; }
 }
 
-function withToken(url) {
+// 供预览层/语音播放等「非 <img> 元素」的媒体消费点在源头补凭据：
+// new Audio() / new Image() 创建的元素不在文档树里，error 事件到不了
+// document 捕获层，兜底对它们无效，必须在构造 URL 时就带上 token。
+export function withToken(url) {
   // /api/ 与 /resources/ 都有鉴权（botmedia 挂在 /resources/ 下），都需要补 token
   if (!url) return url;
   if (url.indexOf('/api/') === -1 && url.indexOf('/resources/') === -1) return url;
