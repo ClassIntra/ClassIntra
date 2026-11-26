@@ -6125,8 +6125,11 @@ export default {
   background: var(--ci-sidebar-bg);
   border-right: 1px solid var(--ci-divider);
 }
+/* 桌面端侧栏只有 224px：搜索框挤在 44px 返回球右侧时只剩 143px，
+   扣掉内距和放大镜图标，输入区仅 96px，「搜索功能」几乎塞满。
+   改为独占第二行、与下方 tabs 同宽（200px），输入区恢复到 153px。 */
 .admin-nav { min-height: 60px; padding: calc(12px + env(safe-area-inset-top, 0px)) 12px 4px calc(16px + env(safe-area-inset-left, 0px)); }
-.admin-nav-search { position: absolute; z-index: 21; top: calc(12px + env(safe-area-inset-top, 0px)); left: calc(68px + env(safe-area-inset-left, 0px)); right: 12px; display: flex; align-items: center; box-sizing: border-box; height: 44px; padding: 0 12px; border: 1px solid var(--ci-glass-border); border-radius: 999px; background: var(--ci-glass-fill); }
+.admin-nav-search { position: absolute; z-index: 21; top: calc(64px + env(safe-area-inset-top, 0px)); left: calc(12px + env(safe-area-inset-left, 0px)); right: 12px; display: flex; align-items: center; box-sizing: border-box; height: 44px; padding: 0 12px; border: 1px solid var(--ci-glass-border); border-radius: 999px; background: var(--ci-glass-fill); }
 .admin-nav-search i { margin-right: 7px; color: var(--ci-secondary-text); font-size: 14px; }
 .admin-nav-search input { flex: 1; width: 0; min-width: 0; height: 42px; padding: 0; border: 0; background: transparent; color: var(--text-primary); font: inherit; font-size: 14px; }
 .admin-nav-search input::placeholder { color: var(--ci-secondary-text); opacity: 1; }
@@ -8665,6 +8668,8 @@ export default {
   .admin-page { flex-direction: column; }
   .admin-sidebar { width: 100%; flex-shrink: 0; border-right: 0; border-bottom: 1px solid var(--ci-divider); }
   .admin-nav { min-height: 68px; padding: 12px 16px 12px 72px; }
+  /* 移动端侧栏是全宽，搜索框足以与返回球同一行，还原单行布局 */
+  .admin-nav-search { top: 12px; left: 72px; right: 16px; }
   .admin-nav >>> .anb-back { top: 12px; }
   .admin-tabs {
     flex-direction: row;
@@ -9835,7 +9840,13 @@ export default {
 .xy-status.cancelled { color: var(--text-tertiary); background: rgba(127, 127, 127, 0.12); }
 
 /* 本地侧栏标题不再形成贯穿主内容的顶栏。 */
-.admin-nav { min-height: 64px; padding-top: 12px; padding-bottom: 8px; }
 .admin-nav >>> .anb-back { top: 12px; }
+/* 桌面端搜索框独占第二行（见 .admin-nav-search 的 top:64px），nav 必须留足
+   12 + 44 返回键 + 8 + 44 搜索框 + 12 留白 = 120px，否则搜索框与 tabs 重叠。
+   必须用 min-width 限定：这条是 .admin-nav 的后定义，不加条件会把移动端
+   媒体查询里的 68px 也覆盖掉。 */
+@media (min-width: 769px) {
+  .admin-nav { min-height: 120px; padding-top: 12px; padding-bottom: 8px; }
+}
 
 </style>
