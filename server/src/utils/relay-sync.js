@@ -617,6 +617,20 @@ function applySyncData(syncData) {
   }
 
   if (syncData.groups && syncData.groups.length > 0) {
+    // 预加载有效账号集合：班级群并集时的幽灵过滤依据。
+    // 有效 = users 已注册 ∪ pre_records 预注册（已预注册但还没注册账号的真实学生，
+    // 例如 18班 251850 周天心——曾误把预注册学生当幽灵过滤，不可再犯）∪ 系统号 000001。
+    var registeredIdSet = { '000001': true }; // 000001 = 历史系统管理员号，不在 users 表
+    var allRegistered = db.prepare('SELECT user_id FROM users').all();
+    for (var ar = 0; ar < allRegistered.length; ar++) registeredIdSet[allRegistered[ar].user_id] = true;
+    var allPreReg = db.prepare('SELECT user_id FROM pre_records').all();
+    for (var apr = 0; apr < allPreReg.length; apr++) registeredIdSet[allPreReg[apr].user_id] = true;
+    // 本批同步里即将写入的 users 也算已注册（groups 先于 users 应用，避免误过滤新用户）
+    if (syncData.users) {
+      for (var au = 0; au < syncData.users.length; au++) {
+        if (syncData.users[au] && syncData.users[au].user_id) registeredIdSet[syncData.users[au].user_id] = true;
+      }
+    }
     for (var g = 0; g < syncData.groups.length; g++) {
       var grp = syncData.groups[g];
       try {
@@ -628,7 +642,9 @@ function applySyncData(syncData) {
           var mergedMembers;
           if (grp.id.indexOf('class_') === 0) {
             // 班级群不可退出/踢人，成员只增不减：与本地成员做并集，
-            // 防止对端旧名单（如按预注册名单重建的 members_json）把本地补回的成员再次抹掉
+            // 防止对端旧名单（如按预注册名单重建的 members_json）把本地补回的成员再次抹掉。
+            // 幽灵过滤：对端名单可能混有从未注册的空号（旧预注册残留），
+            // 只并入 users 表里存在的账号 + 系统号 000001，其余丢弃。
             var local = db.prepare('SELECT members_json FROM groups WHERE id = ?').get(grp.id);
             var localIds = [];
             var remoteIds = [];
@@ -639,7 +655,7 @@ function applySyncData(syncData) {
             var unionIds = localIds.concat(remoteIds);
             for (var mi = 0; mi < unionIds.length; mi++) {
               var mid = unionIds[mi];
-              if (!seen[mid]) { seen[mid] = true; mergedMembers.push(mid); }
+              if (!seen[mid] && registeredIdSet[mid]) { seen[mid] = true; mergedMembers.push(mid); }
             }
           } else {
             mergedMembers = grp.members_json;

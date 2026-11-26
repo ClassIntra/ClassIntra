@@ -183,8 +183,16 @@ function _initData() {
     'INSERT INTO groups (id, name, creator_id, members_json) VALUES (?, ?, ?, ?) ' +
     'ON CONFLICT(id) DO UPDATE SET name = excluded.name, members_json = excluded.members_json'
   );
-  // 保底并集：已存在群里的老成员（含跨班用户、班管）不被移除
+  // 保底并集：已存在群里的老成员（含跨班用户、班管）不被移除。
+  // 但要过滤真正的幽灵号：只保留 users 表已注册账号、预注册名单里的人（已预注册但还没注册账号，
+  // 是真实学生，例如 18班 251850 周天心）、以及系统号 000001。
+  // 曾错误地把预注册学生当幽灵删掉（周天心被误删），故此处必须并入 pre_records。
   var getGroupMembers = db.prepare('SELECT members_json FROM groups WHERE id = ?');
+  var registeredIds = {};
+  for (var ru = 0; ru < allRegUsers.length; ru++) registeredIds[allRegUsers[ru].user_id] = true;
+  for (var ak = 0; ak < adminIds.length; ak++) registeredIds[adminIds[ak]] = true;
+  for (var prk = 0; prk < allPreRecords.length; prk++) registeredIds[allPreRecords[prk].user_id] = true; // 预注册=真实学生
+  registeredIds['000001'] = true; // 历史系统管理员号（班级群 creator_id），不在 users 表
   for (var gi = 0; gi < classKeys.length; gi++) {
     var classNum = classKeys[gi];
     var groupId = 'class_' + classNum;
@@ -195,6 +203,7 @@ function _initData() {
       try {
         var oldMembers = JSON.parse(existing.members_json);
         for (var oi = 0; oi < oldMembers.length; oi++) {
+          if (!registeredIds[oldMembers[oi]]) continue; // 幽灵号：未注册账号，不再保留
           if (merged.indexOf(oldMembers[oi]) === -1) merged.push(oldMembers[oi]);
         }
       } catch (e) {}
