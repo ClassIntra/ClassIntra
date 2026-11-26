@@ -869,7 +869,7 @@ button { min-width: 44px; min-height: 44px; cursor: pointer; border: 0; }
 .action-icon-btn:hover, .nav-action-btn:hover { background: var(--primary-light); }
 /* Quick Look：深色媒体舞台与稳定阅读面分开，只有独立工具组接光学材质。 */
 .preview-overlay { --ci-glass-fill: var(--ci-panel-fill); position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 10002; display: flex; flex-direction: column; min-height: 0; overflow: hidden; background: var(--bg-color); color: var(--text-primary); }
-.preview-overlay.is-media { --text-primary: #fff; --ci-secondary-text: #c7c7cc; --bg-secondary: #1c1c1e; --ci-glass-fill: rgba(28, 28, 30, var(--ci-panel-tint, .6)); background: #000; color: #fff; }
+.preview-overlay.is-media { --text-primary: #fff; --ci-secondary-text: #c7c7cc; --bg-secondary: #1c1c1e; --ci-glass-fill: rgba(28, 28, 30, var(--ci-panel-tint, .6)); --ci-panel-fill: rgba(28, 28, 30, var(--ci-panel-tint, .6)); --ci-glass-border: rgba(255, 255, 255, .22); --ci-glass-shadow: 0 3px 16px rgba(0, 0, 0, .22), inset 0 .5px 0 rgba(255, 255, 255, .24), inset 0 -.5px 0 rgba(255, 255, 255, .06); background: #000; color: #fff; }
 .preview-toolbar { display: flex; align-items: center; flex-shrink: 0; min-height: 64px; padding: 8px 16px; box-sizing: border-box; }
 .preview-title { flex: 1; min-width: 0; margin-right: 16px; overflow: hidden; color: inherit; font-size: 15px; line-height: 24px; font-weight: 500; text-overflow: ellipsis; white-space: nowrap; }
 .preview-tools { display: flex; align-items: center; flex-shrink: 0; padding: 2px; border: .5px solid var(--ci-glass-border); border-radius: var(--ci-radius-control); background: var(--ci-glass-fill); color: var(--text-primary); }
@@ -887,20 +887,64 @@ button { min-width: 44px; min-height: 44px; cursor: pointer; border: 0; }
 .media-hidden { visibility: hidden; }
 .preview-image-toolbar { position: absolute; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); left: 50%; z-index: 4; transform: translateX(-50%); }
 .video-js-container { width: 100%; height: 100%; min-height: 0; background: #000; }
+/* video.js 皮肤：与宿主预览层（client/src/components/ImagePreview.vue）同一套令牌与几何。
+   - 材质：--ci-glass-fill 着色 + --ci-glass-border 描边 + --ci-glass-shadow 内高光；
+   - 全站静态材质，禁止 backdrop-filter（平板上每帧重采样会掉帧）；
+   - 几何：48px 胶囊、内距 2px、控件 44px，等同宿主的一枚悬浮工具组。
+   market 应用里 --ci-glass-* 由 .preview-overlay.is-media 就地锁成暗色档，
+   这里不再猜宿主主题。 */
 .video-js-container >>> .video-js { width: 100%; height: 100%; background: #000; color: #fff; }
 .video-js-container >>> .vjs-tech { object-fit: contain; }
-.video-js-container >>> .vjs-control { min-width: 44px; min-height: 44px; color: #fff; }
+.video-js-container >>> .vjs-control-bar { left: calc(16px + env(safe-area-inset-left, 0px)); right: calc(16px + env(safe-area-inset-right, 0px)); bottom: calc(12px + env(safe-area-inset-bottom, 0px)); width: auto; height: 48px; min-height: 48px; padding: 2px; box-sizing: border-box; border: .5px solid var(--ci-glass-border); border-radius: var(--ci-radius-control); background: var(--ci-glass-fill); box-shadow: var(--ci-glass-shadow); color: #fff; font-size: 11px; }
+.video-js-container >>> .vjs-control { min-width: 44px; min-height: 44px; color: #fff; border-radius: var(--ci-radius-control); }
+.video-js-container >>> .vjs-control:hover { background: rgba(255, 255, 255, .12); }
 .video-js-container >>> .vjs-menu-item { min-height: 44px; }
 .video-js-container >>> .vjs-control:focus, .video-js-container >>> [tabindex]:focus { outline: 2px solid #fff; outline-offset: -2px; }
-.video-js-container >>> .vjs-control-bar { left: 16px; right: 16px; bottom: 12px; width: calc(100% - 32px); height: 48px; min-height: 48px; padding: 0 6px; border: .5px solid rgba(255, 255, 255, .25); border-radius: var(--ci-radius-control); font-size: 11px; background: rgba(28, 28, 30, .68); color: #fff; box-shadow: 0 4px 20px rgba(0, 0, 0, .2), inset 0 .5px 0 rgba(255, 255, 255, .25); -webkit-backdrop-filter: blur(16px) saturate(1.2); backdrop-filter: blur(16px) saturate(1.2); }
-.video-js-container >>> .vjs-time-control { display: flex; align-items: center; min-width: 0; padding: 0 8px; color: #fff; font-size: 13px; line-height: 46px; }
+/* 图标：VideoJS 字体在 em 框里只占六成，且 play 比 volume 小一圈；
+   换站内统一的 FontAwesome 字形，18px 与图片底栏一致 */
+.video-js-container >>> .vjs-icon-placeholder::before { font-size: 24px; line-height: 44px; }
+.video-js-container >>> .vjs-play-control .vjs-icon-placeholder::before { font-family: 'Font Awesome 6 Free'; font-weight: 900; font-size: 18px; content: '\f04b'; }
+.video-js-container >>> .vjs-play-control.vjs-playing .vjs-icon-placeholder::before { content: '\f04c'; }
+.video-js-container >>> .vjs-play-control.vjs-ended .vjs-icon-placeholder::before { content: '\f01e'; }
+.video-js-container >>> .vjs-volume-panel .vjs-icon-placeholder::before { font-family: 'Font Awesome 6 Free'; font-weight: 900; font-size: 18px; content: '\f028'; }
+.video-js-container >>> .vjs-vol-0 .vjs-icon-placeholder::before { content: '\f6a9'; }
+.video-js-container >>> .vjs-time-control { display: flex; align-items: center; min-width: 0; padding: 0 6px; color: #fff; font-size: 12px; line-height: 44px; font-variant-numeric: tabular-nums; }
+.video-js-container >>> .vjs-time-divider { min-width: 0; padding: 0; line-height: 44px; }
+/* 进度/音量：4px 细条 + 胶囊端点；缓冲色用白 18%，不用 video.js 的蓝灰 */
+.video-js-container >>> .vjs-progress-control { min-width: 72px; padding: 0 8px; }
+.video-js-container >>> .vjs-progress-holder { height: 4px; border-radius: 999px; background: rgba(255, 255, 255, .24); }
+.video-js-container >>> .vjs-load-progress,
+.video-js-container >>> .vjs-load-progress div { border-radius: 999px; background: rgba(255, 255, 255, .18); }
+.video-js-container >>> .vjs-play-progress { border-radius: 999px; background: #fff; }
+/* 进度圆点用 CSS 画圆：\f111 在 12px 下是竖椭圆 */
+.video-js-container >>> .vjs-play-progress::before { content: ''; top: 50%; right: -6px; width: 12px; height: 12px; margin-top: -6px; border-radius: 50%; background: #fff; font-size: 0; }
+.video-js-container >>> .vjs-volume-panel { width: 88px; }
+.video-js-container >>> .vjs-volume-bar { height: 4px; border-radius: 999px; background: rgba(255, 255, 255, .24); }
+.video-js-container >>> .vjs-volume-level { border-radius: 999px; background: #fff; }
+.video-js-container >>> .vjs-volume-level::before { display: none; }
+.video-js-container >>> .vjs-volume-control { width: 72px; }
+.video-js-container >>> .vjs-playback-rate { min-width: 44px; }
+.video-js-container >>> .vjs-playback-rate .vjs-playback-rate-value { line-height: 44px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.video-js-container >>> .vjs-big-play-button { top: 50%; left: 50%; width: 56px; height: 56px; margin: 0; border: .5px solid var(--ci-glass-border); border-radius: 50%; background: var(--ci-glass-fill); box-shadow: var(--ci-glass-shadow); transform: translate(-50%, -50%); line-height: 54px; }
+.video-js-container >>> .vjs-big-play-button .vjs-icon-placeholder::before { font-family: 'Font Awesome 6 Free'; font-weight: 900; font-size: 22px; line-height: 54px; content: '\f04b'; }
+/* 倍速菜单：同一张玻璃，右对齐浮在控制条上方 8px，选中态半透明白 */
+.video-js-container >>> .vjs-menu { right: 0; left: auto; bottom: calc(100% + 8px); width: 92px; }
+.video-js-container >>> .vjs-menu-content { overflow: hidden; width: 100%; min-width: 0; border: .5px solid var(--ci-glass-border); border-radius: var(--ci-radius-group); background: var(--ci-glass-fill); box-shadow: var(--ci-glass-shadow); }
+.video-js-container >>> .vjs-menu-item { display: flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 14px; color: #fff; font-size: 13px; line-height: 40px; text-transform: none; }
+.video-js-container >>> .vjs-menu-item:hover { background: rgba(255, 255, 255, .12); }
+.video-js-container >>> .vjs-menu-item:focus { outline: none; background: rgba(255, 255, 255, .12); }
+.video-js-container >>> .vjs-menu-item.vjs-selected { background: rgba(255, 255, 255, .18); color: #fff; font-weight: 600; }
+/* 与宿主光学表面同一套降级：去掉着色层，直接实色 */
 [data-perf='low'] .video-js-container >>> .vjs-control-bar,
 [data-glass='flat'] .video-js-container >>> .vjs-control-bar,
-[data-glass-transparency='fully-tinted'] .video-js-container >>> .vjs-control-bar { background: #1c1c1e; -webkit-backdrop-filter: none; backdrop-filter: none; }
-@media (prefers-reduced-transparency: reduce) { .video-js-container >>> .vjs-control-bar { background: #1c1c1e; -webkit-backdrop-filter: none; backdrop-filter: none; } }
-.video-js-container >>> .vjs-big-play-button { width: 1.8em; height: 1.8em; border: 0; border-radius: 50%; background: rgba(28, 28, 30, .85); line-height: 1.8em; }
-.video-js-container >>> .vjs-volume-panel { width: 8em; }
-.video-js-container >>> .vjs-playback-rate { min-width: 3em; }
+[data-glass-transparency='fully-tinted'] .video-js-container >>> .vjs-control-bar { background: var(--bg-secondary); }
+/* 窄屏：收起音量面板，把宽度让给进度条 */
+@media (max-width: 700px) {
+  .video-js-container >>> .vjs-volume-panel { display: none; }
+  .video-js-container >>> .vjs-time-control { padding: 0 4px; font-size: 11px; }
+  .video-js-container >>> .vjs-playback-rate { min-width: 36px; }
+  .video-js-container >>> .vjs-control-bar { left: calc(12px + env(safe-area-inset-left, 0px)); right: calc(12px + env(safe-area-inset-right, 0px)); }
+}
 .preview-audio-wrap { display: flex; align-items: center; justify-content: center; flex-direction: column; align-self: center; width: 500px; max-width: calc(100% - 48px); padding: 24px 0; color: #fff; }
 .audio-visual { margin-bottom: 24px; color: #c7c7cc; font-size: 56px; line-height: 64px; }
 .audio-info { margin: 0 0 24px; color: #fff; font-size: 20px; line-height: 28px; font-weight: 600; text-align: center; overflow-wrap: anywhere; }
@@ -979,7 +1023,7 @@ button { min-width: 44px; min-height: 44px; cursor: pointer; border: 0; }
 /* 顶部让出悬浮导航带（返回键 + 导航搜索），内容滚动时才从玻璃下穿过 */
 .resource-body { display: block; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: calc(60px + env(safe-area-inset-top, 0px)) 20px 16px calc(20px + env(safe-area-inset-left, 0px)); }
 /* 搜索框长在导航带里：与返回键同排、在云盘等操作按钮左侧 */
-.resource-search { display: flex; align-items: center; box-sizing: border-box; flex: 1 1 auto; width: 100%; min-width: 0; height: 44px; margin-right: 8px; padding: 0 12px; border: 1px solid var(--ci-glass-border); border-radius: 999px; background: var(--ci-glass-fill); -webkit-backdrop-filter: blur(var(--ci-glass-blur)); backdrop-filter: blur(var(--ci-glass-blur)); pointer-events: auto; }
+.resource-search { display: flex; align-items: center; box-sizing: border-box; flex: 1 1 auto; width: 100%; min-width: 0; height: 44px; margin-right: 8px; padding: 0 12px; border: 1px solid var(--ci-glass-border); border-radius: 999px; background: var(--ci-glass-fill); pointer-events: auto; }
 .resource-search > i { flex-shrink: 0; color: var(--ci-secondary-text); font-size: 15px; }
 .resource-search input { flex: 1; width: 0; min-width: 0; height: 42px; margin-left: 10px; padding: 0; border: 0; background: transparent; color: var(--text-primary); font: inherit; font-size: 14px; }
 .resource-search input::placeholder { color: var(--ci-secondary-text); opacity: 1; }

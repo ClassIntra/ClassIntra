@@ -38,8 +38,18 @@ const cloud = load('../../apps/resource/frontend/CloudDrive.vue', { ImagePreview
 test('视频播放控制条是悬浮的深色玻璃工具组，不是覆盖整条底边的旧实心栏', () => {
   const controlBar = cssRule(resource, '.video-js-container >>> .vjs-control-bar');
   assert.equal(controlBar['border-radius'], 'var(--ci-radius-control)');
-  assert.equal(controlBar.bottom, '12px');
-  assert.match(controlBar['backdrop-filter'], /blur/);
+  assert.equal(controlBar.background, 'var(--ci-glass-fill)');
+  assert.equal(controlBar.border, '.5px solid var(--ci-glass-border)');
+  assert.equal(controlBar['box-shadow'], 'var(--ci-glass-shadow)');
+  assert.equal(controlBar['backdrop-filter'], undefined, '静态材质禁用背景滤镜');
+  assert.equal(controlBar['-webkit-backdrop-filter'], undefined, '静态材质禁用背景滤镜');
+  assert.equal(controlBar.bottom, 'calc(12px + env(safe-area-inset-bottom, 0px))');
+  // 宿主的媒体预览与资源仓库必须同源：任何一边单独改材质都会在这里挂掉
+  const hostBar = cssRule(media, '.image-preview-overlay .preview-video-stage >>> .vjs-control-bar');
+  assert.equal(hostBar.background, controlBar.background, '预览层与资源库控制条着色必须一致');
+  assert.equal(hostBar.border, controlBar.border, '预览层与资源库控制条描边必须一致');
+  assert.equal(hostBar['box-shadow'], controlBar['box-shadow'], '预览层与资源库控制条阴影必须一致');
+  assert.equal(hostBar['backdrop-filter'], undefined);
 });
 
 test('新增媒体下载入口拒绝可执行协议，跨域下载不替换应用且不暴露opener', () => {
