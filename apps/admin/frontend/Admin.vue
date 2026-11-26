@@ -8099,15 +8099,19 @@ export default {
   text-decoration: underline;
 }
 
+/* 与同排的 .filter-select-sm、.action-btn 同一套 44px 几何与玻璃材质：
+   之前是 36px 实色方块，既比同行控件矮一截（顶边差 4px），也低于触控标准。 */
 .search-input-sm {
   width: 180px;
-  height: 36px;
+  height: 44px;
+  box-sizing: border-box;
   padding: 0 12px;
-  border: 1px solid var(--border-color);
+  border: 1px solid var(--ci-glass-border, var(--border-color));
   border-radius: var(--radius-sm);
   font-size: var(--font-size-sm);
   color: var(--text-primary);
-  background: var(--card-bg);
+  background: var(--ci-glass-fill, var(--card-bg));
+  box-shadow: var(--ci-glass-shadow, none);
   transition: border-color var(--duration-normal) var(--ease-standard);
 }
 
