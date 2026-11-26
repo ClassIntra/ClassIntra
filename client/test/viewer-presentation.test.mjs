@@ -544,3 +544,10 @@ test('视频顶栏跟随播放器控件显隐：点画面唤出控制条时顶�
   // 中央大播放键自带点击行为，宿主不能再 toggle 一次
   assert.ok(/\.vjs-touch-overlay \.vjs-play-control/.test(media.source), '中央播放键不能被宿主重复 toggle');
 });
+
+test('视频预览不自动播放：打开只停在首帧，等用户点播放', () => {
+  assert.ok(/autoplay:\s*false/.test(media.source), 'video.js 必须关闭自动播放');
+  assert.ok(!/autoplay:\s*true/.test(media.source), '不允许任何分支重新打开自动播放');
+  assert.ok(!/el\.autoplay\s*=\s*true/.test(media.source), '原生降级也不能自动播放');
+  assert.ok(!/var play = (player|el)\.play\(\)/.test(media.source), '初始化阶段不得偷偷起播');
+});

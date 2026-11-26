@@ -361,7 +361,8 @@ export default {
       try {
         player = lib(videoEl, {
           controls: true,
-          autoplay: true,
+          // 视频不自动播放：打开预览只加载首帧，等用户按中央播放键
+          autoplay: false,
           preload: 'auto',
           fill: true,
           fluid: false,
@@ -398,19 +399,6 @@ export default {
         } catch (e) {}
       }
       this.bindPlayerEvents(player, request);
-
-      // 用户点开预览本身就是一次手势，正常能直接播；被自动播放策略挡下时
-      // 静默失败即可（画面中央有大播放按钮），不弹「加载失败」。
-      var play = player.play();
-      if (play && play.catch) play.catch(function() {});
-      // 首帧就绪再补一次：某些机型在 tech ready 前接的 play() 会被丢掉，
-      // 表现为「切到视频一片静止、也没报错」。
-      player.one('loadeddata', function() {
-        if (self._videoPlayer !== player || !self.isVideoRequestLive(request)) return;
-        if (!player.paused()) return;
-        var retry = player.play();
-        if (retry && retry.catch) retry.catch(function() {});
-      });
     },
     bindPlayerEvents: function(player, request) {
       var self = this;
@@ -495,7 +483,8 @@ export default {
       var el = document.createElement('video');
       el.className = 'preview-video-native';
       el.controls = true;
-      el.autoplay = true;
+      // 与 video.js 分支一致：不自动播放，等用户点浏览器原生的播放键
+      el.autoplay = false;
       el.setAttribute('playsinline', '');
       el.setAttribute('webkit-playsinline', '');
       el.setAttribute('preload', 'auto');
@@ -521,8 +510,6 @@ export default {
       el.addEventListener('play', function() { if (live()) self.chromeHidden = false; });
       el.addEventListener('pause', function() { if (live()) self.chromeHidden = false; });
       el.addEventListener('ended', function() { if (live()) self.chromeHidden = false; });
-      var play = el.play();
-      if (play && play.catch) play.catch(function() {});
     },
     // ---- 键盘：Esc 关闭、左右切换（桌面端）----
     bindKeys: function() {
