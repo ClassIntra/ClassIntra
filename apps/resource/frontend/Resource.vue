@@ -680,7 +680,6 @@ export default {
         videoEl.setAttribute('x5-playsinline', '');
         videoEl.setAttribute('x5-video-player-type', 'h5');
         videoEl.setAttribute('preload', 'metadata');
-        videoEl.setAttribute('muted', '');
         container.appendChild(videoEl);
 
         // MKV → 需预转码为 MP4（运行 Resources/视频批量转码MKV.bat）
@@ -706,7 +705,6 @@ export default {
         var player = self._videoPlayer = videojs(videoEl, {
           controls: true,
           autoplay: false,
-          muted: true,
           preload: 'metadata',
           fill: true,
           fluid: false,
@@ -895,6 +893,8 @@ button { min-width: 44px; min-height: 44px; cursor: pointer; border: 0; }
    这里不再猜宿主主题。 */
 .video-js-container >>> .video-js { width: 100%; height: 100%; background: #000; color: #fff; }
 .video-js-container >>> .vjs-tech { object-fit: contain; }
+/* 错误统一走宿主的 .preview-state 中文卡片；video.js 自带的英文错误浮层要关掉 */
+.video-js-container >>> .vjs-error-display { display: none; }
 .video-js-container >>> .vjs-control-bar { left: calc(16px + env(safe-area-inset-left, 0px)); right: calc(16px + env(safe-area-inset-right, 0px)); bottom: calc(12px + env(safe-area-inset-bottom, 0px)); width: auto; height: 48px; min-height: 48px; padding: 2px; box-sizing: border-box; border: .5px solid var(--ci-glass-border); border-radius: var(--ci-radius-control); background: var(--ci-glass-fill); box-shadow: var(--ci-glass-shadow); color: #fff; font-size: 11px; }
 .video-js-container >>> .vjs-control { min-width: 44px; min-height: 44px; color: #fff; border-radius: var(--ci-radius-control); }
 .video-js-container >>> .vjs-control:hover { background: rgba(255, 255, 255, .12); }

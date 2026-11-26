@@ -261,7 +261,7 @@
           :src="mediaOverlay.file.url"
           controls
           playsinline
-          autoplay
+          preload="metadata"
         ></video>
         <div v-else-if="mediaOverlay.type === 'text'" class="text-panel">
           <span v-if="mediaOverlay.loading" class="btn-loading dark"></span>

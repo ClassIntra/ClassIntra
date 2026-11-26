@@ -562,3 +562,15 @@ test('视频预览不自动播放：打开只停在首帧，等用户点播放',
   assert.ok(!/el\.autoplay\s*=\s*true/.test(media.source), '原生降级也不能自动播放');
   assert.ok(!/var play = (player|el)\.play\(\)/.test(media.source), '初始化阶段不得偷偷起播');
 });
+
+test('加载/错误只留宿主遮罩，播放器默认有声且云盘轻量预览不自动播放', () => {
+  assert.equal(cssRule(media, '.image-preview-overlay .preview-video-stage >>> .vjs-loading-spinner').display, 'none', 'video.js 自带的转圈会和宿主转圈重叠');
+  assert.equal(cssRule(media, '.image-preview-overlay .preview-video-stage >>> .vjs-error-display').display, 'none', 'video.js 英文错误浮层不能飘在中文失败卡上方');
+  assert.equal(cssRule(resource, '.video-js-container >>> .vjs-error-display').display, 'none', '资源库同样只保留中文错误卡片');
+  assert.ok(!/muted:\s*true/.test(resource.source), '资源库视频不应默认静音');
+  assert.ok(!/setAttribute\('muted'/.test(resource.source), '视频元素也不能写死 muted');
+  const lite = readFileSync(new URL('../../apps/resource/frontend/CloudLite.vue', import.meta.url), 'utf8');
+  const videoTag = /<video[\s\S]*?>/.exec(lite);
+  assert.ok(videoTag, 'CloudLite 必须有视频标签');
+  assert.ok(!/autoplay/.test(videoTag[0]), '云盘轻量预览的视频也不能自动播放');
+});

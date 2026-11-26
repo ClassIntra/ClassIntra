@@ -409,9 +409,13 @@ export default {
         self.videoLoading = false;
         self.videoFailed = false;
       };
+      player.on('loadedmetadata', ready);
       player.on('loadeddata', ready);
       player.on('canplay', ready);
       player.on('playing', ready);
+      // 播放器骨架就绪就收起加载遮罩：此刻中央已经出现播放键，
+      // 再叠一个转圈会变成「播放键上顶着转圈」。真正等数据时 waiting 会再亮起。
+      player.ready(function() { if (live()) self.videoLoading = false; });
       player.on('waiting', function() { if (live() && !self.videoFailed) self.videoLoading = true; });
       player.on('error', function() {
         if (!live()) return;
@@ -498,6 +502,7 @@ export default {
         self.videoLoading = false;
         self.videoFailed = false;
       };
+      el.addEventListener('loadedmetadata', ready);
       el.addEventListener('loadeddata', ready);
       el.addEventListener('canplay', ready);
       el.addEventListener('playing', ready);
@@ -868,6 +873,11 @@ export default {
    .video-js .vjs-control-bar 这类同权规则反压回去。 */
 .preview-video-stage >>> .video-js { width: 100%; height: 100%; background: #000; color: #fff; }
 .image-preview-overlay .preview-video-stage >>> .vjs-tech { object-fit: contain; }
+/* 加载与错误都走宿主自己的遮罩（.preview-loading / .preview-image-failed）：
+   video.js 自带的转圈会和宿主转圈叠成两个，自带的英文错误浮层会飘在
+   中文失败卡片上方，一律在预览舞台里关掉。 */
+.image-preview-overlay .preview-video-stage >>> .vjs-loading-spinner { display: none; }
+.image-preview-overlay .preview-video-stage >>> .vjs-error-display { display: none; }
 .image-preview-overlay .preview-video-stage >>> .vjs-control-bar { left: calc(16px + env(safe-area-inset-left, 0px)); right: calc(16px + env(safe-area-inset-right, 0px)); bottom: calc(12px + env(safe-area-inset-bottom, 0px)); width: auto; height: 48px; min-height: 48px; padding: 2px; box-sizing: border-box; border: .5px solid var(--ci-glass-border); border-radius: var(--ci-radius-control); background: var(--ci-glass-fill); box-shadow: var(--ci-glass-shadow); color: #fff; font-size: 11px; }
 .image-preview-overlay .preview-video-stage >>> .vjs-control { min-width: 44px; min-height: 44px; color: #fff; border-radius: var(--ci-radius-control); }
 .image-preview-overlay .preview-video-stage >>> .vjs-control:hover { background: rgba(255, 255, 255, .12); }
