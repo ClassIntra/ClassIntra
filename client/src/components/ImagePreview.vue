@@ -893,11 +893,15 @@ export default {
 .image-preview-overlay .preview-video-stage >>> .vjs-play-progress { border-radius: 999px; background: #fff; }
 /* 进度圆点用 CSS 画圆：VideoJS 的 \f111 字形在 12px 下渲染成竖椭圆，像颗药丸 */
 .image-preview-overlay .preview-video-stage >>> .vjs-play-progress::before { content: ''; top: 50%; right: -6px; width: 12px; height: 12px; margin-top: -6px; border-radius: 50%; background: #fff; font-size: 0; }
-.image-preview-overlay .preview-video-stage >>> .vjs-volume-panel { width: 88px; }
-.image-preview-overlay .preview-video-stage >>> .vjs-volume-bar { height: 4px; border-radius: 999px; background: rgba(255, 255, 255, .24); }
-.image-preview-overlay .preview-video-stage >>> .vjs-volume-level { border-radius: 999px; background: #fff; }
-.image-preview-overlay .preview-video-stage >>> .vjs-volume-level::before { display: none; }
-.image-preview-overlay .preview-video-stage >>> .vjs-volume-control { width: 72px; }
+/* 音量：常显一条与进度条同规格的 4px 滑条（含白色圆点）。
+   video.js 默认把滑条收成 1px + opacity 0，hover 时再把面板从 4em 撑到 10em；
+   旧样式只给面板 88px，滑条实际 72px 溢出面板、悬停还会把整条控制栏挤动。
+   这里把面板宽度固定成「44px 静音键 + 72px 滑条」，取消宽度过渡。 */
+.image-preview-overlay .preview-video-stage >>> .vjs-volume-panel.vjs-volume-panel-horizontal { width: 116px; transition: none; }
+.image-preview-overlay .preview-video-stage >>> .vjs-volume-panel.vjs-volume-panel-horizontal .vjs-volume-control.vjs-volume-horizontal { display: flex; align-items: center; justify-content: center; width: 72px; height: 44px; margin: 0; padding: 0 8px; box-sizing: border-box; visibility: visible; opacity: 1; position: relative; transition: none; }
+.image-preview-overlay .preview-video-stage >>> .vjs-volume-bar.vjs-slider-horizontal { width: 100%; height: 4px; margin: 0; border-radius: 999px; background: rgba(255, 255, 255, .24); }
+.image-preview-overlay .preview-video-stage >>> .vjs-volume-level { height: 4px; border-radius: 999px; background: #fff; }
+.image-preview-overlay .preview-video-stage >>> .vjs-volume-level::before { content: ''; top: 50%; right: -6px; width: 12px; height: 12px; margin-top: -6px; border-radius: 50%; background: #fff; font-size: 0; }
 .image-preview-overlay .preview-video-stage >>> .vjs-playback-rate { min-width: 44px; }
 .image-preview-overlay .preview-video-stage >>> .vjs-playback-rate .vjs-playback-rate-value { line-height: 44px; font-size: 12px; font-variant-numeric: tabular-nums; }
 /* 中央大播放键：同一枚玻璃球，不另起一套底色语言 */

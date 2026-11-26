@@ -918,11 +918,14 @@ button { min-width: 44px; min-height: 44px; cursor: pointer; border: 0; }
 .video-js-container >>> .vjs-play-progress { border-radius: 999px; background: #fff; }
 /* 进度圆点用 CSS 画圆：\f111 在 12px 下是竖椭圆 */
 .video-js-container >>> .vjs-play-progress::before { content: ''; top: 50%; right: -6px; width: 12px; height: 12px; margin-top: -6px; border-radius: 50%; background: #fff; font-size: 0; }
-.video-js-container >>> .vjs-volume-panel { width: 88px; }
-.video-js-container >>> .vjs-volume-bar { height: 4px; border-radius: 999px; background: rgba(255, 255, 255, .24); }
-.video-js-container >>> .vjs-volume-level { border-radius: 999px; background: #fff; }
-.video-js-container >>> .vjs-volume-level::before { display: none; }
-.video-js-container >>> .vjs-volume-control { width: 72px; }
+/* 音量：常显一条与进度条同规格的 4px 滑条（含白色圆点）。
+   video.js 默认把滑条收成 1px + opacity 0，hover 时再把面板从 4em 撑到 10em；
+   这里固定面板宽度 = 静音键 44px + 滑条 72px，悬停不再改变控制栏布局。 */
+.video-js-container >>> .vjs-volume-panel.vjs-volume-panel-horizontal { width: 116px; transition: none; }
+.video-js-container >>> .vjs-volume-panel.vjs-volume-panel-horizontal .vjs-volume-control.vjs-volume-horizontal { display: flex; align-items: center; justify-content: center; width: 72px; height: 44px; margin: 0; padding: 0 8px; box-sizing: border-box; visibility: visible; opacity: 1; position: relative; transition: none; }
+.video-js-container >>> .vjs-volume-bar.vjs-slider-horizontal { width: 100%; height: 4px; margin: 0; border-radius: 999px; background: rgba(255, 255, 255, .24); }
+.video-js-container >>> .vjs-volume-level { height: 4px; border-radius: 999px; background: #fff; }
+.video-js-container >>> .vjs-volume-level::before { content: ''; top: 50%; right: -6px; width: 12px; height: 12px; margin-top: -6px; border-radius: 50%; background: #fff; font-size: 0; }
 .video-js-container >>> .vjs-playback-rate { min-width: 44px; }
 .video-js-container >>> .vjs-playback-rate .vjs-playback-rate-value { line-height: 44px; font-size: 12px; font-variant-numeric: tabular-nums; }
 .video-js-container >>> .vjs-big-play-button { top: 50%; left: 50%; width: 56px; height: 56px; margin: 0; border: .5px solid var(--ci-glass-border); border-radius: 50%; background: var(--ci-glass-fill); box-shadow: var(--ci-glass-shadow); transform: translate(-50%, -50%); line-height: 54px; }

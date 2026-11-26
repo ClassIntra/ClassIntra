@@ -61,6 +61,17 @@ test('视频播放控制条是悬浮的深色玻璃工具组，不是覆盖整�
     const menuContent = cssRule(viewer, prefix + ' >>> .vjs-menu-content');
     assert.equal(menuContent.bottom, '0', '菜单内容不能再叠加默认 bottom 偏移');
     assert.equal(menuContent['max-height'], 'none', '五个倍速档位必须全部可见');
+    // 音量：滑条常显且宽度固定，hover 不允许把面板撑开挤动进度条
+    const volumePanel = cssRule(viewer, prefix + ' >>> .vjs-volume-panel.vjs-volume-panel-horizontal');
+    assert.equal(volumePanel.width, '116px', '音量面板宽度必须是静音键 44px + 滑条 72px');
+    assert.equal(volumePanel.transition, 'none', '悬停不得再展开面板');
+    const volumeControl = cssRule(viewer, prefix + ' >>> .vjs-volume-panel.vjs-volume-panel-horizontal .vjs-volume-control.vjs-volume-horizontal');
+    assert.equal(volumeControl.opacity, '1', '滑条必须常显，不能留一条隐形空位');
+    assert.equal(volumeControl.width, '72px');
+    assert.equal(volumeControl.margin, '0', '默认 1em 右边距会把时间轴挤走');
+    const volumeBar = cssRule(viewer, prefix + ' >>> .vjs-volume-bar.vjs-slider-horizontal');
+    assert.equal(volumeBar.width, '100%', '滑条要铺满 72px 控件而不是固定 5em');
+    assert.equal(volumeBar.margin, '0', '默认 1.35em 上下边距会让滑条不居中');
   }
 });
 
