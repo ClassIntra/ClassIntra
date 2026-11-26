@@ -935,9 +935,10 @@ button { min-width: 44px; min-height: 44px; cursor: pointer; border: 0; }
    15em 的 max-height 还会把 0.5x 裁掉 —— 一并清零/放开，与宿主预览同一套几何。 */
 .video-js-container >>> .vjs-menu { right: 0; left: auto; bottom: calc(100% + 8px); width: 92px; margin-bottom: 0; }
 .video-js-container >>> .vjs-menu-content { bottom: 0; max-height: none; overflow: hidden; width: 100%; min-width: 0; border: .5px solid var(--ci-glass-border); border-radius: var(--ci-radius-group); background: var(--ci-glass-fill); box-shadow: var(--ci-glass-shadow); }
-.video-js-container >>> .vjs-menu-item { display: flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 14px; color: #fff; font-size: 13px; line-height: 40px; text-transform: none; }
+/* 与宿主预览层同源：焦点态不写背景（全站焦点铁律），靠基础规则压住
+   video.js 默认的蓝灰焦点底色；hover / selected 用更高特异性各自覆盖。 */
+.video-js-container >>> .vjs-menu-item { display: flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 14px; background: transparent; color: #fff; font-size: 13px; line-height: 40px; text-transform: none; }
 .video-js-container >>> .vjs-menu-item:hover { background: rgba(255, 255, 255, .12); }
-.video-js-container >>> .vjs-menu-item:focus { outline: none; background: rgba(255, 255, 255, .12); }
 .video-js-container >>> .vjs-menu-item.vjs-selected { background: rgba(255, 255, 255, .18); color: #fff; font-weight: 600; }
 /* 与宿主光学表面同一套降级：去掉着色层，直接实色 */
 [data-perf='low'] .video-js-container >>> .vjs-control-bar,

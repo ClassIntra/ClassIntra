@@ -3,7 +3,8 @@
     <div v-if="visible" ref="previewDialog" class="image-preview-overlay" role="dialog" aria-modal="true" :aria-label="currentName" tabindex="-1" :class="{ 'preview-dragging': swiping || isDragging || isPinching }" @click="onOverlayClick" @contextmenu.prevent>
       <!-- 顶栏只留操作按钮：文件名/「图片预览」等字样与「第几个」计数已删。
            图片：点本体切换整组 chrome（顶栏＋底部工具组＋翻页键）。
-           视频：点本体是播放/暂停（video.js），播放时顶栏自动让位。 -->
+           视频：首帧停住等用户点播放；触摸单击唤出大播放键、双击左右 seek，
+           播放中控件自动淡出时顶栏一起让位。 -->
       <header class="preview-toolbar" :class="{ 'chrome-hidden': chromeHidden }" @click.stop>
         <div v-optical-glass="{ variant: 'clear' }" class="preview-tools" role="group" aria-label="预览操作">
           <button v-if="showSave" type="button" class="preview-control" title="转存到云盘" aria-label="转存到云盘" @click="saveToCloud"><i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i></button>
@@ -915,9 +916,11 @@ export default {
    必须一起清零；15em 的 max-height 只够 4 行，会把 0.5x 裁掉，也要放开。 */
 .image-preview-overlay .preview-video-stage >>> .vjs-menu { right: 0; left: auto; bottom: calc(100% + 8px); width: 92px; margin-bottom: 0; }
 .image-preview-overlay .preview-video-stage >>> .vjs-menu-content { bottom: 0; max-height: none; overflow: hidden; width: 100%; min-width: 0; border: .5px solid var(--ci-glass-border); border-radius: var(--ci-radius-group); background: var(--ci-glass-fill); box-shadow: var(--ci-glass-shadow); }
-.image-preview-overlay .preview-video-stage >>> .vjs-menu-item { display: flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 14px; color: #fff; font-size: 13px; line-height: 40px; text-transform: none; transition: background-color var(--duration-fast, .15s) var(--ease-standard, ease); }
+/* 全站铁律：焦点态不靠底色提示，所以这里不用伪类选择器写样式。
+   改为让基础规则自带 transparent 且特异性压过 video.js 自带的蓝灰焦点底色，
+   hover / selected 各自用更高特异性覆盖。 */
+.image-preview-overlay .preview-video-stage >>> .vjs-menu-item { display: flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 14px; background: transparent; color: #fff; font-size: 13px; line-height: 40px; text-transform: none; transition: background-color var(--duration-fast, .15s) var(--ease-standard, ease); }
 .image-preview-overlay .preview-video-stage >>> .vjs-menu-item:hover { background: rgba(255, 255, 255, .12); }
-.image-preview-overlay .preview-video-stage >>> .vjs-menu-item:focus { outline: none; background: rgba(255, 255, 255, .12); }
 .image-preview-overlay .preview-video-stage >>> .vjs-menu-item.vjs-selected { background: rgba(255, 255, 255, .18); color: #fff; font-weight: 600; }
 /* 与站内光学表面同一套降级：去掉着色层，直接实色 */
 [data-perf='low'] .image-preview-overlay .preview-video-stage >>> .vjs-control-bar,
