@@ -22,6 +22,9 @@ function load(path, components = {}) {
     getMimeType: () => null, VIDEO_EXT_MAP: {}, AUDIO_EXT_MAP: {},
     marked: {}, DOMPurify: { sanitize: value => value },
     LatexRenderer: { processContent: value => ({ html: value, placeholders: [] }), renderFinalHtml: value => value },
+    // 预览层媒体源自带 ?token=（跨站 iframe 下 cookie 不带），测试里保持原样即可。
+    // 这一项漏了会让所有渲染类用例在 authedUrl 处 ReferenceError 直接失败。
+    withToken: url => url,
     _loadVideoJs: () => Promise.resolve(null), ...components
   };
   const loaded = Function(...Object.keys(deps), 'var _videojsLib = null; return { options: (' + descriptor.script.content.split('export default ')[1].replace(/;\s*$/, '') + '), setVideo: function(value) { _videojsLib = value; } };')(...Object.values(deps));
@@ -414,4 +417,71 @@ test('Resource closes native audio, removes drag listeners and restores modal fo
   assert.equal(h.listeners.mousemove.size, 0);
   assert.equal(h.listeners.mouseup.size, 0);
   assert.equal(h.doc.activeElement, h.opener);
+});
+
+test('视频预览不再盖透明点击层，播放控制交给 video.js（懒加载 + 原生降级）', () => {
+  // 旧实现的 .preview-video-catcher 铺在播放器上，把暂停/进度条的点击全吃了
+  // （注释里留着这段历史说明，所以查样式规则与模板节点，不查原文）
+  let catcherRule = '';
+  media.css.walkRules(rule => { if (/preview-video-catcher/.test(rule.selector)) catcherRule = rule.selector; });
+  assert.equal(catcherRule, '', 'video touch catcher style must be gone');
+  let hasStage = false;
+  (function inspect(node) {
+    if (!node || node.type !== 1) return;
+    const cls = (node.staticClass || '') + ' ' + ((node.attrsMap && node.attrsMap.class) || '');
+    assert.ok(!cls.includes('preview-video-catcher'), 'no touch catcher element');
+    if ((node.staticClass || '').includes('preview-video-stage')) hasStage = true;
+    if (node.attrsMap && node.attrsMap.ref === 'videoContainer') hasStage = true;
+    for (const child of node.children || []) inspect(child);
+    for (const condition of (node.ifConditions || []).slice(1)) inspect(condition.block);
+  })(media.template.ast);
+  assert.ok(hasStage, 'video branch mounts into a dedicated video.js stage');
+  // 播放器近 1MB：只允许动态装载，不许静态 import 进主包
+  assert.ok(/import\('video\.js'\)/.test(media.source));
+  assert.ok(!/import\s+['"]video\.js\/dist/.test(media.source), 'video-js.css must stay lazy');
+  const stage = cssRule(media, '.preview-video-stage');
+  assert.equal(stage.position, 'absolute');
+  const bar = cssRule(media, '.image-preview-overlay .preview-video-stage >>> .vjs-control-bar');
+  assert.equal(bar['border-radius'], 'var(--ci-radius-control)');
+  assert.match(bar['backdrop-filter'], /blur/);
+});
+
+test('双击缩放只生效一次：触摸双击之后合成的 dblclick 不再把它反着改回去', () => {
+  const vm = vmFor(media, {}, { visible: true, imageUrl: '/double.jpg' });
+  globalThis.window = { innerWidth: 800, innerHeight: 600 };
+  try {
+    vm.$refs.imageStage = { clientWidth: 800, clientHeight: 600 };
+    vm.$refs.imageEl = { clientWidth: 400, clientHeight: 300 };
+    const tap = () => ({ touches: [{ clientX: 20, clientY: 20 }], cancelable: true, preventDefault() {} });
+    function doubleTap() {
+      vm.onTouchStart(tap());
+      vm.onTouchStart(tap());
+    }
+    doubleTap();
+    assert.equal(vm.scale, 3, '双击应放大到 300%');
+    // 浏览器随后补发的合成 dblclick 必须被忽略
+    vm.toggleZoom();
+    assert.equal(vm.scale, 3, '合成的 dblclick 不能把触摸双击的缩放改回来');
+    vm.lastTapTime = 0;
+    doubleTap();
+    assert.equal(vm.scale, 1, '放大后再次双击必须回到 100%');
+    assert.equal(vm.suppressClick, true, '触摸双击后的合成 click 不应再切换工具栏');
+  } finally {
+    vm.$destroy();
+    globalThis.window = undefined;
+  }
+});
+
+test('沉浸态一次收起顶栏、底部工具组与左右翻页键', () => {
+  const vm = vmFor(media, {}, { visible: true, imageUrl: '/b.jpg', mediaList: ['/a.jpg', '/b.jpg'] });
+  try {
+    vm.chromeHidden = true;
+    const tree = vm._render();
+    const bar = walk(tree, node => ((node.data && node.data.staticClass) || '').includes('preview-image-toolbar'))[0];
+    assert.ok(bar, 'image toolbar');
+    assert.equal(bar.data.class['chrome-hidden'], true, '底部工具组必须跟着隐藏');
+    const navs = walk(tree, node => ((node.data && node.data.staticClass) || '').includes('preview-nav'));
+    assert.equal(navs.length, 2, '左右翻页键仍在（只是隐去）');
+    for (const nav of navs) assert.equal(nav.data.class['chrome-hidden'], true, '翻页键必须跟着隐藏');
+  } finally { vm.$destroy(); }
 });

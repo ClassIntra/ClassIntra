@@ -2,7 +2,8 @@
   <transition name="media-preview">
     <div v-if="visible" ref="previewDialog" class="image-preview-overlay" role="dialog" aria-modal="true" :aria-label="currentName" tabindex="-1" :class="{ 'preview-dragging': swiping || isDragging || isPinching }" @click="onOverlayClick" @contextmenu.prevent>
       <!-- 顶栏只留操作按钮：文件名/「图片预览」等字样与「第几个」计数已删。
-           点图片/视频本体可切换顶栏显隐（chrome-hidden），再看一眼就出来。 -->
+           图片：点本体切换整组 chrome（顶栏＋底部工具组＋翻页键）。
+           视频：点本体是播放/暂停（video.js），播放时顶栏自动让位。 -->
       <header class="preview-toolbar" :class="{ 'chrome-hidden': chromeHidden }" @click.stop>
         <div v-optical-glass="{ variant: 'clear' }" class="preview-tools" role="group" aria-label="预览操作">
           <button v-if="showSave" type="button" class="preview-control" title="转存到云盘" aria-label="转存到云盘" @click="saveToCloud"><i class="fa-solid fa-cloud-arrow-up" aria-hidden="true"></i></button>
@@ -12,18 +13,18 @@
       </header>
 
       <div v-if="currentType === 'image'" class="image-preview-content" @click.stop="toggleChrome">
-        <div ref="imageStage" class="preview-image-wrap" :style="swipeStyle" @touchstart="onTouchStart" @touchmove="onTouchMove" @touchend="onTouchEnd" @touchcancel="onTouchEnd" @wheel="onWheel" @dblclick="toggleZoom">
+        <div ref="imageStage" class="preview-image-wrap" :style="swipeStyle" @touchstart="onTouchStart" @touchmove="onTouchMove" @touchend="onTouchEnd" @touchcancel="onTouchEnd" @wheel="onWheel" @dblclick="toggleZoom()">
           <img :key="currentUrl + '_' + imageRetryKey" ref="imageEl" :src="resolvedImageUrl" class="preview-image" :alt="currentName" :class="{ 'is-loading': imageLoading || imageFailed, 'is-quarter-turned': rotation % 180 !== 0 }" :style="{ transform: 'translate(' + x + 'px,' + y + 'px) scale(' + scale + ') rotate(' + rotation + 'deg)', transition: (isPinching || isDragging) ? 'none' : 'transform var(--duration-normal) var(--ease-decelerate)' }" @load="onImageLoad" @error="onImageError" draggable="false" />
           <div v-if="imageLoading && !imageFailed" class="preview-loading" role="status"><div class="preview-spinner"></div><span>图片加载中…</span></div>
           <div v-if="imageFailed" class="preview-image-failed" role="alert"><i class="fa-regular fa-image" aria-hidden="true"></i><span>图片加载失败</span><button type="button" aria-label="重试图片" @click.stop="retryImage">重试</button></div>
         </div>
       </div>
 
-      <div v-else-if="currentType === 'video'" class="media-preview-content video-preview-wrap" @click.stop="toggleChrome">
-        <video :key="currentUrl + '_' + videoRetryKey" ref="videoPlayer" class="preview-video-player" controls autoplay playsinline webkit-playsinline preload="auto" :src="authedUrl" @loadeddata="videoLoading = false" @canplay="videoLoading = false" @waiting="videoLoading = true" @playing="videoLoading = false" @error="onVideoError"></video>
-        <!-- 原生播放器把落在 <video> 上的点击全部吞掉（点视频不派发可用的 click），
-             所以盖一层透明点击层来切换顶栏，底部 72px 留给播放/进度条 -->
-        <div class="preview-video-catcher" @click.stop="toggleChrome"></div>
+      <!-- 视频交给 video.js（与资源仓库同一套皮肤）：控制条、点击暂停、进度拖拽
+           都由播放器自己管。旧实现盖了一层 .preview-video-catcher 来切顶栏，
+           结果把播放器的点击全吞掉 —— 平板上点视频既暂停不了也唤不出控制条。 -->
+      <div v-else-if="currentType === 'video'" class="media-preview-content video-preview-wrap" @click.stop>
+        <div ref="videoContainer" class="preview-video-stage"></div>
         <div v-if="videoLoading && !videoFailed" class="preview-loading" role="status"><div class="preview-spinner"></div><span>视频加载中…</span></div>
         <div v-if="videoFailed" class="preview-image-failed" role="alert"><i class="fa-solid fa-film" aria-hidden="true"></i><span>视频加载失败</span><button type="button" aria-label="重试视频" @click.stop="retryVideo">重试</button></div>
       </div>
@@ -38,11 +39,13 @@
         </div>
       </div>
 
+      <!-- 左右切换与底部工具组一起进入沉浸态：点图片后顶栏、底栏、翻页键
+           应当整组隐去，只留画面。 -->
       <template v-if="canSwitch">
-        <button class="preview-nav preview-nav--prev" type="button" aria-label="上一个" @click.stop="prev"><i class="fa-solid fa-chevron-left" aria-hidden="true"></i></button>
-        <button class="preview-nav preview-nav--next" type="button" aria-label="下一个" @click.stop="next"><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button>
+        <button class="preview-nav preview-nav--prev" :class="{ 'chrome-hidden': chromeHidden }" type="button" aria-label="上一个" @click.stop="prev"><i class="fa-solid fa-chevron-left" aria-hidden="true"></i></button>
+        <button class="preview-nav preview-nav--next" :class="{ 'chrome-hidden': chromeHidden }" type="button" aria-label="下一个" @click.stop="next"><i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button>
       </template>
-      <div v-if="currentType === 'image'" class="preview-image-toolbar" @click.stop>
+      <div v-if="currentType === 'image'" class="preview-image-toolbar" :class="{ 'chrome-hidden': chromeHidden }" @click.stop>
         <div v-optical-glass="{ variant: 'clear' }" class="preview-tools" role="group" aria-label="图片操作">
           <button type="button" class="preview-control" aria-label="缩小" title="缩小" :disabled="scale <= 1" @click="zoomOut"><i class="fa-solid fa-magnifying-glass-minus" aria-hidden="true"></i></button>
           <span class="preview-scale" aria-live="polite">{{ Math.round(scale * 100) }}%</span>
@@ -76,6 +79,32 @@ function getMimeType(url, map) {
     if (lower.indexOf(key) > -1) return map[key];
   }
   return null;
+}
+
+// ---- video.js 懒加载 ----
+// 预览层视频改用 video.js（与资源仓库同一套皮肤），但播放器本身近 1MB，
+// 只在真的打开视频时才下载 —— 连翻一百张图也不该为播放器付这份带宽。
+// CSS 一起动态引入，主包不为「可能播放视频」永久多背 40KB。
+var _videojsLib = null;
+var _videojsLoading = null;
+
+function _loadVideoJs() {
+  if (_videojsLib) return Promise.resolve(_videojsLib);
+  if (_videojsLoading) return _videojsLoading;
+  _videojsLoading = Promise.all([
+    import('video.js'),
+    import('video.js/dist/video-js.css')
+  ]).then(function(mods) {
+    var lib = (mods[0] && mods[0].default) || mods[0];
+    // 拿不到构造函数宁可降级原生播放器，也不要留个空白舞台
+    if (!lib || typeof lib !== 'function') throw new Error('video.js unavailable');
+    _videojsLib = lib;
+    return lib;
+  }).catch(function(err) {
+    _videojsLoading = null;   // 失败不缓存，下次重试还能再拉一次
+    throw err;
+  });
+  return _videojsLoading;
 }
 
 export default {
@@ -175,7 +204,8 @@ export default {
         transition: 'none'
       };
     },
-    videoSourceType: function() { return getMimeType(this.currentUrl, VIDEO_EXT_MAP) || 'video/mp4'; },
+    // 拿不到扩展名时返回 null：让 video.js 只带 src、由浏览器嗅探真实容器格式
+    videoSourceType: function() { return getMimeType(this.currentUrl, VIDEO_EXT_MAP); },
     audioSourceType: function() { return getMimeType(this.currentUrl, AUDIO_EXT_MAP) || 'audio/mpeg'; }
   },
   watch: {
@@ -186,6 +216,7 @@ export default {
         this.syncIndexFromUrl();
         this.bindKeys();
         this.chromeHidden = false;
+        this.$nextTick(this.mountVideo);
       } else {
         this.pausePlayers();
         this.unbindKeys();
@@ -195,6 +226,7 @@ export default {
       if (!this.visible) return;
       this.syncIndexFromUrl();
       this.resetView();
+      this.$nextTick(this.mountVideo);
     },
     currentUrl: function() {
       this.pausePlayers();
@@ -202,8 +234,14 @@ export default {
       this.preloadNeighbours();
       // 切到下一张/下一个视频时恢复顶栏，避免沉浸状态被带过去
       this.chromeHidden = false;
+      this.$nextTick(this.mountVideo);
     },
-    currentType: function() { this.pausePlayers(); this.resetView(); this.chromeHidden = false; }
+    currentType: function() {
+      this.pausePlayers();
+      this.resetView();
+      this.chromeHidden = false;
+      this.$nextTick(this.mountVideo);
+    }
   },
   mounted: function() {
     if (typeof window !== 'undefined' && window.addEventListener) window.addEventListener('resize', this.updateImageFrame, { passive: true });
@@ -212,14 +250,17 @@ export default {
       this.syncIndexFromUrl();
       this.bindKeys();
       bindControlledDialog(this, 'preview', true, 'previewDialog', function() { this.$emit('close'); });
+      this.$nextTick(this.mountVideo);
     }
   },
   beforeDestroy: function() {
     if (typeof window !== 'undefined' && window.removeEventListener) window.removeEventListener('resize', this.updateImageFrame);
     this.pausePlayers();
+    this.cancelChromeToggle();
     this.unbindKeys();
     releaseControlledDialogs(this);
     if (this._swipeTimer) clearTimeout(this._swipeTimer);
+    if (this._suppressTimer) clearTimeout(this._suppressTimer);
   },
   methods: {
     resetView: function() {
@@ -231,6 +272,8 @@ export default {
       this.videoLoading = true; this.videoFailed = false; this.videoRetryKey = 0;
       this.audioLoading = true; this.audioFailed = false; this.audioRetryKey = 0;
       this.suppressClick = false;
+      this.cancelChromeToggle();
+      if (this._suppressTimer) { clearTimeout(this._suppressTimer); this._suppressTimer = null; }
       this.swipeX = 0; this.swipeY = 0; this.swipeAxis = ''; this.swiping = false; this.swipeAnim = false;
     },
     syncIndexFromUrl: function() {
@@ -242,12 +285,230 @@ export default {
       this.index = 0;
     },
     pausePlayers: function() {
+      // 视频（含 video.js 实例）先整体拆掉，再兜底清理可能存在的原生元素
+      this.disposeVideoPlayer();
       var refs = [this.$refs.videoPlayer, this.$refs.audioPlayer];
       for (var i = 0; i < refs.length; i++) {
         var player = refs[i];
         if (!player) continue;
         try { player.pause(); player.removeAttribute('src'); player.load(); } catch (e) {}
       }
+    },
+    // ---- 视频播放 ----
+    // 每次打开 / 切换 / 关闭都整体重建播放器：video.js 会把 <video> 包进自己的
+    // DOM，复用同实例换 src 更容易踩到缓冲残留（上一段音轨、旧进度）。
+    disposeVideoPlayer: function() {
+      // 递增请求号，作废还在异步装载库的那次初始化 —— 关掉再打开不会双开
+      this._videoRequest = (this._videoRequest || 0) + 1;
+      this._videoSourceKey = '';
+      if (this._videoPlayer) {
+        try { this._videoPlayer.dispose(); } catch (e) {}
+        this._videoPlayer = null;
+      }
+      var container = this.$refs.videoContainer;
+      if (container) container.innerHTML = '';
+    },
+    isVideoRequestLive: function(request) {
+      return !this._isDestroyed && this.visible && this.currentType === 'video' && this._videoRequest === request;
+    },
+    mountVideo: function() {
+      var self = this;
+      if (self._isDestroyed || !self.visible || self.currentType !== 'video') return;
+      var container = self.$refs.videoContainer;
+      if (!container) return;
+      var url = self.authedUrl;
+      if (!url) return;
+      // 同一次渲染里 imageUrl/currentUrl/currentType 会连着触发，已经在播
+      // 同一个地址就别推倒重来
+      if (self._videoPlayer && self._videoSourceKey === url) return;
+
+      self.disposeVideoPlayer();
+      var request = self._videoRequest;
+      self._videoSourceKey = url;
+      self.videoLoading = true;
+
+      _loadVideoJs().then(function(lib) {
+        if (!self.isVideoRequestLive(request)) return;
+        if (!lib) { self.buildNativeVideo(request, url); return; }
+        self.buildVideoJs(lib, request, url);
+      }).catch(function() {
+        // 库拉不到（弱网 / 旧缓存）不能让预览停在黑屏：降级原生 <video>
+        if (!self.isVideoRequestLive(request)) return;
+        self.buildNativeVideo(request, url);
+      });
+    },
+    buildVideoJs: function(lib, request, url) {
+      var container = this.$refs.videoContainer;
+      if (!container) return;
+      container.innerHTML = '';
+
+      var videoEl = document.createElement('video');
+      videoEl.className = 'video-js vjs-default-skin vjs-big-play-centered';
+      videoEl.setAttribute('playsinline', '');
+      videoEl.setAttribute('webkit-playsinline', '');
+      videoEl.setAttribute('preload', 'auto');
+      container.appendChild(videoEl);
+
+      var source = { src: url };
+      // 云盘直链可能不带扩展名：这时不猜 type，交给浏览器按内容嗅探，
+      // 猜成 mp4 会让真正的 webm 直接被 source 选择器跳过。
+      if (this.videoSourceType) source.type = this.videoSourceType;
+
+      var player;
+      try {
+        player = lib(videoEl, {
+          controls: true,
+          autoplay: true,
+          preload: 'auto',
+          fill: true,
+          fluid: false,
+          // 播放/暂停自己接 tap + click：video.js 内置 click 行为在移动端
+          // 还会叠一个 tap→userActive 的切换，两边同时生效会互相抵消
+          // ——「点一下松开，什么都没变」正是这么来的。
+          userActions: { click: false, doubleClick: false },
+          playbackRates: [0.5, 1, 1.25, 1.5, 2],
+          html5: { vhs: { segmentRequestTimeout: 30000, bandwidthVariance: 1.2 } },
+          controlBar: {
+            children: ['playToggle', 'volumePanel', 'currentTimeDisplay', 'timeDivider', 'durationDisplay', 'progressControl', 'playbackRateMenuButton']
+          },
+          sources: [source]
+        });
+      } catch (e) {
+        container.innerHTML = '';
+        this.buildNativeVideo(request, url);
+        return;
+      }
+
+      this._videoPlayer = player;
+      this.bindPlayerEvents(player, request);
+
+      // 用户点开预览本身就是一次手势，正常能直接播；被自动播放策略挡下时
+      // 静默失败即可（画面中央有大播放按钮），不弹「加载失败」。
+      var play = player.play();
+      if (play && play.catch) play.catch(function() {});
+      // 首帧就绪再补一次：某些机型在 tech ready 前接的 play() 会被丢掉，
+      // 表现为「切到视频一片静止、也没报错」。
+      player.one('loadeddata', function() {
+        if (self._videoPlayer !== player || !self.isVideoRequestLive(request)) return;
+        if (!player.paused()) return;
+        var retry = player.play();
+        if (retry && retry.catch) retry.catch(function() {});
+      });
+    },
+    bindPlayerEvents: function(player, request) {
+      var self = this;
+      var live = function() { return self._videoPlayer === player && self.isVideoRequestLive(request); };
+      var ready = function() {
+        if (!live()) return;
+        self.videoLoading = false;
+        self.videoFailed = false;
+      };
+      player.on('loadeddata', ready);
+      player.on('canplay', ready);
+      player.on('playing', ready);
+      player.on('waiting', function() { if (live() && !self.videoFailed) self.videoLoading = true; });
+      player.on('error', function() {
+        if (!live()) return;
+        self.videoLoading = false;
+        self.videoFailed = true;
+        self.chromeHidden = false;
+      });
+      // 播放时把顶栏和翻页键让出去，暂停立刻还回来：视频里「点一下」的
+      // 语义是播放/暂停，不再兼职切换工具栏。
+      player.on('play', function() { if (live()) self.chromeHidden = true; });
+      player.on('pause', function() { if (live()) self.chromeHidden = false; });
+      player.on('ended', function() { if (live()) self.chromeHidden = false; });
+
+      var lastToggleAt = 0;
+      var inBar = function(e) {
+        var target = e && e.target;
+        if (!target || !target.closest) return false;
+        return !!target.closest('.vjs-control-bar, .vjs-menu, .vjs-big-play-button, .vjs-modal-dialog, .vjs-loading-spinner');
+      };
+      var toggle = function() {
+        if (!live() || self.videoFailed) return;
+        var now = Date.now();
+        // 一次触摸可能先派发 tap、再派发合成的 click，两个都 toggle
+        // 等于没按 —— 350ms 内只认第一次。
+        if (now - lastToggleAt < 350) return;
+        lastToggleAt = now;
+        if (player.paused() || player.ended()) {
+          var resume = player.play();
+          if (resume && resume.catch) resume.catch(function() {});
+        } else {
+          player.pause();
+          // tap 自带的 userActive 切换会把刚暂停时的控制条藏起来，
+          // 这里明确压回来：暂停就该看得见进度和播放键。
+          player.userActive(true);
+        }
+      };
+      // video.js 的 tap 只在 tech 上派发、不冒泡到 player（Player 内部用
+      // player.on(tech_, 'tap') 自己接），所以直接监听播放器根元素的 DOM 事件：
+      // 触摸自己判 tap，桌面走 click，两边共用上面的 350ms 去重。
+      var el = player.el();
+      var touchStartAt = 0;
+      var touchStartPos = null;
+      var touchMoved = false;
+      el.addEventListener('touchstart', function(e) {
+        if (e.touches.length !== 1) { touchMoved = true; return; }
+        touchStartAt = Date.now();
+        touchStartPos = { x: e.touches[0].clientX, y: e.touches[0].clientY };
+        touchMoved = false;
+      }, { passive: true });
+      el.addEventListener('touchmove', function(e) {
+        if (!touchStartPos || e.touches.length !== 1) return;
+        var dx = e.touches[0].clientX - touchStartPos.x;
+        var dy = e.touches[0].clientY - touchStartPos.y;
+        if (dx * dx + dy * dy > 100) touchMoved = true;
+      }, { passive: true });
+      el.addEventListener('touchend', function(e) {
+        var pressedAt = touchStartAt;
+        touchStartAt = 0;
+        if (touchMoved || !pressedAt || Date.now() - pressedAt > 300) return;
+        if (inBar(e)) return;
+        toggle();
+      });
+      el.addEventListener('click', function(e) {
+        if (inBar(e)) return;
+        toggle();
+      });
+    },
+    buildNativeVideo: function(request, url) {
+      var self = this;
+      var container = this.$refs.videoContainer;
+      if (!container) return;
+      container.innerHTML = '';
+      var el = document.createElement('video');
+      el.className = 'preview-video-native';
+      el.controls = true;
+      el.autoplay = true;
+      el.setAttribute('playsinline', '');
+      el.setAttribute('webkit-playsinline', '');
+      el.setAttribute('preload', 'auto');
+      el.src = url;
+      container.appendChild(el);
+
+      var live = function() { return self.isVideoRequestLive(request) && container.contains(el); };
+      var ready = function() {
+        if (!live()) return;
+        self.videoLoading = false;
+        self.videoFailed = false;
+      };
+      el.addEventListener('loadeddata', ready);
+      el.addEventListener('canplay', ready);
+      el.addEventListener('playing', ready);
+      el.addEventListener('waiting', function() { if (live() && !self.videoFailed) self.videoLoading = true; });
+      el.addEventListener('error', function() {
+        if (!live()) return;
+        self.videoLoading = false;
+        self.videoFailed = true;
+        self.chromeHidden = false;
+      });
+      el.addEventListener('play', function() { if (live()) self.chromeHidden = true; });
+      el.addEventListener('pause', function() { if (live()) self.chromeHidden = false; });
+      el.addEventListener('ended', function() { if (live()) self.chromeHidden = false; });
+      var play = el.play();
+      if (play && play.catch) play.catch(function() {});
     },
     // ---- 键盘：Esc 关闭、左右切换（桌面端）----
     bindKeys: function() {
@@ -316,14 +577,13 @@ export default {
     retryVideo: function() {
       this.videoFailed = false;
       this.videoLoading = true;
-      // 换 key 强制重建 video 元素，重新发起请求
+      // 换 key 标记一次重试；播放器整体重建，重新发起请求
       this.videoRetryKey += 1;
+      this.disposeVideoPlayer();
       var self = this;
-      var url = self.currentUrl;
       this.$nextTick(function() {
-        if (!self.visible || self.currentType !== 'video' || self.currentUrl !== url) return;
-        var v = self.$refs.videoPlayer;
-        if (v) { try { v.load(); var play = v.play(); if (play && play.catch) play.catch(function() {}); } catch (e) {} }
+        if (!self.visible || self.currentType !== 'video') return;
+        self.mountVideo();
       });
     },
     onAudioError: function() { this.audioLoading = false; this.audioFailed = true; },
@@ -353,7 +613,18 @@ export default {
       this.$nextTick(function() { if (!self._isDestroyed) self.clampPan(); });
     },
     resetTransform: function() { this.scale = 1; this.rotation = 0; this.x = 0; this.y = 0; },
-    toggleZoom: function() { if (this.scale > 1) this.resetTransform(); else this.scale = 3; },
+    // 双击 = 1x ↔ 3x。触摸端和桌面端走同一个入口，并且只认一次：
+    // 以前触摸层先把 scale 设成 3，紧接着浏览器合成的 dblclick 又把它设回 1，
+    // 两个处理互相抵消 —— 这就是「双击回不到 100%」的真正原因。
+    toggleZoom: function(fromTouch) {
+      var now = Date.now();
+      if (!fromTouch && now - (this._lastTouchDoubleTap || 0) < 600) return;
+      this.cancelChromeToggle();
+      if (fromTouch) this._lastTouchDoubleTap = now;
+      if (this.scale > 1) { this.resetTransform(); }
+      else { this.scale = 3; this.clampPan(); }
+      if (fromTouch) this.suppressForTouch();
+    },
     downloadMedia: function() {
       if (typeof this.currentUrl !== 'string') return;
       var url = this.currentUrl.trim();
@@ -371,11 +642,33 @@ export default {
       if (this.scale === 1) { this.$emit('close'); }
       else { this.scale = 1; this.x = 0; this.y = 0; }
     },
-    // 点图片/视频本体切换顶栏显隐（沉浸模式）；滑动切图后浏览器合成的
-    // 那次 click 不能当作点击，否则刚切完页顶栏就自己弹回来
+    // 点图片/视频本体切换工具栏显隐（沉浸模式）；滑动切图后浏览器合成的
+    // 那次 click 不能当作点击，否则刚切完页顶栏就自己弹回来。
+    // 单击要等一拍：双击的前半程也是 click，立刻切会让工具栏闪一下。
     toggleChrome: function() {
       if (this.suppressClick) return;
-      this.chromeHidden = !this.chromeHidden;
+      var self = this;
+      this.cancelChromeToggle();
+      this._chromeTimer = setTimeout(function() {
+        self._chromeTimer = null;
+        self.chromeHidden = !self.chromeHidden;
+      }, 220);
+    },
+    cancelChromeToggle: function() {
+      if (this._chromeTimer) {
+        clearTimeout(this._chromeTimer);
+        this._chromeTimer = null;
+      }
+    },
+    // 触摸双击已经由 touch 层认定，浏览器随后补发的 click / dblclick 不能再算一次
+    suppressForTouch: function() {
+      var self = this;
+      this.suppressClick = true;
+      if (this._suppressTimer) clearTimeout(this._suppressTimer);
+      this._suppressTimer = setTimeout(function() {
+        self.suppressClick = false;
+        self._suppressTimer = null;
+      }, 420);
     },
     getTouchDist: function(touches) {
       var dx = touches[0].clientX - touches[1].clientX;
@@ -391,12 +684,14 @@ export default {
       }
       if (e.touches.length !== 1) return;
       var now = Date.now();
-      // 双击放大 / 还原
+      // 双击放大 / 还原：统一交给 toggleZoom，并吞掉浏览器随后补发的
+      // click / dblclick（否则工具栏会被顺带切一次，缩放也会被反着改回去）
       if (now - this.lastTapTime < 280) {
-        if (this.scale > 1) { this.scale = 1; this.x = 0; this.y = 0; }
-        else { this.scale = 3; }
+        if (e.cancelable) e.preventDefault();
+        this.toggleZoom(true);
         this.lastTapTime = 0;
         this.swiping = false;
+        this.isDragging = false;
         return;
       }
       this.lastTapTime = now;
@@ -462,12 +757,12 @@ export default {
         this.swipeAnim = true;
         if (this.swipeAxis === 'x' && Math.abs(dx) > 70 && this.canSwitch) {
           if (dx < 0) this.next(); else this.prev();
-          this.suppressClick = true;
+          this.suppressForTouch();
         } else if (this.swipeAxis === 'y' && dy > 110) {
           this.$emit('close');
           return;
         } else if (this.swipeAxis === 'x' || this.swipeAxis === 'y') {
-          this.suppressClick = true;
+          this.suppressForTouch();
         }
         this.swipeX = 0;
         this.swipeY = 0;
@@ -475,7 +770,6 @@ export default {
         var self = this;
         this._swipeTimer = setTimeout(function() {
           self.swipeAnim = false;
-          self.suppressClick = false;
         }, 320);
       }
     },
@@ -532,6 +826,10 @@ export default {
      点媒体可整栏隐去（chrome-hidden），再点一下恢复。 */
   .preview-toolbar { position: absolute; top: 0; right: 0; left: 0; z-index: 4; display: flex; align-items: center; justify-content: flex-end; flex-shrink: 0; min-height: 64px; padding: calc(8px + env(safe-area-inset-top, 0px)) 16px 8px; box-sizing: border-box; background: none; -webkit-backdrop-filter: none; backdrop-filter: none; transition: opacity var(--duration-normal, .25s) var(--ease-standard, ease); }
   .preview-toolbar.chrome-hidden { opacity: 0; pointer-events: none; }
+  /* 沉浸态整组隐去：顶栏、底部工具组、左右翻页键必须一起走，
+     只留顶栏会让「点一下干净看」变成半截效果。 */
+  .preview-image-toolbar.chrome-hidden,
+  .preview-nav.chrome-hidden { opacity: 0; pointer-events: none; }
 .preview-tools { display: flex; align-items: center; flex-shrink: 0; padding: 2px; border: .5px solid var(--ci-glass-border); border-radius: var(--ci-radius-control); background: var(--ci-glass-fill); color: #fff; }
 .preview-control { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: var(--ci-radius-control); background: transparent; color: #fff; }
 .preview-control:hover { background: rgba(255, 255, 255, .12); }
@@ -544,24 +842,41 @@ export default {
 .preview-image { display: block; max-width: calc(100% - 32px); max-height: 100%; object-fit: contain; transform-origin: center center; pointer-events: none; -webkit-user-select: none; user-select: none; }
 .preview-image.is-quarter-turned { max-width: var(--preview-frame-height); max-height: var(--preview-frame-width); }
 .preview-image.is-loading { opacity: 0; }
-.preview-image-toolbar { position: absolute; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); left: 50%; z-index: 4; transform: translateX(-50%); }
+.preview-image-toolbar { position: absolute; bottom: calc(16px + env(safe-area-inset-bottom, 0px)); left: 50%; z-index: 4; transform: translateX(-50%); transition: opacity var(--duration-normal, .25s) var(--ease-standard, ease); }
 .preview-loading { position: absolute; top: 50%; left: 50%; z-index: 2; display: flex; flex-direction: column; align-items: center; transform: translate(-50%, -50%); color: #c7c7cc; font-size: 13px; line-height: 20px; pointer-events: none; }
 .preview-loading span { margin-top: 12px; }
 .preview-spinner { width: 28px; height: 28px; border: 2px solid rgba(255, 255, 255, .22); border-top-color: #fff; border-radius: 50%; animation: preview-spin .8s linear infinite; }
 .preview-image-failed { position: absolute; top: 50%; left: 50%; z-index: 3; display: flex; flex-direction: column; align-items: center; width: calc(100% - 32px); max-width: 400px; padding: 20px; border-radius: var(--ci-radius-group); background: #000; color: #fff; transform: translate(-50%, -50%); text-align: center; box-sizing: border-box; }
 .preview-image-failed > i { margin-bottom: 16px; color: #c7c7cc; font-size: 36px; }
 .preview-image-failed button { min-height: 44px; margin-top: 16px; padding: 8px 20px; border: 0; border-radius: var(--ci-radius-control); background: #2c2c2e; color: #fff; }
-.preview-video-player { display: block; width: 100%; height: 100%; object-fit: contain; background: #000; }
-/* 视频点击层：位于播放器之上、底部控制条（72px）之外，只负责切换顶栏；
-   失败重试卡的 z-index 3 在它之上，重试按钮仍可点 */
-.preview-video-catcher { position: absolute; top: 0; right: 0; bottom: 72px; left: 0; z-index: 2; }
+/* 视频舞台：video.js 自己铺满，加载/失败/顶栏都是它的兄弟层。
+   不允许再盖任何透明点击层 —— 上一层就把播放器的点击吃掉了。 */
+.preview-video-stage { position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: #000; }
+.preview-video-native { display: block; width: 100%; height: 100%; object-fit: contain; background: #000; }
+/* video.js 皮肤与资源仓库保持一致：悬浮深色玻璃控制条，44px 触控尺寸。
+   video-js.css 是随播放器一起懒加载的，运行时注入的 <link> 会排在主包样式
+   之后 —— 所有覆盖都必须带上 .image-preview-overlay 垫高特异性，否则会被
+   .video-js .vjs-control-bar 这类同权规则反压回去。 */
+.preview-video-stage >>> .video-js { width: 100%; height: 100%; background: #000; color: #fff; }
+.image-preview-overlay .preview-video-stage >>> .vjs-tech { object-fit: contain; }
+.image-preview-overlay .preview-video-stage >>> .vjs-control { min-width: 44px; min-height: 44px; color: #fff; }
+.image-preview-overlay .preview-video-stage >>> .vjs-menu-item { min-height: 44px; }
+.image-preview-overlay .preview-video-stage >>> .vjs-control:focus, .image-preview-overlay .preview-video-stage >>> [tabindex]:focus { outline: 2px solid #fff; outline-offset: -2px; }
+.image-preview-overlay .preview-video-stage >>> .vjs-control-bar { left: 16px; right: 16px; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); width: calc(100% - 32px); height: 48px; min-height: 48px; padding: 0 6px; border: .5px solid rgba(255, 255, 255, .25); border-radius: var(--ci-radius-control); font-size: 11px; background: rgba(28, 28, 30, .68); color: #fff; box-shadow: 0 4px 20px rgba(0, 0, 0, .2), inset 0 .5px 0 rgba(255, 255, 255, .25); -webkit-backdrop-filter: blur(16px) saturate(1.2); backdrop-filter: blur(16px) saturate(1.2); }
+.image-preview-overlay .preview-video-stage >>> .vjs-time-control { display: flex; align-items: center; min-width: 0; padding: 0 8px; color: #fff; font-size: 13px; line-height: 46px; }
+.image-preview-overlay .preview-video-stage >>> .vjs-big-play-button { width: 1.8em; height: 1.8em; border: 0; border-radius: 50%; background: rgba(28, 28, 30, .85); line-height: 1.8em; }
+.image-preview-overlay .preview-video-stage >>> .vjs-volume-panel { width: 8em; }
+.image-preview-overlay .preview-video-stage >>> .vjs-playback-rate { min-width: 3em; }
+[data-perf='low'] .image-preview-overlay .preview-video-stage >>> .vjs-control-bar,
+[data-glass='flat'] .image-preview-overlay .preview-video-stage >>> .vjs-control-bar,
+[data-glass-transparency='fully-tinted'] .image-preview-overlay .preview-video-stage >>> .vjs-control-bar { background: #1c1c1e; -webkit-backdrop-filter: none; backdrop-filter: none; }
 .audio-preview-card { width: 500px; max-width: calc(100% - 48px); color: #fff; text-align: center; }
 .audio-preview-icon { margin-bottom: 24px; color: #c7c7cc; font-size: 56px; line-height: 64px; }
 .audio-preview-name { margin: 0 0 24px; font-size: 20px; line-height: 28px; font-weight: 600; overflow-wrap: anywhere; }
 .preview-audio-player { width: 100%; min-height: 44px; }
 .audio-status { color: #c7c7cc; font-size: 13px; }
 .audio-failed { position: static; width: 100%; margin-top: 16px; transform: none; }
-.preview-nav { position: absolute; top: 50%; z-index: 3; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: var(--ci-radius-control); background: rgba(28, 28, 30, .85); color: #fff; transform: translateY(-50%); }
+.preview-nav { position: absolute; top: 50%; z-index: 3; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: var(--ci-radius-control); background: rgba(28, 28, 30, .85); color: #fff; transform: translateY(-50%); transition: opacity var(--duration-normal, .25s) var(--ease-standard, ease); }
 .preview-nav--prev { left: 12px; }
 .preview-nav--next { right: 12px; }
 .preview-dragging { cursor: grabbing; }
