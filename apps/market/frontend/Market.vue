@@ -1770,7 +1770,7 @@ button:focus, input:focus, select:focus { outline: 2px solid var(--ci-link-text)
 h1, h2, h3, h4, p { margin: 0; }
 .market-content { display: flex; flex: 1; min-height: 0; overflow: hidden; }
 .market-sidebar { flex: 0 0 216px; width: 216px; min-height: 0; padding: 12px; border-right: 1px solid var(--ci-divider); background: var(--ci-sidebar-bg); overflow-y: auto; }
-.market-nav-tools { display: flex; align-items: center; box-sizing: border-box; height: 44px; margin: 0 0 12px 56px; padding: 2px; border: 1px solid var(--ci-glass-border); border-radius: 999px; background: var(--ci-glass-fill); -webkit-backdrop-filter: blur(var(--ci-glass-blur)); backdrop-filter: blur(var(--ci-glass-blur)); }
+.market-nav-tools { display: flex; align-items: center; box-sizing: border-box; height: 44px; margin: 0 0 12px 56px; padding: 2px; border: 1px solid var(--ci-glass-border); border-radius: 999px; background: var(--ci-panel-fill); }
 .market-nav-manage { display: flex; flex: 0 0 40px; align-items: center; justify-content: center; width: 40px; height: 40px; min-width: 40px; min-height: 40px; padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--text-primary); font-size: 15px; }
 .market-nav-manage:active { transform: scale(.94); }
 .market-nav-source { flex: 1; min-width: 0; height: 38px; padding: 0 10px 0 8px; border: 0; border-radius: 999px; background: transparent; color: var(--text-primary); font: inherit; font-size: 13px; font-weight: 600; cursor: pointer; appearance: none; -webkit-appearance: none; text-overflow: ellipsis; }
@@ -1804,7 +1804,7 @@ h1, h2, h3, h4, p { margin: 0; }
 .refresh-btn { padding: 8px 12px; flex-shrink: 0; }
 .refresh-btn > i { margin-right: 6px; }
 /* 与其它应用导航搜索框统一为 44px 玻璃胶囊：半透明底 + 细边框 + 背景模糊 */
-.market-search { display: flex; align-items: center; box-sizing: border-box; flex: 1; min-width: 0; height: 44px; padding: 0 12px; border: 1px solid var(--ci-glass-border); border-radius: var(--ci-radius-control); background: var(--ci-glass-fill); box-shadow: var(--ci-glass-shadow); -webkit-backdrop-filter: blur(var(--ci-glass-blur)); backdrop-filter: blur(var(--ci-glass-blur)); }
+.market-search { display: flex; align-items: center; box-sizing: border-box; flex: 1; min-width: 0; height: 44px; padding: 0 12px; border: 1px solid var(--ci-glass-border); border-radius: var(--ci-radius-control); background: var(--ci-panel-fill); box-shadow: var(--ci-glass-shadow); }
 .market-tool i { margin: 0; }
 .market-search > i { margin-right: 10px; color: var(--ci-secondary-text); font-size: 15px; }
 .market-search input { flex: 1; width: 0; min-width: 0; height: 42px; padding: 0; border: none; background: transparent; color: var(--text-primary); font-size: 15px; line-height: 24px; outline: none; }
