@@ -85,6 +85,7 @@ function getMimeType(url, map) {
 // 预览层视频改用 video.js（与资源仓库同一套皮肤），但播放器本身近 1MB，
 // 只在真的打开视频时才下载 —— 连翻一百张图也不该为播放器付这份带宽。
 // CSS 一起动态引入，主包不为「可能播放视频」永久多背 40KB。
+// mobile-ui 与资源仓库同源：移动端单击唤出大播放键、双击左右 seek 10s。
 var _videojsLib = null;
 var _videojsLoading = null;
 
@@ -93,7 +94,9 @@ function _loadVideoJs() {
   if (_videojsLoading) return _videojsLoading;
   _videojsLoading = Promise.all([
     import('video.js'),
-    import('video.js/dist/video-js.css')
+    import('videojs-mobile-ui'),
+    import('video.js/dist/video-js.css'),
+    import('videojs-mobile-ui/dist/videojs-mobile-ui.css')
   ]).then(function(mods) {
     var lib = (mods[0] && mods[0].default) || mods[0];
     // 拿不到构造函数宁可降级原生播放器，也不要留个空白舞台
@@ -380,6 +383,20 @@ export default {
       }
 
       this._videoPlayer = player;
+      // 移动手势与资源仓库完全一致：单击唤出中央大播放键、双击左右 seek 10s。
+      // 全屏手势全部关闭 —— 预览层本身已是全屏舞台，再叠一层 video.js 全屏
+      // 会把关闭按钮顶到系统全屏里，用户出不来。
+      if (typeof player.mobileUi === 'function') {
+        try {
+          player.mobileUi({
+            fullscreen: {
+              enterOnRotate: false, exitOnRotate: false, lockOnRotate: false,
+              swipeToFullscreen: false, swipeFromFullscreen: false
+            },
+            touchControls: { seekSeconds: 10, tapTimeout: 300, disableOnEnd: false }
+          });
+        } catch (e) {}
+      }
       this.bindPlayerEvents(player, request);
 
       // 用户点开预览本身就是一次手势，正常能直接播；被自动播放策略挡下时
@@ -442,32 +459,10 @@ export default {
           player.userActive(true);
         }
       };
-      // video.js 的 tap 只在 tech 上派发、不冒泡到 player（Player 内部用
-      // player.on(tech_, 'tap') 自己接），所以直接监听播放器根元素的 DOM 事件：
-      // 触摸自己判 tap，桌面走 click，两边共用上面的 350ms 去重。
+      // 触摸手势交给 mobile-ui 的 TouchOverlay（它在 touchend 里 preventDefault，
+      // 合成 click 不会到达这里）；这一段只管桌面鼠标：点画面播放/暂停，
+      // 点控制条 / 菜单 / 大播放键不抢它们的活。
       var el = player.el();
-      var touchStartAt = 0;
-      var touchStartPos = null;
-      var touchMoved = false;
-      el.addEventListener('touchstart', function(e) {
-        if (e.touches.length !== 1) { touchMoved = true; return; }
-        touchStartAt = Date.now();
-        touchStartPos = { x: e.touches[0].clientX, y: e.touches[0].clientY };
-        touchMoved = false;
-      }, { passive: true });
-      el.addEventListener('touchmove', function(e) {
-        if (!touchStartPos || e.touches.length !== 1) return;
-        var dx = e.touches[0].clientX - touchStartPos.x;
-        var dy = e.touches[0].clientY - touchStartPos.y;
-        if (dx * dx + dy * dy > 100) touchMoved = true;
-      }, { passive: true });
-      el.addEventListener('touchend', function(e) {
-        var pressedAt = touchStartAt;
-        touchStartAt = 0;
-        if (touchMoved || !pressedAt || Date.now() - pressedAt > 300) return;
-        if (inBar(e)) return;
-        toggle();
-      });
       el.addEventListener('click', function(e) {
         if (inBar(e)) return;
         toggle();

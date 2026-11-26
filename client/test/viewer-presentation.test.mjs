@@ -501,3 +501,20 @@ test('沉浸态一次收起顶栏、底部工具组与左右翻页键', () => {
     for (const nav of navs) assert.equal(nav.data.class['chrome-hidden'], true, '翻页键必须跟着隐藏');
   } finally { vm.$destroy(); }
 });
+
+test('移动手势以资源库为准：宿主也挂 mobile-ui（单击唤出大播放键 + 双击 seek 10s）', () => {
+  // 插件与样式都必须随播放器懒加载，不能进主包
+  assert.ok(/import\('videojs-mobile-ui'\)/.test(media.source));
+  assert.ok(/import\('videojs-mobile-ui\/dist\/videojs-mobile-ui\.css'\)/.test(media.source));
+  // 宿主与资源库的配置必须一致
+  for (const component of [media, resource]) {
+    assert.ok(/player\.mobileUi\(/.test(component.source) || /_videoPlayer\.mobileUi\(/.test(component.source), 'mobile-ui 必须挂载');
+    assert.ok(/seekSeconds: 10/.test(component.source), '双击 seek 必须 10s');
+    assert.ok(/enterOnRotate: false/.test(component.source), '全屏手势必须关闭（预览层已是全屏舞台）');
+  }
+  // 触摸判定交给 mobile-ui 的 TouchOverlay，宿主不再自建 touchend 逻辑，
+  // 两套同时存在会互相吞事件（就是最初「点视频暂停不了」的翻版）
+  assert.ok(!/addEventListener\('touchend'/.test(media.source), '不得再自建 touch 判定');
+  // 桌面鼠标点击仍由宿主自己接（mobile-ui 只处理触摸）
+  assert.ok(/el\.addEventListener\('click'/.test(media.source), '桌面点击要继续可用');
+});
