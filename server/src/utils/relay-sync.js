@@ -620,9 +620,31 @@ function applySyncData(syncData) {
     for (var g = 0; g < syncData.groups.length; g++) {
       var grp = syncData.groups[g];
       try {
+        // 已删除群（有墓碑）不再接收：防止「本地删除 → 对端回灌复活」循环
+        var grpTombstoned = db.prepare('SELECT 1 FROM sync_tombstones WHERE data_type = ? AND record_id = ? LIMIT 1').get('groups', grp.id);
+        if (grpTombstoned) continue;
         var grpExisting = s.groupCheck.get(grp.id);
         if (grpExisting) {
-          s.groupUpdate.run(grp.members_json, grp.announcement || '', grp.announcement_at || null, grp.id);
+          var mergedMembers;
+          if (grp.id.indexOf('class_') === 0) {
+            // 班级群不可退出/踢人，成员只增不减：与本地成员做并集，
+            // 防止对端旧名单（如按预注册名单重建的 members_json）把本地补回的成员再次抹掉
+            var local = db.prepare('SELECT members_json FROM groups WHERE id = ?').get(grp.id);
+            var localIds = [];
+            var remoteIds = [];
+            try { localIds = JSON.parse((local && local.members_json) || '[]'); } catch (e2) {}
+            try { remoteIds = JSON.parse(grp.members_json || '[]'); } catch (e2) {}
+            var seen = {};
+            mergedMembers = [];
+            var unionIds = localIds.concat(remoteIds);
+            for (var mi = 0; mi < unionIds.length; mi++) {
+              var mid = unionIds[mi];
+              if (!seen[mid]) { seen[mid] = true; mergedMembers.push(mid); }
+            }
+          } else {
+            mergedMembers = grp.members_json;
+          }
+          s.groupUpdate.run(mergedMembers, grp.announcement || '', grp.announcement_at || null, grp.id);
         } else {
           s.groupInsert.run(grp.id, grp.name, grp.creator_id, grp.members_json, grp.announcement || '', grp.announcement_at || null, grp.created_at);
         }
