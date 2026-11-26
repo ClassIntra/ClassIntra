@@ -50,6 +50,18 @@ test('视频播放控制条是悬浮的深色玻璃工具组，不是覆盖整�
   assert.equal(hostBar.border, controlBar.border, '预览层与资源库控制条描边必须一致');
   assert.equal(hostBar['box-shadow'], controlBar['box-shadow'], '预览层与资源库控制条阴影必须一致');
   assert.equal(hostBar['backdrop-filter'], undefined);
+  // 倍速弹层必须贴着控制条：video.js 默认的 1.5em margin + 1.5em 内容偏移
+  // 会把它顶到 38px 开外，看起来像位置漂移；15em 的 max-height 只够 4 行，
+  // 还会把 0.5x 裁掉。两边皮肤必须同时清零/放开。
+  for (const viewer of [media, resource]) {
+    const prefix = viewer === media ? '.image-preview-overlay .preview-video-stage' : '.video-js-container';
+    const menu = cssRule(viewer, prefix + ' >>> .vjs-menu');
+    assert.equal(menu['margin-bottom'], '0', '倍速菜单不能被默认 margin 顶飞');
+    assert.equal(menu.bottom, 'calc(100% + 8px)', '倍速菜单必须紧贴控制条上方');
+    const menuContent = cssRule(viewer, prefix + ' >>> .vjs-menu-content');
+    assert.equal(menuContent.bottom, '0', '菜单内容不能再叠加默认 bottom 偏移');
+    assert.equal(menuContent['max-height'], 'none', '五个倍速档位必须全部可见');
+  }
 });
 
 test('新增媒体下载入口拒绝可执行协议，跨域下载不替换应用且不暴露opener', () => {
@@ -517,4 +529,18 @@ test('移动手势以资源库为准：宿主也挂 mobile-ui（单击唤出大�
   assert.ok(!/addEventListener\('touchend'/.test(media.source), '不得再自建 touch 判定');
   // 桌面鼠标点击仍由宿主自己接（mobile-ui 只处理触摸）
   assert.ok(/el\.addEventListener\('click'/.test(media.source), '桌面点击要继续可用');
+});
+
+test('视频顶栏跟随播放器控件显隐：点画面唤出控制条时顶栏不能缺席', () => {
+  // 旧实现只接 play→藏、pause→露：播放中点画面，控制条会出来，
+  // 顶栏却永远回不来（用户看到的就是「只有控件栏、没有工具栏」）
+  assert.ok(!/player\.on\('play', function\(\) \{ if \(live\(\)\) self\.chromeHidden = true/.test(media.source), '播放不能单方面藏顶栏');
+  assert.ok(/player\.on\('useractive', function\(\) \{ if \(live\(\)\) self\.chromeHidden = false/.test(media.source), '控制条唤出时顶栏要一起出现');
+  assert.ok(/player\.on\('userinactive'/.test(media.source), '控制条自动淡出时顶栏要一起让位');
+  assert.ok(/if \(!player\.paused\(\)\) self\.chromeHidden = true/.test(media.source), '暂停时顶栏必须常显');
+  // 触摸端 mobile-ui 会吞掉合成 click，必须靠被动 touchstart 唤出并续上淡出计时
+  assert.ok(/el\.addEventListener\('touchstart', wake, \{ passive: true \}\)/.test(media.source), '触摸点击要唤出顶栏');
+  assert.ok(/player\.reportUserActivity\(\)/.test(media.source), '唤出后要复用播放器自己的闲置计时');
+  // 中央大播放键自带点击行为，宿主不能再 toggle 一次
+  assert.ok(/\.vjs-touch-overlay \.vjs-play-control/.test(media.source), '中央播放键不能被宿主重复 toggle');
 });

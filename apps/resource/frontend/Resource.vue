@@ -927,9 +927,11 @@ button { min-width: 44px; min-height: 44px; cursor: pointer; border: 0; }
 .video-js-container >>> .vjs-playback-rate .vjs-playback-rate-value { line-height: 44px; font-size: 12px; font-variant-numeric: tabular-nums; }
 .video-js-container >>> .vjs-big-play-button { top: 50%; left: 50%; width: 56px; height: 56px; margin: 0; border: .5px solid var(--ci-glass-border); border-radius: 50%; background: var(--ci-glass-fill); box-shadow: var(--ci-glass-shadow); transform: translate(-50%, -50%); line-height: 54px; }
 .video-js-container >>> .vjs-big-play-button .vjs-icon-placeholder::before { font-family: 'Font Awesome 6 Free'; font-weight: 900; font-size: 22px; line-height: 54px; content: '\f04b'; }
-/* 倍速菜单：同一张玻璃，右对齐浮在控制条上方 8px，选中态半透明白 */
-.video-js-container >>> .vjs-menu { right: 0; left: auto; bottom: calc(100% + 8px); width: 92px; }
-.video-js-container >>> .vjs-menu-content { overflow: hidden; width: 100%; min-width: 0; border: .5px solid var(--ci-glass-border); border-radius: var(--ci-radius-group); background: var(--ci-glass-fill); box-shadow: var(--ci-glass-shadow); }
+/* 倍速菜单：同一张玻璃，右对齐浮在控制条上方 8px，选中态半透明白。
+   video.js 默认的 margin-bottom + 菜单内容 bottom 偏移会把弹层顶到 38px 开外，
+   15em 的 max-height 还会把 0.5x 裁掉 —— 一并清零/放开，与宿主预览同一套几何。 */
+.video-js-container >>> .vjs-menu { right: 0; left: auto; bottom: calc(100% + 8px); width: 92px; margin-bottom: 0; }
+.video-js-container >>> .vjs-menu-content { bottom: 0; max-height: none; overflow: hidden; width: 100%; min-width: 0; border: .5px solid var(--ci-glass-border); border-radius: var(--ci-radius-group); background: var(--ci-glass-fill); box-shadow: var(--ci-glass-shadow); }
 .video-js-container >>> .vjs-menu-item { display: flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 14px; color: #fff; font-size: 13px; line-height: 40px; text-transform: none; }
 .video-js-container >>> .vjs-menu-item:hover { background: rgba(255, 255, 255, .12); }
 .video-js-container >>> .vjs-menu-item:focus { outline: none; background: rgba(255, 255, 255, .12); }

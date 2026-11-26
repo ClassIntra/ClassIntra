@@ -430,9 +430,16 @@ export default {
         self.videoFailed = true;
         self.chromeHidden = false;
       });
-      // 播放时把顶栏和翻页键让出去，暂停立刻还回来：视频里「点一下」的
-      // 语义是播放/暂停，不再兼职切换工具栏。
-      player.on('play', function() { if (live()) self.chromeHidden = true; });
+      // 顶栏跟着播放器自己的 chrome 走：点画面唤出控制条时顶栏一起出现，
+      // 播放中控件自动淡出时顶栏一起让位；暂停/播完则常显。
+      // 旧实现只在 play 时藏、pause 时露，播放中点画面控件会出来，
+      // 顶栏却永远回不来 —— 这正是「只出现控件栏、不见工具栏」的原因。
+      player.on('useractive', function() { if (live()) self.chromeHidden = false; });
+      player.on('userinactive', function() {
+        if (!live()) return;
+        // 暂停时 video.js 也会进入 inactive，但控制条本身常显，顶栏不能跟着走
+        if (!player.paused()) self.chromeHidden = true;
+      });
       player.on('pause', function() { if (live()) self.chromeHidden = false; });
       player.on('ended', function() { if (live()) self.chromeHidden = false; });
 
@@ -440,7 +447,9 @@ export default {
       var inBar = function(e) {
         var target = e && e.target;
         if (!target || !target.closest) return false;
-        return !!target.closest('.vjs-control-bar, .vjs-menu, .vjs-big-play-button, .vjs-modal-dialog, .vjs-loading-spinner');
+        // 移动端中央播放键属于 mobile-ui 的 TouchOverlay，自带点击行为，
+        // 宿主不能再 toggle 一次（会播放后立刻暂停）
+        return !!target.closest('.vjs-touch-overlay .vjs-play-control, .vjs-control-bar, .vjs-menu, .vjs-big-play-button, .vjs-modal-dialog, .vjs-loading-spinner');
       };
       var toggle = function() {
         if (!live() || self.videoFailed) return;
@@ -467,6 +476,16 @@ export default {
         if (inBar(e)) return;
         toggle();
       });
+      // 只负责「唤出 chrome」：被动监听、不拦手势，避免和 mobile-ui 抢触摸判定。
+      // 同时上报一次用户活动，让 control bar 与顶栏共用同一个自动淡出计时，
+      // 不会出现「控制条已藏、顶栏还挂着」的半截状态。
+      var wake = function() {
+        if (!live()) return;
+        self.chromeHidden = false;
+        player.reportUserActivity();
+      };
+      el.addEventListener('touchstart', wake, { passive: true });
+      el.addEventListener('mousedown', wake);
     },
     buildNativeVideo: function(request, url) {
       var self = this;
@@ -499,7 +518,7 @@ export default {
         self.videoFailed = true;
         self.chromeHidden = false;
       });
-      el.addEventListener('play', function() { if (live()) self.chromeHidden = true; });
+      el.addEventListener('play', function() { if (live()) self.chromeHidden = false; });
       el.addEventListener('pause', function() { if (live()) self.chromeHidden = false; });
       el.addEventListener('ended', function() { if (live()) self.chromeHidden = false; });
       var play = el.play();
@@ -899,9 +918,12 @@ export default {
 .image-preview-overlay .preview-video-stage >>> .vjs-big-play-button .vjs-icon-placeholder::before { font-family: 'Font Awesome 6 Free'; font-weight: 900; font-size: 22px; line-height: 54px; content: '\f04b'; }
 /* 倍速菜单：和工具组同一张玻璃；选中态不铺白底（video.js 默认白底黑字，
    在黑场里像一块补丁），改用站内的半透明白选中。
-   菜单右对齐到倍速键、浮在控制条上方 8px，不压住进度条。 */
-.image-preview-overlay .preview-video-stage >>> .vjs-menu { right: 0; left: auto; bottom: calc(100% + 8px); width: 92px; }
-.image-preview-overlay .preview-video-stage >>> .vjs-menu-content { overflow: hidden; width: 100%; min-width: 0; border: .5px solid var(--ci-glass-border); border-radius: var(--ci-radius-group); background: var(--ci-glass-fill); box-shadow: var(--ci-glass-shadow); }
+   菜单右对齐到倍速键、浮在控制条上方 8px，不压住进度条。
+   video.js 默认给 .vjs-menu 留了 1.5em 的 margin-bottom、给菜单内容留了
+   1.5em 的 bottom 偏移，两段叠加会把菜单顶到 38px 开外（看起来像「漂移」），
+   必须一起清零；15em 的 max-height 只够 4 行，会把 0.5x 裁掉，也要放开。 */
+.image-preview-overlay .preview-video-stage >>> .vjs-menu { right: 0; left: auto; bottom: calc(100% + 8px); width: 92px; margin-bottom: 0; }
+.image-preview-overlay .preview-video-stage >>> .vjs-menu-content { bottom: 0; max-height: none; overflow: hidden; width: 100%; min-width: 0; border: .5px solid var(--ci-glass-border); border-radius: var(--ci-radius-group); background: var(--ci-glass-fill); box-shadow: var(--ci-glass-shadow); }
 .image-preview-overlay .preview-video-stage >>> .vjs-menu-item { display: flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 14px; color: #fff; font-size: 13px; line-height: 40px; text-transform: none; transition: background-color var(--duration-fast, .15s) var(--ease-standard, ease); }
 .image-preview-overlay .preview-video-stage >>> .vjs-menu-item:hover { background: rgba(255, 255, 255, .12); }
 .image-preview-overlay .preview-video-stage >>> .vjs-menu-item:focus { outline: none; background: rgba(255, 255, 255, .12); }
