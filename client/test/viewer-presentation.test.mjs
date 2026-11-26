@@ -441,9 +441,15 @@ test('视频预览不再盖透明点击层，播放控制交给 video.js（懒�
   assert.ok(!/import\s+['"]video\.js\/dist/.test(media.source), 'video-js.css must stay lazy');
   const stage = cssRule(media, '.preview-video-stage');
   assert.equal(stage.position, 'absolute');
+  // 控制条必须跟站内光学玻璃同一套令牌，且不许用 backdrop-filter
+  // （全站静态材质：平板上 blur 每帧重采样会掉帧）
   const bar = cssRule(media, '.image-preview-overlay .preview-video-stage >>> .vjs-control-bar');
   assert.equal(bar['border-radius'], 'var(--ci-radius-control)');
-  assert.match(bar['backdrop-filter'], /blur/);
+  assert.equal(bar.background, 'var(--ci-glass-fill)');
+  assert.equal(bar.border, '.5px solid var(--ci-glass-border)');
+  assert.equal(bar['box-shadow'], 'var(--ci-glass-shadow)');
+  assert.equal(bar['backdrop-filter'], undefined, '静态材质禁用背景滤镜');
+  assert.equal(bar['-webkit-backdrop-filter'], undefined, '静态材质禁用背景滤镜');
 });
 
 test('双击缩放只生效一次：触摸双击之后合成的 dblclick 不再把它反着改回去', () => {

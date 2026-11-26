@@ -816,8 +816,10 @@ export default {
 </script>
 
 <style scoped>
-/* 媒体独立使用深色舞台，不能继承浅色页面的图标和玻璃填色。 */
-.image-preview-overlay { --text-primary: #fff; --ci-secondary-text: #c7c7cc; --bg-secondary: #1c1c1e; --ci-glass-fill: rgba(28, 28, 30, var(--ci-panel-tint, .6)); position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 10002; display: flex; flex-direction: column; overflow: hidden; background: #000; color: #fff; font-size: 15px; line-height: 24px; }
+/* 媒体独立使用深色舞台，不能继承浅色页面的图标和玻璃填色。
+   预览层是纯黑场，玻璃令牌在这里**锁死暗色档**：不锁的话亮色主题会把
+   46% 白边、白底着色和内高光一起带进来，控件像贴在黑面上的纸片。 */
+.image-preview-overlay { --text-primary: #fff; --ci-secondary-text: #c7c7cc; --bg-secondary: #1c1c1e; --ci-glass-fill: rgba(28, 28, 30, var(--ci-panel-tint, .6)); --ci-panel-fill: rgba(28, 28, 30, var(--ci-panel-tint, .6)); --ci-glass-border: rgba(255, 255, 255, .22); --ci-glass-shadow: 0 3px 16px rgba(0, 0, 0, .22), inset 0 .5px 0 rgba(255, 255, 255, .24), inset 0 -.5px 0 rgba(255, 255, 255, .06); position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 10002; display: flex; flex-direction: column; overflow: hidden; background: #000; color: #fff; font-size: 15px; line-height: 24px; }
 .image-preview-overlay button { min-width: 44px; min-height: 44px; font: inherit; cursor: pointer; box-sizing: border-box; }
 .image-preview-overlay button:focus { outline: 2px solid #fff; outline-offset: -2px; }
 .image-preview-overlay button:disabled { opacity: .4; cursor: default; }
@@ -853,36 +855,87 @@ export default {
    不允许再盖任何透明点击层 —— 上一层就把播放器的点击吃掉了。 */
 .preview-video-stage { position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: #000; }
 .preview-video-native { display: block; width: 100%; height: 100%; object-fit: contain; background: #000; }
-/* video.js 皮肤与资源仓库保持一致：悬浮深色玻璃控制条，44px 触控尺寸。
-   video-js.css 是随播放器一起懒加载的，运行时注入的 <link> 会排在主包样式
-   之后 —— 所有覆盖都必须带上 .image-preview-overlay 垫高特异性，否则会被
+/* video.js 皮肤：跟站内光学玻璃**同一套令牌与几何**，不是自成一派的深灰条。
+   - 材质：--ci-glass-fill 着色 + --ci-glass-border 描边 + --ci-glass-shadow 内高光，
+     和顶栏 .preview-tools、左右翻页键完全同构；
+   - 全站静态材质，禁用 backdrop-filter（平板上 blur 每帧重采样直接掉帧，
+     2026-11-24 清干净背景滤镜时立的规矩，这里不能开例外）；
+   - 几何：48px 胶囊、内距 2px、控件 44px，等同一枚悬浮工具组。
+   video-js.css 随播放器懒加载，运行时注入的 <link> 排在主包样式之后 ——
+   所有覆盖都必须带 .image-preview-overlay 垫高特异性，否则会被
    .video-js .vjs-control-bar 这类同权规则反压回去。 */
 .preview-video-stage >>> .video-js { width: 100%; height: 100%; background: #000; color: #fff; }
 .image-preview-overlay .preview-video-stage >>> .vjs-tech { object-fit: contain; }
-.image-preview-overlay .preview-video-stage >>> .vjs-control { min-width: 44px; min-height: 44px; color: #fff; }
+.image-preview-overlay .preview-video-stage >>> .vjs-control-bar { left: calc(16px + env(safe-area-inset-left, 0px)); right: calc(16px + env(safe-area-inset-right, 0px)); bottom: calc(12px + env(safe-area-inset-bottom, 0px)); width: auto; height: 48px; min-height: 48px; padding: 2px; box-sizing: border-box; border: .5px solid var(--ci-glass-border); border-radius: var(--ci-radius-control); background: var(--ci-glass-fill); box-shadow: var(--ci-glass-shadow); color: #fff; font-size: 11px; }
+.image-preview-overlay .preview-video-stage >>> .vjs-control { min-width: 44px; min-height: 44px; color: #fff; border-radius: var(--ci-radius-control); }
+.image-preview-overlay .preview-video-stage >>> .vjs-control:hover { background: rgba(255, 255, 255, .12); }
 .image-preview-overlay .preview-video-stage >>> .vjs-menu-item { min-height: 44px; }
 .image-preview-overlay .preview-video-stage >>> .vjs-control:focus, .image-preview-overlay .preview-video-stage >>> [tabindex]:focus { outline: 2px solid #fff; outline-offset: -2px; }
-.image-preview-overlay .preview-video-stage >>> .vjs-control-bar { left: 16px; right: 16px; bottom: calc(12px + env(safe-area-inset-bottom, 0px)); width: calc(100% - 32px); height: 48px; min-height: 48px; padding: 0 6px; border: .5px solid rgba(255, 255, 255, .25); border-radius: var(--ci-radius-control); font-size: 11px; background: rgba(28, 28, 30, .68); color: #fff; box-shadow: 0 4px 20px rgba(0, 0, 0, .2), inset 0 .5px 0 rgba(255, 255, 255, .25); -webkit-backdrop-filter: blur(16px) saturate(1.2); backdrop-filter: blur(16px) saturate(1.2); }
-.image-preview-overlay .preview-video-stage >>> .vjs-time-control { display: flex; align-items: center; min-width: 0; padding: 0 8px; color: #fff; font-size: 13px; line-height: 46px; }
-.image-preview-overlay .preview-video-stage >>> .vjs-big-play-button { width: 1.8em; height: 1.8em; border: 0; border-radius: 50%; background: rgba(28, 28, 30, .85); line-height: 1.8em; }
-.image-preview-overlay .preview-video-stage >>> .vjs-volume-panel { width: 8em; }
-.image-preview-overlay .preview-video-stage >>> .vjs-playback-rate { min-width: 3em; }
+/* 图标对齐站内控件：VideoJS 字体字形在 em 框里只占六成，19px 字号只有
+   11px 观感，必须给到 24px 才和 FontAwesome 的 18px 图标一样大 */
+.image-preview-overlay .preview-video-stage >>> .vjs-icon-placeholder::before { font-size: 24px; line-height: 44px; }
+/* 三个主力图标换成站内统一的 FontAwesome 字形：VideoJS 字体里 play 比 volume
+   小一圈，混在 44px 按钮里一高一矮很跳；换成 FA 后与图片底栏同一套图标语言。 */
+.image-preview-overlay .preview-video-stage >>> .vjs-play-control .vjs-icon-placeholder::before { font-family: 'Font Awesome 6 Free'; font-weight: 900; font-size: 18px; content: '\f04b'; }
+.image-preview-overlay .preview-video-stage >>> .vjs-play-control.vjs-playing .vjs-icon-placeholder::before { content: '\f04c'; }
+.image-preview-overlay .preview-video-stage >>> .vjs-play-control.vjs-ended .vjs-icon-placeholder::before { content: '\f01e'; }
+.image-preview-overlay .preview-video-stage >>> .vjs-volume-panel .vjs-icon-placeholder::before { font-family: 'Font Awesome 6 Free'; font-weight: 900; font-size: 18px; content: '\f028'; }
+.image-preview-overlay .preview-video-stage >>> .vjs-vol-0 .vjs-icon-placeholder::before { content: '\f6a9'; }
+.image-preview-overlay .preview-video-stage >>> .vjs-time-control { display: flex; align-items: center; min-width: 0; padding: 0 6px; color: #fff; font-size: 12px; line-height: 44px; font-variant-numeric: tabular-nums; }
+.image-preview-overlay .preview-video-stage >>> .vjs-time-divider { min-width: 0; padding: 0; line-height: 44px; }
+/* 进度条：4px 细条 + 胶囊端点，两端留 8px 呼吸；缓冲用白 18%，
+   不用 video.js 默认的蓝灰（站内不拿彩色表示非强调状态） */
+.image-preview-overlay .preview-video-stage >>> .vjs-progress-control { min-width: 72px; padding: 0 8px; }
+.image-preview-overlay .preview-video-stage >>> .vjs-progress-holder { height: 4px; border-radius: 999px; background: rgba(255, 255, 255, .24); }
+.image-preview-overlay .preview-video-stage >>> .vjs-load-progress,
+.image-preview-overlay .preview-video-stage >>> .vjs-load-progress div { border-radius: 999px; background: rgba(255, 255, 255, .18); }
+.image-preview-overlay .preview-video-stage >>> .vjs-play-progress { border-radius: 999px; background: #fff; }
+/* 进度圆点用 CSS 画圆：VideoJS 的 \f111 字形在 12px 下渲染成竖椭圆，像颗药丸 */
+.image-preview-overlay .preview-video-stage >>> .vjs-play-progress::before { content: ''; top: 50%; right: -6px; width: 12px; height: 12px; margin-top: -6px; border-radius: 50%; background: #fff; font-size: 0; }
+.image-preview-overlay .preview-video-stage >>> .vjs-volume-panel { width: 88px; }
+.image-preview-overlay .preview-video-stage >>> .vjs-volume-bar { height: 4px; border-radius: 999px; background: rgba(255, 255, 255, .24); }
+.image-preview-overlay .preview-video-stage >>> .vjs-volume-level { border-radius: 999px; background: #fff; }
+.image-preview-overlay .preview-video-stage >>> .vjs-volume-level::before { display: none; }
+.image-preview-overlay .preview-video-stage >>> .vjs-volume-control { width: 72px; }
+.image-preview-overlay .preview-video-stage >>> .vjs-playback-rate { min-width: 44px; }
+.image-preview-overlay .preview-video-stage >>> .vjs-playback-rate .vjs-playback-rate-value { line-height: 44px; font-size: 12px; font-variant-numeric: tabular-nums; }
+/* 中央大播放键：同一枚玻璃球，不另起一套底色语言 */
+.image-preview-overlay .preview-video-stage >>> .vjs-big-play-button { top: 50%; left: 50%; width: 56px; height: 56px; margin: 0; border: 1px solid var(--ci-glass-border); border-radius: 50%; background: var(--ci-glass-fill); box-shadow: var(--ci-glass-shadow); transform: translate(-50%, -50%); line-height: 54px; }
+.image-preview-overlay .preview-video-stage >>> .vjs-big-play-button .vjs-icon-placeholder::before { font-family: 'Font Awesome 6 Free'; font-weight: 900; font-size: 22px; line-height: 54px; content: '\f04b'; }
+/* 倍速菜单：和工具组同一张玻璃；选中态不铺白底（video.js 默认白底黑字，
+   在黑场里像一块补丁），改用站内的半透明白选中。
+   菜单右对齐到倍速键、浮在控制条上方 8px，不压住进度条。 */
+.image-preview-overlay .preview-video-stage >>> .vjs-menu { right: 0; left: auto; bottom: calc(100% + 8px); width: 92px; }
+.image-preview-overlay .preview-video-stage >>> .vjs-menu-content { overflow: hidden; width: 100%; min-width: 0; border: .5px solid var(--ci-glass-border); border-radius: var(--ci-radius-group); background: var(--ci-glass-fill); box-shadow: var(--ci-glass-shadow); }
+.image-preview-overlay .preview-video-stage >>> .vjs-menu-item { display: flex; align-items: center; justify-content: center; min-height: 40px; padding: 0 14px; color: #fff; font-size: 13px; line-height: 40px; text-transform: none; transition: background-color var(--duration-fast, .15s) var(--ease-standard, ease); }
+.image-preview-overlay .preview-video-stage >>> .vjs-menu-item:hover { background: rgba(255, 255, 255, .12); }
+.image-preview-overlay .preview-video-stage >>> .vjs-menu-item:focus { outline: none; background: rgba(255, 255, 255, .12); }
+.image-preview-overlay .preview-video-stage >>> .vjs-menu-item.vjs-selected { background: rgba(255, 255, 255, .18); color: #fff; font-weight: 600; }
+/* 与站内光学表面同一套降级：去掉着色层，直接实色 */
 [data-perf='low'] .image-preview-overlay .preview-video-stage >>> .vjs-control-bar,
 [data-glass='flat'] .image-preview-overlay .preview-video-stage >>> .vjs-control-bar,
-[data-glass-transparency='fully-tinted'] .image-preview-overlay .preview-video-stage >>> .vjs-control-bar { background: #1c1c1e; -webkit-backdrop-filter: none; backdrop-filter: none; }
+[data-glass-transparency='fully-tinted'] .image-preview-overlay .preview-video-stage >>> .vjs-control-bar { background: var(--bg-secondary); }
 .audio-preview-card { width: 500px; max-width: calc(100% - 48px); color: #fff; text-align: center; }
 .audio-preview-icon { margin-bottom: 24px; color: #c7c7cc; font-size: 56px; line-height: 64px; }
 .audio-preview-name { margin: 0 0 24px; font-size: 20px; line-height: 28px; font-weight: 600; overflow-wrap: anywhere; }
 .preview-audio-player { width: 100%; min-height: 44px; }
 .audio-status { color: #c7c7cc; font-size: 13px; }
 .audio-failed { position: static; width: 100%; margin-top: 16px; transform: none; }
-.preview-nav { position: absolute; top: 50%; z-index: 3; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: var(--ci-radius-control); background: rgba(28, 28, 30, .85); color: #fff; transform: translateY(-50%); transition: opacity var(--duration-normal, .25s) var(--ease-standard, ease); }
+.preview-nav { position: absolute; top: 50%; z-index: 3; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border: 1px solid var(--ci-glass-border); border-radius: var(--ci-radius-control); background: var(--ci-glass-fill); color: #fff; box-shadow: var(--ci-glass-shadow); transform: translateY(-50%); transition: opacity var(--duration-normal, .25s) var(--ease-standard, ease); }
 .preview-nav--prev { left: 12px; }
 .preview-nav--next { right: 12px; }
 .preview-dragging { cursor: grabbing; }
 .media-preview-enter-active, .media-preview-leave-active { transition: transform var(--duration-fast) var(--ease-standard); }
 .media-preview-enter, .media-preview-leave-to { transform: translateY(12px); }
 @keyframes preview-spin { to { transform: rotate(360deg); } }
+/* 窄屏：控制条只留播放 / 时间 / 进度 / 倍速，音量交给系统键 ——
+   否则 375px 宽的手机上进度条会被挤成一条线 */
+@media (max-width: 700px) {
+  .image-preview-overlay .preview-video-stage >>> .vjs-volume-panel { display: none; }
+  .image-preview-overlay .preview-video-stage >>> .vjs-time-control { padding: 0 4px; font-size: 11px; }
+  .image-preview-overlay .preview-video-stage >>> .vjs-playback-rate { min-width: 36px; }
+  .image-preview-overlay .preview-video-stage >>> .vjs-control-bar { left: calc(12px + env(safe-area-inset-left, 0px)); right: calc(12px + env(safe-area-inset-right, 0px)); }
+}
 @media (max-width: 480px) { .preview-toolbar { padding: calc(8px + env(safe-area-inset-top, 0px)) 12px 8px; } .preview-nav--prev { left: 8px; } .preview-nav--next { right: 8px; } }
 @media (max-height: 420px) { .preview-toolbar { min-height: 56px; padding-top: 4px; padding-bottom: 4px; } .image-preview-content { margin-bottom: 60px; } .preview-image-toolbar { bottom: 8px; } .audio-preview-icon { display: none; } .audio-preview-name { margin-bottom: 12px; } }
 @media (prefers-reduced-motion: reduce) { .image-preview-overlay *, .media-preview-enter-active, .media-preview-leave-active { animation: none; transition: none; } }
