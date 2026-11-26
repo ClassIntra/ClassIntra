@@ -22,8 +22,15 @@ var audioManager = {
 // 仅运行真实模板与方法；不挂载生命周期，不创建音频、网络请求或播放副作用。
 var dialogFocusSource = readFileSync(new URL('../src/utils/dialog-focus.js', import.meta.url), 'utf8');
 var dialogFocus = Function(dialogFocusSource.replace(/^export /gm, '') + '\nreturn { focusDialog: focusDialog, bindControlledDialog: bindControlledDialog, releaseControlledDialogs: releaseControlledDialogs };')();
+// authedCoverUrl 在源头给封面补 token（跨站 iframe 里 cookie 不带）；测试必须注入
+// 真实实现，否则 computed 一求值就 ReferenceError，17 项渲染用例会集体假失败。
+var mediaAuthSource = readFileSync(new URL('../src/utils/media-auth.js', import.meta.url), 'utf8');
+// 只取 currentToken + withToken 两段：文件末尾的 installMediaAuth() 需要 document，
+// 在 Node 测试里直接执行会抛 ReferenceError。
+var withTokenPart = mediaAuthSource.slice(mediaAuthSource.indexOf('function currentToken()'), mediaAuthSource.indexOf('export function installMediaAuth()')).replace(/^export /gm, '');
+var withToken = Function(withTokenPart + '\nreturn withToken;')();
 var script = descriptor.script.content.replace(/^import .+;\s*$/gm, '').replace('export default', 'return');
-var options = Function('AppNavBar', 'api', 'audioManager', 'lrcParser', 'bindControlledDialog', 'releaseControlledDialogs', script)({}, {}, audioManager, {}, dialogFocus.bindControlledDialog, dialogFocus.releaseControlledDialogs);
+var options = Function('AppNavBar', 'api', 'audioManager', 'lrcParser', 'withToken', 'bindControlledDialog', 'releaseControlledDialogs', script)({}, {}, audioManager, {}, withToken, dialogFocus.bindControlledDialog, dialogFocus.releaseControlledDialogs);
 var compiled = compiler.compileTemplate({ source: descriptor.template.content, filename: 'Music.vue', id: 'music-player-test' });
 assert.deepEqual(compiled.errors, []);
 var render = Function(compiled.code + '\nreturn { render: render, staticRenderFns: staticRenderFns };')();
