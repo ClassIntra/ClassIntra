@@ -2209,7 +2209,8 @@ export default {
           code: (!isPhrase && info.code) ? info.code : undefined,
           phrase: isPhrase ? input : (info.code ? undefined : input),
           packet_id: (!isPhrase && !info.code && info.cross && info.id) ? info.id : undefined,
-          base: info.base_url || ''
+          base: info.base_url || '',
+          server_id: info.server_id || ''
         });
       }
       req.then(function (res) {

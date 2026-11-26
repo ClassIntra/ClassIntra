@@ -673,6 +673,25 @@ function claims(packetId, viewerId) {
     'FROM xy_packet_claim WHERE packet_id = ? ORDER BY created_at ASC, user_id ASC'
   ].join('\n')).all(p.id);
 
+  // 跨班领取记录的名字解析：
+  //   ① 优先 remote_name（新版由领取方随请求带来，最准）
+  //   ② 历史记录 remote_name 为空（旧版 receiveClaim 恒传空串）→ 查本班镜像用户
+  //   ③ 镜像也没有 → 「外班同学」+ 学号尾号，别只显示一串无意义数字
+  //   纯数字的 remote_name/昵称等同缺失（学号当昵称的账号），同样走 ②③。
+  function resolveClaimName(c) {
+    var uid = String(c.user_id);
+    var bareId = /^\d{4,12}$/;
+    if (c.remote) {
+      var rn = String(c.remote_name || '').trim();
+      if (rn && !bareId.test(rn)) return rn;
+      var lu = db.prepare('SELECT net_name, real_name FROM users WHERE user_id = ?').get(uid);
+      var ln = lu ? (lu.net_name || lu.real_name || '') : '';
+      if (ln && !bareId.test(ln)) return ln;
+      return '外班同学 ' + uid.slice(-4);
+    }
+    return userName(uid);
+  }
+
   return {
     id: p.id,
     sender: p.sender,
@@ -692,7 +711,7 @@ function claims(packetId, viewerId) {
       return {
         user_id: c.user_id,
         // 跨班领取记录用对端班级里的昵称
-        name: (c.remote && c.remote_name) ? c.remote_name : userName(c.user_id),
+        name: resolveClaimName(c),
         amount: xueyuan.fromCent(c.amount_cent),
         created_at: c.created_at,
         remote: !!c.remote

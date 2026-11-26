@@ -77,6 +77,10 @@ CREATE TABLE IF NOT EXISTS xy_user_home (
   addColumn('xy_cross_packet', 'cash_cent', 'INTEGER NOT NULL DEFAULT 0');
   addColumn('xy_cross_packet', 'grant_cent', 'INTEGER NOT NULL DEFAULT 0');
   addColumn('xy_cross_packet', 'legacy', 'INTEGER NOT NULL DEFAULT 0');
+  // 口令红包：领取人输入的口令必须原样带给发送方，不能拿 locator（红包码/pid）顶替。
+  // 旧版 attempt() 把 row.code 当 phrase 发出去，口令红包必然「口令不对」→ 永远领不到，
+  // 跨班口令红包彻底不可用（数据库里一片 failed）。这里把用户口令落库，重试也不丢。
+  addColumn('xy_cross_packet', 'phrase', 'TEXT');
   ready = true;
 }
 
@@ -90,6 +94,15 @@ function addColumn(table, col, decl) {
 
 function nowMs() { return Date.now(); }
 function normCode(c) { return String(c || '').trim().toUpperCase(); }
+
+// 领取人昵称（发给对方班展示用）。本班查不到（理论上不会）退学号尾号。
+function userNameOf(uid) {
+  try {
+    var r = db.prepare('SELECT net_name, real_name FROM users WHERE user_id = ?').get(String(uid || ''));
+    if (r) return r.net_name || r.real_name || String(uid).slice(-4);
+  } catch (e) { /* 忽略 */ }
+  return String(uid || '').slice(-4);
+}
 
 // ---- 签名（与 cross-pay 共用 RELAY_SECRET，但用独立 canonical）----
 function canonical(p) {
@@ -119,6 +132,10 @@ function envelope(kind, extra) {
     from_base: peers.localBaseHint() || '',
     phrase: extra.phrase || ''
   };
+  // 领取人昵称：仅展示用途，不参与签名 canonical（老对端没有这个字段也能验签通过）。
+  // 发送方看「谁领了」就靠它 —— 以前 receiveClaim 恒传 ''，remote_name 全部落空，
+  // 跨班领取记录只能显示学号尾号（实测 8 条 remote_name 全为空串）。
+  if (extra.claimer_name) p.claimer_name = String(extra.claimer_name).slice(0, 30);
   p.sig = sign(p);
   return p;
 }
@@ -128,16 +145,24 @@ function isPid(s) { return /^pid:\d+$/.test(String(s || '')); }
 function pidOf(s) { return parseInt(String(s).slice(4), 10); }
 
 // 探测某班是否持有这个红包（locator：红包码 / 口令 / pid:xx）
+// 用短超时：卡片里的 base 是**发送方浏览器的 origin**，跨班时往往是对方班局域网地址，
+// 从本班不可达。旧版等满 8 秒超时才回退问登记表 —— 每笔跨班领取白等 8 秒，就是「特别慢」。
+// probe 只读且带签名，问错地址最多多一次 404，用 2.5 秒足够（VPN/局域网内一般 <300ms）。
+var PROBE_TIMEOUT = 2500;
+
 async function probe(base, locator) {
   try {
     var body = envelope('probe', { code: locator });
-    var r = await crossPay.postJson(base, '/api/wallet/cross/packet/probe', body);
+    var r = await crossPay.postJson(base, '/api/wallet/cross/packet/probe', body, PROBE_TIMEOUT);
     if (r.status === 200 && r.body && r.body.code === 200 && r.body.data && r.body.data.packet) {
-      return r.body.data;
+      // 地址可达且有这个红包
+      return { ok: true, unreachable: false, data: r.body.data };
     }
-    return null;
+    // 地址可达但没有这个红包（200 之外的 4xx 也算可达）——不算 dead hint
+    return { ok: false, unreachable: false, data: null };
   } catch (e) {
-    return null;
+    // 连接层失败：超时 / 拒绝 / DNS 解析失败 —— 这才是「地址从本班不可达」
+    return { ok: false, unreachable: true, data: null, error: e && e.message };
   }
 }
 
@@ -160,78 +185,128 @@ function relayCandidates() {
   return out;
 }
 
-async function resolveOwner(locator, baseHint) {
+// 「这个地址 60 秒内探测不到任何红包」的负缓存。
+// 卡片 base 常是发送方浏览器的 origin（对方班局域网地址），从本班永远打不通；
+// 旧版每笔领取都对同一个不可达地址白等一轮超时 —— 「跨班红包特别慢」的第二主因。
+// 注意只缓存「连接失败/超时」这种确定性不可达，不缓存「红包不存在」：
+// 后者可能只是这张卡片碰巧没找到，换个红包同一个地址还是应该再问。
+var DEAD_HINT_TTL = 60 * 1000;
+var deadHints = Object.create(null);
+
+function rememberDeadHint(base) {
+  var b = peers.normalizeBase(base || '');
+  if (!b) return;
+  deadHints[b] = nowMs();
+}
+function isDeadHint(base) {
+  var b = peers.normalizeBase(base || '');
+  if (!b) return false;
+  var at = deadHints[b];
+  if (!at) return false;
+  if (nowMs() - at > DEAD_HINT_TTL) { delete deadHints[b]; return false; }
+  return true;
+}
+
+async function resolveOwner(locator, baseHint, serverIdHint) {
   ensure();
   var hint = peers.normalizeBase(baseHint || '');
+
+  // ---- 第 0 步：已知归属班（卡片/调用方带 server_id）→ 直接问登记表里的地址 ----
+  // 这是最快路径：红包卡片里就写着签发班级，一次 RTT 直接命中，
+  // 完全不用探测。卡片由发送方客户端渲染，它最清楚红包在哪个班。
+  var sid = String(serverIdHint || '').trim();
+  var sidTriedBase = '';   // 第 0 步问过、但没命中的地址，第 2 步不再重复问
+  if (sid && sid !== peers.serverId()) {
+    var known = peers.byServer(sid);
+    if (known && known.base_url) {
+      sidTriedBase = peers.normalizeBase(known.base_url);
+      var kr = await probe(known.base_url, locator);
+      if (kr.ok) {
+        var kd = kr.data;
+        return { base_url: known.base_url, server_id: (kd.packet && kd.packet.server_id) || kd.server_id || sid, packet: kd.packet };
+      }
+      if (kr.unreachable) rememberDeadHint(sidTriedBase);
+    }
+  }
+
   var list = peers.list();
   if (process.env.WALLET_DEBUG) {
     console.error('[packet-cross] resolve locator=' + locator + ' hint=' + (hint || '-') + ' peers=' + list.length);
   }
 
-  var tried = {};
-  // 卡片里的 base 是发送方浏览器的 origin（LAN IP / nip.io / 域名都可能是），
-  // 对别的班不一定可达；它只是**首选线索**，不是终点。
-  // 过去这里 probe(hint) 失败就直接返回 null —— 8 班的卡片带的是 8 班局域网地址，
-  // 18 班打不通，于是永远「对方班级当前离线」。
-  // pid 定位在不同班之间会撞号，所以线索按优先级串行问，命中即止。
+  // ---- 第 1 步：hint 重定向缓存（同源卡片上次问到了谁，这次直接问谁）----
+  // hintCache[hint] = { base: 真正持有该源卡片的班, ... }。命中通常一次 RTT 就拿到红包。
   if (hint) {
-    tried[hint] = true;
     var cached = hintCache[hint];
     if (cached && nowMs() - cached.at > HINT_TTL) { delete hintCache[hint]; cached = null; }
     if (cached && cached.base && cached.base !== hint) {
       var dc = await probe(cached.base, locator);
-      if (dc) return { base_url: cached.base, server_id: (dc.packet && dc.packet.server_id) || dc.server_id || cached.server_id, packet: dc.packet };
+      if (dc.ok) return { base_url: cached.base, server_id: (dc.data.packet && dc.data.packet.server_id) || dc.data.server_id || cached.server_id, packet: dc.data.packet };
       delete hintCache[hint];
     }
-    var d = await probe(hint, locator);
-    if (d) {
-      var hitHint = { base_url: hint, server_id: (d.packet && d.packet.server_id) || d.server_id || '', packet: d.packet };
-      hintCache[hint] = { base: hint, server_id: hitHint.server_id, at: nowMs() };
-      return hitHint;
-    }
   }
 
-  async function askAll(candidates) {
-    var tasks = candidates.map(function (p) {
-      var base = p.base_url || p;
-      return probe(base, locator).then(function (d) {
-        if (!d) return null;
-        if (!p.server_id) peers.upsert(d.server_id || base, base, '', 'packet-fallback');
-        return { base_url: base, server_id: d.server_id || p.server_id || '', packet: d.packet };
-      });
+  // ---- 第 2 步：所有候选**并行**探测（hint + 登记表 + relay 推导），不再串行白等 ----
+  // 候选去重：hint 优先级最高（同 RTT 下先解它的 promise），其余按登记表排序。
+  // pid 定位会撞号：并行问所有班时，若多个班都有同 id 红包，可能出现「猜错班」。
+  // 规避：hint 命中的优先级最高（卡片本身就是发送班签的）；hint 没命中时，
+  // 若有多个班都命中（罕见），优先返回 server_id 明确、且登记表里 last_seen 新的。
+  var candidates = [];
+  var seen = {};
+  function addCandidate(base, serverId, priority) {
+    var b = peers.normalizeBase(base || '');
+    if (!b || seen[b]) return;
+    seen[b] = true;
+    if (b === peers.localBaseHint()) return;   // 自己不用问
+    if (b === sidTriedBase) return;            // 第 0 步问过没命中，不重复问
+    if (isDeadHint(b)) return;                 // 刚刚确认过不可达
+    candidates.push({ base: b, server_id: serverId || '', priority: priority });
+  }
+  if (hint) addCandidate(hint, '', 0);
+  for (var li = 0; li < list.length; li++) {
+    if (list[li].server_id === peers.serverId()) continue;
+    addCandidate(list[li].base_url, list[li].server_id, 1);
+  }
+  var relays = relayCandidates();
+  for (var ri = 0; ri < relays.length; ri++) addCandidate(relays[ri], '', 2);
+  candidates.sort(function (a, b) { return a.priority - b.priority; });
+
+  if (process.env.WALLET_DEBUG) {
+    console.error('[packet-cross] parallel probing ' + candidates.length + ' candidates: ' +
+      candidates.map(function (c) { return c.base + '#' + c.priority; }).join(', '));
+  }
+
+  // 一次性并行探测：probe 内部不发散错误，返回 { ok, unreachable }。
+  // unreachable=true 的地址记进 60 秒负缓存，后续领取不再白等超时。
+  var tasks = candidates.map(function (c) {
+    return probe(c.base, locator).then(function (res) {
+      if (res.unreachable) { rememberDeadHint(c.base); return null; }
+      if (!res.ok) return null;
+      var d = res.data;
+      if (!c.server_id) peers.upsert(d.server_id || c.base, c.base, '', 'packet-fallback');
+      return { base_url: c.base, server_id: d.server_id || c.server_id || '', packet: d.packet, priority: c.priority };
     });
-    var results = await Promise.all(tasks);
-    for (var i = 0; i < results.length; i++) { if (results[i]) return results[i]; }
-    return null;
-  }
+  });
+  var results = await Promise.all(tasks);
+  var hits = [];
+  for (var i = 0; i < results.length; i++) { if (results[i]) hits.push(results[i]); }
 
-  function untried(candidates) {
-    return candidates.filter(function (p) {
-      var b = peers.normalizeBase(p.base_url || p);
-      if (!b || tried[b]) return false;
-      tried[b] = true;
-      return true;
-    });
-  }
+  if (hits.length === 0) return null;
 
-  function remember(hit) {
-    if (hint && hit.base_url && hit.base_url !== hint) {
-      hintCache[hint] = { base: hit.base_url, server_id: hit.server_id || '', at: nowMs() };
-    }
-    return hit;
-  }
+  // 命中结果按 hint(0) > 登记表(1) > relay(2) 取最优先的；
+  // 同优先级多个命中（pid 撞号的极端情况）时，server_id 非空的优先（更明确的归属）。
+  hits.sort(function (a, b) {
+    if (a.priority !== b.priority) return a.priority - b.priority;
+    var av = a.server_id ? 0 : 1;
+    var bv = b.server_id ? 0 : 1;
+    return av - bv;
+  });
+  var hit = hits[0];
 
-  if (list.length) {
-    var hit = await askAll(untried(list.filter(function (p) { return p.server_id !== peers.serverId(); })));
-    if (hit) return remember(hit);
+  if (hint && hit.base_url !== hint) {
+    hintCache[hint] = { base: hit.base_url, server_id: hit.server_id || '', at: nowMs() };
   }
-  // 登记表没找到（可能是空表）→ 用 RELAY_SERVERS 推导的候选再问一圈
-  var relays = untried(relayCandidates().map(function (b) { return { base_url: b }; }));
-  if (relays.length) {
-    var hit2 = await askAll(relays);
-    if (hit2) return remember(hit2);
-  }
-  return null;
+  return { base_url: hit.base_url, server_id: hit.server_id, packet: hit.packet };
 }
 
 // probe 回来的归属是不是本班自己（base 可能只是本班的另一个访问别名）
@@ -249,7 +324,7 @@ function isSelfOwner(owner) {
 // ⚠️ 以前 /wallet/packet/info 里有一段「只给了 code、没给 phrase 就立刻报不存在」的短路：
 //    跨班拼手气红包恰恰只有 6 位 code、没有 phrase，于是**永远查不到外班红包**。
 //    查找逻辑必须只有这一份，路由不再自己拼判断。
-async function lookup(locatorRaw, viewerId, baseHint) {
+async function lookup(locatorRaw, viewerId, baseHint, serverIdHint) {
   ensure();
   var locator = String(locatorRaw || '').trim();
   if (!locator) throw new Error('缺少红包码或口令');
@@ -260,7 +335,7 @@ async function lookup(locatorRaw, viewerId, baseHint) {
     pv.cross = false;
     return pv;
   }
-  var owner = await resolveOwner(locator, baseHint);
+  var owner = await resolveOwner(locator, baseHint, serverIdHint);
   if (!owner) throw new Error('红包码不存在、已过期，或对方班级当前离线');
   var p = owner.packet || {};
   p.cross = true;
@@ -300,11 +375,17 @@ function mintFor(row, amountCent, pool, packetId, note, senderName, refSuffix) {
 // 对一条 pending 记录再试一次：请求发送方 → 拿到金额 → 本地入账
 async function attempt(row) {
   ensure();
+  // 口令优先用落库的（重试场景）；没存过的老记录退回旧行为（把 locator 当口令），
+  // 至少拼手气/指定红包不受影响。新记录在 claimRemote 里都会带 phrase。
+  var storedPhrase = String(row.phrase || '');
+  var fallbackPhrase = isPid(row.code) ? '' : row.code;
   var payload = envelope('claim', {
     ref: row.ref,
     code: row.code,
     claimer: row.user_id,
-    phrase: isPid(row.code) ? '' : row.code
+    phrase: storedPhrase || fallbackPhrase,
+    // 领取人昵称随请求带上（展示用，不参与签名）——发送方据此显示「谁领了」
+    claimer_name: userNameOf(row.user_id)
   });
 
   var r;
@@ -395,8 +476,10 @@ function markFailed(ref, error) {
 
 function claimLocal(local, uid, phrase, locator) {
   if (String(local.sender) === uid) throw new Error('不能领自己发的红包');
+  // 口令红包：用户输入的 phrase 优先；没输入时才用 locator 猜（口令当 locator 查的场景）。
+  // 旧版 phrase || locator 把「红包码」当口令传给 yuanbao.claim，本班口令红包同样翻车。
   var res = yuanbao.claim(local.id, uid, 'wallet', {
-    phrase: phrase || (isPid(locator) ? '' : locator)
+    phrase: (phrase || '').trim() || (isPid(locator) ? '' : locator)
   });
   return {
     amount: res.amount, amount_cent: res.amount_cent, duplicate: !!res.duplicate,
@@ -421,11 +504,14 @@ async function claimRemote(opts) {
   // 领到别人的钱（两个班的 xy_packet.id 各自自增，撞号非常常见）。
   var hint = peers.normalizeBase(opts.baseHint || '');
   var forceRemote = !!hint && hint !== peers.localBaseHint();
+  // 卡片带 server_id 且不是本班 → 一定外班（pid 撞号的规避同上）
+  var sidHint = String(opts.serverId || '').trim();
+  if (sidHint && sidHint !== peers.serverId()) forceRemote = true;
 
   var local = forceRemote ? null : findLocalPacket(locator);
   if (local) return claimLocal(local, uid, opts.phrase, locator);
 
-  var owner = await resolveOwner(locator, hint);
+  var owner = await resolveOwner(locator, hint, sidHint);
   if (!owner) throw new Error('红包不存在、已过期，或对方班级当前离线');
 
   // 卡片 base 可能是本班的另一个访问别名（LAN IP / nip.io / Tailscale）。
@@ -440,9 +526,10 @@ async function claimRemote(opts) {
   var ref = 'xq:' + uid + ':' + crypto.randomBytes(6).toString('hex');
   var t = nowMs();
   db.prepare([
-    'INSERT INTO xy_cross_packet (ref, owner_server, owner_base, code, user_id, status, attempts, created_at, updated_at)',
-    "VALUES (?, ?, ?, ?, ?, 'pending', 0, ?, ?)"
-  ].join('\n')).run(ref, owner.server_id || '', owner.base_url, locator, uid, t, t);
+    'INSERT INTO xy_cross_packet (ref, owner_server, owner_base, code, phrase, user_id, status, attempts, created_at, updated_at)',
+    "VALUES (?, ?, ?, ?, ?, ?, 'pending', 0, ?, ?)"
+  ].join('\n')).run(ref, owner.server_id || '', owner.base_url, locator,
+    String(opts.phrase || '').slice(0, 24), uid, t, t);
 
   var row = db.prepare('SELECT * FROM xy_cross_packet WHERE ref = ?').get(ref);
   var out = await attempt(row);
@@ -586,7 +673,21 @@ function receiveClaim(payload) {
 
   try {
     var phraseIn = String(p.phrase || '').trim() || (isPid(p.code) ? '' : String(p.code || '').trim());
-    var r = yuanbao.claimRemote(packet.id, claimer, p.from_server, '', { phrase: phraseIn });
+    // 领取人昵称：优先用对端信封带来的（领取方最有发言权），
+    // 其次查本班镜像用户；纯数字昵称等于没名字（学号当昵称的账号），
+    // 都不算 —— 显示「外班同学」，别让发送方只看到一串学号。
+    function looksLikeBareId(s) { return /^\d{4,12}$/.test(String(s || '').trim()); }
+    var claimerName = String(p.claimer_name || '').trim();
+    if (!claimerName || looksLikeBareId(claimerName)) {
+      claimerName = '';
+      try {
+        var cu = db.prepare('SELECT net_name, real_name FROM users WHERE user_id = ?').get(claimer);
+        var ln = cu ? (cu.net_name || cu.real_name || '') : '';
+        if (ln && !looksLikeBareId(ln)) claimerName = String(ln);
+      } catch (e2) { /* 忽略 */ }
+    }
+    if (!claimerName) claimerName = '外班同学 ' + claimer.slice(-4);
+    var r = yuanbao.claimRemote(packet.id, claimer, p.from_server, claimerName, { phrase: phraseIn });
     return {
       code: 200,
       message: r.duplicate ? '已领取过（重复请求）' : '领取成功',
@@ -610,6 +711,55 @@ function receiveClaim(payload) {
   } catch (e) {
     return { code: 400, message: e.message || '领取失败' };
   }
+}
+
+// 跨班领取记录查询（领取方调用）：看一眼「这个红包都有谁领了、各领多少」。
+// 与本地 /packet/:id/claims 同一套权限：只有发送者或已领取人能看。
+// 没有它，外班领到红包的同学点「查看谁领了」永远是空的（红包 id 在对方班级，本地查不到）。
+function receiveClaims(payload) {
+  ensure();
+  var p = payload || {};
+  var bad = checkEnvelope(p);
+  if (bad) return bad;
+  var viewer = String(p.claimer || '').trim();
+  if (!/^\d{4,12}$/.test(viewer)) return { code: 400, message: '学号不合法' };
+  var packet = findLocalPacket(p.code);
+  if (!packet) return { code: 404, message: '红包不存在或已过期' };
+  try {
+    return { code: 200, message: 'ok', data: yuanbao.claims(packet.id, viewer) };
+  } catch (e) {
+    return { code: 403, message: e.message || '无权查看' };
+  }
+}
+
+// 领取方：查外班红包的领取记录（先定位归属班，再走 HMAC 接口）
+// opts: { userId, code?, phrase?, packetId?, base? }
+async function claimsRemote(opts) {
+  ensure();
+  var uid = String(opts.userId || '');
+  var locator = '';
+  if (opts.packetId) locator = pidLocator(opts.packetId);
+  else if (opts.code) locator = normCode(opts.code);
+  else if (opts.phrase) locator = String(opts.phrase).trim();
+  if (!locator) throw new Error('缺少红包定位信息');
+
+  var hint = peers.normalizeBase(opts.baseHint || '');
+  // 本班红包直接读本地领取记录
+  var local = findLocalPacket(locator);
+  if (local) return yuanbao.claims(local.id, uid);
+
+  var owner = await resolveOwner(locator, hint, opts.serverId || '');
+  if (!owner) throw new Error('红包不存在、已过期，或对方班级当前离线');
+  if (isSelfOwner(owner)) {
+    var mine = findLocalPacket(locator);
+    if (!mine) throw new Error('红包不存在或已过期');
+    return yuanbao.claims(mine.id, uid);
+  }
+
+  var body = envelope('claims', { code: locator, claimer: uid });
+  var r = await crossPay.postJson(owner.base_url, '/api/wallet/cross/packet/claims', body, 6000);
+  if (r.status === 200 && r.body && r.body.code === 200 && r.body.data) return r.body.data;
+  throw new Error((r.body && r.body.message) || '领取记录加载失败');
 }
 
 // 收款号解析（跨班）：返回完整收款码字符串
@@ -757,6 +907,8 @@ module.exports = {
   startRetryLoop: startRetryLoop,
   receiveProbe: receiveProbe,
   receiveClaim: receiveClaim,
+  receiveClaims: receiveClaims,
+  claimsRemote: claimsRemote,
   receivePayCode: receivePayCode,
   receiveWhois: receiveWhois,
   whois: whois,

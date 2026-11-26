@@ -167,17 +167,35 @@ router.post('/cross/packet/claim', function (req, res) {
   try {
     var r = packetCross.receiveClaim(req.body || {});
     // 外班同学领了本班红包：发送方在本班，这里就是唯一能通知到 TA 的地方。
-    // 领取人是外班镜像账户，名字尽力解析，解析不到就显示「外班同学」。
+    // 领取人昵称来自对端信封的 claimer_name（领取方自己填的），
+    // 比在本班镜像表里瞎猜准得多；确实没有时才显示「外班同学」。
     if (r.code === 200 && r.data && !r.data.duplicate) {
       var claimer = String((req.body || {}).claimer || '');
+      var claimerName = String((req.body || {}).claimer_name || '').trim();
+      if (!claimerName || /^\d{4,12}$/.test(claimerName)) {
+        claimerName = '';
+        var localName = walletNotify.userNameOf(claimer);
+        if (localName && localName !== claimer && !/^\d{4,12}$/.test(localName)) claimerName = localName;
+      }
+      if (!claimerName) claimerName = '外班同学 ' + claimer.slice(-4);
       walletNotify.packetClaimed(r.data.sender, {
         id: r.data.packet_id, note: r.data.note
-      }, r.data.amount_cent, claimer,
-        walletNotify.userNameOf(claimer) !== claimer ? walletNotify.userNameOf(claimer) : '外班同学');
+      }, r.data.amount_cent, claimer, claimerName);
     }
     res.status(r.code === 200 ? 200 : r.code).json({ code: r.code, message: r.message, data: r.data });
   } catch (e) {
     res.status(500).json({ code: 500, message: '跨班领取失败：' + e.message });
+  }
+});
+
+// 跨班红包领取记录（对端班级调用，无登录态）：谁领了、各领多少。
+// 权限由 packetCross.receiveClaims 内部控制（只有发送者/已领取人可看）。
+router.post('/cross/packet/claims', function (req, res) {
+  try {
+    var r = packetCross.receiveClaims(req.body || {});
+    res.status(r.code === 200 ? 200 : r.code).json({ code: r.code, message: r.message, data: r.data });
+  } catch (e) {
+    res.status(500).json({ code: 500, message: '跨班领取记录查询失败：' + e.message });
   }
 });
 
@@ -910,7 +928,8 @@ router.post('/packet/claim-code', function (req, res) {
     code: b.code,
     phrase: b.phrase,
     packetId: b.packet_id,
-    baseHint: b.base || ''
+    baseHint: b.base || '',
+    serverId: b.server_id || ''
   }).then(function (r) {
     if (r && r.pending) {
       return res.json({
@@ -941,8 +960,26 @@ router.get('/packet/info', function (req, res) {
   // 查找逻辑统一放进 packet-cross，路由只负责取参。
   // 以前这里有一段「只有 code 就立即返回不存在」的短路，直接把
   // 跨班拼手气红包（恰好只有 6 位码、没有口令）挡在门外，学生永远领不到。
-  packetCross.lookup(phrase || code, uid, req.query.base || '').then(function (p) {
+  packetCross.lookup(phrase || code, uid, req.query.base || '', req.query.server_id || '').then(function (p) {
     res.json({ code: 200, message: 'ok', data: p });
+  }).catch(function (err) {
+    fail(res, err);
+  });
+});
+
+// 跨班红包领取记录（领取方查看「谁领了」）：红包 id 在对方班级，
+// 本地 /packet/:id/claims 永远查不到，必须回源到签发班。
+router.get('/packet/claims-cross', function (req, res) {
+  var uid = String(req.user.user_id);
+  packetCross.claimsRemote({
+    userId: uid,
+    code: req.query.code,
+    phrase: req.query.phrase,
+    packetId: req.query.packet_id ? parseInt(req.query.packet_id, 10) : 0,
+    baseHint: req.query.base || '',
+    serverId: req.query.server_id || ''
+  }).then(function (d) {
+    res.json({ code: 200, message: 'ok', data: d });
   }).catch(function (err) {
     fail(res, err);
   });

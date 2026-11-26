@@ -504,7 +504,7 @@
           <div v-if="pay.result && pay.result.amount" class="pay-result-amount">{{ pay.result.amount }}</div>
           <div class="pay-result-text">{{ pay.result && pay.result.text }}</div>
         </template>
-        <button v-if="pay.result && pay.result.packetId" class="pay-secondary" @click="openPacketDetail(pay.result.packetId)">查看谁领了</button>
+        <button v-if="pay.result && (pay.result.packetId || pay.result.crossClaims)" class="pay-secondary" @click="openResultPacketDetail">查看谁领了</button>
         <button v-if="pay.result && pay.result.again === 'transfer'" class="pay-secondary" @click="againTransferChat">再转一笔</button>
         <button class="pay-primary party-done" :class="{ 'pay-primary--packet': !(pay.result && pay.result.party) }" @click="closePay">完成</button>
       </div>
@@ -3060,6 +3060,9 @@ export default {
             scope: d.scope || 'local',
             code: d.code || '',
             skin: d.skin || '',
+            // 签发班级：跨班领取时凭它直连发送方班级（一次 RTT），
+            // 不用再按卡片 origin 去盲探（那是发送方浏览器地址，别的班往往打不通）。
+            server_id: d.server_id || '',
             base: (window.location && window.location.origin) || ''
           });
         } else {
@@ -3155,6 +3158,7 @@ export default {
           id: p.id,
           code: p.code || '',
           base: p.base || '',
+          server_id: p.server_id || '',
           scope: p.scope || 'local',
           kind: p.kind || 'normal',
           note: p.note || '',
@@ -3173,13 +3177,15 @@ export default {
       }
       self.pay = Object.assign({}, self.pay, { busy: true });
       var req;
-      if (p.code || p.base) {
-        // 跨班红包（或带红包码）：统一走跨班入口
+      if (p.code || p.base || p.server_id) {
+        // 跨班红包（或带红包码）：统一走跨班入口。
+        // server_id 必须带上：服务端凭它直连签发班，省掉对卡片 origin 的盲探（那是发送方浏览器地址，常打不通）。
         req = api.post('/wallet/packet/claim-code', {
           code: p.code || undefined,
           phrase: p.kind === 'phrase' ? phrase : undefined,
           packet_id: (!p.code && p.id) ? p.id : undefined,
-          base: p.base || ''
+          base: p.base || '',
+          server_id: p.server_id || ''
         });
       } else {
         // 本班红包：拼手气/指定直接领；口令红包带口令
@@ -3192,7 +3198,11 @@ export default {
         var pending = !!d.pending;
         // 本班红包才有本地领取记录；跨班红包的 id 在对方班级，本地查不到。
         // 注意不能用 base 判断：发送时给本班红包也写了 base（页面 origin）。
+        // 跨班领取记录也要能看：卡片带 code/server_id，查记录时回源对方班级。
         var localPid = ((p.scope || 'local') === 'local' && p.id) ? p.id : 0;
+        var crossClaims = !localPid && (p.code || p.server_id)
+          ? { code: p.code, server_id: p.server_id || '', packet_id: (!p.code && p.id) ? p.id : 0 }
+          : null;
         // 真的抢到了（非等待、非重复领）才给金币雨；duplicate 也别庆祝
         var party = !pending && !d.duplicate && Number(d.amount || 0) > 0;
         self.partyAmount = '+0.00';
@@ -3209,6 +3219,7 @@ export default {
               ? '红包已在分配，班级之间网络恢复后自动到账（不用重复点）'
               : (d.duplicate ? '这个红包你已经领过了' : '已存入学元余额'),
             packetId: localPid,
+            crossClaims: crossClaims,
             party: party,
             skin: d.skin || ''
           }
@@ -3247,6 +3258,39 @@ export default {
       }
       self.pay = Object.assign(self.payReset(), { view: 'detail', detailLoading: true });
       api.get('/wallet/packet/' + id + '/claims').then(function(res) {
+        var body = (res && res.data) || {};
+        if (body.code !== 200) throw new Error(body.message || '领取记录加载失败');
+        self.pay = Object.assign({}, self.pay, { detailLoading: false, detail: body.data });
+      }).catch(function(err) {
+        self.pay = Object.assign({}, self.pay, { detailLoading: false });
+        self.$store.commit('toast/SHOW_TOAST', {
+          message: (err && err.message) || '领取记录加载失败',
+          type: 'error'
+        });
+      });
+    },
+    // 结果页的「查看谁领了」：本班红包走本地接口；跨班红包（领取方视角，
+    // 红包 id 在对方班级）凭卡片上的 code/server_id 回源签发班查询。
+    openResultPacketDetail: function() {
+      var self = this;
+      var r = self.pay.result || {};
+      if (r.packetId) return self.openPacketDetail(r.packetId);
+      if (r.crossClaims) return self.openCrossPacketDetail(r.crossClaims);
+      return self.$store.commit('toast/SHOW_TOAST', { message: '这个红包没有本班领取记录', type: 'info' });
+    },
+    openCrossPacketDetail: function(cross) {
+      var self = this;
+      if (!cross || (!cross.code && !cross.packet_id)) {
+        return self.$store.commit('toast/SHOW_TOAST', { message: '这个红包没有本班领取记录', type: 'info' });
+      }
+      self.pay = Object.assign(self.payReset(), { view: 'detail', detailLoading: true });
+      api.get('/wallet/packet/claims-cross', {
+        params: {
+          code: cross.code || undefined,
+          packet_id: (!cross.code && cross.packet_id) ? cross.packet_id : undefined,
+          server_id: cross.server_id || ''
+        }
+      }).then(function(res) {
         var body = (res && res.data) || {};
         if (body.code !== 200) throw new Error(body.message || '领取记录加载失败');
         self.pay = Object.assign({}, self.pay, { detailLoading: false, detail: body.data });

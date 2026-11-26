@@ -127,7 +127,9 @@ function verifySig(p, sig) {
   return rawVerify(legacyCanonical(p), sig);
 }
 
-function postJson(base, path, body) {
+// timeoutMs 可选：探测类请求用短超时（卡片里的 base 常是对方班的局域网地址，
+// 从本班根本打不通，等满 8 秒纯属白等 —— 这是「跨班红包特别慢」的主因）。
+function postJson(base, path, body, timeoutMs) {
   return new Promise(function (resolve, reject) {
     var url;
     try { url = new URL(base + path); } catch (e) { return reject(new Error('收款地址不合法')); }
@@ -139,7 +141,7 @@ function postJson(base, path, body) {
       port: url.port || (url.protocol === 'https:' ? 443 : 80),
       path: url.pathname,
       method: 'POST',
-      timeout: NET_TIMEOUT,
+      timeout: Math.max(500, Number(timeoutMs) || NET_TIMEOUT),
       headers: {
         'Content-Type': 'application/json',
         'Content-Length': data.length
