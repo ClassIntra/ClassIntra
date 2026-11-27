@@ -383,6 +383,20 @@ routeAggregator.mountAppRoutes(app);
 // 第三方市场应用路由热挂载调度器：与 9001 主实例保持一致。
 // 漏掉这一步时，市场应用的 /api/{app}/* 后端接口在 https 入口全部落进 SPA 回退，
 // 前端只看到一段 HTML，表现同样是「加载失败」。
+//
+// ⚠️ 单写者模式（2026-11-28）：主实例（9001）在跑时，https 入口不再本进程加载
+// 市场应用后端，命中 mounts 的请求全部反代过去。此前两个进程各挂一份后端：
+// 同一玩家在 http/https 两个入口间切换就会产生两份内存缓存 / 两份游戏 sim /
+// 两份农场日历，各按 5 秒节奏把各自（可能陈旧的）状态写回同一个 SQLite ——
+// 表现为物品回档（「系统吞物品」）、作物永远不生长（农场日历被重置的实例
+// gap<=0 永久冻结）、两个入口看到的世界不一样（潮汐/怪物各刷各的）。
+// 纯 https 部署（不跑 9001 主实例）时设 MARKET_PROXY_ALL=0 关闭本模式。
+if (process.env.MARKET_PROXY_ALL !== '0') {
+  var _proxyTarget = Number(process.env.MARKET_PROXY_PORT || process.env.PORT || 9001);
+  if (marketService.setProxyAll(_proxyTarget)) {
+    console.log('[app] 市场应用后端为单写者模式：全部反代到 127.0.0.1:' + _proxyTarget);
+  }
+}
 marketService.init();
 app.use(marketService.dispatcher());
 

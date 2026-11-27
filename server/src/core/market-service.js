@@ -260,6 +260,18 @@ function getSourceFallbacks(sourceId) {
 // 之后安装/卸载/更新只改 mounts 表，无需再次 app.use → 支持真正的运行时插拔
 var _mounts = {};
 var _removedMountPaths = {};
+// 单写者模式（setProxyAll）：https 入口等第二个网关进程不再本进程加载应用后端，
+// dispatcher 把命中 mounts 的请求原样反代到主实例 —— 应用后端里的内存状态
+// （玩家缓存 / 游戏 sim / 农场日历）只能有一份，否则两个进程各自 5 秒落库一次，
+// 互相用陈旧缓存覆盖对方的新值（表现为物品回档、农场日历分叉、双份怪物）。
+var _proxyAllTo = 0;
+
+function setProxyAll(port) {
+  var p = Number(port);
+  if (!p || p <= 0 || p > 65535) return false;
+  _proxyAllTo = p;
+  return true;
+}
 
 function _clearRequireCache(appDir) {
   Object.keys(require.cache).forEach(function(k) {
@@ -294,6 +306,12 @@ function _loadRouter(manifest, baseDir) {
 // 设置挂载（安装/更新共用）：热替换 router
 function _setMount(manifest, baseDir) {
   if (!manifest.backend || !manifest.backend.mountPath || !manifest.backend.entry) return false;
+  // 单写者模式：只登记路径，绝不 require 应用后端（require 的副作用是启动 sim / 缓存 / 定时器）
+  if (_proxyAllTo) {
+    _mounts[manifest.backend.mountPath] = { appName: manifest.name, layers: [], proxyAll: 1, processPort: null };
+    delete _removedMountPaths[manifest.backend.mountPath];
+    return true;
+  }
   var router = _loadRouter(manifest, baseDir);
   if (!router) {
     console.error('[market] 后端入口不存在:', manifest.name, manifest.backend.entry);
@@ -403,6 +421,10 @@ function dispatcher() {
     if (mount.processPort) {
       return _proxyToLocalPort(req, res, mount.processPort);
     }
+    // 单写者模式：本网关不加载应用后端，全部反代到主实例
+    if (mount.proxyAll || _proxyAllTo) {
+      return _proxyToLocalPort(req, res, _proxyAllTo);
+    }
     var originalUrl = req.url;
     var originalBaseUrl = req.baseUrl;
     var relativeUrl = req.url.substring(matched.length);
@@ -472,8 +494,9 @@ function init() {
     var count = 0;
     manifests.forEach(function(m) {
       if (m.backend && _setMount(m)) count++;
-      // 独立端口型：拉起子进程（停用状态的除外——请求期闸门也会拦）
-      if (m.backend && m.backend.process && isAppEffectivelyEnabled(m.name)) {
+      // 独立端口型：拉起子进程（停用状态的除外——请求期闸门也会拦）。
+      // 单写者模式下子进程归主实例托管，本网关只反代，不再拉起（否则同端口撞车/双份状态）。
+      if (m.backend && m.backend.process && !_proxyAllTo && isAppEffectivelyEnabled(m.name)) {
         try { marketProcess.startApp(m, path.join(marketAppsDir, m.name)); } catch (e) {
           console.error('[market] 进程型应用启动失败:', m.name, e.message);
         }
@@ -2340,6 +2363,8 @@ function servePreviewStatic(req, res) {
 module.exports = {
   init: init,
   dispatcher: dispatcher,
+  // 单写者模式（见 _proxyAllTo）：第二个网关进程（app-https）在 init() 之前调用
+  setProxyAll: setProxyAll,
   listInstalled: listInstalled,
   isAppEffectivelyEnabled: isAppEffectivelyEnabled,
   invalidateEduBlockedCache: invalidateEduBlockedCache,

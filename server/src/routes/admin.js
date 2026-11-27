@@ -707,6 +707,13 @@ router.delete('/users/:id', auth.requirePermission('manage_users'), function(req
   var deleteStmt = db.prepare('DELETE FROM users WHERE id = ?');
   deleteStmt.run(userId);
 
+  // 本地同样要清干净附属行：与 relay-handlers 的 user_deleted 处理保持一致。
+  // 此前只删 users 行，user_settings/user_experience 成孤儿，还会被中继同步
+  // 用旧 updated_at 带回到对端，表现为「删了又出现」。
+  ['user_settings', 'user_experience', 'community_likes', 'community_bookmarks'].forEach(function (t) {
+    try { db.prepare('DELETE FROM ' + t + ' WHERE user_id = ?').run(user.user_id); } catch (e) {}
+  });
+
   // 记录墓碑，确保追赶同步时传播删除操作
   try {
     var relaySync = require('../utils/relay-sync');

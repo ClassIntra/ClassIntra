@@ -775,7 +775,7 @@
           <button class="ctx-item" @click="handleContextAction('reply')">
             <i class="fa-solid fa-reply"></i> 回复
           </button>
-          <button class="ctx-item" @click="handleContextAction('copy')">
+          <button v-if="!isCardMessage(contextMenuTarget)" class="ctx-item" @click="handleContextAction('copy')">
             <i class="fa-regular fa-copy"></i> 复制
           </button>
           <button class="ctx-item" @click="handleContextAction('forward')">
@@ -5985,6 +5985,17 @@ export default {
         self.$store.commit('toast/SHOW_TOAST', { message: '转存失败，请重试', type: 'error' });
       });
     },
+    // 卡片类消息（红包/转账/收款、应用卡片、社区帖子、音乐歌单、AI转发）不可复制：
+    // 卡片是结构化展示，复制出来只会是 [[pay:…]] / JSON 内部标记，对人无意义
+    isCardMessage: function(msg) {
+      if (!msg) return false;
+      var t = msg.type;
+      if (t === 'community_forward' || t === 'music_playlist' || t === 'ai_forward' || t === 'ai_batch' || t === 'app_card') return true;
+      var c = String(msg.content || '');
+      if (c.indexOf('[[pay:') === 0) return true;
+      if (c.indexOf('[ci-card:') !== -1) return true;
+      return !!appCardFromMessage(msg);
+    },
     handleContextAction: function(action) {
       var self = this;
       var msg = self.contextMenuTarget;
@@ -6004,6 +6015,11 @@ export default {
         self.startReply(msg);
       } else if (action === 'copy') {
         var content = msg.content || '';
+        // 卡片类消息一律不可复制（菜单已隐藏，此处双保险）
+        if (self.isCardMessage(msg)) {
+          self.$store.commit('toast/SHOW_TOAST', { message: '卡片消息不支持复制', type: 'error' });
+          return;
+        }
         // 复制给人看的文本：云盘内部标记转成可读字样，
         // 否则同学复制出去是一条 [cloud-img:7f3a…] 的天书
         content = content
@@ -9048,5 +9064,14 @@ export default {
   margin-top: 6px;
   font-size: 12px;
   color: var(--text-secondary);
+}
+
+/* 卡片消息不可选中/复制：划选、双击选中等路径都拿不到 [[pay:…]] / JSON 内部标记 */
+.chat-page ::v-deep .bubble-forward,
+.chat-page ::v-deep .pay-card,
+.chat-page ::v-deep .bubble-app-card {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
 }
 </style>
