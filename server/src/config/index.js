@@ -83,7 +83,14 @@ module.exports = {
   resourcesDir: path.resolve(process.env.RESOURCES_DIR || path.join(__dirname, '../../../Resources')),
   dbPath: path.resolve(process.env.DB_PATH || path.join(__dirname, '../../database/classintra.db')),
   relay: {
+    // 本机主动去连的中继对端。双向互连会因「同 ID 去重」互踢（每 3.5s 一次重连风暴），
+    // 因此只允许单向：叶子节点配这里，中枢节点留空。
     servers: (process.env.RELAY_SERVERS || '').split(',').filter(function(s) { return s.trim() !== ''; }),
+    // 跨班登录校验（/api/auth/relay-verify）用的对端，与上面的连接拓扑无关 ——
+    // 登录校验两边都需要。地址必须用能提供 /api 的端口（如 9001），
+    // 不能写中继端口 10011（那里只接受 WebSocket 升级，HTTP 会 426）。
+    // 未单独配置时沿用 servers，保持旧部署行为不变。
+    authServers: (process.env.RELAY_AUTH_SERVERS || process.env.RELAY_SERVERS || '').split(',').filter(function(s) { return s.trim() !== ''; }),
     secret: process.env.RELAY_SECRET || '',
     serverId: process.env.RELAY_SERVER_ID || ''
   },

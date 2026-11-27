@@ -1597,7 +1597,10 @@ router.get('/relay-status', function(req, res) {
     mode: mode,
     relay_enabled: chatServer.getRelayEnabled(),
     server_id: process.env.RELAY_SERVER_ID || '',
-    configured_peers: (process.env.RELAY_SERVERS || '').split(',').filter(function(s) { return s.trim() !== ''; }),
+    configured_peers: (function () {
+      var cfg = require('../config');
+      return (cfg.relay && (cfg.relay.authServers || cfg.relay.servers)) || [];
+    })(),
     connected_peers: (function() {
       try {
         var peers = chatServer.getRelayPeers();

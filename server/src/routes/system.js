@@ -339,7 +339,9 @@ router.get('/relay-status', function(req, res) {
   auth.requireAuth(req, res, function() {
     auth.requireAdmin(req, res, function() {
       var config = require('../config');
-      var peers = (config.relay && config.relay.servers) || [];
+      // 诊断的是「跨班登录 / 云盘 / 消息同步」这条链路，用 authServers：
+      // 中枢节点的 RELAY_SERVERS 可能为空（单向中继拓扑），但它照样要能连对端。
+      var peers = (config.relay && (config.relay.authServers || config.relay.servers)) || [];
 
       var syncInfo = null;
       try {
@@ -348,7 +350,7 @@ router.get('/relay-status', function(req, res) {
       } catch (e) { syncInfo = null; }
 
       if (!peers.length) {
-        return res.json({ code: 200, data: { peers: [], sync: syncInfo, note: '未配置 RELAY_SERVERS，本机为单机模式' } });
+        return res.json({ code: 200, data: { peers: [], sync: syncInfo, note: '未配置 RELAY_AUTH_SERVERS / RELAY_SERVERS，本机为单机模式' } });
       }
 
       var http = require('http');
