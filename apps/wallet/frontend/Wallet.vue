@@ -820,7 +820,7 @@
         </div>
         <div class="pay-row">
           <span>事由</span>
-          <input v-model.trim="collectForm.title" maxlength="40" placeholder="如：运动会买水" aria-label="如：运动会买水" />
+          <input v-model.trim="collectForm.title" maxlength="40" placeholder="如：运动会买水" aria-label="收款事由" />
         </div>
         <div class="pay-row">
           <span>{{ collectForm.mode === 'split' ? '总额' : '每人' }}</span>
@@ -2341,15 +2341,16 @@ export default {
       }
       self.collectForm.busy = true;
       api.post('/wallet/collect', payload).then(function (res) {
-        var d = (res.data && res.data.data) || {};
-        self.$toast && self.$toast.success((d.mode === 'split' ? '群收款已发出，共 ' : '收款单已发出，共 ') + (d.member_count || 0) + ' 人');
+        var body = res.data || {};
+        if (body.code !== 200) throw new Error(body.message || '收款单发出失败');
+        var d = body.data || {};
+        self.toast((d.mode === 'split' ? '群收款已发出，共 ' : '收款单已发出，共 ') + (d.member_count || 0) + ' 人', 'success');
         self.collectForm.busy = false;
         self.collectForm.open = false;
         self.switchTab('collect');
         self.loadCollects();
       }).catch(function (err) {
-        var msg = (err.response && err.response.data && err.response.data.message) || '创建失败';
-        self.$toast && self.$toast.error(msg);
+        self.toast(self.errMsg(err, '收款单发出失败'), 'error');
         self.collectForm.busy = false;
       });
     },
@@ -2366,9 +2367,16 @@ export default {
       self.collectPay.busy = true;
       self.collectPay.error = '';
       api.post('/wallet/collect/' + item.id + '/pay', { pin: pin, pool: self.collectPay.pool || 'grant' }).then(function (res) {
-        var d = (res.data && res.data.data) || {};
+        var body = res.data || {};
+        if (body.code !== 200) {
+          var e = new Error(body.message || '付款失败');
+          e.payPin = body.data && body.data.pay_pin;
+          throw e;
+        }
+        var d = body.data || {};
         if (d.account) self.account = d.account;
-        self.$toast && self.$toast.success('已付 ' + self.money(item.per) + ' 学元');
+        // 均摊单最后一位的金额与 per 不同，回执要用「我这一份」
+        self.toast('已付 ' + self.money(d.my_amount != null ? d.my_amount : item.my_amount) + ' 学元', 'success');
         self.collectPay.open = false;
         self.collectPay.busy = false;
         self.loadCollects();
@@ -2382,12 +2390,13 @@ export default {
     endCollect: function (c) {
       var self = this;
       if (!window.confirm('结束后不再接受付款，已经付过的不退。确定结束「' + c.title + '」？')) return;
-      api.post('/wallet/collect/' + c.id + '/close').then(function () {
-        self.$toast && self.$toast.success('已结束');
+      api.post('/wallet/collect/' + c.id + '/close').then(function (res) {
+        var body = res.data || {};
+        if (body.code !== 200) throw new Error(body.message || '结束失败');
+        self.toast('已结束收款', 'success');
         self.loadCollects();
       }).catch(function (err) {
-        var msg = (err.response && err.response.data && err.response.data.message) || '操作失败';
-        self.$toast && self.$toast.error(msg);
+        self.toast(self.errMsg(err, '结束失败'), 'error');
       });
     },
 
