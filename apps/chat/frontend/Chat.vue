@@ -340,7 +340,8 @@
       <div class="pay-form">
         <div class="pay-amount">
           <span class="pay-currency">¥</span>
-          <input v-model="pay.amount" type="number" inputmode="decimal" class="pay-amount-input" placeholder="0.00" />
+          <input :value="pay.amount" type="text" inputmode="decimal" maxlength="12" class="pay-amount-input"
+            placeholder="0.00" @input="onPayAmountInput" />
         </div>
         <div v-if="pay.toName" class="peer-picked">
           <i class="fa-solid fa-circle-check"></i>
@@ -432,7 +433,8 @@
         </div>
         <div class="pay-amount pay-amount--packet">
           <span class="pay-currency">¥</span>
-          <input v-model="pay.amount" type="number" inputmode="decimal" class="pay-amount-input" placeholder="0.00" />
+          <input :value="pay.amount" type="text" inputmode="decimal" maxlength="12" class="pay-amount-input"
+            placeholder="0.00" @input="onPayAmountInput" />
         </div>
         <div class="pay-row">
           <span>发给谁</span>
@@ -1085,6 +1087,7 @@ import richTextRenderer from '@/utils/rich-text-renderer';
 import { cleanBotNoise, isBotNoiseOnly } from '@/utils/chat-content-clean';
 import { appCardFromForward, appCardFromMessage } from '@/utils/app-card';
 import { resolveAppCardMeta } from '@/core/app-card-meta';
+import { readAmountInput, checkAmountInput } from '@shared/amount-input';
 import cloudPickerReceiver from '@/mixins/cloud-picker-receiver';
 import * as ChatX from './chat-experience.js';
 var detectMediaType = richTextRenderer.detectMediaType;
@@ -1126,7 +1129,8 @@ export default {
       payAvailable: '0.00',
       payAvailCash: -1,
       payAvailGrant: -1,
-      payLimit: '500',
+      payLimit: '500000',
+      payCrossLimit: '200000',
       // null = 还没查到；false 才确定「没设过支付密码」，据此直接进设置页
       payPinSet: null,
       // 拆红包结果页的滚动金额：从 0 滚到面额（rAF 驱动，reduced-motion 时直接落定值）
@@ -3062,9 +3066,30 @@ export default {
         if (d.pay_pin) self.payPinSet = !!d.pay_pin.set;
         if (d.limits) {
           self.payLimit = String(d.limits.transfer || 500000);
+          self.payCrossLimit = String(d.limits.cross || d.limits.transfer || 200000);
           if (mode === 'packet') self.payLimit = String(d.limits.packet_total || 500000);
         }
-      }).catch(function() { /* 拉不到就按默认值展示 */ });
+      }).catch(function() { /* 拉不到就按默认值展示；真正提交仍由后端上限兜底 */ });
+    },
+    // 金额输入：只留数字 + 最多两位小数；超限整体回退，绝不静默改数
+    onPayAmountInput: function(e) {
+      var el = e && e.target;
+      var self = this;
+      var r = readAmountInput(el ? el.value : '');
+      if (r.invalid || r.over) {
+        if (el) el.value = self.pay.amount || '';
+        var nowTs = Date.now();
+        if (!self._payAmountWarnAt || nowTs - self._payAmountWarnAt > 1500) {
+          self._payAmountWarnAt = nowTs;
+          self.$store.commit('toast/SHOW_TOAST', {
+            message: r.invalid ? '金额只能填数字，最多两位小数' : '金额最多 7 位整数、2 位小数',
+            type: 'error'
+          });
+        }
+        return;
+      }
+      if (el && el.value !== r.text) el.value = r.text;
+      this.pay = Object.assign({}, this.pay, { amount: r.text });
     },
     closePay: function() {
       this.pay = this.payReset();
@@ -3075,8 +3100,14 @@ export default {
       var toast = function(message) {
         self.$store.commit('toast/SHOW_TOAST', { message: message, type: 'error' });
       };
-      var amount = Number(f.amount);
-      if (!(amount > 0)) return toast('金额要大于 0');
+      // 金额：格式先过（只允数字 + 两位小数），再按当前场景收口上限。
+      // 之前只判断 >0，所以 +67677891131366785024.00 这种也能进到输密码那一步。
+      var limit = f.kind === 'packet'
+        ? Number(self.payLimit)
+        : (f.cross ? Number(self.payCrossLimit) : Number(self.payLimit));
+      var chk = checkAmountInput(f.amount, limit);
+      if (!chk.ok) return toast(chk.error);
+      f = Object.assign({}, f, { amount: chk.text });
       if (f.kind === 'transfer') {
         if (!f.toName) return toast('先选一位收款的同学');
       }
@@ -3105,7 +3136,16 @@ export default {
       var self = this;
       var f = self.pay;
       if (f.busy) return;
-      var amount = Number(f.amount);
+      // 输密码时再复核一次金额：格式 + 当前场景上限（跨班/红包各有自己的口子）
+      var limit = f.kind === 'packet'
+        ? Number(self.payLimit)
+        : (f.cross ? Number(self.payCrossLimit) : Number(self.payLimit));
+      var chk = checkAmountInput(f.amount, limit);
+      if (!chk.ok) {
+        self.pay = Object.assign({}, f, { busy: false, pinError: chk.error });
+        return;
+      }
+      var amount = chk.value;
       var isPacket = f.kind === 'packet';
       var count = parseInt(f.count, 10);
       self.pay = Object.assign({}, f, { busy: true, pinError: '' });

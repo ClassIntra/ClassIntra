@@ -175,11 +175,10 @@ router.post('/transfer', function (req, res) {
   try {
     var body = req.body || {};
     var to = String(body.to || body.userId || '').trim();
-    var amountCent = xy.toCent(body.amount);
+    var amountCent = xy.requireAmountCent({ amount: body.amount }, '转账金额');
     var memo = String(body.memo || '').slice(0, 60);
 
     if (!to) throw new Error('请填写收款人学号');
-    if (amountCent === null || amountCent <= 0) throw new Error('转账金额不合法');
     if (to === String(req.user.user_id)) throw new Error('不能给自己转账');
 
     // 镜像用户（外班同步过来的）绝不能直接入账：那个账户在本班永远不会有人登录，

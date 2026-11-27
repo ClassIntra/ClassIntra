@@ -47,6 +47,7 @@ var payGuard = require('../services/pay-guard');
 var walletNotify = require('../services/wallet-notify');
 var cosmetic = require('../services/cosmetic');
 var transferOrder = require('../services/transfer-order');
+var crossPay = require('../services/cross-pay');
 
 var DAILY_CENT = xy.LIMITS.DAILY_CENT;
 var DAILY_BONUS_CENT = xy.LIMITS.DAILY_BONUS_CENT;
@@ -724,6 +725,24 @@ router.post('/transfer', function (req, res) {
   var body0 = req.body || {};
   var toUser = String(body0.to || '').trim();
 
+  // 金额只在这里解析一次：格式（正数 / 最多两位小数 / 安全整数）先过闸，
+  // 再去谈额度与余额。否则天文数字会先撞「今日额度不足」，
+  // 用户看到的是一句与真正原因无关的话。
+  var amountCent;
+  try {
+    amountCent = xy.requireAmountCent({ amount: body0.amount }, '转账金额');
+  } catch (err) {
+    return fail(res, err);
+  }
+
+  // 单笔上限先于支付密码与日额度：填了 60 万学元的人该听到「单笔最多」，
+  // 而不是「今天额度不够」——后者会让人以为明天再来就能转出去。
+  var isCross = !!(toUser && !packetCross.isLocalUser(toUser));
+  var maxCent = isCross ? crossPay.MAX_CROSS_CENT : xy.LIMITS.MAX_TRANSFER_CENT;
+  if (maxCent > 0 && amountCent > maxCent) {
+    return fail(res, new Error((isCross ? '跨班单笔不能' : '单笔转账不能') + '超过 ' + xy.fromCent(maxCent) + ' 学元'));
+  }
+
   // 停用账号先拦掉：它不满足 isLocalUser，会被当成「外班镜像用户」去走跨班通道，
   // 最后报「没找到这位同学所在的班级」——对用户来说等于没说。
   if (toUser) {
@@ -735,16 +754,16 @@ router.post('/transfer', function (req, res) {
 
   // 外班同学（镜像用户）：钱必须走「本班回收 → 对班入账」的跨班通道，
   // 绝不能直接 transfer 进镜像账户（那个人永远不会在本班登录，钱就锁死了）。
-  if (toUser && !packetCross.isLocalUser(toUser)) {
+  if (isCross) {
     try {
-      payGuard.guardPay(String(req.user.user_id), body0.pin, xy.toCent(body0.amount));
+      payGuard.guardPay(String(req.user.user_id), body0.pin, amountCent);
     } catch (err) {
       return fail(res, err);
     }
     return packetCross.payByUser({
       userId: String(req.user.user_id),
       to: toUser,
-      amountCent: xy.toCent(body0.amount),
+      amountCent: amountCent,
       memo: String(body0.memo || '').slice(0, 40),
       pool: body0.pool
     }).then(function (tx) {
@@ -756,7 +775,7 @@ router.post('/transfer', function (req, res) {
           cross: true,
           to: toUser,
           to_name: '',
-          amount: xy.fromCent(xy.toCent(body0.amount)),
+          amount: xy.fromCent(amountCent),
           status: tx.status,
           tx: tx,
           account: xy.viewAccount(String(req.user.user_id))
@@ -769,7 +788,6 @@ router.post('/transfer', function (req, res) {
     var body = req.body || {};
     var uid = String(req.user.user_id);
     var to = String(body.to || '').trim();
-    var amountCent = xy.toCent(body.amount);
     var memo = String(body.memo || body.note || '').slice(0, 60);
 
     if (!/^\d{4,12}$/.test(to)) throw new Error('学号格式不对');

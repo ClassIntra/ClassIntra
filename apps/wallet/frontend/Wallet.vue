@@ -584,7 +584,8 @@
           </div>
           <div class="pay-amount">
             <span class="pay-currency">¥</span>
-            <input v-model="transfer.amount" type="number" inputmode="decimal" class="pay-amount-input" placeholder="0.00" aria-label="转账金额（学元）" />
+            <input :value="transfer.amount" type="text" inputmode="decimal" maxlength="12" class="pay-amount-input"
+              placeholder="0.00" aria-label="转账金额（学元）" @input="onTransferAmountInput" />
           </div>
           <div class="quick-row">
             <button v-for="q in quickAmounts" :key="q" class="quick-chip" :class="{ active: Number(transfer.amount) === q }"
@@ -1032,6 +1033,7 @@ import SystemSymbol from '@/components/SystemSymbol.vue';
 import PayPage from '@/components/pay/PayPage.vue';
 import PayPinPad from '@/components/pay/PayPinPad.vue';
 import { packetSkinStyle } from '@/utils/packet-skins';
+import { readAmountInput, checkAmountInput } from '@shared/amount-input';
 
 var KIND_ICON = {
   welcome: 'fa-solid fa-gift',
@@ -2194,13 +2196,36 @@ export default {
       this.transfer.open = false;
       this.transfer.busy = false;
     },
+    // 转账金额输入：只接受数字 + 最多两位小数。
+    // 超限（例如粘贴 +67677891131366785024.00）必须整体回退并提示，
+    // 绝不能静默截断成另一个金额 —— 那等于替用户改了汇款数目。
+    onTransferAmountInput: function (e) {
+      var el = e && e.target;
+      var self = this;
+      var r = readAmountInput(el ? el.value : '');
+      if (r.invalid || r.over) {
+        if (el) el.value = self.transfer.amount || '';
+        var nowTs = Date.now();
+        if (!self._amountWarnAt || nowTs - self._amountWarnAt > 1500) {
+          self._amountWarnAt = nowTs;
+          self.toast(r.invalid ? '金额只能填数字，最多两位小数' : '金额最多 7 位整数、2 位小数', 'error');
+        }
+        return;
+      }
+      if (el && el.value !== r.text) el.value = r.text;
+      self.transfer = Object.assign({}, self.transfer, { amount: r.text });
+    },
     transferNext: function () {
       var self = this;
       var f = self.transfer;
-      var amount = toNum(f.amount);
-      if (!(amount > 0)) return self.toast('金额要大于 0', 'error');
-      if (amount > self.limits.transfer) return self.toast('单笔最多 ' + self.money(self.limits.transfer) + ' 学元', 'error');
-      if (amount > self.account.available) return self.toast('可用学元不够（冻结部分不可用）', 'error');
+      // 跨班有单独的、更紧的单笔上限（后端 crossPay.MAX_CROSS_CENT）
+      var maxTransfer = Number(self.limits && (f.cross ? self.limits.cross : self.limits.transfer));
+      // 限额没加载就不放行（拉不到 ≠ 没有）：宁可让用户等一秒，也不能拿本地默认值放款
+      if (!(maxTransfer > 0)) return self.toast('限额信息还没加载好，请稍后再试', 'error');
+      var chk = checkAmountInput(f.amount, maxTransfer);
+      if (!chk.ok) return self.toast(chk.error, 'error');
+      var amount = chk.value;
+      if (amount > Number(self.account.available || 0)) return self.toast('可用学元不够（冻结部分不可用）', 'error');
 
       var to = String(f.to || '').trim();
       if (!to || !f.peerName) return self.toast('先选一位收款的同学', 'error');
@@ -2303,7 +2328,13 @@ export default {
       var self = this;
       var f = self.transfer;
       if (f.busy) return;
-      var amount = toNum(f.amount);
+      // 输密码后仍然复核一次：金额只能是「数字 + 两位小数」，且不超过单笔上限
+      var chk = checkAmountInput(f.amount, Number(self.limits && (f.cross ? self.limits.cross : self.limits.transfer)) || 0);
+      if (!chk.ok) {
+        self.transfer = Object.assign({}, f, { pinError: chk.error });
+        return;
+      }
+      var amount = chk.value;
       self.transfer = Object.assign({}, f, { busy: true, pinError: '' });
       api.post('/wallet/transfer', {
         to: f.to,

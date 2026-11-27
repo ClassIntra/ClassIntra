@@ -345,6 +345,41 @@ async function main() {
   }, /auto \/ cash \/ grant/);
   healthy('资产池转账后 I1–I9 全绿');
 
+  console.log('\n=== 6. 金额输入防呆：随便填的数字不能进账本 ===');
+  // 现场：转账金额输入 +67677891131366785024.00（带正号、20 位整数），
+  // 旧实现能一路走到「输支付密码」，余额与额度校验还会给出与原因无关的提示。
+  var HUGE = '+67677891131366785024.00';
+  eq('超大金额换算不出账本单位', xy.toCent(HUGE), null);
+  eq('科学计数法同样拦掉', xy.toCent('1e30'), null);
+  eq('无符号超大金额也拦掉', xy.toCent('67677891131366785024.00'), null);
+  throws('requireAmountCent 拒绝超大金额', function () {
+    xy.requireAmountCent({ amount: HUGE }, '转账金额');
+  }, /不合法/);
+  throws('内部 amountCent 通道也拒绝超安全整数', function () {
+    xy.requireAmountCent({ amountCent: 6.767789113136679e21 }, '转账金额');
+  }, /不合法/);
+  throws('转账服务拒绝未换算的脏金额', function () {
+    xy.transfer({ from: A, to: B, amountCent: xy.toCent(HUGE), pool: 'grant', ref: 'ci:tr:huge' });
+  }, /金额|单位/);
+
+  // 合法边界仍然通得过（别把防呆做成误伤）
+  eq('0.01 学元 = 1 账本单位', xy.requireAmountCent({ amount: '0.01' }, '转账金额'), 1);
+  eq('12.34 学元 = 1234 账本单位', xy.requireAmountCent({ amount: '12.34' }, '转账金额'), 1234);
+  eq('数字型入参同样可用', xy.requireAmountCent({ amount: 88 }, '转账金额'), xy.toCent(88));
+
+  // 待收款转账：单据与余额都不得变动
+  var ordersBefore = db.prepare("SELECT COUNT(*) AS n FROM xy_transfer_order WHERE from_user = ?").get(A).n;
+  var balBefore = xy.viewAccount(A).balance_cent;
+  throws('待收款转账创建前就被拦', function () {
+    require('./src/services/transfer-order').create({
+      from: A, to: B, amountCent: xy.toCent(HUGE), pool: 'grant'
+    });
+  }, /金额/);
+  eq('没有留下任何 pending 单',
+    db.prepare("SELECT COUNT(*) AS n FROM xy_transfer_order WHERE from_user = ?").get(A).n, ordersBefore);
+  eq('付款人余额分文未动', xy.viewAccount(A).balance_cent, balBefore);
+  healthy('金额防呆后 I1–I9 仍全绿');
+
   console.log('\n=== 结果 ===');
   console.log('通过 ' + pass + ' / 失败 ' + fail);
   if (fail) process.exitCode = 1;
