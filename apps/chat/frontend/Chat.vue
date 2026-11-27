@@ -158,6 +158,7 @@
         </button>
         <button class="chat-tool-button" @click="openSettings" title="聊天设置" aria-label="聊天设置" aria-haspopup="dialog" :aria-expanded="showGroupSettings || showPrivateSettings || showPublicSettings ? 'true' : 'false'">
           <SystemSymbol name="gear" :size="20" />
+          <span v-if="hasAnyUnreadAnnouncement" class="settings-unread-dot" aria-hidden="true"></span>
         </button>
         </div>
         <div v-if="showSearch" v-optical-glass="{ variant: 'regular' }" class="chat-search-bar" role="search" @keydown.esc.stop.prevent="closeSearch">
@@ -620,9 +621,24 @@
             :placeholder="pay.collectMode === 'split' ? '收款总额（学元）' : '每人金额（学元）'"
             :aria-label="pay.collectMode === 'split' ? '收款总额（学元）' : '每人金额（学元）'" @input="onChatCollectAmountInput" />
         </div>
+        <div v-if="pay.collectMembers.length > 1" class="pay-row" style="border-bottom:none">
+          <span>付款人</span>
+          <button class="pay-secondary" @click="pay.collectPickOpen = !pay.collectPickOpen">
+            {{ pay.collectMembers.length }} 人 · {{ pay.collectPickOpen ? '收起' : '调整' }}
+          </button>
+        </div>
+        <div v-if="pay.collectPickOpen && chatCollectCandidates.length" class="people-list pick">
+          <button v-for="p in chatCollectCandidates" :key="'cc' + p.user_id" class="people-item"
+            :class="{ picked: pay.collectMembers.indexOf(p.user_id) >= 0 }" @click="toggleChatCollectMember(p.user_id)">
+            <span class="pi-name">{{ p.name }}</span>
+            <span class="pi-id">{{ p.user_id }}</span>
+            <em v-if="p.remote" class="cp-cross">外班</em>
+            <i class="pi-check fa-solid fa-check"></i>
+          </button>
+        </div>
         <div class="pay-hint">
           {{ pay.collectMode === 'split'
-            ? ('群内 ' + pay.collectMembers.length + ' 人 · 每人约 ' + fmtMoney(pay.collectMembers.length ? (Number(pay.collectTotal || 0) / pay.collectMembers.length) : 0) + ' 学元')
+            ? ((currentChat === 'public' ? '班群' : '群内') + ' ' + pay.collectMembers.length + ' 人 · 每人约 ' + fmtMoney(pay.collectMembers.length ? (Number(pay.collectTotal || 0) / pay.collectMembers.length) : 0) + ' 学元')
             : ('收款对象：' + (pay.collectNames || '同学')) }}
           · 对方付款后直接进你的学元余额
         </div>
@@ -678,6 +694,42 @@
         <div v-if="pay.collectError" class="pay-hint">{{ pay.collectError }}</div>
       </div>
       <div v-else class="pay-form"><div class="pk-detail-empty">{{ pay.collectError || '收款单加载中…' }}</div></div>
+    </PayPage>
+
+    <!-- ===== 外班收款单：在自己班走跨班转账付款 ===== -->
+    <PayPage :visible="pay.view === 'collectCross'" :title="pay.collectStep === 'pin' ? '跨班付款' : '外班收款单'"
+      subtitle="通过跨班转账付款，到账后自动核销" @close="closePay">
+      <div v-if="pay.collectStep === 'pin'">
+        <PayPinPad
+          :title="'付 ' + fmtMoney(pay.collectCross ? pay.collectCross.amount : 0) + ' 学元'"
+          :amount="fmtMoney(pay.collectCross ? pay.collectCross.amount : 0) + ' 学元'"
+          :subtitle="pay.collectCross ? pay.collectCross.title : ''"
+          :error="pay.pinError"
+          :disabled="pay.busy"
+          :pool.sync="pay.pool"
+          :cash-available="Number(payAvailCash)"
+          :grant-available="Number(payAvailGrant)"
+          show-pool
+          @submit="submitCollectCrossPay"
+          @cancel="pay.collectStep = 'detail'"
+          @forgot="forgotPin"
+        />
+      </div>
+      <div v-else-if="pay.collectCross" class="pay-form">
+        <div class="ct-summary">
+          <div class="ct-summary-title">{{ pay.collectCross.title }}</div>
+          <div class="ct-summary-sub">{{ pay.collectCross.creator }} 发起 · 来自其他班</div>
+        </div>
+        <div class="pay-amount">
+          <span class="pay-currency">¥</span>
+          <span class="ct-amount">{{ fmtMoney(pay.collectCross.amount) }}</span>
+          <span class="pay-unit">学元</span>
+        </div>
+        <div class="pay-hint">在你所在的班扣款，跨班到账后对方的收款单会自动记为已付，不用再手动说一声。</div>
+        <button class="pay-primary" @click="pay.collectStep = 'pin'">
+          跨班付款 {{ fmtMoney(pay.collectCross.amount) }} 学元
+        </button>
+      </div>
     </PayPage>
 
     <PayPage :visible="pay.view === 'detail'" title="红包领取记录" @close="closePay">
@@ -749,15 +801,18 @@
           </div>
           <div class="form-group">
             <div class="member-select-label">选择成员 <span class="selected-count">({{ newGroupMembers.length }} 人)</span></div>
-            <input v-model="createGroupSearch" class="form-input member-search-input" placeholder="搜索联系人姓名或 ID..." />
+            <input v-model="createGroupSearch" @input="onUserSearchInput('createGroup')" class="form-input member-search-input" placeholder="搜索真实姓名 / 学号 / 昵称..." />
             <div class="member-select-list scrollbar-thin">
-              <label v-for="contact in filteredCreateGroupContacts" :key="contact.user_id" class="member-select-item">
-                <input type="checkbox" :value="contact.user_id" v-model="newGroupMembers" />
-                <UserAvatar :user-id="contact.user_id" :name="contact.net_name || contact.real_name || contact.user_id" :size="28" class="member-select-avatar" />
-                <span class="member-select-name">{{ contact.net_name || contact.real_name || contact.user_id }}</span>
+              <label v-for="user in createGroupCandidates" :key="user.user_id" class="member-select-item member-select-item-rich">
+                <input type="checkbox" :value="user.user_id" v-model="newGroupMembers" />
+                <UserAvatar :user-id="user.user_id" :name="user.net_name || user.real_name || user.user_id" :size="28" class="member-select-avatar" />
+                <span class="member-select-text">
+                  <span class="member-select-name">{{ user.real_name || user.net_name || user.user_id }}</span>
+                  <span class="member-select-meta">{{ user.user_id }}<template v-if="user.class_label"> · {{ user.class_label }}</template></span>
+                </span>
               </label>
-              <div v-if="contacts.length === 0" class="empty-hint">暂无联系人</div>
-              <div v-else-if="filteredCreateGroupContacts.length === 0" class="empty-hint">没有匹配的联系人</div>
+              <div v-if="userSearchLoading.createGroup" class="empty-hint">正在搜索...</div>
+              <div v-else-if="createGroupCandidates.length === 0" class="empty-hint">没有匹配的用户</div>
             </div>
           </div>
           <div class="modal-actions">
@@ -821,13 +876,17 @@
           <section class="settings-section" aria-labelledby="group-settings-members">
             <h3 id="group-settings-members" class="settings-section-title">成员 <span>{{ currentGroupMembers.length }}</span></h3>
             <div class="settings-list">
+            <input v-if="currentGroupMembers.length > 5" v-model="memberSearch" class="form-input member-search-input" placeholder="搜索群成员：真实姓名 / 学号 / 昵称" aria-label="搜索群成员" />
             <div class="member-list" role="list" aria-label="群成员">
               <div v-for="member in visibleSettingsMembers" :key="member.user_id" class="member-item" role="listitem">
                 <div class="member-avatar-wrap">
                   <UserAvatar :user-id="member.user_id" :name="member.net_name || member.real_name" :size="36" />
                   <div v-if="isUserOnline(member.user_id)" class="member-online-dot"></div>
                 </div>
-                <span class="member-name">{{ member.net_name || member.real_name || member.user_id }}</span>
+                <span class="member-text">
+                  <span class="member-name">{{ member.real_name || member.net_name || member.user_id }}</span>
+                  <span class="member-meta">{{ member.user_id }}<template v-if="member.real_name && member.net_name && member.net_name !== member.real_name"> · {{ member.net_name }}</template></span>
+                </span>
                 <span v-if="currentGroup && member.user_id === currentGroup.creator_id" class="member-role role-owner">群主</span>
                 <span v-else-if="getSenderRole(member.user_id) === 'admin'" class="member-role role-admin">管理员</span>
                 <span v-else class="member-role role-member">成员</span>
@@ -839,28 +898,43 @@
                   :aria-label="'移出群聊：' + (member.net_name || member.real_name || member.user_id)"
                 ><SystemSymbol name="minus" :size="20" /></button>
               </div>
+              <div v-if="visibleSettingsMembers.length === 0" class="empty-hint">没有匹配的群成员</div>
             </div>
             <button v-if="currentGroupMembers.length > 4" class="settings-action-btn" :aria-expanded="settingsMembersExpanded ? 'true' : 'false'" @click="settingsMembersExpanded = !settingsMembersExpanded"><SystemSymbol name="people" :size="20" /><span class="settings-row-label">{{ settingsMembersExpanded ? '收起成员列表' : '查看全部 ' + currentGroupMembers.length + ' 位成员' }}</span><SystemSymbol :name="settingsMembersExpanded ? 'chevron-up' : 'chevron-down'" :size="16" class="settings-chevron" /></button>
             <button v-if="!(currentGroup && currentGroup.is_class_group)" class="settings-action-btn" @click="openInviteModal"><SystemSymbol name="plus" :size="20" /><span class="settings-row-label">邀请入群</span><SystemSymbol name="chevron-right" :size="16" class="settings-chevron" /></button>
             </div>
           </section>
           <section class="settings-section" aria-labelledby="group-settings-announcement">
-            <h3 id="group-settings-announcement" class="settings-section-title">群公告</h3>
+            <h3 id="group-settings-announcement" class="settings-section-title">群公告 <span v-if="currentAnnouncements.length">{{ currentAnnouncements.length }}</span></h3>
             <div class="settings-list">
-            <div v-if="!showAnnouncementEditor" class="announcement-display">
-              <div v-if="currentGroup && currentGroup.announcement" class="announcement-content">
-                {{ currentGroup.announcement }}
-              </div>
-              <div v-else class="announcement-empty">暂无公告</div>
-              <button v-if="isGroupOwnerOfCurrent" class="settings-action-btn" ref="announcementEditButton" @click="editAnnouncement"><SystemSymbol name="info" :size="20" /><span class="settings-row-label">编辑公告</span><SystemSymbol name="chevron-right" :size="16" class="settings-chevron" /></button>
-            </div>
-            <div v-else class="announcement-editor">
-              <textarea v-model="announcementText" class="announcement-textarea" ref="announcementInput" aria-label="群公告" placeholder="输入群公告..." rows="4"></textarea>
+            <div v-if="announcementEditor.mode" class="announcement-editor">
+              <textarea v-model="announcementEditor.text" class="announcement-textarea" ref="announcementInput" aria-label="群公告内容" placeholder="输入群公告内容..." rows="4" maxlength="1000"></textarea>
               <div class="announcement-editor-actions">
-                <button class="btn-cancel-sm" @click="showAnnouncementEditor = false">取消</button>
-                <button class="btn-confirm-sm" @click="saveAnnouncement">保存</button>
+                <button class="btn-cancel-sm" @click="cancelAnnouncementEditor">取消</button>
+                <button class="btn-confirm-sm" @click="saveAnnouncement" :disabled="!announcementEditor.text.trim()">保存</button>
               </div>
             </div>
+            <template v-else>
+              <div v-if="currentAnnouncements.length === 0" class="announcement-empty">暂无公告</div>
+              <div v-for="ann in visibleAnnouncements" :key="ann.id" class="announcement-item">
+                <div class="announcement-item-head">
+                  <span class="announcement-author">{{ ann.author_name }}</span>
+                  <span class="announcement-time">{{ formatAnnouncementTime(ann.created_at) }}{{ ann.updated_at ? ' · 已编辑' : '' }}</span>
+                </div>
+                <div class="announcement-item-content">{{ ann.content }}</div>
+                <div v-if="isGroupOwnerOfCurrent && !(currentGroup && currentGroup.is_class_group)" class="announcement-item-actions">
+                  <button class="announcement-mini-btn" @click="editAnnouncement(ann)">编辑</button>
+                  <button class="announcement-mini-btn announcement-mini-danger" @click="deleteAnnouncement(ann)">删除</button>
+                </div>
+              </div>
+              <button v-if="currentAnnouncements.length > 3" class="settings-action-btn" @click="showAllAnnouncements = !showAllAnnouncements">
+                <SystemSymbol :name="showAllAnnouncements ? 'chevron-up' : 'chevron-down'" :size="16" class="settings-chevron" />
+                <span class="settings-row-label">{{ showAllAnnouncements ? '收起公告' : '查看全部 ' + currentAnnouncements.length + ' 条公告' }}</span>
+              </button>
+              <button v-if="isGroupOwnerOfCurrent && !(currentGroup && currentGroup.is_class_group)" class="settings-action-btn" ref="announcementEditButton" @click="createAnnouncement">
+                <SystemSymbol name="plus" :size="20" /><span class="settings-row-label">发布新公告</span><SystemSymbol name="chevron-right" :size="16" class="settings-chevron" />
+              </button>
+            </template>
             </div>
           </section>
 
@@ -989,15 +1063,19 @@
       <div v-if="showInviteModal" class="modal-overlay" @click.self="showInviteModal = false">
         <div class="modal-card" ref="inviteSettingsDialog" role="dialog" aria-modal="true" aria-label="邀请入群" tabindex="-1">
           <h3 class="modal-title">邀请入群</h3>
-          <input v-model="inviteSearch" class="form-input member-search-input" aria-label="搜索可邀请的联系人" placeholder="搜索联系人姓名或 ID..." />
+          <p class="modal-desc">可按真实姓名、学号或昵称搜索，不限已有联系人</p>
+          <input v-model="inviteSearch" @input="onUserSearchInput('invite')" class="form-input member-search-input" aria-label="按姓名、学号或昵称搜索用户" placeholder="搜索真实姓名 / 学号 / 昵称..." />
           <div class="member-select-list scrollbar-thin" style="max-height: 300px;">
-            <label v-for="contact in filteredInviteContacts" :key="contact.user_id" class="member-select-item">
-              <input type="checkbox" :value="contact.user_id" v-model="inviteUserIds" />
-              <UserAvatar :user-id="contact.user_id" :name="contact.net_name || contact.real_name || contact.user_id" :size="28" class="member-select-avatar" />
-              <span class="member-select-name">{{ contact.net_name || contact.real_name || contact.user_id }}</span>
+            <label v-for="user in inviteCandidates" :key="user.user_id" class="member-select-item member-select-item-rich">
+              <input type="checkbox" :value="user.user_id" v-model="inviteUserIds" />
+              <UserAvatar :user-id="user.user_id" :name="user.net_name || user.real_name || user.user_id" :size="28" class="member-select-avatar" />
+              <span class="member-select-text">
+                <span class="member-select-name">{{ user.real_name || user.net_name || user.user_id }}</span>
+                <span class="member-select-meta">{{ user.user_id }}<template v-if="user.class_label"> · {{ user.class_label }}</template><template v-if="user.in_contacts"> · 好友</template></span>
+              </span>
             </label>
-            <div v-if="availableInviteContacts.length === 0" class="empty-hint">没有可邀请的联系人</div>
-            <div v-else-if="filteredInviteContacts.length === 0" class="empty-hint">没有匹配的联系人</div>
+            <div v-if="userSearchLoading.invite" class="empty-hint">正在搜索...</div>
+            <div v-else-if="inviteCandidates.length === 0" class="empty-hint">没有匹配的用户</div>
           </div>
           <div class="modal-actions">
             <button class="btn-cancel" @click="showInviteModal = false">取消</button>
@@ -1054,6 +1132,7 @@
           <h3 class="modal-title">
             <i class="fa-solid fa-bullhorn"></i> 群公告
           </h3>
+          <p v-if="announcementPopupMeta" class="announcement-popup-meta">{{ announcementPopupMeta }}</p>
           <div class="announcement-popup-content scrollbar-thin">
             {{ announcementPopupContent }}
           </div>
@@ -1215,7 +1294,7 @@ export default {
         // 收款 / 群收款：fixed = 每人固定，split = 群内总额均摊
         collectMode: 'fixed', collectTitle: '', collectAmount: '', collectTotal: '',
         collectMembers: [], collectNames: '', collectDetail: null,
-        collectStep: 'detail', collectLoading: false, collectError: ''
+        collectStep: 'detail', collectLoading: false, collectError: '', collectPickOpen: false, collectCross: null
       },
       payAvailable: '0.00',
       payAvailCash: -1,
@@ -1234,6 +1313,7 @@ export default {
       newGroupName: '',
       newGroupMembers: [],
       createGroupSearch: '',
+      createGroupSearchResults: [],
       wsConnecting: true,
       sending: false,
       showGroupSettings: false,
@@ -1247,10 +1327,17 @@ export default {
       editingRemark: '',
       inviteUserIds: [],
       inviteSearch: '',
+      inviteSearchResults: [],
+      // 姓名/学号搜索：按用途分别缓存，输入防抖 250ms
+      userSearchLoading: { createGroup: false, invite: false },
+      userSearchTimer: {},
+      memberSearch: '',
       showTransferModal: false,
       transferGroupId: '',
-      showAnnouncementEditor: false,
-      announcementText: '',
+      // 多条群公告：mode 为 '' / 'create' / 'edit'
+      announcementEditor: { mode: '', id: null, text: '' },
+      showAllAnnouncements: false,
+      announcementUnread: {},
       confirmDialog: null,
       tabs: [
         { key: 'public', label: '公共' },
@@ -1284,6 +1371,7 @@ export default {
       editingGroupNameText: '',
       showAnnouncementPopup: false,
       announcementPopupContent: '',
+      announcementPopupMeta: '',
       announcementPopupGroupId: '',
       pendingForward: null,
       pendingForwardType: 'community_forward',
@@ -1336,7 +1424,17 @@ export default {
   },
   computed: {
     visibleSettingsMembers: function() {
-      return this.settingsMembersExpanded ? this.currentGroupMembers : this.currentGroupMembers.slice(0, 4);
+      var kw = (this.memberSearch || '').trim().toLowerCase();
+      var list = this.currentGroupMembers;
+      if (kw) {
+        list = list.filter(function(m) {
+          return [m.real_name, m.net_name, m.user_id].some(function(v) {
+            return String(v || '').toLowerCase().indexOf(kw) !== -1;
+          });
+        });
+        return list;
+      }
+      return this.settingsMembersExpanded ? list : list.slice(0, 4);
     },
     // One batched watcher releases nested dialogs before their parent inspector.
     settingsDialogState: function() {
@@ -1545,6 +1643,32 @@ export default {
       var user = this.currentUser;
       return group && user && group.creator_id === user.user_id;
     },
+    // 多条群公告：来自 /api/chat/groups 的快照，旧版本数据回退到单条 announcement
+    currentAnnouncements: function() {
+      var group = this.currentGroup;
+      if (!group) return [];
+      if (Array.isArray(group.announcements) && group.announcements.length) return group.announcements;
+      if (group.announcement) {
+        return [{
+          id: 0,
+          content: group.announcement,
+          author_name: group.creator_id || '',
+          created_at: group.announcement_at || null,
+          updated_at: null
+        }];
+      }
+      return [];
+    },
+    visibleAnnouncements: function() {
+      return this.showAllAnnouncements ? this.currentAnnouncements : this.currentAnnouncements.slice(0, 3);
+    },
+    hasAnyUnreadAnnouncement: function() {
+      var unread = this.announcementUnread;
+      for (var gid in unread) {
+        if (Object.prototype.hasOwnProperty.call(unread, gid) && unread[gid]) return true;
+      }
+      return false;
+    },
     currentGroupMembers: function() {
       if (!this.currentGroup) return [];
       var members = this.$store.state.chat.groupMembers[this.currentChat] || [];
@@ -1555,6 +1679,15 @@ export default {
           return contact || { user_id: m, net_name: m };
         }
         return m;
+      });
+    },
+    // 公共聊天室 / 群聊里可调整付款人：本班真人和外班镜像都能收（外班走跨班转账）
+    chatCollectCandidates: function() {
+      var me = ((this.$store.state.auth || {}).user || {}).user_id || '';
+      return (this.pay.people || []).filter(function(p) {
+        return p && p.user_id && p.user_id !== me;
+      }).slice(0, 60).map(function(p) {
+        return { user_id: p.user_id, name: p.name || p.net_name || p.user_id, remote: !!p.remote };
       });
     },
     // 收款表单：金额格式 + 场景上限 + 收款对象齐备才允许发出
@@ -1575,24 +1708,70 @@ export default {
         return memberIds.indexOf(c.user_id) === -1;
       });
     },
-    // 创建群聊：按搜索词过滤联系人
-    filteredCreateGroupContacts: function() {
+    // 创建群聊 / 邀请入群：本地联系人 + 服务端按真实姓名、学号、昵称检索的结果合并去重
+    createGroupCandidates: function() {
       var kw = (this.createGroupSearch || '').trim().toLowerCase();
-      if (!kw) return this.contacts;
-      return this.contacts.filter(function(c) {
-        var name = (c.net_name || '').toLowerCase();
-        var uid = (c.user_id || '').toString().toLowerCase();
-        return name.indexOf(kw) !== -1 || uid.indexOf(kw) !== -1;
+      var map = {};
+      var i;
+      for (i = 0; i < this.contacts.length; i++) {
+        map[this.contacts[i].user_id] = Object.assign({}, this.contacts[i]);
+      }
+      if (kw) {
+        for (i = 0; i < this.createGroupSearchResults.length; i++) {
+          var found = this.createGroupSearchResults[i];
+          if (!map[found.user_id]) map[found.user_id] = Object.assign({}, found);
+        }
+      }
+      var ids = Object.keys(map);
+      if (kw) {
+        ids = ids.filter(function(id) {
+          var u = map[id];
+          return [u.real_name, u.net_name, u.user_id].some(function(v) {
+            return String(v || '').toLowerCase().indexOf(kw) !== -1;
+          });
+        });
+      }
+      return ids.slice(0, 30).map(function(id) {
+        var u = map[id];
+        if (!u.class_label && /^\d{6}$/.test(u.user_id)) u.class_label = u.user_id.substring(2, 4) + '班';
+        return u;
       });
     },
-    // 邀请入群：按搜索词过滤可邀请联系人
-    filteredInviteContacts: function() {
-      var kw = (this.inviteSearch || '').trim().toLowerCase();
-      if (!kw) return this.availableInviteContacts;
-      return this.availableInviteContacts.filter(function(c) {
-        var name = (c.net_name || '').toLowerCase();
-        var uid = (c.user_id || '').toString().toLowerCase();
-        return name.indexOf(kw) !== -1 || uid.indexOf(kw) !== -1;
+    inviteCandidates: function() {
+      var self = this;
+      var memberIds = self.currentGroupMembers.map(function(m) { return m.user_id; });
+      var selfId = self.currentUser ? self.currentUser.user_id : '';
+      var contactIds = self.contacts.map(function(c) { return c.user_id; });
+      var map = {};
+      var i;
+      for (i = 0; i < self.contacts.length; i++) {
+        var c = self.contacts[i];
+        if (memberIds.indexOf(c.user_id) !== -1 || c.user_id === selfId) continue;
+        map[c.user_id] = Object.assign({}, c, { in_contacts: true });
+      }
+      var kw = (self.inviteSearch || '').trim().toLowerCase();
+      if (kw) {
+        for (i = 0; i < self.inviteSearchResults.length; i++) {
+          var u = self.inviteSearchResults[i];
+          if (memberIds.indexOf(u.user_id) !== -1 || u.user_id === selfId) continue;
+          if (!map[u.user_id]) {
+            map[u.user_id] = Object.assign({}, u, { in_contacts: contactIds.indexOf(u.user_id) !== -1 });
+          }
+        }
+      }
+      var ids = Object.keys(map);
+      if (kw) {
+        ids = ids.filter(function(id) {
+          var u = map[id];
+          return [u.real_name, u.net_name, u.user_id].some(function(v) {
+            return String(v || '').toLowerCase().indexOf(kw) !== -1;
+          });
+        });
+      }
+      return ids.slice(0, 30).map(function(id) {
+        var u = map[id];
+        if (!u.class_label && /^\d{6}$/.test(u.user_id)) u.class_label = u.user_id.substring(2, 4) + '班';
+        return u;
       });
     },
     isCurrentDnd: function() {
@@ -1939,10 +2118,10 @@ export default {
         if (this.showGroupSettings && this.$refs.groupNameEditButton) this.$refs.groupNameEditButton.focus();
       });
     },
-    showAnnouncementEditor: function(active) {
+    'announcementEditor.mode': function(mode) {
       if (!this.showGroupSettings) return;
       this.$nextTick(function() {
-        var target = active ? this.$refs.announcementInput : this.$refs.announcementEditButton;
+        var target = mode ? this.$refs.announcementInput : this.$refs.announcementEditButton;
         if (this.showGroupSettings && target) target.focus();
       });
     },
@@ -2110,7 +2289,7 @@ export default {
       var dialogs = [
         ['showGroupSettings', 'groupSettingsDialog', function() {
           if (this.editingGroupName) this.editingGroupName = false;
-          else if (this.showAnnouncementEditor) this.showAnnouncementEditor = false;
+          else if (this.announcementEditor.mode) this.announcementEditor.mode = '';
           else this.closeGroupSettings();
         }],
         ['showPrivateSettings', 'privateSettingsDialog', function() { this.showPrivateSettings = false; }],
@@ -2520,6 +2699,33 @@ export default {
       };
       wsManager.on('group_announcement', self._wsHandlers['group_announcement']);
 
+      // 多条群公告：服务端推全量快照，本地整组替换；新公告给未读提示和弹窗
+      self._wsHandlers['group_announcements_changed'] = function(data) {
+        var gid = data.group_id;
+        if (!gid) return;
+        var applySnapshot = function() {
+          self.$store.commit('chat/SET_GROUP_ANNOUNCEMENTS', {
+            groupId: gid, announcements: data.announcements || []
+          });
+          if (self.showGroupSettings && self.currentChat === gid) {
+            self.$store.dispatch('chat/loadGroupAnnouncements', gid);
+          }
+          if (data.action === 'created') {
+            var myId = self.currentUser ? self.currentUser.user_id : '';
+            var settingsOpen = self.showGroupSettings && self.currentChat === gid;
+            if (data.announced_by && data.announced_by !== myId && !settingsOpen) {
+              self.$set(self.announcementUnread, gid, true);
+              self.$store.commit('toast/SHOW_TOAST', { message: '群聊有新公告', type: 'info' });
+            }
+            if (self.currentChat === gid) self.checkAndShowAnnouncement(gid);
+          }
+        };
+        var known = self.groups.some(function(g) { return g.group_id === gid; });
+        if (known) applySnapshot();
+        else self.$store.dispatch('chat/loadGroups').then(applySnapshot);
+      };
+      wsManager.on('group_announcements_changed', self._wsHandlers['group_announcements_changed']);
+
       self._wsHandlers['group_member_kicked'] = function(data) {
         var groupId = data.group_id;
         var kickedUserId = data.user_id;
@@ -2779,6 +2985,8 @@ export default {
             member_count: g.member_count || (g.members ? g.members.length : 0),
             announcement: g.announcement || '',
             announcement_at: g.announcement_at || null,
+            announcements: g.announcements || [],
+            announcement_count: (g.announcements || []).length,
             created_at: g.created_at,
             is_class_group: !!g.is_class_group,
             last_message: existing ? existing.last_message : undefined,
@@ -3110,16 +3318,18 @@ export default {
         pool: 'grant', setupPin: '', setupPassword: '',
         collectMode: 'fixed', collectTitle: '', collectAmount: '', collectTotal: '',
         collectMembers: [], collectNames: '', collectDetail: null,
-        collectStep: 'detail', collectLoading: false, collectError: ''
+        collectStep: 'detail', collectLoading: false, collectError: '', collectPickOpen: false, collectCross: null
       };
     },
     loadChatPeople: function() {
       var self = this;
-      if (self.pay.people && self.pay.people.length) return;
-      api.get('/wallet/people', { params: { limit: 120 } }).then(function(res) {
+      if (self.pay.people && self.pay.people.length) return Promise.resolve(self.pay.people);
+      return api.get('/wallet/people', { params: { limit: 120 } }).then(function(res) {
         var d = (res && res.data && res.data.data) || {};
-        self.pay = Object.assign({}, self.pay, { people: d.list || [] });
-      }).catch(function() { /* 列表拉不到时用户仍可看默认 */ });
+        var list = d.list || [];
+        self.pay = Object.assign({}, self.pay, { people: list });
+        return list;
+      }).catch(function() { return []; });
     },
     pickChatPeer: function(p) {
       this.pay = Object.assign({}, this.pay, { to: p.user_id, toName: p.name || '', cross: !!p.remote });
@@ -3180,11 +3390,24 @@ export default {
       var v = Number(n);
       return (isFinite(v) ? v : 0).toFixed(2);
     },
+    // 当前学号：auth.user 在深链直达聊天页时可能还没回填，
+    // 收款/跨班付款必须拿到自己的 id（否则算不出「我这一份」），用 token 兜底。
+    myUserId: function() {
+      var u = this.currentUser || {};
+      if (u.user_id) return String(u.user_id);
+      try {
+        var seg = String(localStorage.getItem('token') || '').split('.')[1] || '';
+        var b64 = seg.replace(/-/g, '+').replace(/_/g, '/');
+        while (b64.length % 4) b64 += '=';
+        var payload = JSON.parse(atob(b64));
+        return String(payload.user_id || '');
+      } catch (e) { return ''; }
+    },
     // 群聊默认群收款（群成员当付款人），私聊默认个人收款（只收对方一份）
     initChatCollect: function() {
       var self = this;
       var f = self.pay;
-      var me = ((self.$store.state.auth || {}).user || {}).user_id || '';
+      var me = self.myUserId();
       if (self.currentGroup) {
         var ids = (self.currentGroupMembers || []).map(function(m) { return m.user_id; })
           .filter(function(id) { return id && id !== me; }).slice(0, 60);
@@ -3199,14 +3422,37 @@ export default {
             self.pay = Object.assign({}, self.pay, { collectMembers: list });
           }).catch(function() { /* 群成员拉不到时仍可手动改方式重试 */ });
         }
+      } else if (self.currentChat === 'public') {
+        // 公共聊天室 = 全班大群：默认向全班群收款（排除自己和跨班镜像），可再调整付款人
+        self.pay = Object.assign({}, f, {
+          collectMode: 'split', collectTitle: '班群收款', collectNames: '全班同学',
+          collectPickOpen: false, collectMembers: []
+        });
+        var fillClass = function(list) {
+          var ids = (list || []).filter(function(p) {
+            return p && p.user_id && p.user_id !== me;
+          }).slice(0, 60).map(function(p) { return p.user_id; });
+          self.pay = Object.assign({}, self.pay, { collectMembers: ids });
+        };
+        fillClass(f.people || []);
+        if (!(f.people || []).length) self.loadChatPeople().then(fillClass);
       } else {
         var to = f.to ? [f.to] : [];
         var peer = (self.contacts || []).filter(function(c) { return c.user_id === f.to; })[0];
         self.pay = Object.assign({}, f, {
           collectMode: 'fixed', collectTitle: '收款', collectMembers: to,
-          collectNames: peer ? (peer.net_name || peer.real_name || f.to) : (f.to || '同学')
+          collectNames: peer ? (peer.net_name || peer.real_name || f.to) : (f.to || '同学'),
+          collectPickOpen: false
         });
       }
+    },
+    toggleChatCollectMember: function(uid) {
+      var id = String(uid || '');
+      if (!id) return;
+      var arr = (this.pay.collectMembers || []).slice();
+      var i = arr.indexOf(id);
+      if (i >= 0) arr.splice(i, 1); else arr.push(id);
+      this.pay = Object.assign({}, this.pay, { collectMembers: arr });
     },
     onChatCollectAmountInput: function(e) {
       var el = e && e.target;
@@ -3237,11 +3483,15 @@ export default {
         return;
       }
       self.pay = Object.assign({}, f, { busy: true });
+      var groupId = '';
+      if (f.collectMode === 'split' && (self.currentGroup || self.currentChat === 'public')) {
+        groupId = self.currentChat;
+      }
       var payload = {
         title: String(f.collectTitle || '').trim(),
         mode: f.collectMode,
         members: f.collectMembers,
-        groupId: f.collectMode === 'split' && self.currentGroup ? self.currentChat : '',
+        groupId: groupId,
         requestId: 'ct' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
       };
       if (f.collectMode === 'split') payload.total = chk.value; else payload.per = chk.value;
@@ -3250,9 +3500,13 @@ export default {
         if (body.code !== 200) throw new Error(body.message || '收款单发出失败');
         var d = body.data || {};
         // 和转账 / 红包同一套卡片协议，旧客户端只会看到一行说明文字
+        // shares 让外班同学在**自己班**也能算出「我这一份」，无需直连发起班接口
+        var shares = {};
+        (d.members || []).forEach(function(m) { shares[m.user_id] = m.amount; });
         var text = '[[pay:collect]]' + JSON.stringify({
           id: d.id, title: d.title, mode: d.mode, total: d.total, per: d.per,
-          count: d.member_count, group_id: d.group_id
+          count: d.member_count, group_id: d.group_id,
+          creator: d.creator, shares: shares
         });
         self.sendMessage({ text: text });
         self.pay = Object.assign(self.payReset(), {
@@ -3270,7 +3524,7 @@ export default {
         self.pay = Object.assign({}, self.pay, { busy: false });
       });
     },
-    openCollectDetail: function(id) {
+    openCollectDetail: function(id, cardData) {
       var self = this;
       if (!(Number(id) > 0)) return;
       self.pay = Object.assign(self.payReset(), {
@@ -3283,9 +3537,60 @@ export default {
           collectLoading: false, collectDetail: body.data, collectError: ''
         });
       }).catch(function(err) {
+        // 本班查不到 = 外班发的收款单：卡片自带「我这一份」，改走跨班转账付款
+        var card = cardData || {};
+        var me = self.myUserId();
+        var mine = card.shares && typeof card.shares[me] === 'number' ? card.shares[me] : 0;
+        if (card.creator && mine > 0) {
+          self.pay = Object.assign(self.payReset(), {
+            view: 'collectCross',
+            collectCross: { id: Number(card.id) || 0, title: card.title || '收款单', creator: card.creator, amount: mine },
+            pinError: ''
+          });
+          return;
+        }
         self.pay = Object.assign({}, self.pay, {
           collectLoading: false, collectError: (err && err.message) || '收款单加载失败'
         });
+      });
+    },
+    submitCollectCrossPay: function(pin) {
+      var self = this;
+      var c = self.pay.collectCross;
+      if (!c || !c.creator || !(c.amount > 0) || self.pay.busy) return;
+      self.pay = Object.assign({}, self.pay, { busy: true, pinError: '' });
+      // 收款单号写进 request_id：收款班验签后据此自动核销，不用直连对方接口
+      api.post('/wallet/transfer', {
+        to: c.creator,
+        amount: c.amount,
+        pin: pin,
+        pool: self.pay.pool || 'grant',
+        request_id: 'collect:' + c.id + ':' + (self.myUserId()),
+        via: 'collect-cross'
+      }).then(function(res) {
+        var body = (res && res.data) || {};
+        if (body.code !== 200) {
+          var e = new Error(body.message || '跨班付款失败');
+          e.payPin = body.data && body.data.pay_pin;
+          throw e;
+        }
+        var d = body.data || {};
+        self.pay = Object.assign(self.payReset(), {
+          view: 'result',
+          result: {
+            ok: true, title: '已跨班付款',
+            amount: Number(c.amount).toFixed(2) + ' 学元',
+            text: '已通过跨班转账付给 ' + (c.creator || '同学') + '；' +
+              (d.status === 'paid' ? '对方班级已入账，收款单进度会自动更新。' : '对方班级稍后入账，收款单进度会自动更新。')
+          }
+        });
+      }).catch(function(err) {
+        var pp = err && err.payPin;
+        var msg = (err && err.response && err.response.data && err.response.data.message) ||
+          (err && err.payPin && err.payPin.error) || (err && err.message) || '跨班付款失败';
+        if (pp && pp.need_setup) msg = '还没设置支付密码，请先设置';
+        else if (pp && pp.locked) msg = '连续输错已锁定，请 15 分钟后再试';
+        self.pay = Object.assign({}, self.pay, { busy: false, pinError: msg });
       });
     },
     submitCollectPay: function(pin) {
@@ -3515,7 +3820,7 @@ export default {
       if (!card) return;
       // 收款单：点开看进度；付款人可直接付，发起人可结束
       if (card.kind === 'collect') {
-        self.openCollectDetail((card.data || {}).id);
+        self.openCollectDetail((card.data || {}).id, card.data);
         return;
       }
       if (card.kind === 'transfer') {
@@ -4261,18 +4566,54 @@ export default {
     },
     openGroupSettings: function() {
       this.settingsMembersExpanded = false;
+      this.memberSearch = '';
+      this.showAllAnnouncements = false;
       this.showGroupSettings = true;
       this.$store.dispatch('chat/loadGroupMembers', this.currentChat);
+      this.$store.dispatch('chat/loadGroupAnnouncements', this.currentChat);
+      if (this.announcementUnread[this.currentChat]) {
+        this.$set(this.announcementUnread, this.currentChat, false);
+      }
     },
     closeGroupSettings: function() {
       this.showGroupSettings = false;
-      this.showAnnouncementEditor = false;
+      this.announcementEditor.mode = '';
       this.editingGroupName = false;
     },
     openInviteModal: function() {
       this.inviteGroupId = this.currentChat;
       this.inviteUserIds = [];
+      this.inviteSearch = '';
+      this.inviteSearchResults = [];
       this.showInviteModal = true;
+    },
+    // 按真实姓名 / 学号 / 昵称搜索用户（建群与邀请共用，250ms 防抖）
+    onUserSearchInput: function(scope) {
+      var self = this;
+      var key = scope === 'invite' ? 'inviteSearch' : 'createGroupSearch';
+      if (self.userSearchTimer[scope]) {
+        clearTimeout(self.userSearchTimer[scope]);
+        self.userSearchTimer[scope] = null;
+      }
+      var kw = (self[key] || '').trim();
+      if (!kw) {
+        self.userSearchLoading[scope] = false;
+        if (scope === 'invite') self.inviteSearchResults = [];
+        else self.createGroupSearchResults = [];
+        return;
+      }
+      self.userSearchLoading[scope] = true;
+      self.userSearchTimer[scope] = setTimeout(function() {
+        api.get('/chat/users/search', { params: { keyword: kw } }).then(function(response) {
+          var users = (response.data && response.data.data && response.data.data.users) || [];
+          if (scope === 'invite') self.inviteSearchResults = users;
+          else self.createGroupSearchResults = users;
+          self.userSearchLoading[scope] = false;
+        }).catch(function() {
+          self.userSearchLoading[scope] = false;
+          self.$store.commit('toast/SHOW_TOAST', { message: '用户搜索失败，请稍后重试', type: 'error' });
+        });
+      }, 250);
     },
     inviteSelectedUsers: function() {
       var self = this;
@@ -4414,31 +4755,72 @@ export default {
       self.editingGroupName = false;
       self.$store.commit('toast/SHOW_TOAST', { message: '群名已更新', type: 'success' });
     },
-    editAnnouncement: function() {
-      this.showAnnouncementEditor = true;
-      this.announcementText = this.currentGroup ? (this.currentGroup.announcement || '') : '';
+    formatAnnouncementTime: function(iso) {
+      if (!iso) return '';
+      var d = new Date(iso);
+      if (isNaN(d.getTime())) return '';
+      var pad = function(n) { return String(n).padStart(2, '0'); };
+      return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) +
+        ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+    },
+    createAnnouncement: function() {
+      this.announcementEditor = { mode: 'create', id: null, text: '' };
+    },
+    editAnnouncement: function(ann) {
+      this.announcementEditor = { mode: 'edit', id: ann.id, text: ann.content || '' };
+    },
+    cancelAnnouncementEditor: function() {
+      this.announcementEditor = { mode: '', id: null, text: '' };
     },
     saveAnnouncement: function() {
       var self = this;
+      var editor = self.announcementEditor;
+      var text = String(editor.text || '').trim();
+      if (!text) return;
+      if (text.length > 1000) {
+        self.$store.commit('toast/SHOW_TOAST', { message: '公告最多1000字', type: 'error' });
+        return;
+      }
       var groupId = self.currentChat;
-      self.$store.dispatch('chat/setAnnouncement', {
-        groupId: groupId,
-        announcement: self.announcementText
+      if (editor.mode === 'edit') {
+        self.$store.dispatch('chat/updateGroupAnnouncement', {
+          groupId: groupId, announcementId: editor.id, content: text
+        });
+      } else {
+        self.$store.dispatch('chat/createGroupAnnouncement', { groupId: groupId, content: text });
+      }
+      self.announcementEditor = { mode: '', id: null, text: '' };
+      self.$store.commit('toast/SHOW_TOAST', {
+        message: editor.mode === 'edit' ? '公告已更新' : '公告已发布', type: 'success'
       });
-      self.showAnnouncementEditor = false;
-      self.$store.commit('toast/SHOW_TOAST', { message: '公告已更新', type: 'success' });
+    },
+    deleteAnnouncement: function(ann) {
+      var self = this;
+      self.confirmDialog = {
+        title: '删除公告',
+        message: '确定要删除这条公告吗？删除后群成员将无法再看到。',
+        onConfirm: function() {
+          self.$store.dispatch('chat/deleteGroupAnnouncement', {
+            groupId: self.currentChat, announcementId: ann.id
+          });
+          self.$store.commit('toast/SHOW_TOAST', { message: '公告已删除', type: 'success' });
+        }
+      };
     },
     checkAndShowAnnouncement: function(groupId) {
       var self = this;
       var group = self.groups.find(function(g) { return g.group_id === groupId; });
       if (!group) return;
-      if (!group.announcement) return;
-      if (!group.announcement_at) return;
+      // 多条公告时只弹最新一条（与 QQ 一致），历史公告在聊天信息面板里回看
+      var latest = (group.announcements && group.announcements[0]) || null;
+      var content = latest ? latest.content : group.announcement;
+      var latestAt = latest ? (latest.created_at || null) : group.announcement_at;
+      if (!content || !latestAt) return;
 
       // 先检查 localStorage 本地缓存，避免频繁请求后端
       var storageKey = 'classintra_announcement_ack_' + groupId;
       var lastAck = localStorage.getItem(storageKey);
-      var announcementAt = String(group.announcement_at);
+      var announcementAt = String(latestAt);
       var annTime = new Date(announcementAt).getTime();
       if (lastAck && !isNaN(annTime)) {
         var ackNum = Number(lastAck);
@@ -4448,7 +4830,7 @@ export default {
       // 调用后端 API 获取确认状态
       api.get('/chat/groups/' + groupId + '/announcement-status').then(function(response) {
         var data = response.data && response.data.data;
-        if (data && data.acknowledged && data.acknowledged_at) {
+        if (data && data.acknowledged_at) {
           var ackTime = new Date(data.acknowledged_at).getTime();
           var annTimeInner = new Date(announcementAt).getTime();
           // 更新本地缓存
@@ -4459,7 +4841,8 @@ export default {
           if (!isNaN(ackTime) && !isNaN(annTimeInner) && annTimeInner <= ackTime) return;
         }
         // 未确认或确认时间早于公告时间，显示弹窗
-        self.announcementPopupContent = group.announcement;
+        self.announcementPopupContent = content;
+        self.announcementPopupMeta = latest ? ((latest.author_name || '') + ' · ' + self.formatAnnouncementTime(latest.created_at)) : '';
         self.announcementPopupGroupId = groupId;
         self.showAnnouncementPopup = true;
       }).catch(function() {
@@ -4471,7 +4854,8 @@ export default {
           var ackTime = new Date(lastAck).getTime();
           if (!isNaN(ackTime) && !isNaN(annTime) && annTime <= ackTime) return;
         }
-        self.announcementPopupContent = group.announcement;
+        self.announcementPopupContent = content;
+        self.announcementPopupMeta = latest ? ((latest.author_name || '') + ' · ' + self.formatAnnouncementTime(latest.created_at)) : '';
         self.announcementPopupGroupId = groupId;
         self.showAnnouncementPopup = true;
       });
@@ -8197,4 +8581,61 @@ export default {
 .ctr-hint { margin: 18px 0 20px; font-size: 13px; line-height: 20px; color: var(--ci-secondary-text); }
 .ctr-err { margin: 10px 0 14px; font-size: 13px; color: var(--ci-danger-text); }
 .claim-tr .pay-primary { width: 100%; }
+
+/* ===== 群聊：成员搜索 / 多条公告 / 邀请搜索（参考 QQ 的信息结构）===== */
+.chat-tool-button { position: relative; }
+.settings-unread-dot {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--danger-color);
+  box-shadow: 0 0 0 2px var(--card-bg);
+}
+
+.member-select-item-rich { align-items: flex-start; }
+.member-select-item-rich > input[type="checkbox"] { margin-top: 8px; }
+.member-select-text { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
+.member-select-meta {
+  font-size: var(--font-size-caption1, 12px);
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+.member-text { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 2px; }
+.member-meta {
+  font-size: var(--font-size-caption1, 12px);
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.announcement-item { padding: 12px 0; }
+.announcement-item + .announcement-item { border-top: 0.5px solid var(--separator-color); }
+.announcement-item-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.announcement-author { font-size: var(--font-size-footnote); font-weight: 600; color: var(--text-primary); }
+.announcement-time { flex-shrink: 0; font-size: 12px; color: var(--text-secondary); }
+.announcement-item-content {
+  margin-top: 6px;
+  font-size: var(--font-size-footnote);
+  line-height: 1.6;
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.announcement-item-actions { display: flex; gap: 8px; margin-top: 8px; }
+.announcement-mini-btn {
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  color: var(--primary-color);
+  background: var(--ci-control-fill, var(--bg-color));
+}
+.announcement-mini-danger { color: var(--danger-color); }
+.announcement-popup-meta {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
 </style>

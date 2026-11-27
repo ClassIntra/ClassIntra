@@ -386,8 +386,15 @@ async function main() {
   }, /不能超过|金额/);
   healthy('金额防呆后 I1–I9 仍全绿');
 
-  console.log('\n=== 结果 ===');
-  console.log('通过 ' + pass + ' / 失败 ' + fail);
+console.log('\n=== 7. 跨班收款的业务 link 随签名 payload 传递 ===');
+// deliver() 用的是模块内 postJson，外部替换导出属性拦不到；这里做绊线审计，
+// 真正的核销行为由 scripts-test-collect.cjs 的 markCrossPaid 用例覆盖。
+var crossSrc = fs.readFileSync(__dirname + '/src/services/cross-pay.js', 'utf8');
+ok('出站 payload 携带业务 link', /link:\s*link/.test(crossSrc));
+ok('收款班验签后自动核销收款单', /markCrossPaid/.test(crossSrc));
+
+console.log('\n=== 结果 ===');
+console.log('通过 ' + pass + ' / 失败 ' + fail);
   if (fail) process.exitCode = 1;
 }
 
