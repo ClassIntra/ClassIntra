@@ -365,7 +365,8 @@
           <div class="wd-form">
             <div class="pay-row">
               <span>提现金额</span>
-              <input v-model="withdraw.amount" type="number" inputmode="decimal" :placeholder="'最低 ' + limitText(limits.withdraw_min)" aria-label="提现金额（学元）" />
+              <input :value="withdraw.amount" type="text" inputmode="decimal" maxlength="12" class="amount-input"
+                :placeholder="'最低 ' + limitText(limits.withdraw_min)" aria-label="提现金额（学元）" @input="onMoneyInput(withdraw, 'amount', $event)" />
             </div>
             <div class="pay-row">
               <span>备注</span>
@@ -528,7 +529,8 @@
           </div>
 
           <div class="inv-form">
-            <input v-model="investAmount" class="inv-input" type="number" min="0" placeholder="金额（学元）" aria-label="金额（学元）" />
+            <input :value="investAmount" class="inv-input" type="text" inputmode="decimal" maxlength="12" placeholder="金额（学元）"
+            aria-label="金额（学元）" @input="onInvestAmountInput" />
             <button class="inv-go primary" :disabled="investBusy" @click="submitInvest('in')">
               {{ investBusy ? '处理中…' : '转入投资' }}
             </button>
@@ -719,7 +721,8 @@
 
         <div class="pay-amount pay-amount--packet">
           <span class="pay-currency">¥</span>
-          <input v-model="packet.total" type="number" inputmode="decimal" class="pay-amount-input" placeholder="0.00" aria-label="红包总金额（学元）" />
+          <input :value="packet.total" type="text" inputmode="decimal" maxlength="12" class="pay-amount-input"
+            placeholder="0.00" aria-label="红包总金额（学元）" @input="onMoneyInput(packet, 'total', $event)" />
         </div>
         <div class="pay-row">
           <span>玩法</span>
@@ -811,7 +814,8 @@
         </div>
         <div class="pay-row">
           <span>每人</span>
-          <input v-model="collectForm.per" type="number" inputmode="decimal" placeholder="每人金额（学元）" aria-label="每人金额（学元）" />
+          <input :value="collectForm.per" type="text" inputmode="decimal" maxlength="12" placeholder="每人金额（学元）"
+            aria-label="每人金额（学元）" @input="onMoneyInput(collectForm, 'per', $event)" />
         </div>
         <div class="pay-row" style="border-bottom:none">
           <span>筛选</span>
@@ -1238,10 +1242,10 @@ export default {
       return per * (this.collectForm.members || []).length;
     },
     canCreateCollect: function () {
-      var per = toNum(this.collectForm.per);
+      var chk = checkAmountInput(this.collectForm.per, Number(this.limits && this.limits.transfer) || 0);
       return !this.collectForm.busy &&
         !!String(this.collectForm.title || '').trim() &&
-        per > 0 &&
+        chk.ok &&
         (this.collectForm.members || []).length > 0;
     },
 
@@ -1264,8 +1268,9 @@ export default {
       return true;
     },
     canWithdraw: function () {
-      var a = toNum(this.withdraw.amount);
-      if (!(a > 0)) return false;
+      var chk = checkAmountInput(this.withdraw.amount);
+      if (!chk.ok) return false;
+      var a = chk.value;
       if (a < toNum(this.limits.withdraw_min)) return false;
       if (a > toNum(this.limits.withdraw)) return false;
       return a <= toNum(this.withdrawable) + 1e-9;
@@ -1631,8 +1636,9 @@ export default {
     // 也不会碰 CASH。服务端 src/ledger/invest.js 是唯一实现。
     submitInvest: function (dir) {
       var self = this;
-      var v = Number(this.investAmount);
-      if (!isFinite(v) || v <= 0) { this.investErr = '请填写大于 0 的金额'; return; }
+      var chk = checkAmountInput(this.investAmount, Number(this.limits && this.limits.invest) || 50000);
+      if (!chk.ok) { this.investErr = chk.error; return; }
+      var v = chk.value;
       this.investBusy = true;
       this.investErr = '';
       return api.post('/xueyuan/invest', { direction: dir, amount: v }).then(function () {
@@ -2004,7 +2010,7 @@ export default {
     submitWithdraw: function () {
       var self = this;
       if (self.withdraw.busy || !self.canWithdraw) return;
-      var amount = toNum(self.withdraw.amount);
+      var amount = checkAmountInput(self.withdraw.amount).value;
       self.withdraw.busy = true;
       api.post('/xueyuan/withdraw/request', {
         amount: amount,
@@ -2196,6 +2202,25 @@ export default {
       this.transfer.open = false;
       this.transfer.busy = false;
     },
+    // 所有学元金额输入的统一入口（提现 / 投资 / 红包 / AA / 转账共用一套规则）。
+    // 非法字符、超长整数、第三位小数一律整次回退：宁可让用户重填，也不能悄悄改数字。
+    onMoneyInput: function (target, key, e) {
+      var el = e && e.target;
+      var self = this;
+      var r = readAmountInput(el ? el.value : '');
+      if (r.invalid || r.over) {
+        if (el) el.value = String(target[key] == null ? '' : target[key]);
+        var nowTs = Date.now();
+        if (!self._moneyInputWarnAt || nowTs - self._moneyInputWarnAt > 1500) {
+          self._moneyInputWarnAt = nowTs;
+          self.toast(r.invalid ? '金额只能填数字，最多两位小数' : '金额最多 7 位整数、2 位小数', 'error');
+        }
+        return;
+      }
+      if (el && el.value !== r.text) el.value = r.text;
+      target[key] = r.text;
+    },
+    onInvestAmountInput: function (e) { this.onMoneyInput(this, 'investAmount', e); },
     // 转账金额输入：只接受数字 + 最多两位小数。
     // 超限（例如粘贴 +67677891131366785024.00）必须整体回退并提示，
     // 绝不能静默截断成另一个金额 —— 那等于替用户改了汇款数目。
@@ -2267,10 +2292,11 @@ export default {
     submitCollectForm: function () {
       var self = this;
       if (!self.canCreateCollect) return;
+      var per = checkAmountInput(self.collectForm.per, Number(self.limits && self.limits.transfer) || 0).value;
       self.collectForm.busy = true;
       api.post('/wallet/collect', {
         title: String(self.collectForm.title || '').trim(),
-        per: toNum(self.collectForm.per),
+        per: per,
         members: self.collectForm.members,
         requestId: 'ct' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
       }).then(function (res) {
@@ -2412,9 +2438,13 @@ export default {
     packetNext: function () {
       var self = this;
       var f = self.packet;
-      var total = toNum(f.total);
+      var maxPacket = Number(self.limits && (f.scope === 'cross' ? self.limits.cross : self.limits.packet_total));
+      if (!(maxPacket > 0)) return self.toast('限额信息还没加载好，请稍后再试', 'error');
+      var chk = checkAmountInput(f.total, maxPacket);
+      if (!chk.ok) return self.toast(chk.error, 'error');
+      var total = chk.value;
+      f = Object.assign({}, f, { total: chk.text });
       var count = parseInt(f.count, 10);
-      if (!(total > 0)) return self.toast('总金额要大于 0', 'error');
       if (f.kind === 'designated') {
         if (!f.targets.length) return self.toast('先选要发给哪些同学', 'error');
         if (self.perTarget <= 0) return self.toast('金额不够分，每人至少 0.01 学元', 'error');
@@ -2438,7 +2468,13 @@ export default {
       var self = this;
       var f = self.packet;
       if (f.busy) return;
-      var total = toNum(f.total);
+      var maxPacket = Number(self.limits && (f.scope === 'cross' ? self.limits.cross : self.limits.packet_total));
+      var chk = checkAmountInput(f.total, maxPacket);
+      if (!chk.ok) {
+        self.packet = Object.assign({}, f, { pinError: chk.error });
+        return;
+      }
+      var total = chk.value;
       var count = parseInt(f.count, 10);
       self.packet = Object.assign({}, f, { busy: true, pinError: '' });
       api.post('/wallet/packet', {

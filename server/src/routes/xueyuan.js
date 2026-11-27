@@ -230,8 +230,7 @@ router.post('/invest', function (req, res) {
     var body = req.body || {};
     var dir = String(body.direction || 'in');
     if (dir !== 'in' && dir !== 'out') throw new Error('direction 只能是 in 或 out');
-    var amountCent = xy.toCent(body.amount);
-    if (amountCent === null || amountCent <= 0) throw new Error('金额不合法');
+    var amountCent = xy.requireAmountCent({ amount: body.amount }, '金额');
 
     var uid = String(req.user.user_id);
     var ref = body.ref ? String(body.ref) : ('invest:' + uid + ':' + Date.now());

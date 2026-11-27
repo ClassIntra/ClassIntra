@@ -48,6 +48,7 @@ var walletNotify = require('../services/wallet-notify');
 var cosmetic = require('../services/cosmetic');
 var transferOrder = require('../services/transfer-order');
 var crossPay = require('../services/cross-pay');
+var investLedger = require('../ledger/invest');
 
 var DAILY_CENT = xy.LIMITS.DAILY_CENT;
 var DAILY_BONUS_CENT = xy.LIMITS.DAILY_BONUS_CENT;
@@ -547,6 +548,8 @@ router.get('/', function (req, res) {
             xy.LIMITS.RECHARGE_QUOTA_CENT - xy.rechargedInSemesterCent(uid))),
           withdraw: xy.fromCent(xy.LIMITS.MAX_WITHDRAW_CENT),
           withdraw_min: xy.fromCent(xy.LIMITS.MIN_WITHDRAW_CENT),
+          // 投资进出单笔上限：让钱包页在填之前就告诉学生，而不是提交后才报错
+          invest: xy.fromCent(investLedger.MAX_MOVE_CENT),
           packet_total: xy.fromCent(yuanbao.MAX_TOTAL_CENT),
           packet_count: yuanbao.MAX_COUNT,
           cross: xy.fromCent(crossPay.MAX_CROSS_CENT),
@@ -915,11 +918,9 @@ router.post('/packet', function (req, res) {
   try {
     var body = req.body || {};
     var uid = String(req.user.user_id);
-    var totalCent = xy.toCent(body.total || body.amount);
+    var totalCent = xy.requireAmountCent({ amount: body.total !== undefined ? body.total : body.amount }, '红包总金额');
     var count = parseInt(body.count, 10) || 0;
     var note = String(body.note || '').slice(0, 40);
-
-    if (!(totalCent > 0)) throw new Error('总金额至少 0.01 学元');
     payGuard.guardPay(uid, body.pin, totalCent);
 
     var scope = body.scope === 'cross' ? 'cross' : 'local';
@@ -1112,13 +1113,10 @@ router.post('/collect', function (req, res) {
     var body = req.body || {};
     // 前端输入单位是「学元」（与钱包其余金额输入框一致）。
     // 老客户端仍可能传人民币元 perYuan，保留兼容；两者都给时以 per 为准。
-    var perCent = body.per !== undefined && body.per !== null && body.per !== ''
-      ? xy.toCent(body.per)
-      : (body.perYuan !== undefined && body.perYuan !== null && body.perYuan !== ''
-        ? xy.yuanToCent(body.perYuan) : null);
-    if (perCent === null || !(perCent > 0) || Math.floor(perCent) !== perCent) {
-      throw new Error('每人金额不合法：请填写大于 0 的学元数额');
-    }
+    var perCent = xy.requireAmountCent(
+      body.per !== undefined && body.per !== null && body.per !== ''
+        ? { amount: body.per }
+        : { yuan: body.perYuan }, '每人金额');
     var r = collect.create({
       creator: String(req.user.user_id),
       title: body.title,

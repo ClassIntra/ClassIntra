@@ -378,6 +378,12 @@ async function main() {
   eq('没有留下任何 pending 单',
     db.prepare("SELECT COUNT(*) AS n FROM xy_transfer_order WHERE from_user = ?").get(A).n, ordersBefore);
   eq('付款人余额分文未动', xy.viewAccount(A).balance_cent, balBefore);
+  throws('投资进出拒绝超大金额', function () {
+    xy.investIn(A, 6.767789113136679e21);
+  }, /不能超过|金额/);
+  throws('AA 每人金额拒绝超大金额', function () {
+    collect.create({ creator: A, title: '防呆测试', perCent: 6.767789113136679e21, members: [B] });
+  }, /不能超过|金额/);
   healthy('金额防呆后 I1–I9 仍全绿');
 
   console.log('\n=== 结果 ===');
