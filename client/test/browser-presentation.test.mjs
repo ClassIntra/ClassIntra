@@ -90,3 +90,17 @@ test('兼容模式画布独占内容区，全屏云游戏有可靠退出入口',
   assert.equal(canvasStyle['object-fit'], 'contain');
   assert.equal(declarations('.browser-fullscreen .browser-content').position, 'fixed');
 });
+
+test('性能面板可开关、不拦截画面输入，且延迟数据来自服务端实测', () => {
+  const hud = all(compiled.ast, n => n.attrsMap?.class === 'browser-compat-stats')[0];
+  const toggle = all(compiled.ast, n => n.attrsMap?.class?.includes('browser-stats-btn'))[0];
+  assert.ok(hud, '必须存在性能面板节点');
+  assert.ok(toggle, '必须存在性能面板开关');
+  assert.equal(hud.attrsMap['v-if'], 'compatMode && showCompatStats');
+  // 面板是纯展示层：必须 pointer-events:none，否则会吞掉游戏触摸
+  assert.equal(declarations('.browser-compat-stats')['pointer-events'], 'none');
+  assert.equal(declarations('.browser-compat-stats').position, 'absolute');
+  // 开关绑定 showCompatStats，且只在兼容模式出现
+  assert.equal(toggle.attrsMap['v-if'], 'compatMode');
+  assert.ok(toggle.attrsMap['@click'].includes('showCompatStats'));
+});

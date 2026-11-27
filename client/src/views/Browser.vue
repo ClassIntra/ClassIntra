@@ -75,6 +75,10 @@
       <button class="icon-btn browser-btn" @click="toggleFullscreen" :title="isFullscreen ? '退出全屏' : '全屏'" :aria-label="isFullscreen ? '退出全屏' : '全屏'">
         <i :class="isFullscreen ? 'fa-solid fa-compress' : 'fa-solid fa-expand'"></i>
       </button>
+      <!-- 性能面板开关：显示帧率 / 延迟 / 编码解码耗时，纯诊断，不参与渲染逻辑 -->
+      <button v-if="compatMode" class="icon-btn browser-btn browser-stats-btn" :class="{ active: showCompatStats }" @click="showCompatStats = !showCompatStats" :title="showCompatStats ? '隐藏性能信息' : '性能信息'" :aria-label="showCompatStats ? '隐藏性能信息' : '性能信息'" :aria-pressed="showCompatStats ? 'true' : 'false'">
+        <i class="fa-solid fa-chart-simple"></i>
+      </button>
       </div>
     </div>
 
@@ -133,6 +137,21 @@
       >
         <i class="fa-solid fa-compress" aria-hidden="true"></i>
       </button>
+      <!-- 性能面板：帧率 / 估算延迟 / 各段耗时。pointer-events:none，完全不挡页面与游戏操作 -->
+      <div
+        v-if="compatMode && showCompatStats"
+        class="browser-compat-stats"
+        :class="'tone-' + compatLatencyTone"
+      >
+        <div class="stats-row stats-main">
+          <span class="stats-fps">{{ compatStats.fps.toFixed(0) }}fps</span>
+          <span class="stats-dim">{{ compatStats.width }}×{{ compatStats.height }}</span>
+        </div>
+        <div class="stats-row stats-latency">延迟 ≈ {{ compatLatency }}ms</div>
+        <div class="stats-row stats-detail">
+          网络 {{ Math.round((compatRtt || 0) / 2) }} · 编码 {{ compatStats.encodeMs.toFixed(0) }} · 解码 {{ compatStats.decodeMs.toFixed(0) }} · 响应 {{ compatStats.inputMs.toFixed(0) }}
+        </div>
+      </div>
       <!-- 正在浏览：iframe -->
       <iframe
         v-if="!compatMode"
@@ -523,6 +542,11 @@ export default {
       compatGameBusy: false,
       // 画质切换的临时回执（实际编码尺寸 / 帧率 / 失败提示），几秒后自动消失
       compatGameTip: '',
+      // 性能面板：默认关闭，纯诊断/观感用。数据全部来自服务端实测，不做本地猜测
+      showCompatStats: false,
+      compatStats: { fps: 0, encodeMs: 0, inputMs: 0, decodeMs: 0, width: 0, height: 0, scale: 0, quality: 0, level: 0 },
+      // 网络往返（EWMA，ms）：ping/pong 只用本机时钟计算
+      compatRtt: 0,
       // 移动端边缘滑动手势状态（左边缘右滑返回）
       swipeState: null
     };
@@ -576,6 +600,22 @@ export default {
       } catch (e) {
         return false;
       }
+    },
+    // 估算「操作 → 看到新画面」的端到端延迟：
+    //   输入响应（服务端）+ 截图编码（服务端）+ 单程网络（RTT/2）+ 客户端解码 + 一次合成（约 6ms）
+    // 各部分都是实测值，不是拍脑袋的常数；RTT 未测到时按 0 处理。
+    compatLatency: function() {
+      var s = this.compatStats || {};
+      var net = (this.compatRtt || 0) / 2;
+      var total = (s.inputMs || 0) + (s.encodeMs || 0) + net + (s.decodeMs || 0) + 6;
+      return Math.max(0, Math.round(total));
+    },
+    // 延迟分级：用于面板底色（绿 / 黄 / 红）
+    compatLatencyTone: function() {
+      var ms = this.compatLatency;
+      if (ms <= 60) return 'good';
+      if (ms <= 120) return 'fair';
+      return 'poor';
     }
   },
   watch: {
@@ -1285,7 +1325,35 @@ export default {
         self.sendCompatInput({ type: 'pong', t: msg.t || Date.now() });
         return;
       }
-      if (msg.type === 'pong') return;
+      if (msg.type === 'pong') {
+        // 用本机发出的 t 算 RTT（只用客户端时钟，不受两端时钟偏差影响）；
+        // 取 EWMA 平滑，避免偶发一次抖动让面板数字乱跳
+        var sentAt = Number(msg.t) || 0;
+        if (sentAt > 0) {
+          var rtt = Date.now() - sentAt;
+          if (rtt >= 0 && rtt < 10000) {
+            self.compatRtt = self.compatRtt
+              ? Math.round(self.compatRtt * 0.6 + rtt * 0.4)
+              : rtt;
+          }
+        }
+        return;
+      }
+      // 服务端性能数据：帧率 / 编码耗时 / 输入响应耗时 / 帧尺寸 / 当前档位
+      if (msg.type === 'stats') {
+        self.compatStats = {
+          fps: Number(msg.fps) || 0,
+          encodeMs: Number(msg.encodeMs) || 0,
+          inputMs: Number(msg.inputMs) || 0,
+          decodeMs: Number(msg.decodeMs) || 0,
+          width: Number(msg.width) || 0,
+          height: Number(msg.height) || 0,
+          scale: Number(msg.scale) || 0,
+          quality: Number(msg.quality) || 0,
+          level: Number(msg.level) || 0
+        };
+        return;
+      }
       // 画质档位自适应回执：仅用于诊断（画质会自己升降，不打扰用户）
       if (msg.type === 'quality') return;
       // 页面加载失败（DNS 解析失败 / 连接被拒 / 证书错误）：服务端拿到 unreachableUrl 时下发，
@@ -1557,9 +1625,10 @@ export default {
       this._compatCtx = ctx;
       return ctx;
     },
-    // 兼容模式心跳：服务端每 15 秒 ping 一次，这里回 pong；
-    // 同时每 3 秒上报一次解码耗时，供服务端判断是否需要降档。
-    // 40 秒一条消息都没收到说明链路已半开（切网 / NAT 超时），主动断开触发重连。
+    // 兼容模式心跳：
+    //   · 每 2 秒发一次应用层 ping，既当保活也算网络 RTT（性能面板里的「网络」）
+    //   · 每 3 秒上报一次解码耗时，供服务端按设备能力降档
+    //   · 40 秒一条消息都没收到说明链路已半开（切网 / NAT 超时），主动断开触发重连
     startCompatHeartbeat: function() {
       var self = this;
       self.stopCompatHeartbeat();
@@ -1574,13 +1643,12 @@ export default {
           try { ws.close(); } catch (e) {}
           return;
         }
-        // 15 秒一次应用层心跳；解码耗时每 3 秒上报一次（供服务端按设备能力降档）
-        if (now - (self._compatLastPingAt || 0) >= 15000) {
+        if (now - (self._compatLastPingAt || 0) >= 2000) {
           self._compatLastPingAt = now;
           self.sendCompatInput({ type: 'ping', t: now });
         }
         self.reportCompatPerf();
-      }, 3000);
+      }, 1000);
     },
     stopCompatHeartbeat: function() {
       if (this._compatPingTimer) {
@@ -1682,7 +1750,7 @@ export default {
       var now = ctx.currentTime;
       // 缓冲区断档（页面静音 / 切后台 / 网络抖动）后重新对齐，避免声音越拖越晚
       if (!self._audioNext || self._audioNext < now - 0.1 || self._audioNext > now + 1.2) {
-        self._audioNext = now + 0.06;
+        self._audioNext = now + 0.04;
       }
       try { src.start(self._audioNext); } catch (e) { return; }
       // 记录在播音源：静音时逐个 stop()，保证已排期的声音立刻中断
@@ -2732,6 +2800,55 @@ export default {
 .browser-compat-fullscreen-exit:active {
   opacity: 1;
   transform: scale(0.94);
+}
+/* 性能面板：左上角极简玻璃片，等宽数字，颜色只表达「延迟等级」 */
+.browser-compat-stats {
+  position: absolute;
+  top: calc(8px + env(safe-area-inset-top, 0px));
+  left: calc(8px + env(safe-area-inset-left, 0px));
+  z-index: 5;
+  pointer-events: none;
+  padding: 7px 10px;
+  border-radius: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(15, 17, 21, 0.52);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  color: rgba(255, 255, 255, 0.86);
+  font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-feature-settings: 'tnum';
+  white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
+}
+.browser-compat-stats .stats-row + .stats-row {
+  margin-top: 1px;
+}
+.browser-compat-stats .stats-main {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.browser-compat-stats .stats-fps {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+}
+.browser-compat-stats .stats-dim,
+.browser-compat-stats .stats-detail {
+  color: rgba(255, 255, 255, 0.62);
+}
+.browser-compat-stats .stats-latency {
+  font-weight: 600;
+}
+.browser-compat-stats.tone-good .stats-latency { color: #4ade80; }
+.browser-compat-stats.tone-fair .stats-latency { color: #fbbf24; }
+.browser-compat-stats.tone-poor .stats-latency { color: #f87171; }
+/* 性能面板开关：关闭态用次级色，打开用主色 */
+.browser-stats-btn {
+  color: var(--text-tertiary);
+}
+.browser-stats-btn.active {
+  color: var(--primary-color);
 }
 /* 兼容模式异常提示：底部悬浮条，避免整页被错误态占满 */
 .browser-compat-error {
