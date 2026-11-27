@@ -5,6 +5,17 @@
 
 ## [Unreleased]
 
+### 钱包 1.3.0 · 转账改为「待收款」+ 默认赠送学元（2026-11-27）
+
+- **转账不再即时到账**：发起时 `splitPool` 校验并把钱冻结在 `escrow:hold:<付款人>`，写入 `xy_transfer_order(pending)`；收款人在聊天卡片或钱包「转账 → 待我收款」点「确认收款」后才真正入账（`kind=transfer`，ref 幂等）。24 小时未收 / 付款人撤回 → 原路解冻退回。
+- **接口**：`GET /api/wallet/transfer/list`、`GET /api/wallet/transfer/:id`、`POST /api/wallet/transfer/:id/claim`、`POST /api/wallet/transfer/:id/cancel`；`POST /api/wallet/transfer` 返回 `pending + id + expire_at`。跨班仍走两阶段实时通道（对班不在线时无法等待确认）。
+- **通知**：`xy.transfer.incoming / claimed / returned` 三条实时事件，toast 可直接落到「收款」页（`/wallet?tab=transfer&claim=ID`）。
+- **风控**：`pay-guard` 把 pending/claimed 的待收款单计入当日转出额度，拆单无法绕过上限；单笔上限先于拆池判断。
+- **默认赠送学元支付**：转账、红包、AA、聊天内支付的支付页默认选中「赠送学元」（仍可切充值学元）。
+- **界面**：钱包新增「转账」页签（待我收款 / 我发出的），转账表单加金额卡、收款人卡、常用备注与转账小票；红包表单加实时封面预览；状态标签暗色主题对比度修正。
+- **修复支付密码页超出屏幕**：`PayPinPad` 改为「键盘与脚注固定、上方信息区可滚动」，并针对 ≤700 / ≤640 / ≤560 高度收敛字号与按键高度；787px 与 600px 视口实测 12 键与「取消」均完整可见。
+- **测试**：`server/scripts-test-wallet.cjs` 扩到 207 项（发起/未到账/收款幂等/非收款人拒绝/撤回/过期/额度），全绿。
+
 第三方开发者体验与 SDK v1 完善（本地完成，待发布）：
 
 - **SDK 表单与反馈组件（`ui.input / ui.progress / ui.skeleton / ui.avatar / ui.banner`，宿主 1.8.0）**：第三方应用获得与宿主同款视觉的输入框（取值/聚焦/update 联动、密码/多行/限长）、进度条（不确定态自动来回扫）、骨架屏、头像（名字首字+稳定配色兜底、可选图片与角标）、横幅（四档语义色+动作按钮）；全部为 UiFragment 契约（root/update/destroy），样式走 `--ci-*` 变量自动跟随主题，零 CSS 依赖。

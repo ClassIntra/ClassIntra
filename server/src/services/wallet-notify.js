@@ -72,10 +72,47 @@ function packetRefunded(senderId, packetId, amountCent, note) {
   });
 }
 
+// ---- 待收款转账（2026-11-27）----
+// 转账不再即时到账：发起只冻结，收款人点「收款」后才真正入账。
+// 三个事件分别对应「有人给你转账 / 对方收了 / 超时退回」，前端据此弹提示并刷新。
+function transferIncoming(to, from, amountCent, memo, transferId) {
+  notify(to, 'xy.transfer.incoming', {
+    kind: 'transfer_incoming',
+    transfer_id: Number(transferId) || 0,
+    amount: Math.round(Number(amountCent) || 0) / 100,
+    from: String(from),
+    from_name: userNameOf(from),
+    note: String(memo || '')
+  });
+}
+
+function transferClaimed(senderId, claimerId, amountCent, memo, transferId) {
+  notify(senderId, 'xy.transfer.claimed', {
+    kind: 'transfer_claimed',
+    transfer_id: Number(transferId) || 0,
+    amount: Math.round(Number(amountCent) || 0) / 100,
+    claimer: String(claimerId || ''),
+    claimer_name: userNameOf(claimerId),
+    note: String(memo || '')
+  });
+}
+
+function transferReturned(senderId, transferId, amountCent, memo) {
+  notify(senderId, 'xy.transfer.returned', {
+    kind: 'transfer_returned',
+    transfer_id: Number(transferId) || 0,
+    amount: Math.round(Number(amountCent) || 0) / 100,
+    note: String(memo || '')
+  });
+}
+
 module.exports = {
   notify: notify,
   userNameOf: userNameOf,
   transferReceived: transferReceived,
   packetClaimed: packetClaimed,
-  packetRefunded: packetRefunded
+  packetRefunded: packetRefunded,
+  transferIncoming: transferIncoming,
+  transferClaimed: transferClaimed,
+  transferReturned: transferReturned
 };

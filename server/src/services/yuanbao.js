@@ -792,6 +792,8 @@ function startSweeper() {
       require('../ledger/orders').sweepStale();
       // AA 收款：过期的单自动关掉（只改状态，不碰资金）
       require('./collect').sweepExpired();
+      // 待收款转账：24 小时没人收，原路解冻退回（2026-11-27）
+      require('./transfer-order').sweepExpired();
     } catch (e) {
       console.error('[trading-sweeper] 自愈巡检异常:', e.message);
     }

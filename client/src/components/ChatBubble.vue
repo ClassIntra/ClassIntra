@@ -361,13 +361,16 @@ export default {
         return '共 ' + (c.data.count || 1) + ' 个 · ' + tail;
       }
       var who = this.isOwn ? ('给 ' + (c.data.to_name || c.data.to || '同学')) : '给你的转账';
-      return who + (c.data.note ? ' · ' + c.data.note : '');
+      // 2026-11-27：转账改为「待收款」——别人的卡要明确告诉他能点开收钱
+      var hint = (!this.isOwn && c.data.id) ? ' · 点开确认收款' : '';
+      return who + hint + (c.data.note ? ' · ' + c.data.note : '');
     },
     payCardAction: function() {
       var c = this.payCard;
       if (!c) return '';
       if (c.kind === 'packet') return this.isOwn ? '已发出' : '领取';
-      return '查看';
+      // 老卡片（无 id）是即时到账时代的历史消息，别再给「收款」的错误暗示
+      return this.isOwn ? '查看' : (c.data.id ? '收款' : '查看');
     },
     // 发送者身份：气泡头像与个人主页共用。群消息用 sender_id，私聊/自己的用 user_id
     senderId: function() {

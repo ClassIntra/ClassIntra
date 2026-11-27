@@ -61,6 +61,7 @@
           <button class="quick" @click="openTransfer">
             <span class="q-ico blue"><SystemSymbol name="right-left" :size="22" /></span>
             <span class="q-txt">转账</span>
+            <span v-if="transfers.counts.incoming" class="q-badge">{{ transfers.counts.incoming }}</span>
           </button>
           <button class="quick" @click="openPacket">
             <span class="q-ico red"><SystemSymbol name="envelope-open-text" :size="22" /></span>
@@ -96,7 +97,7 @@
             :class="{ active: tab === t.key }"
             :aria-pressed="tab === t.key"
             @click="switchTab(t.key)"
-          >{{ t.label }}</button>
+          >{{ t.label }}<span v-if="t.key === 'transfer' && transfers.counts.incoming" class="seg-dot" aria-label="有待收转账"></span></button>
         </div>
 
         <!-- ============ 明细 ============ -->
@@ -161,6 +162,75 @@
           </div>
         </div>
 
+        <!-- ============ 转账（待收款）============ -->
+        <div v-else-if="tab === 'transfer'" class="panel">
+          <div class="tr-hero">
+            <div class="tr-hero-glow" aria-hidden="true"></div>
+            <div class="tr-hero-main">
+              <span class="tr-hero-kicker">待我收款</span>
+              <span class="tr-hero-num">{{ money(transfers.counts.incoming_amount) }}<em>学元</em></span>
+              <span class="tr-hero-sub">
+                {{ transfers.counts.incoming
+                  ? (transfers.counts.incoming + ' 笔转账等你确认，确认后才到账')
+                  : '有人转给你时，这里会出现「收款」按钮' }}
+              </span>
+            </div>
+            <button class="tr-hero-btn" type="button" @click="openTransfer">
+              <i class="fa-solid fa-paper-plane"></i> 发起转账
+            </button>
+          </div>
+
+          <div v-if="transfers.incoming.length" class="tr-group">
+            <div class="tr-group-title">待我收款 <em>{{ transfers.incoming.length }}</em></div>
+            <div v-for="t in transfers.incoming" :key="'tri' + t.id" class="tr-card tr-card--in">
+              <span class="tr-ava">{{ initialOf(t.from_name) }}</span>
+              <span class="tr-main">
+                <span class="tr-name">{{ t.from_name }} <em>转给你</em></span>
+                <span class="tr-note">{{ t.memo || '同学转账' }} · {{ transferPoolText(t) }} · {{ transferExpireText(t) }}</span>
+              </span>
+              <span class="tr-right">
+                <span class="tr-amt in">+{{ money(t.amount) }}</span>
+                <button class="tr-claim" type="button" @click="askClaimTransfer(t)">收款</button>
+              </span>
+            </div>
+          </div>
+
+          <div class="tr-group">
+            <div class="tr-group-title">我发出的</div>
+            <div v-if="transfersError" class="empty small">
+              <i class="fa-solid fa-triangle-exclamation"></i>
+              <p>转账记录加载失败，请点右上角刷新</p>
+            </div>
+            <div v-else-if="!transfers.outgoing.length" class="empty small">
+              <i class="fa-solid fa-paper-plane"></i>
+              <p>还没转过账</p>
+              <p class="empty-sub">转出去的钱先冻结，对方确认后才到对方账上</p>
+            </div>
+            <div v-for="t in transfers.outgoing" :key="'tro' + t.id" class="tr-card">
+              <span class="tr-ava out">{{ initialOf(t.to_name) }}</span>
+              <span class="tr-main">
+                <span class="tr-name">给 {{ t.to_name }}
+                  <em class="tr-state" :class="t.status">{{ transferStateText(t) }}</em>
+                </span>
+                <span class="tr-note">
+                  {{ t.memo || '同学转账' }} · {{ transferPoolText(t) }}
+                  <template v-if="t.status === 'pending'"> · {{ transferExpireText(t) }}</template>
+                  <template v-else-if="t.status === 'claimed'"> · 对方已收下</template>
+                </span>
+              </span>
+              <span class="tr-right">
+                <span class="tr-amt" :class="{ 'is-pending': t.status === 'pending' }">-{{ money(t.amount) }}</span>
+                <button v-if="t.status === 'pending'" class="tr-cancel" type="button" @click="cancelTransfer(t)">撤回</button>
+              </span>
+            </div>
+          </div>
+
+          <p class="tr-tip">
+            转账发出后钱先冻结在自己名下，对方点「收款」才真正到账；24 小时没人收，学元自动退回。
+            跨班转账仍为实时到账（对班不在线时无法等待确认）。
+          </p>
+        </div>
+
         <!-- ============ 红包 ============ -->
         <div v-else-if="tab === 'packets'" class="panel">
           <div class="pkt-actions">
@@ -172,7 +242,27 @@
             </button>
           </div>
           <div class="pkt-tip">
-            同学发的红包在聊天里点气泡领取；跨班红包会得到一个 6 位红包码，凭码领取。24 小时没领完，剩余自动退回。
+            本班红包在下面直接拆；跨班红包会得到一个 6 位红包码，凭码领取。聊天里的红包点气泡也能领。24 小时没领完，剩余自动退回。
+          </div>
+
+          <div v-if="packets.available.length" class="pkt-avail">
+            <div class="pkt-avail-head">
+              <span>可领红包</span>
+              <em>{{ packets.available.length }}</em>
+            </div>
+            <div v-for="p in packets.available" :key="'a' + p.id" class="pkt-card avail">
+              <span class="pkt-face gold pkt-face-seal">学</span>
+              <span class="pkt-main">
+                <span class="pkt-title">{{ p.sender_name }} 的红包 · {{ money(p.total) }} 学元</span>
+                <span class="pkt-sub">
+                  {{ p.note || '恭喜发财' }} · 还剩 {{ p.remaining_count }} 个 · {{ packetStateShort(p) }}
+                  <em v-if="p.kind === 'designated'" class="pkt-tag">给你的</em>
+                </span>
+              </span>
+              <button class="pkt-claim" type="button" :disabled="claimingPacketId === p.id" @click="claimPacket(p)">
+                {{ claimingPacketId === p.id ? '…' : (p.kind === 'phrase' ? '输口令' : '拆') }}
+              </button>
+            </div>
           </div>
 
           <div v-if="packets.mineCross && packets.mineCross.length" class="pkt-codes">
@@ -486,62 +576,122 @@
       :title="transfer.step === 'pin' ? '转账' : '转账给同学'"
       @close="closeTransfer"
     >
-      <div v-if="transfer.step === 'form'" class="pay-form">
-        <div class="pay-amount">
-          <span class="pay-currency">¥</span>
-          <input v-model="transfer.amount" type="number" inputmode="decimal" class="pay-amount-input" placeholder="0.00" aria-label="转账金额（学元）" />
+      <div v-if="transfer.step === 'form'" class="pay-form pay-form--tr">
+        <div class="pay-hero">
+          <div class="pay-hero-head">
+            <span class="pay-hero-label">转账金额</span>
+            <span class="pay-hero-note">对方确认后才到账</span>
+          </div>
+          <div class="pay-amount">
+            <span class="pay-currency">¥</span>
+            <input v-model="transfer.amount" type="number" inputmode="decimal" class="pay-amount-input" placeholder="0.00" aria-label="转账金额（学元）" />
+          </div>
+          <div class="quick-row">
+            <button v-for="q in quickAmounts" :key="q" class="quick-chip" :class="{ active: Number(transfer.amount) === q }"
+              @click="transfer.amount = String(q)" :aria-pressed="Number(transfer.amount) === q">{{ q }}</button>
+          </div>
         </div>
-        <div class="quick-row">
-          <button v-for="q in quickAmounts" :key="q" class="quick-chip" :class="{ active: Number(transfer.amount) === q }"
-            @click="transfer.amount = String(q)" :aria-pressed="Number(transfer.amount) === q">{{ q }}</button>
+
+        <div class="pay-block">
+          <div class="pay-block-head">
+            <span>转给谁</span>
+            <em v-if="!transfer.peerName">按名字或学号找，也可以直接点</em>
+          </div>
+          <div v-if="transfer.peerName" class="peer-picked peer-picked--card">
+            <span class="pp-ava">{{ initialOf(transfer.peerName) }}</span>
+            <span class="pp-main">
+              <b>{{ transfer.peerName }}</b>
+              <em class="pp-id">学号 {{ transfer.to }}</em>
+            </span>
+            <span v-if="transfer.cross" class="cp-cross">跨班</span>
+            <button class="pp-change" @click="clearPeer">重选</button>
+          </div>
+          <template v-else>
+            <div class="pay-row">
+              <span>收款人</span>
+              <input v-model.trim="peopleQ" type="text" placeholder="输入名字筛选，或直接点下面" @input="onSearchPeer" aria-label="筛选同学名字或学号" />
+            </div>
+            <div v-if="recentPeers.length" class="recent-peers">
+              <span class="rp-label">最近</span>
+              <button v-for="p in recentPeers" :key="'r' + p.name" class="rp-chip" @click="pickRecent(p)">{{ p.name }}</button>
+            </div>
+            <div class="people-list">
+              <button v-for="p in filteredPeople" :key="p.user_id" class="people-item" @click="pickPeer(p)">
+                <span class="pi-ava">{{ initialOf(p.name) }}</span>
+                <span class="pi-name">{{ p.name }}</span>
+                <span class="pi-id">{{ p.user_id }}</span>
+                <span v-if="p.class_admin" class="cp-admin">班管</span>
+                <span v-if="p.remote" class="cp-cross">跨班</span>
+              </button>
+              <div v-if="!filteredPeople.length" class="people-empty">{{ peopleError ? '同学名单加载失败，请重新打开钱包重试' : '没有匹配的同学（外班同学要两个班连通后才会出现）' }}</div>
+            </div>
+          </template>
         </div>
-        <div v-if="transfer.peerName" class="peer-picked">
-          <i class="fa-solid fa-circle-check"></i>
-          <b>{{ transfer.peerName }}</b>
-          <em class="pp-id">{{ transfer.to }}</em>
-          <span v-if="transfer.cross" class="cp-cross">跨班</span>
-          <button class="pp-change" @click="clearPeer">重选</button>
+
+        <div class="pay-block">
+          <div class="pay-block-head">
+            <span>转账说明</span>
+            <em>选填，对方能看到</em>
+          </div>
+          <input v-model="transfer.memo" class="memo-input" maxlength="30" placeholder="写一句，比如「还你的班费」" aria-label="转账说明（选填）" />
+          <div class="memo-chips">
+            <button v-for="m in memoPresets" :key="m" type="button" class="memo-chip"
+              :class="{ active: transfer.memo === m }" @click="pickMemo(m)">{{ m }}</button>
+          </div>
         </div>
-        <div v-else class="pay-row">
-          <span>收款人</span>
-          <input v-model.trim="peopleQ" type="text" placeholder="输入名字筛选，或直接点下面" @input="onSearchPeer" aria-label="筛选同学名字或学号" />
+
+        <!-- 转账小票：选完人、填完钱才出现，付款前最后核对一眼 -->
+        <div v-if="transfer.peerName && Number(transfer.amount) > 0" class="tr-preview">
+          <span class="trp-ava">{{ initialOf(transfer.peerName) }}</span>
+          <span class="trp-main">
+            <b>转给 {{ transfer.peerName }}</b>
+            <em>{{ transfer.memo || '同学转账' }}</em>
+          </span>
+          <span class="trp-amt">{{ money(transfer.amount) }}<em>学元</em></span>
         </div>
-        <div v-if="!transfer.peerName && recentPeers.length" class="recent-peers">
-          <span class="rp-label">最近</span>
-          <button v-for="p in recentPeers" :key="'r' + p.name" class="rp-chip" @click="pickRecent(p)">{{ p.name }}</button>
-        </div>
-        <div v-if="!transfer.peerName" class="people-list">
-          <button v-for="p in filteredPeople" :key="p.user_id" class="people-item" @click="pickPeer(p)">
-            <span class="pi-name">{{ p.name }}</span>
-            <span class="pi-id">{{ p.user_id }}</span>
-            <span v-if="p.class_admin" class="cp-admin">班管</span>
-            <span v-if="p.remote" class="cp-cross">跨班</span>
-          </button>
-          <div v-if="!filteredPeople.length" class="people-empty">{{ peopleError ? '同学名单加载失败，请重新打开钱包重试' : '没有匹配的同学（外班同学要两个班连通后才会出现）' }}</div>
-        </div>
-        <div class="pay-row">
-          <span>备注</span>
-          <input v-model="transfer.memo" maxlength="30" placeholder="选填，对方能看到" aria-label="选填，对方能看到" />
-        </div>
+
         <div class="pay-hint">
           可用学元 {{ money(account.available) }}（充值 {{ money(account.available_cash) }} + 赠送 {{ money(account.available_grant) }}） · 单笔最多 {{ limitText(limits.transfer) }} 学元 · 今日还可转出 {{ limitText(limits.daily_left) }} 学元。
-          <template v-if="!transfer.cross"><br />下一步可以在支付页选择用哪种学元。</template>
+          <br />下一步可以在支付页选择用哪种学元（默认赠送学元）。
         </div>
-        <button class="pay-primary" :disabled="transfer.busy" @click="transferNext">下一步</button>
+        <div class="tr-submit">
+          <button class="pay-primary" :disabled="transfer.busy" @click="transferNext">下一步</button>
+        </div>
       </div>
       <PayPinPad
         v-else
         :title="'转给 ' + (transfer.peerName || transfer.to || '同学')"
         :amount="(transfer.amount || '0') + ' 学元'"
-        :subtitle="'转账' + (transfer.cross ? ' · 跨班' : '')"
+        :subtitle="transfer.cross ? '转账 · 跨班实时到账' : '转账 · 对方确认后到账'"
         :error="transfer.pinError"
         :disabled="transfer.busy"
         :pool.sync="transfer.pool"
+        :cash-available="Number(account.available_cash)"
+        :grant-available="Number(account.available_grant)"
         show-pool
         @submit="submitTransfer"
         @cancel="closeTransfer"
         @forgot="forgotPin"
       />
+    </PayPage>
+
+    <!-- ============ 收款确认（对方转来的钱，点了才入账）============ -->
+    <PayPage :visible="claimTx.open" title="收款" :subtitle="claimTx.item ? (claimTx.item.from_name + ' 转给你') : ''" @close="claimTx.open = false">
+      <div v-if="claimTx.item" class="claim-tr">
+        <div class="ctr-ava">{{ initialOf(claimTx.item.from_name) }}</div>
+        <div class="ctr-title">{{ claimTx.item.from_name }} 转给你</div>
+        <div class="ctr-amount">+{{ money(claimTx.item.amount) }}<em>学元</em></div>
+        <div v-if="claimTx.item.memo" class="ctr-memo">“{{ claimTx.item.memo }}”</div>
+        <div class="ctr-meta">
+          {{ transferPoolText(claimTx.item) }} · {{ transferExpireText(claimTx.item) }}
+        </div>
+        <div class="ctr-hint">收款不需要支付密码；钱会直接进你的学元余额。</div>
+        <p v-if="claimTx.error" class="ctr-err">{{ claimTx.error }}</p>
+        <button class="pay-primary" :disabled="claimTx.busy" @click="submitClaimTransfer">
+          {{ claimTx.busy ? '收款中…' : '确认收款' }}
+        </button>
+        <button class="pin-mode-link" @click="claimTx.open = false">稍后再说</button>
+      </div>
     </PayPage>
 
     <!-- ============ 发红包（全屏）============ -->
@@ -550,7 +700,22 @@
       :title="packet.step === 'pin' ? '发红包' : '塞钱进红包'"
       @close="closePacket"
     >
-      <div v-if="packet.step === 'form'" class="pay-form">
+      <div v-if="packet.step === 'form'" class="pay-form pay-form--packet">
+        <!-- 红包预览：金额、祝福语、范围实时反映在封面上，塞钱前后都能看到「我要发出去的是什么」 -->
+        <div class="pk-preview">
+          <div class="pkp-flap" aria-hidden="true"></div>
+          <div class="pkp-seal">学</div>
+          <div class="pkp-main">
+            <div class="pkp-note">{{ packet.note || (packet.kind === 'phrase' ? '口令红包' : '恭喜发财') }}</div>
+            <div class="pkp-amt">{{ packet.total ? money(packet.total) : '0.00' }}<em>学元</em></div>
+            <div class="pkp-sub">
+              {{ packet.kind === 'designated'
+                ? ('发给 ' + packet.targets.length + ' 位同学 · 每人一份')
+                : ('共 ' + (packet.count || 1) + ' 个 · ' + (packet.scope === 'cross' ? '跨班' : '本班')) }}
+            </div>
+          </div>
+        </div>
+
         <div class="pay-amount pay-amount--packet">
           <span class="pay-currency">¥</span>
           <input v-model="packet.total" type="number" inputmode="decimal" class="pay-amount-input" placeholder="0.00" aria-label="红包总金额（学元）" />
@@ -613,7 +778,7 @@
             <template v-if="packet.scope === 'cross'"><br />跨班红包会生成 6 位红包码，同学在「红包 → 输入红包码」里领取。</template>
             24 小时没领完自动退回。<br />
           </template>
-          下一步可以在支付页选择用哪种学元（默认充值学元，可切换赠送学元）。
+          下一步可以在支付页选择用哪种学元（默认赠送学元，可切换充值学元）。
         </div>
         <button class="pay-primary pay-primary--packet" :disabled="packet.busy || !packetReady" @click="packetNext">塞钱进红包</button>
       </div>
@@ -627,6 +792,8 @@
         :error="packet.pinError"
         :disabled="packet.busy"
         :pool.sync="packet.pool"
+        :cash-available="Number(account.available_cash)"
+        :grant-available="Number(account.available_grant)"
         show-pool
         @submit="submitPacket"
         @cancel="closePacket"
@@ -692,6 +859,8 @@
         :error="collectPay.error"
         :disabled="collectPay.busy"
         :pool.sync="collectPay.pool"
+        :cash-available="Number(account.available_cash)"
+        :grant-available="Number(account.available_grant)"
         show-pool
         @submit="submitPayCollect"
         @cancel="closePayCollect"
@@ -870,6 +1039,7 @@ var KIND_ICON = {
   admin_grant: 'fa-solid fa-chalkboard-user',
   admin_deduct: 'fa-solid fa-scissors',
   transfer: 'fa-solid fa-right-left',
+  hold: 'fa-solid fa-lock',
   trade: 'fa-solid fa-chart-line',
   fee: 'fa-solid fa-receipt',
   reward: 'fa-solid fa-medal',
@@ -907,6 +1077,7 @@ export default {
       tab: 'ledger',
       tabs: [
         { key: 'ledger', label: '明细' },
+        { key: 'transfer', label: '转账' },
         { key: 'packets', label: '红包' },
         { key: 'collect', label: 'AA' },
         { key: 'withdraw', label: '提现' },
@@ -978,7 +1149,18 @@ export default {
       collects: { created: [], joined: [] },
       collectError: false,   // 拉不到 ≠ 没有
       collectForm: { open: false, title: '', per: '', members: [], busy: false },
-      collectPay: { open: false, item: null, step: 'form', error: '', busy: false, pool: 'cash' },
+      collectPay: { open: false, item: null, step: 'form', error: '', busy: false, pool: 'grant' },
+
+      // 待收款转账（2026-11-27）：不再即时到账，收款人点确认才入账
+      transfers: {
+        incoming: [],
+        outgoing: [],
+        counts: { incoming: 0, incoming_amount: 0, outgoing: 0, outgoing_amount: 0 }
+      },
+      transfersError: false,
+      // 收款确认页：字段少，单独一份状态，不和转账表单互相污染
+      claimTx: { open: false, item: null, busy: false, error: '' },
+      memoPresets: ['还款', '班费', '买水', '请你的', '谢谢啦'],
 
       claiming: false,
 
@@ -986,8 +1168,9 @@ export default {
       ledgerLoading: false,
       nextBeforeId: 0,
 
-      packets: { mine: [], claimed: [], mineCross: [] },
+      packets: { available: [], mine: [], claimed: [], mineCross: [] },
       copiedCode: '',
+      claimingPacketId: 0,
       quickAmounts: [5, 10, 20, 50],
       recentPeers: [],
       people: [],
@@ -1008,11 +1191,11 @@ export default {
       rank: [],
       rankMe: null,
 
-      transfer: { open: false, step: 'form', to: '', peerName: '', amount: '', memo: '', busy: false, pinError: '', cross: false, pool: 'cash' },
+      transfer: { open: false, step: 'form', to: '', peerName: '', amount: '', memo: '', busy: false, pinError: '', cross: false, pool: 'grant' },
       peerHits: [],
       searchTimer: null,
 
-      packet: { open: false, step: 'form', total: '', count: '5', note: '', scope: 'local', kind: 'normal', targets: [], busy: false, pinError: '', pool: 'cash' },
+      packet: { open: false, step: 'form', total: '', count: '5', note: '', scope: 'local', kind: 'normal', targets: [], busy: false, pinError: '', pool: 'grant' },
 
       result: { open: false, title: '', amount: 0, text: '', code: '', copied: false },
 
@@ -1099,6 +1282,7 @@ export default {
   created: function () {
     this.reloadAll();
     this.loadMeshInfo();
+    this.loadTransfers();
     // 通知跳转的落点：/wallet?tab=packets&packet=ID —— toast「看记录」点进来
     // 直接落到红包 tab 并打开那份红包的领取记录，不用再自己翻。
     try {
@@ -1114,6 +1298,18 @@ export default {
           setTimeout(function () { self.openPktDetail({ id: pid }); }, 600);
         }
       }
+      // 有人转账 → 通知直接落到「收款」确认页
+      if (q.claim) {
+        var cid = parseInt(q.claim, 10);
+        if (cid > 0) {
+          this._pendingClaim = cid;
+          var vm = this;
+          setTimeout(function () {
+            var hit = (vm.transfers.incoming || []).filter(function (t) { return t.id === cid; })[0];
+            if (hit) { vm.askClaimTransfer(hit); vm._pendingClaim = 0; }
+          }, 700);
+        }
+      }
       // 直链进装扮 tab 时也拉目录（switchTab 才拉的话 URL 直达会空白）
       if (this.tab === 'dress') this.loadDress();
     } catch (e) { /* 路由参数异常按无参处理 */ }
@@ -1125,9 +1321,28 @@ export default {
       this._xyUnsubs = [
         wsManager.subscribe('xy.received', function () { self.loadOverview(); self.loadLedger(true); }),
         wsManager.subscribe('xy.packet.refund', function () { self.loadOverview(); }),
-        wsManager.subscribe('xy.packet.claimed', function () { self.loadPackets(); })
+        wsManager.subscribe('xy.packet.claimed', function () { self.loadPackets(); }),
+        // 待收款：有人转来 / 被收走 / 超时退回，三种都要让列表与余额立刻变
+        wsManager.subscribe('xy.transfer.incoming', function () { self.loadTransfers(); self.loadOverview(); }),
+        wsManager.subscribe('xy.transfer.claimed', function () { self.loadTransfers(); self.loadOverview(); self.loadLedger(true); }),
+        wsManager.subscribe('xy.transfer.returned', function () { self.loadTransfers(); self.loadOverview(); self.loadLedger(true); })
       ];
     } catch (e) { /* 无 WS 环境（如单测）不打扰 */ }
+  },
+
+  watch: {
+    // 已经停在钱包页时，toast 里的 /wallet?tab=transfer&claim=N 不会重建组件，
+    // 只会换 query —— 必须在这里接住，否则「去收款」点了像没反应。
+    '$route.query': function (q) {
+      if (!q) return;
+      var tab = String(q.tab || '');
+      if (tab && this.tabs.some(function (t) { return t.key === tab; })) this.tab = tab;
+      var cid = parseInt(q.claim, 10);
+      if (cid > 0) {
+        this._pendingClaim = cid;
+        this.loadTransfers();
+      }
+    }
   },
 
   beforeDestroy: function () {
@@ -1204,7 +1419,7 @@ export default {
       this.transfer = {
         open: true, step: 'form',
         to: t.to, peerName: t.peerName, cross: !!t.cross,
-        amount: '', memo: '', busy: false, pinError: '', pool: 'cash'
+        amount: '', memo: '', busy: false, pinError: '', pool: 'grant'
       };
     },
 
@@ -1319,6 +1534,7 @@ export default {
       self.loadLedger(true);
       self.loadPackets();
       self.loadCollects();
+      self.loadTransfers();
       if (self.tab === 'rank') self.loadRank();
       setTimeout(function () { self.loading = false; }, 600);
     },
@@ -1399,6 +1615,7 @@ export default {
         if (self.$refs.walletScroll) self.$refs.walletScroll.scrollTop = 0;
       });
       if (key === 'packets') this.loadPackets();
+      if (key === 'transfer') this.loadTransfers();
       if (key === 'collect') this.loadCollects();
       if (key === 'withdraw') this.loadWithdrawals();
       if (key === 'rank' && !this.rank.length) this.loadRank();
@@ -1600,6 +1817,7 @@ export default {
         var d = (res.data && res.data.data) || {};
         var mine = d.mine || [];
         self.packets = {
+          available: d.available || [],
           mine: mine,
           claimed: d.claimed || [],
           mineCross: mine.filter(function (x) { return x.scope === 'cross' && x.code; })
@@ -1618,6 +1836,152 @@ export default {
       }).catch(function (err) {
         self.toast(self.errMsg(err, '榜单加载失败'), 'error');
       });
+    },
+
+    // 红包页直接拆本班红包：以前这里只提示「去聊天里点」，钱包发出的红包没人拆得到。
+    // 口令红包要输口令，交给已有的 claimCode 页（同一套领取接口）。
+    claimPacket: function (p) {
+      var self = this;
+      if (!p || !p.id || self.claimingPacketId) return;
+      if (p.kind === 'phrase') {
+        self.claimCode = { open: true, mode: 'phrase', input: '', info: p, busy: false, error: '' };
+        return;
+      }
+      self.claimingPacketId = p.id;
+      api.post('/wallet/packet/' + p.id + '/claim').then(function (res) {
+        var body = res.data || {};
+        if (body.code !== 200) throw new Error(body.message || '领取失败');
+        var d = body.data || {};
+        if (d.account) self.account = d.account;
+        self.result = {
+          open: true,
+          title: d.duplicate ? '已经领过了' : '红包到账',
+          amount: d.amount || 0,
+          text: d.duplicate ? '这个红包之前已经领过了' : ('拆到 ' + p.sender_name + ' 的红包 · 已存入学元余额')
+        };
+        self.loadOverview();
+        self.loadPackets();
+        self.loadLedger(true);
+      }).catch(function (err) {
+        self.toast(self.errMsg(err, '领取失败'), 'error');
+        self.loadPackets();
+      }).then(function () {
+        self.claimingPacketId = 0;
+      });
+    },
+
+    // ---- 待收款转账 ----
+    loadTransfers: function () {
+      var self = this;
+      return api.get('/wallet/transfer/list').then(function (res) {
+        var d = (res.data && res.data.data) || {};
+        self.transfers = {
+          incoming: d.incoming || [],
+          outgoing: d.outgoing || [],
+          counts: d.counts || { incoming: 0, incoming_amount: 0, outgoing: 0, outgoing_amount: 0 }
+        };
+        self.transfersError = false;
+        // 通知带 ?claim=ID 进来：数据回来后补开收款页（网络慢于 700ms 也不会漏）
+        if (self._pendingClaim) {
+          var hit = (self.transfers.incoming || []).filter(function (t) { return t.id === self._pendingClaim; })[0];
+          if (hit) {
+            self._pendingClaim = 0;
+            self.askClaimTransfer(hit);
+          }
+        }
+      }).catch(function (err) {
+        // 拉不到 ≠ 没有：保留旧数据并标错误，别让学生以为钱消失了
+        self.transfersError = true;
+        self.toast(self.errMsg(err, '转账列表加载失败'), 'error');
+      });
+    },
+
+    initialOf: function (name) {
+      var s = String(name || '').trim();
+      return s ? s.slice(0, 1) : '?';
+    },
+
+    transferExpireText: function (t) {
+      var ms = Math.max(0, Number(t && t.expire_in) || 0);
+      if (!ms) return '已过期';
+      var h = Math.floor(ms / 3600000);
+      if (h >= 1) return '还剩 ' + h + ' 小时';
+      var m = Math.floor(ms / 60000);
+      if (m >= 1) return '还剩 ' + m + ' 分钟';
+      return '马上过期';
+    },
+
+    transferStateText: function (t) {
+      var s = (t && t.status) || '';
+      if (s === 'claimed') return '已收款';
+      if (s === 'returned') return '超时退回';
+      if (s === 'cancelled') return '已撤回';
+      return '待收款';
+    },
+
+    transferPoolText: function (t) {
+      if (!t) return '';
+      if (t.pool === 'grant') return '赠送学元';
+      if (t.pool === 'cash') return '充值学元';
+      return '充值 + 赠送';
+    },
+
+    askClaimTransfer: function (t) {
+      if (!t || !t.id) return;
+      this.claimTx = { open: true, item: t, busy: false, error: '' };
+    },
+
+    submitClaimTransfer: function () {
+      var self = this;
+      var t = self.claimTx.item;
+      if (!t || !t.id || self.claimTx.busy) return;
+      self.claimTx.busy = true;
+      self.claimTx.error = '';
+      api.post('/wallet/transfer/' + t.id + '/claim').then(function (res) {
+        var body = res.data || {};
+        if (body.code !== 200) throw new Error(body.message || '收款失败');
+        var d = body.data || {};
+        if (d.account) self.account = d.account;
+        self.claimTx.open = false;
+        self.result = {
+          open: true,
+          title: d.duplicate ? '已经收过了' : '收款成功',
+          amount: d.amount || t.amount,
+          text: (d.duplicate ? '这笔转账之前已经收过了，' : '') +
+            '已存入学元余额 · ' + self.transferPoolText(t) + (t.memo ? ' · ' + t.memo : '')
+        };
+        self.loadOverview();
+        self.loadLedger(true);
+        self.loadTransfers();
+      }).catch(function (err) {
+        self.claimTx.busy = false;
+        self.claimTx.error = self.errMsg(err, '收款失败');
+        self.toast(self.claimTx.error, 'error');
+        self.loadTransfers();
+      });
+    },
+
+    cancelTransfer: function (t) {
+      var self = this;
+      if (!t || !t.id) return;
+      if (!window.confirm('撤回这笔给 ' + (t.to_name || t.to) + ' 的转账？学元会立刻退回你的可用余额。')) return;
+      api.post('/wallet/transfer/' + t.id + '/cancel').then(function (res) {
+        var body = res.data || {};
+        if (body.code !== 200) throw new Error(body.message || '撤回失败');
+        var d = body.data || {};
+        if (d.account) self.account = d.account;
+        self.toast('已撤回，学元退回可用余额', 'success');
+        self.loadOverview();
+        self.loadLedger(true);
+        self.loadTransfers();
+      }).catch(function (err) {
+        self.toast(self.errMsg(err, '撤回失败'), 'error');
+        self.loadTransfers();
+      });
+    },
+
+    pickMemo: function (text) {
+      this.transfer = Object.assign({}, this.transfer, { memo: text });
     },
 
     openRecharge: function () {
@@ -1774,7 +2138,7 @@ export default {
 
     // ---- 转账：两步（填单 → 支付密码）----
     openTransfer: function () {
-      this.transfer = { open: true, step: 'form', to: '', peerName: '', amount: '', memo: '', busy: false, pinError: '', cross: false, pool: 'cash' };
+      this.transfer = { open: true, step: 'form', to: '', peerName: '', amount: '', memo: '', busy: false, pinError: '', cross: false, pool: 'grant' };
       this.peopleQ = '';
       this.peerHits = [];
       this.loadPeople();
@@ -1876,7 +2240,7 @@ export default {
       });
     },
     startPayCollect: function (c) {
-      this.collectPay = { open: true, item: c, step: 'form', error: '', busy: false, pool: 'cash' };
+      this.collectPay = { open: true, item: c, step: 'form', error: '', busy: false, pool: 'grant' };
     },
     closePayCollect: function () {
       this.collectPay.open = false;
@@ -1887,7 +2251,7 @@ export default {
       if (!item || self.collectPay.busy) return;
       self.collectPay.busy = true;
       self.collectPay.error = '';
-      api.post('/wallet/collect/' + item.id + '/pay', { pin: pin, pool: self.collectPay.pool || 'cash' }).then(function (res) {
+      api.post('/wallet/collect/' + item.id + '/pay', { pin: pin, pool: self.collectPay.pool || 'grant' }).then(function (res) {
         var d = (res.data && res.data.data) || {};
         if (d.account) self.account = d.account;
         self.$toast && self.$toast.success('已付 ' + self.money(item.per) + ' 学元');
@@ -1924,7 +2288,7 @@ export default {
         amount: amount,
         memo: f.memo,
         pin: pin,
-        pool: f.pool || 'cash',
+        pool: f.pool || 'grant',
         request_id: 'w' + Date.now() + '-' + Math.floor(Math.random() * 10000)
       }).then(function (res) {
         var body = res.data || {};
@@ -1936,28 +2300,42 @@ export default {
         var d = body.data || {};
         if (d.account) self.account = d.account;
         self.transfer.open = false;
-        var pendingCross = d.status === 'pending';
+        var pendingCross = d.cross === true && d.status === 'pending';
         var splitTxt = '';
         if (d.split && Number(d.split.cash) > 0 && Number(d.split.grant) > 0) {
           splitTxt = '（充值 ' + d.split.cash + ' + 赠送 ' + d.split.grant + ' 学元）';
         } else if (d.split && Number(d.split.grant) > 0) {
-          splitTxt = '（赠送学元，不可提现）';
+          splitTxt = '（赠送学元）';
+        }
+        var title = '转账已发出';
+        var text;
+        if (pendingCross) {
+          title = '转账处理中';
+          text = '已转给 ' + (f.peerName || d.to_name || d.to) + ' ' + self.money(d.amount) + ' 学元' +
+            splitTxt + (f.memo ? '（' + f.memo + '）' : '') +
+            ' · 对方班级暂时没响应，稍后自动重试';
+        } else if (d.cross) {
+          title = '转账成功';
+          text = '已转给 ' + (f.peerName || d.to_name || d.to) + ' ' + self.money(d.amount) + ' 学元' +
+            splitTxt + (f.memo ? '（' + f.memo + '）' : '') + ' · 跨班转账实时到账';
+        } else {
+          text = '已把 ' + self.money(d.amount) + ' 学元转给 ' + (f.peerName || d.to_name || d.to) + splitTxt +
+            (f.memo ? '，备注「' + f.memo + '」' : '') +
+            '。钱已冻结，对方点「收款」后才真正到账；24 小时没领会自动退回。';
         }
         self.result = {
           open: true,
-          title: pendingCross ? '转账处理中' : '转账成功',
+          title: title,
           amount: 0,
-          text: '已转给 ' + (f.peerName || d.to_name || d.to) + ' ' + self.money(d.amount) + ' 学元' +
-            splitTxt +
-            (f.memo ? '（' + f.memo + '）' : '') +
-            (d.cross ? ' · 跨班，对方班级已入账' : '') +
-            (pendingCross ? '（对方班级暂时没响应，稍后自动重试）' : ''),
+          text: text,
           code: '',
           copied: false,
           again: 'transfer'
         };
         self.loadLedger(true);
         self.loadOverview();
+        self.loadTransfers();
+        if (self.tab === 'transfer') self.loadTransfers();
       }).catch(function (err) {
         var pp = err && err.payPin;
         var msg = self.errMsg(err, '转账失败');
@@ -1970,7 +2348,7 @@ export default {
 
     // ---- 红包：两步 ----
     openPacket: function () {
-      this.packet = { open: true, step: 'form', total: '', count: '5', note: '', scope: 'local', kind: 'normal', targets: [], busy: false, pinError: '', pool: 'cash' };
+      this.packet = { open: true, step: 'form', total: '', count: '5', note: '', scope: 'local', kind: 'normal', targets: [], busy: false, pinError: '', pool: 'grant' };
       this.peopleQ = '';
       this.loadPeople();
     },
@@ -2012,7 +2390,7 @@ export default {
       self.packet = Object.assign({}, f, { busy: true, pinError: '' });
       api.post('/wallet/packet', {
         total: total, count: count, note: f.note, pin: pin, scope: f.scope || 'local',
-        kind: f.kind || 'normal', targets: f.kind === 'designated' ? f.targets : [], pool: f.pool || 'cash'
+        kind: f.kind || 'normal', targets: f.kind === 'designated' ? f.targets : [], pool: f.pool || 'grant'
       }).then(function (res) {
         var body = res.data || {};
         if (body.code !== 200) {
@@ -2621,7 +2999,8 @@ export default {
   overflow-wrap: anywhere;
 }
 .bp-sub { font-size: 13px; line-height: 20px; color: var(--ci-secondary-text); }
-.bp-sub em { font-style: normal; }
+/* 「· 冻结 3.00」整体换行，不要拆成「冻结」+「3.00」两截 */
+.bp-sub em { font-style: normal; white-space: nowrap; }
 .bp-tag {
   align-self: flex-start;
   margin-top: 4px;
@@ -2890,7 +3269,7 @@ export default {
   font-size: 13px;
   line-height: 20px;
 }
-.dress-buy { padding: 8px 0; }
+.dress-buy { padding: 0; height: 100%; box-sizing: border-box; }
 
 /* 类型筛选 chips：一排小 pill，选中只变色不换形状 —— 信息件要安静 */
 .kind-bar {
@@ -3117,6 +3496,41 @@ export default {
   line-height: 16px;
 }
 .pkt-list { display: flex; flex-direction: column; }
+/* 可领红包：钱包发出的本班红包终于有地方拆了 */
+.pkt-avail { margin-bottom: 18px; }
+.pkt-avail-head {
+  display: flex;
+  align-items: center;
+  margin: 0 0 8px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.pkt-avail-head em {
+  margin-left: 6px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-style: normal;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--wallet-income);
+  background: rgba(185, 52, 43, .1);
+}
+.pkt-card.avail {
+  border-color: rgba(185, 52, 43, .18);
+  background: linear-gradient(180deg, rgba(185, 52, 43, .05), transparent 70%), var(--card-bg);
+}
+.pkt-card.avail .pkt-claim { height: 38px; padding: 0 16px; }
+.pkt-tag {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-style: normal;
+  font-size: 12px;
+  color: var(--ci-link-text);
+  background: var(--ci-sidebar-selected);
+}
 .pkt-card {
   display: flex;
   align-items: center;
@@ -3749,7 +4163,8 @@ export default {
   justify-content: center;
   border-radius: 50%;
   background: rgba(7, 193, 96, 0.12);
-  color: var(--wallet-outgoing);
+  /* 暗色主题下 #207048 几乎看不见，成功色必须跟主题变量走 */
+  color: var(--ci-success-text);
   font-size: 26px;
   /* 完成的确认感：图标从 0 弹到位，比一直摆在那更有「成了」的味道 */
   animation: result-pop 0.38s cubic-bezier(0.2, 0.9, 0.3, 1.35) both;
@@ -4535,5 +4950,396 @@ export default {
 .bal-head { min-height: 44px; padding-left: 52px; box-sizing: border-box; }
 @media (min-width: 801px) { .wallet-workspace > .seg { margin-right: 56px; } }
 @media (max-width: 800px) { .bal-head { padding-right: 52px; } }
+
+/* ---------- 转账（待收款）· 2026-11-27 ---------- */
+.seg-btn .seg-dot {
+  position: absolute;
+  top: 9px;
+  right: 8px;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: #E4574F;
+}
+
+.tr-hero {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: 20px;
+  margin-bottom: 20px;
+  border-radius: var(--ci-radius-group);
+  border: 1px solid rgba(47, 124, 246, .18);
+  background: linear-gradient(135deg, rgba(47, 124, 246, .14) 0%, rgba(47, 124, 246, .03) 62%, transparent 100%);
+}
+.tr-hero-glow {
+  position: absolute;
+  right: -40px;
+  top: -60px;
+  width: 180px;
+  height: 180px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(47, 124, 246, .18), transparent 68%);
+  pointer-events: none;
+}
+.tr-hero-main { flex: 1; min-width: 200px; display: flex; flex-direction: column; }
+.tr-hero-kicker { font-size: 13px; color: var(--ci-secondary-text); }
+.tr-hero-num {
+  margin-top: 4px;
+  font-size: 34px;
+  line-height: 40px;
+  font-weight: 700;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+.tr-hero-num em { margin-left: 6px; font-style: normal; font-size: 14px; font-weight: 500; color: var(--ci-secondary-text); }
+.tr-hero-sub { margin-top: 4px; font-size: 13px; line-height: 20px; color: var(--ci-secondary-text); }
+.tr-hero-btn {
+  flex: 0 0 auto;
+  margin-left: 12px;
+  height: 44px;
+  padding: 0 18px;
+  border-radius: var(--ci-radius-control);
+  background: var(--ci-action-fill);
+  color: #fff;
+  font-size: 15px;
+  font-weight: 600;
+}
+.tr-hero-btn i { margin-right: 6px; }
+
+.tr-group { margin-top: 18px; }
+.tr-group-title {
+  display: flex;
+  align-items: center;
+  margin: 0 0 8px;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--text-primary);
+}
+.tr-group-title em {
+  margin-left: 6px;
+  padding: 0 7px;
+  border-radius: 999px;
+  font-style: normal;
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 18px;
+  color: var(--wallet-income);
+  background: rgba(185, 52, 43, .1);
+}
+.tr-card {
+  display: flex;
+  align-items: center;
+  padding: 14px;
+  margin-bottom: 8px;
+  border-radius: var(--ci-radius-group);
+  background: var(--card-bg);
+  border: 1px solid var(--ci-divider);
+}
+.tr-card--in { border-color: rgba(185, 52, 43, .16); background: linear-gradient(180deg, rgba(185, 52, 43, .04), transparent 70%), var(--card-bg); }
+.tr-ava {
+  flex: 0 0 40px;
+  width: 40px;
+  height: 40px;
+  margin-right: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--ci-link-text);
+  background: var(--ci-sidebar-selected);
+}
+.tr-ava.out { color: var(--ci-secondary-text); background: rgba(127, 127, 127, .12); }
+.tr-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.tr-name { font-size: 15px; line-height: 22px; color: var(--text-primary); }
+.tr-name em { font-style: normal; font-size: 12px; color: var(--ci-secondary-text); }
+.tr-note { margin-top: 2px; font-size: 13px; line-height: 19px; color: var(--ci-secondary-text); overflow-wrap: anywhere; }
+.tr-right { flex: 0 0 auto; display: flex; flex-direction: column; align-items: flex-end; margin-left: 10px; }
+.tr-amt { font-size: 17px; font-weight: 700; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.tr-amt.in { color: var(--wallet-income); }
+.tr-amt.is-pending { color: var(--ci-secondary-text); }
+.tr-claim {
+  margin-top: 5px;
+  height: 32px;
+  padding: 0 14px;
+  border-radius: var(--ci-radius-row);
+  background: #E4574F;
+  color: #fff;
+  font-size: 13px;
+  font-weight: 600;
+}
+.tr-cancel {
+  margin-top: 5px;
+  height: 32px;
+  padding: 0 12px;
+  border-radius: var(--ci-radius-row);
+  border: 1px solid var(--ci-divider);
+  color: var(--ci-secondary-text);
+  font-size: 13px;
+}
+.tr-state {
+  margin-left: 6px;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 12px;
+  color: var(--ci-warning-text);
+  background: rgba(208, 138, 23, .15);
+}
+.tr-state.claimed { color: var(--ci-success-text); background: rgba(32, 112, 72, .12); }
+.tr-state.returned, .tr-state.cancelled { color: var(--ci-secondary-text); background: rgba(127, 127, 127, .12); }
+.tr-tip { margin: 18px 0 0; font-size: 13px; line-height: 20px; color: var(--ci-secondary-text); }
+
+/* 转账表单：金额先立起来，人和说明分块，最后给小票 */
+.pay-form--tr { padding-top: 16px; padding-bottom: 96px; }
+/* 表单比一屏长时，主按钮固定在底部：选完人不用再翻到底找「下一步」。
+   用 fixed 而不是 sticky —— sticky 不会把「本来就在视口下方」的元素拉上来。 */
+.tr-submit {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 96;
+  display: flex;
+  justify-content: center;
+  padding: 10px 24px 12px;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0) 0%, var(--bg-color) 30%, var(--bg-color) 100%);
+}
+.tr-submit .pay-primary {
+  width: 100%;
+  max-width: 552px;
+  box-shadow: 0 8px 22px rgba(0, 0, 0, .2);
+}
+.pay-hero {
+  padding: 14px 16px 6px;
+  margin-bottom: 6px;
+  border-radius: var(--ci-radius-group);
+  background: var(--card-bg);
+  border: 1px solid var(--ci-divider);
+}
+.pay-hero-head { display: flex; align-items: baseline; justify-content: space-between; }
+.pay-hero-label { font-size: 13px; color: var(--ci-secondary-text); }
+.pay-hero-note { font-size: 12px; color: var(--ci-secondary-text); }
+.pay-hero .pay-amount { border-bottom: none; padding: 6px 0 0; }
+.pay-hero .pay-amount-input { font-size: 38px; line-height: 46px; }
+.pay-hero .quick-row { margin: 6px -4px 8px; }
+
+.pay-block { margin-top: 18px; }
+.pay-block-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+.pay-block-head span { font-size: 13px; color: var(--ci-secondary-text); }
+.pay-block-head em { font-style: normal; font-size: 12px; color: var(--ci-tertiary-text, var(--ci-secondary-text)); opacity: .85; }
+
+.peer-picked--card {
+  padding: 12px 14px;
+  margin: 0;
+  border-radius: var(--ci-radius-group);
+  background: var(--card-bg);
+  border: 1px solid var(--ci-divider);
+}
+.pp-ava {
+  flex: 0 0 40px;
+  width: 40px;
+  height: 40px;
+  margin-right: 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  font-size: 16px;
+  font-weight: 600;
+  color: #fff;
+  background: linear-gradient(150deg, #4A90F7, #2F6BE0);
+}
+.pp-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.pp-main b { font-size: 16px; line-height: 22px; }
+.pp-main .pp-id { margin-top: 1px; font-style: normal; font-size: 12px; color: var(--ci-secondary-text); }
+.pp-change {
+  margin-left: 8px;
+  padding: 6px 10px;
+  border-radius: var(--ci-radius-row);
+  font-size: 13px;
+  color: var(--ci-link-text);
+  background: var(--ci-sidebar-selected);
+}
+
+.memo-input {
+  width: 100%;
+  min-height: 46px;
+  padding: 9px 12px;
+  box-sizing: border-box;
+  border-radius: var(--ci-radius-row);
+  border: 1px solid var(--ci-divider);
+  background: var(--card-bg);
+  color: var(--text-primary);
+  font-size: 15px;
+  outline: none;
+}
+.memo-input::placeholder { color: var(--ci-secondary-text); }
+.memo-chips { display: flex; flex-wrap: wrap; margin: 8px -4px 0; }
+.memo-chip {
+  height: 34px;
+  margin: 0 4px 6px;
+  padding: 0 12px;
+  border-radius: 999px;
+  border: 1px solid var(--ci-divider);
+  background: transparent;
+  color: var(--ci-secondary-text);
+  font-size: 13px;
+}
+.memo-chip.active { border-color: var(--ci-link-text); color: var(--ci-link-text); background: var(--ci-sidebar-selected); }
+
+.tr-preview {
+  display: flex;
+  align-items: center;
+  margin: 18px 0 0;
+  padding: 12px 14px;
+  border-radius: var(--ci-radius-group);
+  border: 1px dashed rgba(47, 124, 246, .32);
+  background: rgba(47, 124, 246, .06);
+}
+.trp-ava {
+  flex: 0 0 36px;
+  width: 36px;
+  height: 36px;
+  margin-right: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  font-size: 15px;
+  font-weight: 600;
+  color: var(--ci-link-text);
+  background: var(--card-bg);
+}
+.trp-main { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.trp-main b { font-size: 15px; color: var(--text-primary); }
+.trp-main em { margin-top: 1px; font-style: normal; font-size: 12px; color: var(--ci-secondary-text); overflow-wrap: anywhere; }
+.trp-amt { font-size: 22px; font-weight: 700; color: var(--text-primary); font-variant-numeric: tabular-nums; }
+.trp-amt em { margin-left: 3px; font-style: normal; font-size: 12px; font-weight: 500; color: var(--ci-secondary-text); }
+
+.people-item .pi-ava {
+  flex: 0 0 32px;
+  width: 32px;
+  height: 32px;
+  margin-right: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--ci-secondary-text);
+  background: rgba(127, 127, 127, .12);
+}
+
+/* 收款确认页 */
+.claim-tr { max-width: 460px; margin: 0 auto; padding: 30px 24px 32px; text-align: center; }
+.ctr-ava {
+  width: 66px;
+  height: 66px;
+  margin: 0 auto 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  font-size: 26px;
+  font-weight: 600;
+  color: #fff;
+  background: linear-gradient(150deg, #4A90F7, #2F6BE0);
+  box-shadow: 0 8px 20px rgba(47, 107, 224, .28);
+}
+.ctr-title { font-size: 15px; color: var(--ci-secondary-text); }
+.ctr-amount {
+  margin-top: 8px;
+  font-size: 42px;
+  line-height: 48px;
+  font-weight: 700;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+.ctr-amount em { margin-left: 6px; font-style: normal; font-size: 14px; font-weight: 500; color: var(--ci-secondary-text); }
+.ctr-memo {
+  margin: 12px auto 0;
+  padding: 8px 14px;
+  max-width: 100%;
+  box-sizing: border-box;
+  display: inline-block;
+  border-radius: var(--ci-radius-row);
+  background: var(--card-bg);
+  border: 1px solid var(--ci-divider);
+  color: var(--text-primary);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.ctr-meta { margin-top: 10px; font-size: 12px; color: var(--ci-secondary-text); }
+.ctr-hint { margin: 18px 0 22px; font-size: 13px; line-height: 20px; color: var(--ci-secondary-text); }
+.ctr-err { margin: -6px 0 14px; font-size: 13px; color: var(--ci-danger-text); }
+
+/* 红包预览封 */
+.pk-preview {
+  position: relative;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  padding: 18px 18px 18px 88px;
+  min-height: 108px;
+  box-sizing: border-box;
+  margin-bottom: 16px;
+  border-radius: var(--ci-radius-group);
+  background: linear-gradient(150deg, #C4382E 0%, #A8231B 58%, #8C1A14 100%);
+  color: #FFF1D2;
+  box-shadow: 0 8px 20px rgba(140, 26, 20, .22);
+}
+.pkp-flap {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  height: 52%;
+  background: rgba(0, 0, 0, .12);
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  pointer-events: none;
+}
+.pkp-seal {
+  position: absolute;
+  left: 22px;
+  top: 50%;
+  width: 46px;
+  height: 46px;
+  margin-top: -23px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  font-size: 19px;
+  font-weight: 700;
+  color: #6B3508;
+  background: radial-gradient(circle at 34% 28%, #FFF2C8 0%, #FFD876 40%, #F0B23E 72%, #D0961F 100%);
+  box-shadow: inset 0 0 0 1.5px rgba(166, 106, 14, .4), 0 3px 8px rgba(0, 0, 0, .22);
+}
+.pkp-main { position: relative; flex: 1; min-width: 0; }
+.pkp-note { font-size: 15px; line-height: 22px; color: rgba(255, 241, 210, .9); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.pkp-amt { margin-top: 2px; font-size: 30px; line-height: 38px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.pkp-amt em { margin-left: 5px; font-style: normal; font-size: 12px; font-weight: 500; color: rgba(255, 241, 210, .72); }
+.pkp-sub { margin-top: 2px; font-size: 12px; color: rgba(255, 241, 210, .72); }
+
+@media (max-width: 620px) {
+  .tr-hero { padding: 16px; }
+  .tr-hero-num { font-size: 30px; }
+  .tr-hero-btn { margin: 12px 0 0; width: 100%; }
+  .tr-hero-main { flex-basis: 100%; }
+  .pay-hero .pay-amount-input { font-size: 32px; }
+  .pkp-amt { font-size: 26px; }
+  .tr-submit { padding-left: 16px; padding-right: 16px; }
+}
 
 </style>

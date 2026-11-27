@@ -370,6 +370,58 @@
       </div>
     </PayPage>
 
+    <!-- ===== 转账收款 / 详情（2026-11-27：转账不再即时到账） ===== -->
+    <PayPage :visible="pay.view === 'claim'" title="收款" :subtitle="pay.tx ? (pay.tx.from_name + ' 转给你') : ''" @close="closePay">
+      <div class="claim-tr">
+        <div v-if="pay.txLoading" class="pay-hint" style="text-align:center">加载中…</div>
+        <template v-else-if="pay.tx">
+          <div class="ctr-ava">{{ (pay.tx.from_name || '?').slice(0, 1) }}</div>
+          <div class="ctr-title">{{ pay.tx.from_name }} 转给你</div>
+          <div class="ctr-amount">+{{ Number(pay.tx.amount || 0).toFixed(2) }}<em>学元</em></div>
+          <div v-if="pay.tx.memo" class="ctr-memo">“{{ pay.tx.memo }}”</div>
+          <div class="ctr-meta">{{ txPoolText(pay.tx) }} · {{ pay.tx.status === 'pending' ? txExpireText(pay.tx) : txStateText(pay.tx) }}</div>
+          <div v-if="pay.tx.status !== 'pending'" class="ctr-state">{{ txStateText(pay.tx) }}</div>
+          <div class="ctr-hint">收款不需要支付密码；钱会直接进你的学元余额。</div>
+          <p v-if="pay.txError" class="ctr-err">{{ pay.txError }}</p>
+          <button v-if="pay.tx.status === 'pending'" class="pay-primary" :disabled="pay.busy" @click="claimChatTransfer">
+            {{ pay.busy ? '收款中…' : '确认收款' }}
+          </button>
+          <button class="pin-mode-link" @click="closePay">稍后再说</button>
+        </template>
+        <template v-else>
+          <div class="ctr-title">这笔转账暂时打不开</div>
+          <p v-if="pay.txError" class="ctr-err">{{ pay.txError }}</p>
+          <button class="pay-primary" @click="closePay">知道了</button>
+        </template>
+      </div>
+    </PayPage>
+
+    <PayPage :visible="pay.view === 'txstate'" title="转账详情" @close="closePay">
+      <div class="claim-tr">
+        <div v-if="pay.txLoading" class="pay-hint" style="text-align:center">加载中…</div>
+        <template v-else-if="pay.tx">
+          <div class="ctr-ava ctr-ava--out">{{ (pay.tx.to_name || '?').slice(0, 1) }}</div>
+          <div class="ctr-title">转给 {{ pay.tx.to_name }}</div>
+          <div class="ctr-amount">{{ Number(pay.tx.amount || 0).toFixed(2) }}<em>学元</em></div>
+          <div v-if="pay.tx.memo" class="ctr-memo">“{{ pay.tx.memo }}”</div>
+          <div class="ctr-meta">
+            {{ txPoolText(pay.tx) }} · {{ pay.tx.status === 'pending' ? txExpireText(pay.tx) : txStateText(pay.tx) }}
+          </div>
+          <div class="ctr-state" :class="pay.tx.status">{{ txStateText(pay.tx) }}</div>
+          <p v-if="pay.txError" class="ctr-err">{{ pay.txError }}</p>
+          <button v-if="pay.tx.status === 'pending'" class="pay-secondary" :disabled="pay.busy" @click="cancelChatTransfer">
+            {{ pay.busy ? '处理中…' : '撤回转账' }}
+          </button>
+          <button class="pay-primary" @click="closePay">完成</button>
+        </template>
+        <template v-else>
+          <div class="ctr-title">这笔转账暂时打不开</div>
+          <p v-if="pay.txError" class="ctr-err">{{ pay.txError }}</p>
+          <button class="pay-primary" @click="closePay">知道了</button>
+        </template>
+      </div>
+    </PayPage>
+
     <PayPage :visible="pay.view === 'packet'" title="发红包" subtitle="塞钱进红包" @close="closePay">
       <div class="pay-form">
         <!-- 当前红包封：买了皮肤要让人知道「我的红包长这样」，换封一键到装扮页 -->
@@ -455,6 +507,8 @@
         :error="pay.pinError"
         :disabled="pay.busy"
         :pool.sync="pay.pool"
+        :cash-available="payAvailCash"
+        :grant-available="payAvailGrant"
         show-pool
         @submit="submitPin"
         @cancel="closePay"
@@ -1063,9 +1117,11 @@ export default {
         view: '', kind: 'transfer', to: '', toName: '', amount: '', count: '5', note: '', scope: 'local',
         busy: false, pinError: '', result: null, open: null, openPhrase: '',
         cross: false, people: [], peopleQ: '', targets: [], pkt: 'normal',
-        pool: 'cash', setupPin: '', setupPassword: ''
+        pool: 'grant', setupPin: '', setupPassword: ''
       },
       payAvailable: '0.00',
+      payAvailCash: -1,
+      payAvailGrant: -1,
       payLimit: '500',
       // null = 还没查到；false 才确定「没设过支付密码」，据此直接进设置页
       payPinSet: null,
@@ -2940,8 +2996,9 @@ export default {
         view: '', kind: 'transfer', to: '', toName: '', amount: '', count: '5', note: '', scope: 'local',
         busy: false, pinError: '', result: null, open: null, openPhrase: '', detail: null, detailLoading: false,
         openStatus: '',
+        tx: null, txLoading: false, txError: '',
         cross: false, people: this.pay && this.pay.people || [], peopleQ: '', targets: [], pkt: 'normal',
-        pool: 'cash', setupPin: '', setupPassword: ''
+        pool: 'grant', setupPin: '', setupPassword: ''
       };
     },
     loadChatPeople: function() {
@@ -2993,7 +3050,11 @@ export default {
       // 拉一次可用余额（转账页要显示「可用 xx」，避免填完才发现不够）
       api.get('/wallet').then(function(res) {
         var d = (res.data && res.data.data) || {};
-        if (d.account) self.payAvailable = Number(d.account.available || 0).toFixed(2);
+        if (d.account) {
+          self.payAvailable = Number(d.account.available || 0).toFixed(2);
+          self.payAvailCash = Number(d.account.available_cash || 0);
+          self.payAvailGrant = Number(d.account.available_grant || 0);
+        }
         if (d.pay_pin) self.payPinSet = !!d.pay_pin.set;
         if (d.limits) {
           self.payLimit = String(d.limits.transfer || 500000);
@@ -3050,9 +3111,9 @@ export default {
       var payload = isPacket
         ? {
             total: amount, count: count, note: f.note, pin: pin, scope: f.scope || 'local',
-            kind: sub, targets: sub === 'designated' ? f.targets : [], pool: f.pool || 'cash'
+            kind: sub, targets: sub === 'designated' ? f.targets : [], pool: f.pool || 'grant'
           }
-        : { to: f.to, amount: amount, memo: f.note, pin: pin, pool: f.pool || 'cash', request_id: 'chat' + Date.now(), via: 'chat' };
+        : { to: f.to, amount: amount, memo: f.note, pin: pin, pool: f.pool || 'grant', request_id: 'chat' + Date.now(), via: 'chat' };
 
       api.post(url, payload).then(function(res) {
         var body = (res && res.data) || {};
@@ -3077,6 +3138,9 @@ export default {
           });
         } else {
           text = '[[pay:transfer]]' + JSON.stringify({
+            // id 是「待收款单」编号：对方点卡片时凭它确认收款；状态要现查，
+            // 因为消息文本一旦发出就不可变，已收/已退回只能靠接口反映。
+            id: d.id || 0,
             amount: amount, to: f.to, to_name: d.to_name || f.to, note: f.note || ''
           });
         }
@@ -3086,7 +3150,7 @@ export default {
           view: 'result',
           result: {
             ok: true,
-            title: isPacket ? '红包已发出' : '转账成功',
+            title: isPacket ? '红包已发出' : '转账已发出',
             amount: isPacket ? ('¥ ' + amount.toFixed(2)) : ('¥ ' + amount.toFixed(2)),
             // 发出的红包也能立刻查看谁领了（跨班红包同样能看本班发出的这份记录）
             packetId: isPacket ? (d.id || 0) : 0,
@@ -3096,7 +3160,10 @@ export default {
                   : (d.scope === 'cross'
                       ? ('已冻结 ' + amount.toFixed(2) + ' 学元。红包码 ' + (d.code || '') + '，外班同学在钱包「红包码 / 口令」里也能领')
                       : ('已冻结 ' + amount.toFixed(2) + ' 学元，同学在聊天里点红包就能领')))
-              : ('已转给 ' + (f.toName || d.to_name || f.to) + '，对方会在聊天里看到转账卡片')
+              : (d.cross
+                  ? ('已转给 ' + (f.toName || d.to_name || f.to) + '，跨班转账已实时到账')
+                  : ('已冻结 ' + amount.toFixed(2) + ' 学元，等 ' + (f.toName || d.to_name || f.to) +
+                      ' 在卡片上点「收款」后到账；24 小时没领会自动退回'))
           }
         });
       }).catch(function(err) {
@@ -3145,6 +3212,33 @@ export default {
       if (!card) return;
       if (card.kind === 'transfer') {
         var d = card.data || {};
+        // 新卡片带「待收款单」id：对方点开是收款确认，自己点开是状态/撤回。
+        // 老卡片没有 id（即时到账时代），保持原来的「查看」信息页，不谎报可收。
+        if (d.id) {
+          self.pay = Object.assign(self.payReset(), {
+            view: card.own ? 'txstate' : 'claim',
+            txLoading: true,
+            tx: {
+              id: Number(d.id),
+              from_name: card.own ? '' : (card.senderName || '同学'),
+              to_name: d.to_name || '',
+              amount: Number(d.amount || 0),
+              memo: d.note || '',
+              status: 'pending'
+            }
+          });
+          api.get('/wallet/transfer/' + d.id).then(function(res) {
+            var body = (res && res.data) || {};
+            if (body.code !== 200) throw new Error(body.message || '转账信息加载失败');
+            self.pay = Object.assign({}, self.pay, { txLoading: false, tx: body.data, txError: '' });
+          }).catch(function(err) {
+            self.pay = Object.assign({}, self.pay, {
+              txLoading: false,
+              txError: (err && err.message) || '转账信息加载失败'
+            });
+          });
+          return;
+        }
         self.pay = Object.assign(self.payReset(), {
           view: 'result',
           result: {
@@ -3152,7 +3246,7 @@ export default {
             title: '转账',
             amount: '¥ ' + Number(d.amount || 0).toFixed(2),
             text: (card.own ? ('转给 ' + (d.to_name || d.to || '同学')) : '收到的转账') +
-              (d.note ? ' · ' + d.note : '')
+              (d.note ? ' · ' + d.note : '') + ' · 这笔转账在旧版已直接到账'
           }
         });
         return;
@@ -3301,6 +3395,77 @@ export default {
       }
       return Number(c.amount) >= top && top > 0;
     },
+    // 收款：不需要支付密码；重复点由服务端幂等，不会重复入账
+    claimChatTransfer: function() {
+      var self = this;
+      var t = self.pay.tx;
+      if (!t || !t.id || self.pay.busy) return;
+      self.pay = Object.assign({}, self.pay, { busy: true, txError: '' });
+      api.post('/wallet/transfer/' + t.id + '/claim').then(function(res) {
+        var body = (res && res.data) || {};
+        if (body.code !== 200) throw new Error(body.message || '收款失败');
+        var d = body.data || {};
+        self.pay = Object.assign({}, self.pay, {
+          busy: false,
+          view: 'result',
+          tx: null,
+          result: {
+            ok: true,
+            title: d.duplicate ? '已经收过了' : '收款成功',
+            amount: '+ ' + Number(d.amount || t.amount || 0).toFixed(2),
+            text: (d.duplicate ? '这笔转账之前已经收过了 · ' : '已存入学元余额 · ') + (t.memo || '同学转账')
+          }
+        });
+      }).catch(function(err) {
+        self.pay = Object.assign({}, self.pay, { busy: false, txError: (err && err.message) || '收款失败' });
+      });
+    },
+
+    // 付款人撤回：钱原路解冻
+    cancelChatTransfer: function() {
+      var self = this;
+      var t = self.pay.tx;
+      if (!t || !t.id || self.pay.busy) return;
+      if (!window.confirm('撤回这笔转账？学元会立刻退回你的可用余额。')) return;
+      self.pay = Object.assign({}, self.pay, { busy: true, txError: '' });
+      api.post('/wallet/transfer/' + t.id + '/cancel').then(function(res) {
+        var body = (res && res.data) || {};
+        if (body.code !== 200) throw new Error(body.message || '撤回失败');
+        self.pay = Object.assign({}, self.pay, {
+          busy: false,
+          tx: (body.data && body.data.order) || self.pay.tx
+        });
+        self.$store.commit('toast/SHOW_TOAST', { message: '已撤回，学元退回可用余额', type: 'success' });
+      }).catch(function(err) {
+        self.pay = Object.assign({}, self.pay, { busy: false, txError: (err && err.message) || '撤回失败' });
+      });
+    },
+
+    // 卡片上的状态文案（现查接口，不看消息文本）
+    txStateText: function(t) {
+      if (!t) return '';
+      if (t.status === 'claimed') return '已收款';
+      if (t.status === 'returned') return '超时已退回';
+      if (t.status === 'cancelled') return '已撤回';
+      return '等待对方收款';
+    },
+
+    txExpireText: function(t) {
+      var ms = Math.max(0, Number(t && t.expire_in) || 0);
+      if (!ms) return '';
+      var h = Math.floor(ms / 3600000);
+      if (h >= 1) return h + ' 小时后自动退回';
+      var m = Math.max(1, Math.floor(ms / 60000));
+      return m + ' 分钟后自动退回';
+    },
+
+    txPoolText: function(t) {
+      if (!t) return '';
+      if (t.pool === 'grant') return '赠送学元';
+      if (t.pool === 'cash') return '充值学元';
+      return '充值 + 赠送学元';
+    },
+
     openPacketDetail: function(id) {
       var self = this;
       if (!id) {
@@ -7639,4 +7804,60 @@ export default {
   font-size: 20px; line-height: 1; cursor: pointer; border-radius: 10px;
 }
 .ctx-reaction:active { background: rgba(127,127,127,.14); transform: scale(.92); }
+
+/* ===== 转账收款 / 详情（2026-11-27） ===== */
+.claim-tr { max-width: 440px; margin: 0 auto; padding: 28px 24px 32px; text-align: center; }
+.ctr-ava {
+  width: 64px;
+  height: 64px;
+  margin: 0 auto 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  font-size: 25px;
+  font-weight: 600;
+  color: #fff;
+  background: linear-gradient(150deg, #4A90F7, #2F6BE0);
+  box-shadow: 0 8px 20px rgba(47, 107, 224, .26);
+}
+.ctr-ava--out { background: linear-gradient(150deg, #8E99A8, #5F6B7A); box-shadow: 0 8px 20px rgba(80, 92, 108, .22); }
+.ctr-title { font-size: 15px; color: var(--ci-secondary-text); }
+.ctr-amount {
+  margin-top: 8px;
+  font-size: 40px;
+  line-height: 46px;
+  font-weight: 700;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+.ctr-amount em { margin-left: 6px; font-style: normal; font-size: 14px; font-weight: 500; color: var(--ci-secondary-text); }
+.ctr-memo {
+  display: inline-block;
+  max-width: 100%;
+  margin-top: 12px;
+  padding: 8px 14px;
+  box-sizing: border-box;
+  border-radius: 12px;
+  background: var(--card-bg);
+  border: 1px solid var(--ci-divider);
+  color: var(--text-primary);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.ctr-meta { margin-top: 10px; font-size: 12px; color: var(--ci-secondary-text); }
+.ctr-state {
+  display: inline-block;
+  margin-top: 12px;
+  padding: 3px 12px;
+  border-radius: 999px;
+  font-size: 13px;
+  color: var(--ci-secondary-text);
+  background: rgba(127, 127, 127, .12);
+}
+.ctr-state.pending { color: var(--ci-warning-text); background: rgba(208, 138, 23, .16); }
+.ctr-state.claimed { color: var(--ci-success-text); background: rgba(32, 112, 72, .12); }
+.ctr-hint { margin: 18px 0 20px; font-size: 13px; line-height: 20px; color: var(--ci-secondary-text); }
+.ctr-err { margin: 10px 0 14px; font-size: 13px; color: var(--ci-danger-text); }
+.claim-tr .pay-primary { width: 100%; }
 </style>

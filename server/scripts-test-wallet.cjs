@@ -94,7 +94,7 @@ async function main() {
 
   var ready = await waitReady();
   if (!ready) {
-    console.error('服务未就绪，日志：\n' + log.slice(-2000));
+    console.error('服务未就绪，日志：\n' + serverLog.slice(-2000));
     try { child.kill(); } catch (e) {}
     process.exit(1);
   }
@@ -115,6 +115,9 @@ async function main() {
       "VALUES (?, ?, ?, '男', ?, 'active', 0, '{}', ?)"
     ].join('\n')).run('测试' + (i + 1), '测试同学' + (i + 1), uid, loginHash, nowIso);
   });
+  // 991901 一开始就是班管：鉴权层有 5 秒身份缓存，若等到「4b 充值」再 UPDATE，
+  // 前面请求已经把旧身份（is_admin=0）缓存住，充值会偶发 403。
+  db.prepare("UPDATE users SET is_admin = 1 WHERE user_id = '991901'").run();
 
   // 班管 991800：本班真用户（有登录密码），但 status 被旧版「升管理员」事件写坏成
   // admin_promoted。历史脏数据回归：他必须仍能被选到、能正常收款。
@@ -372,25 +375,55 @@ async function main() {
   var changeBack = await api('POST', '/api/wallet/pay-pin/change', { body: { old_pin: '135791', new_pin: PIN } });
   eq('改回测试密码', changeBack.status, 200);
 
-  // ================= 6. 转账 =================
-  console.log('\n=== 6. 转账 ===');
+  // ================= 6. 转账（待收款）=================
+  console.log('\n=== 6. 转账（待收款）===');
   var tr1 = await api('POST', '/api/wallet/transfer', {
     body: { to: '991902', amount: 50, memo: '请你喝水', request_id: 'req-1', pin: PIN }
   });
   eq('转账 200', tr1.status, 200);
-  eq('转出后余额 202020 → 201970', tr1.body.data.account.balance, 201970);
-  eq('只扣充值学元 201000 → 200950', tr1.body.data.account.cash, 200950);
-  eq('赠送学元不被挪用', tr1.body.data.account.grant, 1020);
+  eq('发起后总余额不变（钱只是冻结）', tr1.body.data.account.balance, 202020);
+  eq('默认走赠送学元，充值学元不动', tr1.body.data.account.cash, 201000);
+  eq('赠送学元总额不变（含冻结）', tr1.body.data.account.grant, 1020);
+  eq('可用余额 202020 → 201970', tr1.body.data.account.available, 201970);
+  eq('冻结金额 50', tr1.body.data.account.frozen, 50);
   eq('收款方昵称回填', tr1.body.data.to_name, '测试2');
+  ok('返回待收款单（pending + id）',
+    tr1.body.data.pending === true && tr1.body.data.id > 0 && tr1.body.data.status === 'pending',
+    tr1.body.data);
+  var trId = tr1.body.data.id;
+
+  var wBBefore = await api('GET', '/api/wallet', { token: T2 });
+  eq('对方点收款前余额不变（2000）', wBBefore.body.data.account.balance, 2000);
+  var trListB = await api('GET', '/api/wallet/transfer/list', { token: T2 });
+  ok('对方钱包出现「待我收款」', (trListB.body.data.incoming || []).some(function (x) { return x.id === trId; }),
+    (trListB.body.data.incoming || []).length);
+
+  var trClaimOutsider = await api('POST', '/api/wallet/transfer/' + trId + '/claim', { token: T3 });
+  ok('不是收款人不能收款', trClaimOutsider.status === 400 && /不是给你/.test(trClaimOutsider.body.message),
+    trClaimOutsider.body.message);
+
+  var trClaim = await api('POST', '/api/wallet/transfer/' + trId + '/claim', { token: T2 });
+  eq('收款 200', trClaim.status, 200);
+  eq('收到 50 学元', trClaim.body.data.amount, 50);
+  var wBAfter = await api('GET', '/api/wallet', { token: T2 });
+  eq('收款方余额 2000 + 50 = 2050', wBAfter.body.data.account.balance, 2050);
+
+  var trClaim2 = await api('POST', '/api/wallet/transfer/' + trId + '/claim', { token: T2 });
+  ok('重复收款不重复入账', trClaim2.body.data.duplicate === true && trClaim2.status === 200, trClaim2.body.data);
+  eq('重复收款后余额仍 2050', (await api('GET', '/api/wallet', { token: T2 })).body.data.account.balance, 2050);
+
+  var wA1 = await api('GET', '/api/wallet');
+  eq('收款后发送方冻结归零', wA1.body.data.account.frozen, 0);
+  ok('发送方流水里是「冻结」而不是二次扣款',
+    (await api('GET', '/api/wallet/ledger?limit=5')).body.data.list.some(function (x) {
+      return x.kind === 'hold' && /待收款/.test(x.memo || '');
+    }));
 
   var tr2 = await api('POST', '/api/wallet/transfer', {
     body: { to: '991902', amount: 50, memo: '请你喝水', request_id: 'req-1', pin: PIN }
   });
   ok('同一 request_id 重放不重复扣钱（幂等）', tr2.body.data.duplicate === true && tr2.body.data.account.balance === 201970,
     { dup: tr2.body.data.duplicate, balance: tr2.body.data.account.balance });
-
-  var wB = await api('GET', '/api/wallet', { token: T2 });
-  eq('收款方余额 2000 + 50 = 2050', wB.body.data.account.balance, 2050);
 
   var trSelf = await api('POST', '/api/wallet/transfer', { body: { to: '991901', amount: 1, pin: PIN } });
   eq('不能给自己转账', trSelf.status, 400);
@@ -411,23 +444,40 @@ async function main() {
     body: { to: '991800', amount: 20, pin: PIN, memo: '交给班管' }
   });
   eq('转账给班管 200', trAdmin.status, 200);
+  // 班管收款：待收款模式下，只有本人点收款才算真正到账
+  var TAdmin = jwt.sign({ user_id: '991800', is_admin: 0, is_class_admin: 1, role: 'student' },
+    'wallet-test-secret', { expiresIn: '2h' });
+  var adminClaim = await api('POST', '/api/wallet/transfer/' + trAdmin.body.data.id + '/claim', { token: TAdmin });
+  eq('班管收款 200', adminClaim.status, 200);
 
   var trDead = await api('POST', '/api/wallet/transfer', { body: { to: '991801', amount: 1, pin: PIN } });
   ok('给停用账号转账被拒且提示明确', trDead.status === 400 && /停用/.test(trDead.body.message), trDead.body.message);
   var trBig = await api('POST', '/api/wallet/transfer', { body: { to: '991902', amount: 60000, pin: PIN } });
   ok('超过单笔上限（50000）被拒', trBig.status === 400 && /单笔/.test(trBig.body.message), trBig.body.message);
 
-  // 当日额度：先成功转 3 笔 50000（含前面 50，累计 150050），下一笔 50000 才会顶破 200000
+  // 当日额度：先成功转 3 笔 50000（含前面 50 + 20，累计 150070），下一笔 50000 才会顶破 200000
+  var fillIds = [];
   for (var fi = 0; fi < 3; fi++) {
     var trFill = await api('POST', '/api/wallet/transfer', {
-      body: { to: '991902', amount: 50000, request_id: 'req-fill-' + fi, pin: PIN }
+      // 大额填充指定充值学元：默认赠送学元池不够 5 万
+      body: { to: '991902', amount: 50000, request_id: 'req-fill-' + fi, pin: PIN, pool: 'cash' }
     });
     eq('额度填充转账 #' + (fi + 1) + ' 200', trFill.status, 200);
+    fillIds.push(trFill.body.data.id);
   }
-  var trQuota = await api('POST', '/api/wallet/transfer', { body: { to: '991902', amount: 50000, pin: PIN } });
+  var trQuota = await api('POST', '/api/wallet/transfer', { body: { to: '991902', amount: 50000, pin: PIN, pool: 'cash' } });
   ok('超过当日转出额度被拒', trQuota.status === 400 && /额度/.test(trQuota.body.message), trQuota.body.message);
   var trZero = await api('POST', '/api/wallet/transfer', { body: { to: '991902', amount: 0, pin: PIN } });
   eq('金额 0 被拒', trZero.status, 400);
+
+  // 收款后：余额/冻结/额度与「即时到账」时代保持一致，后面红包段才有稳定基线
+  for (var ci = 0; ci < fillIds.length; ci++) {
+    var fc = await api('POST', '/api/wallet/transfer/' + fillIds[ci] + '/claim', { token: T2 });
+    eq('额度填充转账收款 #' + (ci + 1) + ' 200', fc.status, 200);
+  }
+  var wFillDone = await api('GET', '/api/wallet');
+  eq('填充转账收完后冻结归零', wFillDone.body.data.account.frozen, 0);
+  eq('填充转账收完后余额 51950', wFillDone.body.data.account.balance, 51950);
 
   // ================= 6. 红包 =================
   console.log('\n=== 6. 红包 ===');
@@ -898,6 +948,46 @@ async function main() {
   });
   if (trAfterTrade.status !== 200) console.log('    [诊断] 额度回归 →', JSON.stringify(trAfterTrade.body));
   eq('炒股支出不计入转出额度（转账照常成功）', trAfterTrade.status, 200);
+
+  // ================= 11f. 待收款：撤回 / 过期 =================
+  console.log('\n=== 11f. 待收款：撤回 / 过期 ===');
+  var cw0 = (await api('GET', '/api/wallet', { token: T2 })).body.data.account;
+  var trC = await api('POST', '/api/wallet/transfer', {
+    token: T2, body: { to: '991903', amount: 5, pin: PIN, memo: '撤回测试' }
+  });
+  eq('发起待收款 200', trC.status, 200);
+  var cw1 = (await api('GET', '/api/wallet', { token: T2 })).body.data.account;
+  eq('发起后可用学元 -5', Math.round((cw0.available - cw1.available) * 100), 500);
+  eq('发起后冻结 +5', Math.round((cw1.frozen - cw0.frozen) * 100), 500);
+
+  var trCancel = await api('POST', '/api/wallet/transfer/' + trC.body.data.id + '/cancel', { token: T2 });
+  eq('发起人撤回 200', trCancel.status, 200);
+  var cw2 = (await api('GET', '/api/wallet', { token: T2 })).body.data.account;
+  eq('撤回后可用回到原值', Math.round(cw2.available * 100), Math.round(cw0.available * 100));
+  eq('撤回后冻结回到原值', Math.round(cw2.frozen * 100), Math.round(cw0.frozen * 100));
+
+  var claimCancelled = await api('POST', '/api/wallet/transfer/' + trC.body.data.id + '/claim', { token: T3 });
+  ok('撤回后收款人收不到', claimCancelled.status === 400 && /已退回/.test(claimCancelled.body.message),
+    claimCancelled.body.message);
+
+  // 过期：把 expire_at 改到过去，列表接口触发巡检 → 自动退回
+  var trE = await api('POST', '/api/wallet/transfer', {
+    token: T2, body: { to: '991903', amount: 5, pin: PIN, memo: '过期测试' }
+  });
+  eq('发起过期用例 200', trE.status, 200);
+  var dbE = new Database(DB);
+  dbE.pragma('busy_timeout = 5000');
+  dbE.prepare('UPDATE xy_transfer_order SET expire_at = ? WHERE id = ?')
+    .run(Date.now() - 1000, trE.body.data.id);
+  dbE.close();
+  var listE = await api('GET', '/api/wallet/transfer/list', { token: T3 });
+  var expiredRow = (listE.body.data.incoming || []).filter(function (x) { return x.id === trE.body.data.id; })[0];
+  ok('过期单不再出现在待收款里', !expiredRow, expiredRow);
+  var wE = await api('GET', '/api/wallet', { token: T2 });
+  eq('过期后自动退回，冻结回到原值', Math.round(wE.body.data.account.frozen * 100), Math.round(cw0.frozen * 100));
+  var claimExpired = await api('POST', '/api/wallet/transfer/' + trE.body.data.id + '/claim', { token: T3 });
+  ok('过期后不能再收', claimExpired.status === 400 && /过期|退回/.test(claimExpired.body.message),
+    claimExpired.body.message);
   
   try { peer.kill(); } catch (e) {}
   await sleep(300);

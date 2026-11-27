@@ -677,6 +677,35 @@ export default {
           duration: 5000,
           link: { route: '/wallet?tab=packets', label: '看记录' }
         });
+      }),
+      // 待收款转账（2026-11-27）：钱不再直接进账，通知要能把人带到「收款」按钮
+      wsManager.subscribe('xy.transfer.incoming', function (p) {
+        if (!p) return;
+        self.$store.commit('toast/SHOW_TOAST', {
+          message: (p.from_name || '同学') + ' 转给你 ' + Number(p.amount || 0).toFixed(2) + ' 学元' +
+            (p.note ? ' · ' + p.note : '') + '，点开收款',
+          type: 'success',
+          duration: 6000,
+          link: { route: '/wallet?tab=transfer&claim=' + (p.transfer_id || ''), label: '去收款' }
+        });
+      }),
+      wsManager.subscribe('xy.transfer.claimed', function (p) {
+        if (!p) return;
+        self.$store.commit('toast/SHOW_TOAST', {
+          message: (p.claimer_name || '同学') + ' 收下了你的转账 ' + Number(p.amount || 0).toFixed(2) + ' 学元',
+          type: 'success',
+          duration: 4500,
+          link: { route: '/wallet?tab=transfer', label: '看记录' }
+        });
+      }),
+      wsManager.subscribe('xy.transfer.returned', function (p) {
+        if (!p) return;
+        self.$store.commit('toast/SHOW_TOAST', {
+          message: '转账 ' + Number(p.amount || 0).toFixed(2) + ' 学元没人收，已退回你的可用余额',
+          type: 'info',
+          duration: 5000,
+          link: { route: '/wallet?tab=transfer', label: '看记录' }
+        });
       })
     ];
 

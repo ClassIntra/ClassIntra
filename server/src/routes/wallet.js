@@ -46,6 +46,7 @@ var constants = require('../utils/constants');
 var payGuard = require('../services/pay-guard');
 var walletNotify = require('../services/wallet-notify');
 var cosmetic = require('../services/cosmetic');
+var transferOrder = require('../services/transfer-order');
 
 var DAILY_CENT = xy.LIMITS.DAILY_CENT;
 var DAILY_BONUS_CENT = xy.LIMITS.DAILY_BONUS_CENT;
@@ -55,7 +56,7 @@ var OFFSET = 8 * 3600 * 1000;   // 全平台按东八区记账
 // 业务错误 400 / 未预期 500，前端据此区分「余额不足」与「服务器挂了」
 function fail(res, err) {
   var msg = err && err.message ? err.message : '操作失败';
-  var known = /余额不足|可用学元不足|超过上限|不能超过|非法|不存在|已被冻结|至少|不能为空|尚未开通|已关闭|未知的业务类型|不平衡|重复出现|不能给自己|必须|请填写|请选择|一次最多|无法|不能|已领|过期|不够|红包|学号|支付密码|输错|锁定|未设置|额度|收款码|地址|请输入|红包码|口令|跨班|班级|连通|离线|格式|不对|发给你的|还没选|至少选|贷款|借款|还款|逾期|应还|核销|额度池|分期|暂停|产品|期数/.test(msg);
+  var known = /余额不足|可用学元不足|学元不足|超过上限|单笔|不能超过|非法|不存在|已被冻结|至少|不能为空|尚未开通|已关闭|未知的业务类型|不平衡|重复出现|不能给自己|必须|请填写|请选择|一次最多|无法|不能|已领|过期|不够|红包|学号|支付密码|输错|锁定|未设置|额度|收款码|地址|请输入|红包码|口令|跨班|班级|连通|离线|格式|不对|不是给你的|发给你的|还没选|至少选|贷款|借款|还款|逾期|应还|核销|额度池|分期|暂停|产品|期数/.test(msg);
   if (!known) console.error('[wallet] 未预期错误:', err);
   var body = { code: known ? 400 : 500, message: msg };
   // 支付密码/额度这类「可恢复的业务拒绝」要带结构化信息：
@@ -512,6 +513,9 @@ router.get('/', function (req, res) {
     var month = flowBetween(uid, startOfMonth(now), now + 1);
     var recent = xy.history(uid, { limit: 5 });
     var packets = yuanbao.list(uid);
+    // 待收款角标：钱包首屏一个数字就能告诉学生「有人给你转钱了」
+    var transfers = { incoming: 0, incoming_amount: 0, outgoing: 0, outgoing_amount: 0 };
+    try { transfers = transferOrder.counts(uid); } catch (e) { /* 老库未迁移也不影响首屏 */ }
 
     res.json({
       code: 200,
@@ -526,6 +530,7 @@ router.get('/', function (req, res) {
           available: packets.available.length,
           mine_open: packets.mine.filter(function (p) { return p.status === 'open'; }).length
         },
+        transfers: transfers,
         pay_pin: payPin.state(uid),
         sources: sourceList(),
         // 可提现额度：只有「累计线下充值 - 累计已提现」以内的充值学元能提，
@@ -580,6 +585,9 @@ router.get('/ledger', function (req, res) {
       list = list.filter(function (r) { return (r.memo || '').indexOf('红包') === 0; });
     } else if (kind === 'transfer') {
       list = list.filter(function (r) {
+        // 待收款转账在发出时只有冻结分录（kind=hold），不看 memo 就会被「转账」筛选漏掉；
+        // 收款后发送方没有新分录，所以这笔钱在整个生命周期里都靠这条规则露头。
+        if (r.kind === 'hold' && (r.memo || '').indexOf('转账给') === 0) return true;
         return r.kind === 'transfer' && (r.memo || '').indexOf('红包') !== 0;
       });
     } else if (kind === 'daily') {
@@ -770,52 +778,96 @@ router.post('/transfer', function (req, res) {
     // 支付密码 + 当日额度（微信式：先验证再动钱）
     payGuard.guardPay(uid, body.pin, amountCent);
 
-    var peer = db.prepare('SELECT net_name, real_name, status FROM users WHERE user_id = ?').get(to);
-    if (!peer) throw new Error('没找到这个学号');
-    // 只拦「停用」；历史脏值状态不是封禁，不能让正常同学收不了钱（见 migrations/031）
-    if (peer.status === 'disabled') throw new Error('这个学号已被停用，暂时收不了钱');
-
-    // 收款方没打开过钱包也要能收钱：这里替他懒开户（一次性赠金由服务层幂等保证）。
-    // 否则会出现「转账失败：对方尚未开通学元账户」——对付款方来说毫无道理。
-    try { xy.ensureAccount(to); } catch (e) { /* 交给下面的 transfer 报具体原因 */ }
-
     var requestId = String(body.request_id || '').slice(0, 60);
     var ref = requestId ? ('wallet-transfer:' + uid + ':' + requestId) : undefined;
 
-    var r = xy.transfer({
+    // 2026-11-27：本班转账改为「待收款」—— 冻结后等对方点确认，24 小时未收自动退回。
+    // 资金仍在 escrow:hold:<付款人>，对方收款前不会出现在任何人余额里。
+    var r = transferOrder.create({
       from: uid,
       to: to,
       amountCent: amountCent,
-      pool: body.pool,        // auto（默认，充值优先赠送补）/ cash（只转充值）/ grant（只转赠送）
-      ref: ref,
-      app: 'wallet',
-      memo: memo || '同学转账'
+      pool: body.pool || 'grant',   // 默认赠送学元（负责人指定：学生的赠金优先花掉）
+      memo: memo,
+      ref: ref
     });
 
-    var splitNote = '';
-    if (r && r.split) {
-      var sc = Number(r.split.cash) || 0;
-      var sg = Number(r.split.grant) || 0;
-      if (sc > 0 && sg > 0) splitNote = '（充值 ' + sc + ' + 赠送 ' + sg + ' 学元）';
-      else if (sg > 0) splitNote = '（赠送学元）';
-    }
-
-    // 到账通知：聊天里发的转账已经有一张卡片消息，via=chat 时前端不重复弹提示
-    if (!r || !r.duplicate) {
-      walletNotify.transferReceived(to, uid, amountCent, memo, body.via);
-    }
-
+    var order = r.order || {};
     res.json({
       code: 200,
-      message: (r && r.duplicate ? '这笔转账已经处理过了' : '转账成功') + splitNote,
+      message: r.duplicate ? '这笔转账已经发出过了，等对方收款'
+        : '转账已发出，等对方点收款',
       data: {
-        duplicate: !!(r && r.duplicate),
-        to: to,
-        to_name: peer.net_name || peer.real_name || to,
-        amount: xy.fromCent(amountCent),
-        split: (r && r.split) || null,
+        pending: true,
+        duplicate: !!r.duplicate,
+        id: order.id,
+        status: order.status,
+        to: order.to,
+        to_name: order.to_name,
+        amount: order.amount,
+        memo: order.memo,
+        expire_at: order.expire_at,
+        expire_in: order.expire_in,
+        // 拆池信息保留：前端要显示「送出的是充值还是赠送学元」
+        split: { cash: order.cash, grant: order.grant },
         account: xy.viewAccount(uid)
       }
+    });
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+// ---------------- 待收款转账（本班） ----------------
+// 列表：待我收款 / 我发出的（含已收、已退），钱包页与聊天气泡共用。
+router.get('/transfer/list', function (req, res) {
+  try {
+    res.json({ code: 200, message: 'ok', data: transferOrder.list(String(req.user.user_id)) });
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+// 单笔详情：聊天气泡点开时按 id 拉最新状态（消息文本是不可变的，状态要现查）
+router.get('/transfer/:id', function (req, res) {
+  try {
+    var row = transferOrder.get(parseInt(req.params.id, 10), String(req.user.user_id));
+    res.json({ code: 200, message: 'ok', data: transferOrder.view(row, String(req.user.user_id)) });
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+// 收款：不需要支付密码（收钱不是花钱），但只有收款人本人能点。
+router.post('/transfer/:id/claim', function (req, res) {
+  try {
+    var uid = String(req.user.user_id);
+    var r = transferOrder.claim(uid, parseInt(req.params.id, 10));
+    res.json({
+      code: 200,
+      message: r.duplicate ? '这笔转账你已经收过了'
+        : ('已收款 ' + Number(r.amount || 0).toFixed(2) + ' 学元'),
+      data: {
+        duplicate: !!r.duplicate,
+        amount: r.amount,
+        order: r.order,
+        account: xy.viewAccount(uid)
+      }
+    });
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+// 撤回：只有付款人、只有还没被收走的单能撤，钱原路解冻退回。
+router.post('/transfer/:id/cancel', function (req, res) {
+  try {
+    var uid = String(req.user.user_id);
+    var r = transferOrder.cancel(uid, parseInt(req.params.id, 10));
+    res.json({
+      code: 200,
+      message: r.duplicate ? '这笔转账已经处理过了' : '已撤回，学元退回可用余额',
+      data: { duplicate: !!r.duplicate, order: r.order, account: xy.viewAccount(uid) }
     });
   } catch (err) {
     fail(res, err);
