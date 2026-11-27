@@ -138,6 +138,43 @@ ok('audit 通过', au.ok === true, { issues: au.issues });
 eq('全体账户余额之和为 0',
   db.prepare('SELECT COALESCE(SUM(balance), 0) AS s FROM xy_account').get().s, 0);
 
+console.log('\n=== 8. 收款 / 群收款（模式与均摊） ===');
+ok('迁移已含收款字段', r.currentVersion >= 54, 'v' + r.currentVersion);
+var g = 'group_class_2508';
+var grp = collect.create({
+  creator: C, title: '秋游门票', mode: 'split', totalCent: xy.toCent(100.01),
+  members: [M1, M2, M3], groupId: g, requestId: 'test-group-1'
+});
+ok('群收款建单成功', !grp.duplicate && grp.collect.mode === 'split', grp.collect && grp.collect.mode);
+eq('群 id 已记录', grp.collect.group_id, g);
+eq('总额 = 100.01 学元', grp.collect.total_cent, xy.toCent(100.01));
+var ms = grp.collect.members.map(function (m) { return m.amount_cent; });
+eq('三人金额之和 = 总额', ms.reduce(function (a, b) { return a + b; }, 0), xy.toCent(100.01));
+ok('余数归最后一位（金额不完全相同）', ms[0] !== ms[2], ms);
+ok('成员明细带每人金额', typeof grp.collect.members[0].amount === 'number', grp.collect.members[0]);
+var gDetail = collect.detail(grp.collect.id, M3);
+ok('付款人看到自己那一份', gDetail.my_amount_cent === ms[2], { my: gDetail.my_amount_cent, want: ms[2] });
+
+var grpBefore = xy.viewAccount(M3).grant;
+collect.pay(grp.collect.id, M3, { pool: 'grant' });
+eq('按成员自己的金额扣款', xy.toCent(grpBefore - xy.viewAccount(M3).grant), ms[2]);
+var gPaid = collect.detail(grp.collect.id, C);
+eq('已收金额按实际付款累计', gPaid.paid_cent, ms[2]);
+collect.pay(grp.collect.id, M1, { pool: 'grant' });
+collect.pay(grp.collect.id, M2, { pool: 'grant' });
+eq('全员付清后自动结束', collect.detail(grp.collect.id, C).status, 'closed');
+
+var gList = collect.list(C, { groupId: g });
+ok('按群筛选只返回该群收款单', gList.created.length === 1 && gList.created[0].group_id === g, gList.created.length);
+throws('总额不够每人 0.01 学元要拒绝', function () {
+  collect.create({ creator: C, title: '太少', mode: 'split', totalCent: 2, members: [M1, M2, M3] });
+}, /不够分/);
+
+// 旧单没有 member.amount_cent，读取时必须回退到 per_cent
+var old = collect.list(C).created.filter(function (x) { return x.mode === 'fixed'; })[0];
+ok('旧 AA 单仍可读且是 fixed', !!old && old.mode === 'fixed', old && old.mode);
+ok('旧单每人金额回退正常', old && old.per > 0, old && old.per);
+
 console.log('\n=== 结果 ===');
 console.log('通过 ' + pass + ' / 失败 ' + fail);
 try { fs.rmSync(tmpDir, { recursive: true, force: true }); } catch (e) {}

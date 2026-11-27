@@ -58,7 +58,7 @@ var OFFSET = 8 * 3600 * 1000;   // 全平台按东八区记账
 // 业务错误 400 / 未预期 500，前端据此区分「余额不足」与「服务器挂了」
 function fail(res, err) {
   var msg = err && err.message ? err.message : '操作失败';
-  var known = /余额不足|可用学元不足|学元不足|超过上限|单笔|不能超过|非法|不存在|已被冻结|至少|不能为空|尚未开通|已关闭|未知的业务类型|不平衡|重复出现|不能给自己|必须|请填写|请选择|一次最多|无法|不能|已领|过期|不够|红包|学号|支付密码|输错|锁定|未设置|额度|收款码|地址|请输入|红包码|口令|跨班|班级|连通|离线|格式|不对|不是给你的|发给你的|还没选|至少选|贷款|借款|还款|逾期|应还|核销|额度池|分期|暂停|产品|期数/.test(msg);
+  var known = /余额不足|可用学元不足|学元不足|超过上限|单笔|不能超过|非法|不存在|已被冻结|至少|不能为空|尚未开通|已关闭|未知的业务类型|不平衡|重复出现|不能给自己|必须|请填写|请选择|一次最多|无法|不能|已领|过期|不够|红包|学号|支付密码|输错|锁定|未设置|额度|收款|地址|请输入|红包码|口令|跨班|班级|连通|离线|格式|不对|不是给你的|发给你的|还没选|至少选|贷款|借款|还款|逾期|应还|核销|额度池|分期|暂停|产品|期数/.test(msg);
   if (!known) console.error('[wallet] 未预期错误:', err);
   var body = { code: known ? 400 : 500, message: msg };
   // 支付密码/额度这类「可恢复的业务拒绝」要带结构化信息：
@@ -1092,16 +1092,20 @@ router.post('/packet/:id/claim', function (req, res) {
 });
 
 // ---------------- 榜单 ----------------
-// ---------------- 群收款（AA） ----------------
+// ---------------- 收款 / 群收款（原 AA） ----------------
 // 钱的走法是 N 笔同学转账（见 services/collect.js），不另造资金流，
 // 所以支付密码、当日额度、幂等这些约束自动生效。
+// 路径保留 /collect 是为了兼容旧客户端与既有消息卡片；界面文案统一叫「收款」。
 
 router.get('/collect/list', function (req, res) {
   try {
     res.json({
       code: 200,
       message: 'ok',
-      data: collect.list(String(req.user.user_id), { limit: req.query.limit })
+      data: collect.list(String(req.user.user_id), {
+        limit: req.query.limit,
+        groupId: req.query.groupId
+      })
     });
   } catch (err) {
     fail(res, err);
@@ -1111,17 +1115,30 @@ router.get('/collect/list', function (req, res) {
 router.post('/collect', function (req, res) {
   try {
     var body = req.body || {};
-    // 前端输入单位是「学元」（与钱包其余金额输入框一致）。
-    // 老客户端仍可能传人民币元 perYuan，保留兼容；两者都给时以 per 为准。
-    var perCent = xy.requireAmountCent(
-      body.per !== undefined && body.per !== null && body.per !== ''
-        ? { amount: body.per }
-        : { yuan: body.perYuan }, '每人金额');
+    // 前端输入单位是「学元」；老客户端的 perYuan（人民币元）保留兼容。
+    // 群收款均摊模式收的是「总额」，每人固定模式收的是「每人金额」。
+    var mode = body.mode === 'split' ? 'split' : 'fixed';
+    var perCent = null;
+    var totalCent = null;
+    if (mode === 'split') {
+      totalCent = xy.requireAmountCent(
+        body.total !== undefined && body.total !== null && body.total !== ''
+          ? { amount: body.total }
+          : { yuan: body.totalYuan }, '收款总额');
+    } else {
+      perCent = xy.requireAmountCent(
+        body.per !== undefined && body.per !== null && body.per !== ''
+          ? { amount: body.per }
+          : { yuan: body.perYuan }, '每人金额');
+    }
     var r = collect.create({
       creator: String(req.user.user_id),
       title: body.title,
+      mode: mode,
+      groupId: body.groupId,
       members: body.members,
       perCent: perCent,
+      totalCent: totalCent,
       expiresHours: body.expiresHours,
       requestId: body.requestId
     });
@@ -1151,13 +1168,14 @@ router.post('/collect/:id/pay', function (req, res) {
   try {
     var uid = String(req.user.user_id);
     var body = req.body || {};
-    // 先把单子读出来拿金额，再走风控 —— 顺序反了就是「先扣钱后验密码」
+    // 先把单子读出来拿「我这一份」的金额（均摊模式每人可能不同），再走风控
     var d = collect.detail(req.params.id, uid);
-    payGuard.guardPay(uid, body.pin, d.per_cent);
+    var myCent = d.my_amount_cent || d.per_cent;
+    payGuard.guardPay(uid, body.pin, myCent);
     var r = collect.pay(req.params.id, uid, { pool: body.pool });
     res.json({
       code: 200,
-      message: r.duplicate ? '你已经付过这一份了' : ('已付 ' + d.per + ' 学元'),
+      message: r.duplicate ? '你已经付过这一份了' : ('已付 ' + xy.fromCent(myCent) + ' 学元'),
       data: r.collect
     });
   } catch (err) {
