@@ -1116,6 +1116,11 @@ export default {
       // 回到底部 / 新消息提示（对齐 QQ 的浮动胶囊）
       showScrollToBottom: false,
       pendingNewCount: 0,
+      // 红包来了：金光横幅（体验核心 —— 红包靠手速，别的消息可以慢，红包必须第一时间看见）
+      // 普通消息只有一个轻提示音；实测红包首领耗时中位数 ~50s，慢的 8 分钟——
+      // 学生在别的应用/页面根本不知道红包来了，切回来早被抢光。
+      packetAlert: { show: false, text: '', chatId: '', timer: null },
+      claimedPackets: {},   // packetId -> true（已领取的红包，卡片即时置灰，不用刷新）
       // 消息搜索导航：当前命中的序号（在 filteredMessages 中的索引）
       searchMatchIndex: 0,
       editingGroupName: false,
@@ -2090,7 +2095,9 @@ export default {
             var count = self.$store.state.chat.unread['public'] || 0;
             self.$store.commit('chat/SET_UNREAD', { chatId: 'public', count: count + 1 });
           }
-          if (!isOwn) {
+          // 红包专属提醒优先于普通提示音（两者都响会糊，红包消息只响红包音）
+          var packetAlerted = !isOwn && self.showPacketAlert(data.message, 'public');
+          if (!isOwn && !packetAlerted) {
             self.playNotificationSound();
           }
           self.$nextTick(function() {
@@ -4046,6 +4053,97 @@ export default {
       } catch (e) {
         // ignore audio errors
       }
+    },
+    // 红包专属提示音：上行三连音（880→1175→1568）+ 短促重复，和普通消息的两声下滑
+    // 截然不同。学生不用看屏幕就能分辨「这是红包」，这是抢红包最关键的一环。
+    playPacketSound: function() {
+      var self = this;
+      try {
+        if (!self._audioCtx) {
+          self._audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        }
+        var ctx = self._audioCtx;
+        if (ctx.state === 'suspended') { ctx.resume(); }
+        // 三段上行音 + 尾部双响，总共约 0.5s，明亮且不刺耳
+        var notes = [
+          { f: 880, t: 0, d: 0.10 },
+          { f: 1174.7, t: 0.11, d: 0.10 },
+          { f: 1568, t: 0.22, d: 0.14 },
+          { f: 1568, t: 0.40, d: 0.10 }
+        ];
+        for (var i = 0; i < notes.length; i++) {
+          var n = notes[i];
+          var osc = ctx.createOscillator();
+          var gain = ctx.createGain();
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.type = 'triangle';
+          var start = ctx.currentTime + n.t;
+          osc.frequency.setValueAtTime(n.f, start);
+          gain.gain.setValueAtTime(0.0001, start);
+          gain.gain.exponentialRampToValueAtTime(0.16, start + 0.015);
+          gain.gain.exponentialRampToValueAtTime(0.0001, start + n.d);
+          osc.start(start);
+          osc.stop(start + n.d + 0.02);
+        }
+        // 手机振动（支持的设备）：口袋里也能感知
+        if (navigator.vibrate) {
+          try { navigator.vibrate([0, 60, 40, 60]); } catch (e2) {}
+        }
+      } catch (e) { /* ignore */ }
+    },
+    // 从消息内容判断是不是红包卡片（与 ChatBubble 的 payCard 解析保持同一约定）
+    packetInfoOf: function(content) {
+      var c = String(content || '');
+      if (c.indexOf('[[pay:packet]]') !== 0) return null;
+      try {
+        var d = JSON.parse(c.slice('[[pay:packet]]'.length));
+        return (d && typeof d === 'object') ? d : null;
+      } catch (e) { return null; }
+    },
+    // 红包来了：金光横幅 + 专属音效。点横幅直接跳到那个会话。
+    // 只对「别人发的、还没领过的」红包触发，自己发的不打扰。
+    showPacketAlert: function(data, chatId) {
+      var self = this;
+      var p = self.packetInfoOf(data && data.content);
+      if (!p) return false;
+      var me = self.currentUser ? self.currentUser.user_id : '';
+      if (String(data.sender_id || '') === String(me)) return false;
+      if (self.claimedPackets[p.id]) return false;
+      // 当前就在这个会话、且窗口在前台 → 有卡片高亮就够了，不必再叠横幅
+      var sameChat = self.currentChat === chatId;
+      var focused = (typeof document !== 'undefined') && !document.hidden;
+      self.playPacketSound();
+      if (sameChat && focused) return true;
+      var who = data.sender_name || '同学';
+      var what = p.kind === 'phrase' ? '口令红包' : (p.kind === 'designated' ? '专属红包' : (p.scope === 'cross' ? '跨班红包' : '红包'));
+      self.packetAlert = {
+        show: true,
+        text: who + ' 发了一个' + what + '（' + (p.count || 1) + ' 个）',
+        chatId: chatId,
+        timer: null
+      };
+      if (self.packetAlert.timer) clearTimeout(self.packetAlert.timer);
+      self.packetAlert.timer = setTimeout(function() {
+        self.packetAlert = { show: false, text: '', chatId: '', timer: null };
+      }, 6000);
+      return true;
+    },
+    // 点横幅 → 跳到红包所在会话
+    goToPacketAlert: function() {
+      var self = this;
+      var chatId = self.packetAlert.chatId;
+      if (self.packetAlert.timer) clearTimeout(self.packetAlert.timer);
+      self.packetAlert = { show: false, text: '', chatId: '', timer: null };
+      if (!chatId) return;
+      if (chatId === 'public') { self.selectChat('public'); return; }
+      // 群 or 私聊：交给 selectChat 判断（它内部会处理两类）
+      self.selectChat(chatId);
+      self.$nextTick(function() { self.scrollToBottom(); });
+    },
+    dismissPacketAlert: function() {
+      if (this.packetAlert.timer) clearTimeout(this.packetAlert.timer);
+      this.packetAlert = { show: false, text: '', chatId: '', timer: null };
     },
     getMessageStatus: function(msg) {
       var msgId = msg.id || msg.message_id;
