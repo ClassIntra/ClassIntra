@@ -1,7 +1,7 @@
 # 学元系统 · 一页速查（现行制度）
 
 > **这一页是日常唯一入口。** `economy-design.md`（2000+ 行）是决策史料与完整论证，只有改内核时才需要翻。
-> 更新 2026-11-12 · 若本页与代码冲突，**以代码为准，并回来修本页**。
+> 更新 2026-11-27 · 若本页与代码冲突，**以代码为准，并回来修本页**。
 > 内核加固细节见 `ledger-hardening-v2.md`；应用接入见 `ecosystem-design.md`。
 
 ---
@@ -42,6 +42,14 @@
 
 学生端只有一条红线：**拉不到数据必须显示错误态，不能渲染成「没有」**（`Wallet.vue` / `MarketStreet.vue` / 证券均已修；管理端市集列表 2026-11-12 补齐）。
 
+### 3.1 转账 = 待收款（2026-11-27 起）
+
+- **本班转账不再即时到账**：发起时 `xueyuan.hold` 冻结在 `escrow:hold:<付款人>`，写 `xy_transfer_order(pending)`；收款人在聊天转账卡片或钱包「转账 → 待我收款」点**确认收款**后才真正入账。24 小时未收自动退回；付款人可随时撤回。
+- 付款人视角：余额总额不变、可用额下降、`frozen` 上升；发送方流水是一条 `hold`（「转账给 X（待收款）」）。收款后收款人流水是 `transfer`（「收到 X 的转账 · 备注」）。
+- **跨班转账仍是实时到账**（`packet-cross` 两阶段：本班冻结→对班入账），因为对班不在线时无法等待确认；AA 付款、收款码付款仍是直接支付（付款即完成，不是「转给某个人等他收」）。
+- 默认支付池统一为**赠送学元**（转账 / 红包 / AA / 聊天支付）；支付页可切充值学元，并显示两池可用额。
+- 代码：`server/src/services/transfer-order.js`（唯一实现）+ `xy_transfer_order`（迁移 053）。改这条链路必须同时跑 `server/scripts-test-wallet.cjs`。
+
 ## 4. 班管 · 只看一个入口
 
 **`管理端 → 学元` 顶部的「状态总览」卡片**（`GET /api/xy/admin/overview`）：一个状态徽标、一句人话、四个统一单位的数字、一条建议。它背后聚合了账本不变量、哈希链、日终对账、发行计数、被拒写入五套自检——班管不需要知道这些名字。
@@ -57,7 +65,7 @@
 2. **写操作必带幂等键**：`Idempotency-Key` 头或 `body.ref`。同 `ref` 换载荷会被拒（`IDEMPOTENCY_CONFLICT`）；无键请求会带 `X-Ledger-Idempotency: generated` 响应头，严格模式 `LEDGER_REQUIRE_IDEMPOTENCY_KEY=1` 会拒绝。
 3. **失败有码**：抛 `LedgerError` 时带 `error_code`，**中文 message 不要改**（回归脚本按文案断言）。
 4. **新增资产 = 加一行数据**，不是加列、不是加 `if`。
-5. **迁移**：先 `grep version` 查撞号（已到 **046**），迁移只做 `ADD COLUMN` / `CREATE TABLE IF NOT EXISTS`；上线前必须跑 `node scripts/preflight-go-live.mjs`（内含副本迁移预演，会输出 GO / NO-GO）。
+5. **迁移**：先 `grep version` 查撞号（已到 **053**），迁移只做 `ADD COLUMN` / `CREATE TABLE IF NOT EXISTS`；上线前必须跑 `node scripts/preflight-go-live.mjs`（内含副本迁移预演，会输出 GO / NO-GO）。
 6. **财政权**：凡涉及发行 / 充值 / 扣减 / 退款 / 返现 / 核销的 HTTP 端点，一律挂 `require('../middleware/treasury').requireTreasury`；学生与卖家本人也能用的混合端点挂 `treasuryForAdmins`。**不许再用裸 `auth.requireAdmin`** —— 组网 `member` 角色下从班班管会借此绕过封锁直接印赠金（2026-11-12 修的旁路）。`system-audit.mjs` 的「财政权限」维度会拦回潮。
 
 ### 发版门禁（每次改学元）
