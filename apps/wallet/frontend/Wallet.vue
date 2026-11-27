@@ -580,7 +580,7 @@
         <div class="pay-hero">
           <div class="pay-hero-head">
             <span class="pay-hero-label">转账金额</span>
-            <span class="pay-hero-note">对方确认后才到账</span>
+            <span class="pay-hero-note">{{ transfer.cross ? '跨班实时到账' : '对方确认后才到账' }}</span>
           </div>
           <div class="pay-amount">
             <span class="pay-currency">¥</span>
@@ -2114,23 +2114,41 @@ export default {
       this.peopleQ = '';
     },
     pickRecent: function (p) {
-      this.transfer.to = p.user_id;
-      this.transfer.peerName = p.name || '';
-      this.transfer.cross = false;
+      var self = this;
+      var hit = null;
+      for (var i = 0; i < (self.people || []).length; i++) {
+        if (self.people[i].name === p.name) { hit = self.people[i]; break; }
+      }
+      if (hit) {
+        self.pickPeer(hit);
+        return;
+      }
+      // 名单里已经没有这个人（转班/停用）：退化成搜索，不让他选中一个空学号
+      self.peopleQ = p.name;
+      self.toast('在下面找到「' + p.name + '」点一下选中', 'info');
     },
     // 最近转账对象：从真实流水里提取，不额外维护一张表
     loadRecentPeers: function () {
       var self = this;
       api.get('/wallet/ledger', { params: { direction: 'out', limit: 30 } }).then(function (res) {
         var list = ((res.data && res.data.data) || {}).list || [];
+        var byName = {};
+        (self.people || []).forEach(function (p) { byName[p.name] = p; });
         var seen = {};
         var out = [];
         list.forEach(function (r) {
-          if (r.kind !== 'transfer') return;
-          var name = String(r.memo || '').replace(/^转给\s*/, '').replace(/^跨班转出\s*·\s*/, '').trim();
-          if (!name || seen[name] || out.length >= 3) return;
+          // 待收款转账在流水里是 hold（转账给 X（待收款）），也要算「最近转过的人」
+          if (r.kind !== 'transfer' && !(r.kind === 'hold' && /^转账给/.test(r.memo || ''))) return;
+          var name = String(r.memo || '')
+            .replace(/^转账给\s*/, '')
+            .replace(/^转给\s*/, '')
+            .replace(/^跨班转出\s*·\s*/, '')
+            .replace(/（待收款）\s*$/, '')
+            .trim();
+          var person = byName[name];
+          if (!person || seen[name] || out.length >= 3) return;
           seen[name] = 1;
-          out.push({ user_id: '', name: name });
+          out.push({ user_id: person.user_id, name: name, remote: !!person.remote });
         });
         self.recentPeers = out;
       }).catch(function () { /* 没有最近联系人也正常 */ });
@@ -2141,8 +2159,10 @@ export default {
       this.transfer = { open: true, step: 'form', to: '', peerName: '', amount: '', memo: '', busy: false, pinError: '', cross: false, pool: 'grant' };
       this.peopleQ = '';
       this.peerHits = [];
-      this.loadPeople();
-      this.loadRecentPeers();
+      // 先有名单再解析「最近转账」：流水里只有名字，没有学号，
+      // 必须在名单里反查学号，否则点最近联系人会选中一个空 ID。
+      var self = this;
+      this.loadPeople().then(function () { self.loadRecentPeers(); });
     },
     clearPeer: function () {
       this.transfer = Object.assign({}, this.transfer, { to: '', peerName: '', cross: false });
@@ -2150,16 +2170,18 @@ export default {
     // 全班名单（含跨班镜像同学，remote 标记），一次拉取本地过滤
     loadPeople: function () {
       var self = this;
-      if (self.peopleLoaded) return;
-      api.get('/wallet/people', { params: { limit: 120 } }).then(function (res) {
+      if (self.peopleLoaded) return Promise.resolve(self.people);
+      return api.get('/wallet/people', { params: { limit: 120 } }).then(function (res) {
         var d = (res.data && res.data.data) || {};
         self.people = d.list || [];
         self.peopleLoaded = true;
         self.peopleError = false;
+        return self.people;
       }).catch(function (err) {
         // 旧版直接清空名单 → 学生以为「班里没有同学」。保留旧数据、标记错误、允许重试
         self.peopleError = true;
         self.toast(self.errMsg(err, '同学名单加载失败'), 'error');
+        return self.people || [];
       });
     },
     toggleTarget: function (p) {
