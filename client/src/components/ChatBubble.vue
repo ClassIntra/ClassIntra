@@ -184,6 +184,7 @@ import { resolveAppCardMeta } from '@/core/app-card-meta';
 import AudioPlayerManager from '@/utils/audio-player-manager';
 import UserAvatar from '@/components/UserAvatar.vue';
 import { packetSkinStyle } from '@/utils/packet-skins';
+import api from '@/utils/api';
 
 export default {
   name: 'ChatBubble',
@@ -286,6 +287,9 @@ export default {
       _longPressAt: 0,
       longPressMediaUrl: null,
       longPressMediaType: null,
+      // 支付卡片的展示数据必须来自服务端回查；消息体只提供「去哪查」
+      payCardTruth: null,
+      payCardTried: false,
       audioManager: new AudioPlayerManager() // 语音条播放管理器
     };
   },
@@ -319,6 +323,13 @@ export default {
     // 渲染窗口化之后，不能再靠「第几条 = 第几个 .chat-bubble-wrapper」对索引。
     msgKey: function() {
       return this.message ? (this.message.id || this.message.message_id || '') : '';
+    },
+    // 卡片文本是用户可伪造的普通消息，金额/收款人/人数一律以服务端回查为准。
+    // payCardTruth 为空时只显示中性文案，绝不把消息体里的数字当真。
+    payCardTruthText: function() {
+      var t = this.payCardTruth;
+      if (!t) return '';
+      return t.packet || t;
     },
     // 学元转账/红包卡片（内容前缀约定，见模板注释）
     payCard: function() {
