@@ -209,19 +209,25 @@ function isDeadHint(base) {
   return true;
 }
 
-async function resolveOwner(locator, baseHint, serverIdHint) {
+async function resolveOwner(locator, baseHint, serverIdHint, opts) {
   ensure();
+  var o = opts || {};
   var hint = peers.normalizeBase(baseHint || '');
 
   // ---- 第 0 步：已知归属班（卡片/调用方带 server_id）→ 直接问登记表里的地址 ----
-  // 这是最快路径：红包卡片里就写着签发班级，一次 RTT 直接命中，
-  // 完全不用探测。卡片由发送方客户端渲染，它最清楚红包在哪个班。
+  // 这是最快路径：红包卡片里就写着签发班级，一次 RTT 直接命中。
+  // trustServerId=true（领取场景）：server_id 来自签发班 create() 的响应，权威可信
+  // —— 红包必然在那个班，再 probe 一次纯属多一个往返（Tailscale 上就是 ~280ms）。
+  // SQLite AUTOINCREMENT 不复用 id，所以不存在「那个班有同 id 的其他红包」。
   var sid = String(serverIdHint || '').trim();
   var sidTriedBase = '';   // 第 0 步问过、但没命中的地址，第 2 步不再重复问
   if (sid && sid !== peers.serverId()) {
     var known = peers.byServer(sid);
     if (known && known.base_url) {
       sidTriedBase = peers.normalizeBase(known.base_url);
+      if (o.trustServerId) {
+        return { base_url: known.base_url, server_id: sid, packet: null };
+      }
       var kr = await probe(known.base_url, locator);
       if (kr.ok) {
         var kd = kr.data;
@@ -541,7 +547,9 @@ async function claimRemote(opts) {
   var local = forceRemote ? null : findLocalPacket(locator);
   if (local) return claimLocal(local, uid, opts.phrase, locator);
 
-  var owner = await resolveOwner(locator, hint, sidHint);
+  // 领取场景 trustServerId：卡片带的 server_id 权威可信（create 响应给的），
+  // 跳过 probe 直接领取，省一个往返（Tailscale 上 ~280ms，抢红包就是拼这个）。
+  var owner = await resolveOwner(locator, hint, sidHint, { trustServerId: true });
   if (!owner) throw new Error('红包不存在、已过期，或对方班级当前离线');
 
   // 卡片 base 可能是本班的另一个访问别名（LAN IP / nip.io / Tailscale）。
@@ -802,7 +810,7 @@ async function claimsRemote(opts) {
   var local = findLocalPacket(locator);
   if (local) return yuanbao.claims(local.id, uid);
 
-  var owner = await resolveOwner(locator, hint, opts.serverId || '');
+  var owner = await resolveOwner(locator, hint, opts.serverId || '', { trustServerId: true });
   if (!owner) throw new Error('红包不存在、已过期，或对方班级当前离线');
   if (isSelfOwner(owner)) {
     var mine = findLocalPacket(locator);
