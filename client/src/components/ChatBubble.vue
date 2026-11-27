@@ -335,7 +335,9 @@ export default {
       var c = this.payCard;
       if (!c) return '';
       if (c.kind === 'packet') return c.data.scope === 'cross' ? '跨班红包' : '学元红包';
-      if (c.kind === 'collect') return c.data.mode === 'split' ? '群收款' : '收款';
+      if (c.kind === 'collect') {
+        return c.data.group_id === 'public' ? '班群收款' : (c.data.mode === 'split' ? '群收款' : '收款');
+      }
       return this.isOwn ? '我发出的转账' : '学元转账';
     },
     payCardTitle: function() {

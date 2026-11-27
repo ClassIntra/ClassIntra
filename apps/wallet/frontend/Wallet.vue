@@ -586,7 +586,7 @@
             <span class="pay-hero-note">{{ transfer.cross ? '跨班实时到账' : '对方确认后才到账' }}</span>
           </div>
           <div class="pay-amount">
-            <span class="pay-currency">¥</span>
+            <span class="pay-currency">学</span>
             <input :value="transfer.amount" type="text" inputmode="decimal" maxlength="12" class="pay-amount-input"
               placeholder="0.00" aria-label="转账金额（学元）" @input="onTransferAmountInput" />
           </div>
@@ -721,7 +721,7 @@
         </div>
 
         <div class="pay-amount pay-amount--packet">
-          <span class="pay-currency">¥</span>
+          <span class="pay-currency">学</span>
           <input :value="packet.total" type="text" inputmode="decimal" maxlength="12" class="pay-amount-input"
             placeholder="0.00" aria-label="红包总金额（学元）" @input="onMoneyInput(packet, 'total', $event)" />
         </div>
@@ -865,7 +865,7 @@
           </div>
         </div>
         <div class="pay-amount">
-          <span class="pay-currency">¥</span>
+          <span class="pay-currency">学</span>
           <span class="ct-amount">{{ money(collectPay.item ? collectPay.item.my_amount : 0) }}</span>
         </div>
         <div class="pay-hint">付款后不能撤销；这笔钱会直接进发起人的学元余额。</div>

@@ -344,7 +344,7 @@
     <PayPage :visible="pay.view === 'transfer'" title="转账" subtitle="转给同学学元" @close="closePay">
       <div class="pay-form">
         <div class="pay-amount">
-          <span class="pay-currency">¥</span>
+          <span class="pay-currency">学</span>
           <input :value="pay.amount" type="text" inputmode="decimal" maxlength="12" class="pay-amount-input"
             placeholder="0.00" @input="onPayAmountInput" />
         </div>
@@ -437,7 +437,7 @@
           <span class="pk-skin-change">换封<i class="fa-solid fa-chevron-right"></i></span>
         </div>
         <div class="pay-amount pay-amount--packet">
-          <span class="pay-currency">¥</span>
+          <span class="pay-currency">学</span>
           <input :value="pay.amount" type="text" inputmode="decimal" maxlength="12" class="pay-amount-input"
             placeholder="0.00" @input="onPayAmountInput" />
         </div>
@@ -509,7 +509,7 @@
     >
       <PayPinPad
         :title="pay.kind === 'packet' ? '塞钱进红包' : ('转给 ' + (pay.toName || pay.to || '同学'))"
-        :amount="'¥ ' + (pay.amount || '0') + ' 学元'"
+        :amount="(pay.amount || '0') + ' 学元'"
         :subtitle="pay.kind === 'packet' ? ('共 ' + (pay.count || 1) + ' 个') : '转账'"
         :error="pay.pinError"
         :disabled="pay.busy"
@@ -637,10 +637,12 @@
           </button>
         </div>
         <div class="pay-hint">
-          {{ pay.collectMode === 'split'
-            ? ((currentChat === 'public' ? '班群' : '群内') + ' ' + pay.collectMembers.length + ' 人 · 每人约 ' + fmtMoney(pay.collectMembers.length ? (Number(pay.collectTotal || 0) / pay.collectMembers.length) : 0) + ' 学元')
-            : ('收款对象：' + (pay.collectNames || '同学')) }}
-          · 对方付款后直接进你的学元余额
+          {{ !pay.collectMembers.length
+            ? '还没选到付款人，请重试或改成每人固定'
+            : (pay.collectMode === 'split'
+              ? ((currentChat === 'public' ? '班群' : '群内') + ' ' + pay.collectMembers.length + ' 人 · 每人约 ' + fmtMoney(Number(pay.collectTotal || 0) / pay.collectMembers.length) + ' 学元（余数由最后一位承担）')
+              : ('收款对象：' + (pay.collectNames || '同学'))) }}
+          · 每人最多 {{ payLimit }} 学元
         </div>
         <button class="pay-primary" :disabled="pay.busy || !chatCollectReady" @click="submitCollectRequest">
           {{ pay.busy ? '发出中…' : '发出收款单' }}
@@ -676,14 +678,14 @@
           </div>
         </div>
         <div class="pay-amount">
-          <span class="pay-currency">¥</span>
+          <span class="pay-currency">学</span>
           <span class="ct-amount">{{ fmtMoney(pay.collectDetail.is_creator ? pay.collectDetail.total : (pay.collectDetail.my_amount || pay.collectDetail.per)) }}</span>
           <span class="pay-unit">学元</span>
         </div>
         <div v-if="pay.collectLoading" class="pk-detail-empty">加载中…</div>
         <div v-else class="pk-detail-list">
-          <div v-for="m in pay.collectDetail.members" :key="m.user_id" class="pk-detail-row">
-            <span class="pk-detail-name">{{ m.net_name || m.user_id }}<em v-if="m.status === 'paid'">已付</em></span>
+          <div v-for="m in pay.collectDetail.members" :key="m.user_id" class="pk-detail-row collect-detail-row">
+            <span class="pk-detail-name">{{ m.net_name || m.user_id }}<em v-if="m.status === 'paid'">已付</em><em v-else class="pending-tag">待付</em></span>
             <span class="pk-detail-amount">{{ fmtMoney(m.amount) }}</span>
           </div>
         </div>
@@ -721,7 +723,7 @@
           <div class="ct-summary-sub">{{ pay.collectCross.creator }} 发起 · 来自其他班</div>
         </div>
         <div class="pay-amount">
-          <span class="pay-currency">¥</span>
+          <span class="pay-currency">学</span>
           <span class="ct-amount">{{ fmtMoney(pay.collectCross.amount) }}</span>
           <span class="pay-unit">学元</span>
         </div>
@@ -3759,7 +3761,7 @@ export default {
           result: {
             ok: true,
             title: isPacket ? '红包已发出' : '转账已发出',
-            amount: isPacket ? ('¥ ' + amount.toFixed(2)) : ('¥ ' + amount.toFixed(2)),
+            amount: amount.toFixed(2) + ' 学元',
             // 发出的红包也能立刻查看谁领了（跨班红包同样能看本班发出的这份记录）
             packetId: isPacket ? (d.id || 0) : 0,
             text: isPacket
@@ -3857,7 +3859,7 @@ export default {
           result: {
             ok: true,
             title: '转账',
-            amount: '¥ ' + Number(d.amount || 0).toFixed(2),
+            amount: Number(d.amount || 0).toFixed(2) + ' 学元',
             text: (card.own ? ('转给 ' + (d.to_name || d.to || '同学')) : '收到的转账') +
               (d.note ? ' · ' + d.note : '') + ' · 这笔转账在旧版已直接到账'
           }
@@ -7948,7 +7950,13 @@ export default {
   color: #6B3508;
   box-shadow: inset 0 0 0 1.5px rgba(166, 106, 14, 0.4);
 }
+.pk-detail-name em.pending-tag {
+  background: rgba(120, 128, 140, 0.14);
+  color: var(--text-tertiary, #8a8f98);
+}
 .pk-detail-amount { font-size: 15px; font-weight: 600; color: #E4574F; }
+/* 收款单里的金额是「每人应付」而非红包收入，用中性色，避免误读成支出 */
+.collect-detail-row .pk-detail-amount { color: var(--text-primary); }
 .pk-detail-empty { padding: 46px 0; text-align: center; color: var(--text-tertiary); font-size: 14px; }
 .pk-detail-foot { padding-top: 14px; text-align: center; color: var(--text-tertiary); font-size: 12px; }
 
