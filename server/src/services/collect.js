@@ -120,12 +120,12 @@ function create(opts) {
   if (!title) throw new Error('请填写收款事由');
   if (title.length > MAX_TITLE) throw new Error('收款事由不能超过 ' + MAX_TITLE + ' 字');
 
-  // 成员必须是本班真用户（有 password_hash），外班镜像收不到本班的收款单
+  // 成员可以是本班真人，也可以是同步过来的外班镜像。
+  // 镜像成员不能在本班付款（见 pay()），必须回自己班走跨班转账通道。
   var members = normalizeMembers(o.members, creator);
   for (var i = 0; i < members.length; i++) {
     var u = db.prepare('SELECT user_id, net_name, status, password_hash FROM users WHERE user_id = ?').get(members[i]);
     if (!u) throw new Error('学号不存在：' + members[i]);
-    if (!u.password_hash) throw new Error('外班同学不能参与本班收款：' + members[i]);
     if (u.status === 'disabled') throw new Error('账号已停用，不能参与收款：' + members[i]);
   }
 
@@ -186,7 +186,8 @@ function detail(collectId, viewer) {
   attachCounts([row]);
   var out = summarize(row);
   out.members = db.prepare([
-    'SELECT m.user_id, m.status, m.paid_at, m.amount_cent, COALESCE(u.net_name, \'\') AS net_name',
+    'SELECT m.user_id, m.status, m.paid_at, m.amount_cent, COALESCE(u.net_name, \'\') AS net_name,',
+    "(u.password_hash IS NULL OR u.password_hash = '') AS remote",
     'FROM xy_collect_member m LEFT JOIN users u ON u.user_id = m.user_id',
     'WHERE m.collect_id = ? ORDER BY m.status ASC, m.user_id ASC'
   ].join('\n')).all(id).map(function (m) {
@@ -198,6 +199,7 @@ function detail(collectId, viewer) {
       status: m.status,
       amount_cent: amt,
       amount: xy.fromCent(amt),
+      remote: !!m.remote,
       paid_at: m.paid_at || 0
     };
   });
@@ -266,6 +268,12 @@ function pay(collectId, userId, opts) {
   var mine = db.prepare('SELECT * FROM xy_collect_member WHERE collect_id = ? AND user_id = ?').get(id, uid);
   if (!mine) throw new Error('你不在这次收款名单里，不能付款');
   if (mine.status === 'paid') return { duplicate: true, collect: detail(id, uid) };
+  // 外班镜像在本班没有登录能力：在这里付款等于把钱锁进永远没人认领的账户。
+  // 他们必须回自己班走跨班转账，到账后由 markCrossPaid 自动核销。
+  var payer = db.prepare('SELECT password_hash FROM users WHERE user_id = ?').get(uid);
+  if (payer && (!payer.password_hash || payer.password_hash === '')) {
+    throw new Error('这位同学在外班，请在自己班用跨班转账付款');
+  }
   var amountCent = Number(mine.amount_cent) || Number(row.per_cent) || 0;
   if (!(amountCent > 0)) throw new Error('这份收款金额不合法，请联系发起人重新发起');
 
@@ -316,6 +324,31 @@ function markPaid(collectId, userId, txId) {
   run();
 }
 
+// 跨班到账后的自动核销：只在金额与「我这一份」完全一致时才标记已付。
+// 由 cross-pay.receive 在签名校验 + 账本入账成功后调用；
+// 金额不符时不核销，钱仍到账，发起人能看出这单没收齐（不会凭空记已付）。
+function markCrossPaid(collectId, userId, amountCent, txId) {
+  ensureSchema();
+  var id = parseInt(collectId, 10);
+  if (!(id > 0)) return { ok: false, reason: '收款单编号非法' };
+  var row = db.prepare('SELECT * FROM xy_collect WHERE id = ?').get(id);
+  if (!row) return { ok: false, reason: '收款单不存在' };
+
+  var uid = String(userId || '');
+  var mine = db.prepare('SELECT status, amount_cent FROM xy_collect_member WHERE collect_id = ? AND user_id = ?')
+    .get(id, uid);
+  if (!mine) return { ok: false, reason: '不在这张收款单名单里' };
+  // 重复到账通知必须幂等：这笔已经核销过，哪怕单子因此已 closed 也算成功
+  if (mine.status === 'paid') return { ok: true, duplicate: true, collect: detail(id, uid) };
+  if (row.status !== 'open') return { ok: false, reason: '收款单已结束' };
+  if (isExpired(row)) return { ok: false, reason: '收款单已过期' };
+
+  var amt = Number(mine.amount_cent) || Number(row.per_cent) || 0;
+  if (amt !== Math.round(Number(amountCent) || 0)) return { ok: false, reason: '到账金额与应付款不一致' };
+  markPaid(id, uid, txId);
+  return { ok: true, collect: detail(id, uid) };
+}
+
 // 关闭：已付出的钱不退（那是他们该付的），只是不再接受新的付款。
 function close(collectId, userId, opts) {
   ensureSchema();
@@ -356,6 +389,7 @@ module.exports = {
   detail: detail,
   list: list,
   pay: pay,
+  markCrossPaid: markCrossPaid,
   close: close,
   sweepExpired: sweepExpired
 };

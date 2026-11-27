@@ -763,11 +763,14 @@ router.post('/transfer', function (req, res) {
     } catch (err) {
       return fail(res, err);
     }
+    // 跨班收款单：request_id 带 collect:<单号>:<付款人>，随签名 payload 传到收款班自动核销
+    var crossLink = /^(collect:\d+:[A-Za-z0-9_.@:-]{1,64})$/.exec(String(body0.request_id || ''));
     return packetCross.payByUser({
       userId: String(req.user.user_id),
       to: toUser,
       amountCent: amountCent,
       memo: String(body0.memo || '').slice(0, 40),
+      link: crossLink ? crossLink[1] : '',
       pool: body0.pool
     }).then(function (tx) {
       res.json({

@@ -273,6 +273,9 @@ async function pay(opts) {
   var base = payCode.normalizeBase(opts.base);
   var token = String(opts.token || '');
   var memo = String(opts.memo || '').slice(0, 40);
+  // 业务联动标记（如收款单自动核销）：随签名 payload 一起发，
+  // 收款班验签通过后才认，客户端改不了它。
+  var link = String(opts.link || '').slice(0, 80);
 
   if (!token) throw new Error('缺少收款码');
   if (!(amount > 0)) throw new Error('金额至少 0.01 学元');
@@ -306,6 +309,7 @@ async function pay(opts) {
     token: token,
     amount_cent: amount,
     memo: memo,
+    link: link,
     cash_cent: parts.cash,
     grant_cent: parts.grant
   };
@@ -524,6 +528,19 @@ function receive(payload) {
       minted++;
     }
     payCode.touch(p.token);
+    // 跨班收款：入账成功后才核销收款单，金额必须与「我这一份」完全一致。
+    // 联动失败只留日志、不影响已经成功的入账 —— 钱不能因为业务标记失败而回滚。
+    if (typeof p.link === 'string' && p.link) {
+      var lm = /^collect:(\d+):([A-Za-z0-9_.@:-]{1,64})$/.exec(p.link);
+      if (lm) {
+        try {
+          var linked = require('./collect').markCrossPaid(lm[1], lm[2], amount, txId);
+          if (!linked.ok) console.error('[cross-pay] 收款单联动失败:', linked.reason, p.link);
+        } catch (le) {
+          console.error('[cross-pay] 收款单联动异常:', le.message);
+        }
+      }
+    }
     return {
       code: 200,
       message: minted > 0 && allDup ? '已入账（重复请求）' : '入账成功',

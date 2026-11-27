@@ -985,6 +985,7 @@ async function payByUser(opts) {
     fromBase: peers.localBaseHint(),
     amountCent: opts.amountCent,
     memo: opts.memo,
+    link: opts.link,
     pool: opts.pool,
     fromName: opts.fromName || (meRow && (meRow.net_name || meRow.real_name)) || uid
   });

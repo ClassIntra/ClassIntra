@@ -56,9 +56,13 @@ throws('空标题被拒', function () {
 throws('没有成员被拒', function () {
   collect.create({ creator: C, title: '班费', members: [], perYuan: 5 });
 }, /请至少选择/);
-throws('外班镜像不能参与', function () {
-  collect.create({ creator: C, title: '班费', members: [M1, '262901'], perYuan: 5 });
-}, /外班/);
+var mirrorOrder = collect.create({
+  creator: C, title: '跨班收款', members: ['262901'], perYuan: 5, requestId: 'test-mirror'
+});
+ok('外班镜像可进收款单', mirrorOrder.collect.members[0].remote === true, mirrorOrder.collect.members[0]);
+throws('外班镜像不能在本班直接付款', function () {
+  collect.pay(mirrorOrder.collect.id, '262901', { pool: 'grant' });
+}, /跨班转账/);
 throws('停用账号不能参与', function () {
   collect.create({ creator: C, title: '班费', members: ['262805'], perYuan: 5 });
 }, /停用/);
@@ -174,6 +178,15 @@ throws('总额不够每人 0.01 学元要拒绝', function () {
 var old = collect.list(C).created.filter(function (x) { return x.mode === 'fixed'; })[0];
 ok('旧 AA 单仍可读且是 fixed', !!old && old.mode === 'fixed', old && old.mode);
 ok('旧单每人金额回退正常', old && old.per > 0, old && old.per);
+
+// 跨班到账联动：只有金额与成员那一份完全一致才核销
+var crossAmt = mirrorOrder.collect.members[0].amount_cent;
+var crossBad = collect.markCrossPaid(mirrorOrder.collect.id, '262901', crossAmt + 1, 'cross:bad');
+ok('到账金额不符不核销', crossBad.ok === false && /不一致/.test(crossBad.reason), crossBad);
+var crossGood = collect.markCrossPaid(mirrorOrder.collect.id, '262901', crossAmt, 'cross:ok');
+ok('金额一致才自动标记已付', crossGood.ok === true && crossGood.collect.paid_count === 1, crossGood);
+var crossDup = collect.markCrossPaid(mirrorOrder.collect.id, '262901', crossAmt, 'cross:ok');
+ok('重复到账通知不会重复计数', crossDup.ok === true && crossDup.collect.paid_count === 1, crossDup);
 
 console.log('\n=== 结果 ===');
 console.log('通过 ' + pass + ' / 失败 ' + fail);
