@@ -929,6 +929,67 @@ bus.register('group_announcement', function(payload, ctx) {
   } catch (e) { console.error('[RelayBus] group_announcement error:', e.message); }
 });
 
+// 多条群公告：按「全量快照」同步，避免中间某条事件丢失导致两端列表不一致。
+// 快照里保留公告 id，编辑 / 删除时两端 id 一致，前端无需二次映射。
+bus.register('group_announcements_changed', function(payload, ctx) {
+  try {
+    var group = ctx.stmts.getGroup.get(payload.group_id);
+    if (!group) return;
+    var incoming = Array.isArray(payload.announcements) ? payload.announcements : [];
+    var clean = incoming.filter(function(a) {
+      return a && typeof a.content === 'string' && a.content.trim();
+    }).slice(0, 20);
+    // 异常空载荷不覆盖本地数据（例如旧版本对端误发）
+    if (!clean.length && incoming.length) return;
+
+    var writeSnapshot = ctx.db.transaction(function() {
+      ctx.db.prepare('DELETE FROM group_announcements WHERE group_id = ?').run(payload.group_id);
+      var insert = ctx.db.prepare(
+        'INSERT OR REPLACE INTO group_announcements ' +
+        '(id, group_id, content, created_by, created_by_name, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)'
+      );
+      var maxId = 0;
+      for (var i = 0; i < clean.length; i++) {
+        var a = clean[i];
+        var aid = Number(a.id) || 0;
+        if (aid > maxId) maxId = aid;
+        insert.run(
+          aid || null,
+          payload.group_id,
+          String(a.content).substring(0, 1000),
+          String(a.created_by || ''),
+          String(a.author_name || a.created_by || ''),
+          normalizeSqliteTime(a.created_at),
+          a.updated_at ? normalizeSqliteTime(a.updated_at) : null
+        );
+      }
+      // 避免后续本地新建公告复用对端已用过的 id
+      if (maxId) {
+        ctx.db.prepare("INSERT OR REPLACE INTO sqlite_sequence (name, seq) VALUES ('group_announcements', ?)").run(maxId);
+      }
+      var latest = ctx.db.prepare(
+        'SELECT content, created_at FROM group_announcements WHERE group_id = ? ORDER BY id DESC LIMIT 1'
+      ).get(payload.group_id);
+      ctx.db.prepare('UPDATE groups SET announcement = ?, announcement_at = ? WHERE id = ?')
+        .run(latest ? latest.content : '', latest ? latest.created_at : null, payload.group_id);
+    });
+    writeSnapshot();
+
+    ctx.relaySync.updateGroupWatermark();
+    var members = ctx.parseMembersJson(group.members_json);
+    for (var j = 0; j < members.length; j++) {
+      ctx.sendToClient(members[j], {
+        type: 'group_announcements_changed',
+        group_id: payload.group_id,
+        action: payload.action || 'updated',
+        announcements: clean,
+        announcement_id: payload.announcement_id,
+        announced_by: payload.announced_by
+      });
+    }
+  } catch (e) { console.error('[RelayBus] group_announcements_changed error:', e.message); }
+});
+
 bus.register('group_transferred', function(payload, ctx) {
   try {
     var group = ctx.stmts.getGroup.get(payload.group_id);

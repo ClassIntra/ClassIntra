@@ -317,6 +317,18 @@ var mutations = {
   ADD_GROUP: function(state, group) {
     state.groups.push(group);
   },
+  // 多条群公告：整组替换服务端快照，同时同步旧字段，兼容只认 announcement 的展示位
+  SET_GROUP_ANNOUNCEMENTS: function(state, payload) {
+    var list = payload.announcements || [];
+    for (var i = 0; i < state.groups.length; i++) {
+      if (state.groups[i].group_id !== payload.groupId) continue;
+      Vue.set(state.groups[i], 'announcements', list);
+      Vue.set(state.groups[i], 'announcement_count', list.length);
+      Vue.set(state.groups[i], 'announcement', list.length ? list[0].content : '');
+      Vue.set(state.groups[i], 'announcement_at', list.length ? (list[0].created_at || null) : null);
+      return;
+    }
+  },
   SET_PRIVATE_MESSAGES: function(state, payload) {
     var existing = state.privateChats[payload.chatId];
     // 合并前记录本地已知的撤回状态，防止历史接口载荷缺失 recalled 时状态回退
@@ -803,6 +815,37 @@ var actions = {
       type: 'set_announcement',
       group_id: payload.groupId,
       announcement: payload.announcement
+    });
+  },
+  // 多条群公告：列表走 HTTP，增删改走 WebSocket（真实推送由 https 进程发出）
+  loadGroupAnnouncements: function(context, groupId) {
+    return api.get('/chat/groups/' + groupId + '/announcements').then(function(response) {
+      context.commit('SET_GROUP_ANNOUNCEMENTS', {
+        groupId: groupId,
+        announcements: (response.data && response.data.data && response.data.data.announcements) || []
+      });
+    });
+  },
+  createGroupAnnouncement: function(context, payload) {
+    wsManager.send({
+      type: 'create_group_announcement',
+      group_id: payload.groupId,
+      content: payload.content
+    });
+  },
+  updateGroupAnnouncement: function(context, payload) {
+    wsManager.send({
+      type: 'update_group_announcement',
+      group_id: payload.groupId,
+      announcement_id: payload.announcementId,
+      content: payload.content
+    });
+  },
+  deleteGroupAnnouncement: function(context, payload) {
+    wsManager.send({
+      type: 'delete_group_announcement',
+      group_id: payload.groupId,
+      announcement_id: payload.announcementId
     });
   },
   kickMember: function(context, payload) {

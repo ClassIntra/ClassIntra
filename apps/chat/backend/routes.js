@@ -31,6 +31,28 @@ function verifyGroupMember(groupId, userId) {
   return { error: false, group: group, members: members };
 }
 
+// ===== 群公告（支持多条）公共读取逻辑 =====
+// 新版前端读 announcements 数组；旧版客户端仍读 groups.announcement（最新一条），
+// 两者由服务端的 syncLegacyAnnouncement 保持一致。
+function getAnnouncementRows(groupId) {
+  var rows = db.prepare(
+    'SELECT id, group_id, content, created_by, created_by_name, created_at, updated_at ' +
+    'FROM group_announcements WHERE group_id = ? ORDER BY id DESC LIMIT 50'
+  ).all(groupId);
+  return rows.map(function(a) {
+    var user = a.created_by ? db.prepare('SELECT real_name, net_name FROM users WHERE user_id = ?').get(a.created_by) : null;
+    return {
+      id: a.id,
+      group_id: a.group_id,
+      content: a.content,
+      created_by: a.created_by,
+      author_name: a.created_by_name || (user && (user.real_name || user.net_name)) || a.created_by,
+      created_at: time.toISOString(a.created_at),
+      updated_at: a.updated_at ? time.toISOString(a.updated_at) : null
+    };
+  });
+}
+
 function isWithinTwoMinutes(createdAt) {
   var msgTime = new Date(time.toISOString(createdAt)).getTime();
   var now = Date.now();
@@ -166,6 +188,40 @@ router.get('/contacts', function(req, res) {
   }
 });
 
+// GET /api/chat/users/search?keyword=xxx
+// 邀请入群 / 建群时按「真实姓名、学号、昵称」搜人，不再局限于已有联系人。
+// 只走本地 users 表（跨班用户由中继同步过来），最多返回 30 条，避免全表拉取。
+router.get('/users/search', function(req, res) {
+  try {
+    var kw = String(req.query.keyword || req.query.q || '').trim().substring(0, 30);
+    if (!kw) {
+      return res.json({ code: 200, message: 'ok', data: { users: [] } });
+    }
+    var escaped = kw.replace(/[\\%_]/g, '\\$&');
+    var pattern = '%' + escaped + '%';
+    var rows = db.prepare(
+      'SELECT user_id, net_name, real_name, gender, status FROM users ' +
+      "WHERE IFNULL(status, '') <> 'disabled' " +
+      "AND (user_id LIKE ? ESCAPE '\\' OR net_name LIKE ? ESCAPE '\\' OR real_name LIKE ? ESCAPE '\\') " +
+      "ORDER BY (user_id = ?) DESC, (real_name LIKE ? ESCAPE '\\') DESC, user_id ASC LIMIT 30"
+    ).all(pattern, pattern, pattern, kw, pattern);
+    var users = rows.map(function(u) {
+      return {
+        user_id: u.user_id,
+        net_name: u.net_name || '',
+        real_name: u.real_name || '',
+        gender: u.gender || '',
+        status: u.status || '',
+        class_label: /^\d{6}$/.test(u.user_id) ? u.user_id.substring(2, 4) + '班' : ''
+      };
+    });
+    res.json({ code: 200, message: 'ok', data: { users: users } });
+  } catch (err) {
+    console.error('[Chat] Search users error:', err);
+    res.json({ code: 200, message: 'ok', data: { users: [] } });
+  }
+});
+
 router.get('/groups', function(req, res) {
   try {
     var allGroups = db.prepare(
@@ -238,6 +294,8 @@ router.get('/groups', function(req, res) {
       var gMembers = groupMemberMap[allGroups[k].id];
       if (!gMembers) continue;
       if (!canUserSeeGroup(req.user.user_id, allGroups[k].id)) continue;
+      // 群公告：一次性带出全部条目，前端进入群聊/点设置时无需再逐群请求
+      var groupAnnouncements = getAnnouncementRows(allGroups[k].id);
       var groupObj = {
         group_id: allGroups[k].id,
         group_name: allGroups[k].name,
@@ -245,6 +303,8 @@ router.get('/groups', function(req, res) {
         member_count: gMembers.length,
         announcement: allGroups[k].announcement,
         announcement_at: allGroups[k].announcement_at ? time.toISOString(allGroups[k].announcement_at) : null,
+        announcements: groupAnnouncements,
+        announcement_count: groupAnnouncements.length,
         created_at: time.toISOString(allGroups[k].created_at),
         is_class_group: CLASS_GROUP_IDS.indexOf(allGroups[k].id) !== -1
       };
@@ -397,6 +457,20 @@ router.get('/groups/:groupId/members', function(req, res) {
     });
   } catch (err) {
     console.error('Get group members error:', err);
+    res.status(500).json({ code: 500, message: '服务器内部错误', data: null });
+  }
+});
+
+// GET /api/chat/groups/:groupId/announcements - 群公告列表（最新在前）
+router.get('/groups/:groupId/announcements', function(req, res) {
+  try {
+    var result = verifyGroupMember(req.params.groupId, req.user.user_id);
+    if (result.error) {
+      return res.status(result.code).json({ code: result.code, message: result.message, data: null });
+    }
+    res.json({ code: 200, message: 'ok', data: { announcements: getAnnouncementRows(req.params.groupId) } });
+  } catch (err) {
+    console.error('Get group announcements error:', err);
     res.status(500).json({ code: 500, message: '服务器内部错误', data: null });
   }
 });
@@ -822,6 +896,7 @@ router.post('/poll/register', function(req, res) {
             members: members,
             announcement: allGroups[g].announcement || '',
             announcement_at: allGroups[g].announcement_at ? time.toISOString(allGroups[g].announcement_at) : null,
+            announcements: getAnnouncementRows(allGroups[g].id),
             created_at: time.toISOString(allGroups[g].created_at)
           });
         }

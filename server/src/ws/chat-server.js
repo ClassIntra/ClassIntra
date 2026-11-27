@@ -2591,6 +2591,167 @@ function handleInviteToGroup(ws, data) {
   });
 }
 
+// ===== 多条群公告：读写辅助（旧的单条 set_announcement 仍保留兼容）=====
+function groupAnnouncementRows(groupId) {
+  var rows = db.prepare(
+    'SELECT id, group_id, content, created_by, created_by_name, created_at, updated_at ' +
+    'FROM group_announcements WHERE group_id = ? ORDER BY id DESC LIMIT 50'
+  ).all(groupId);
+  return rows.map(function(a) {
+    var u = a.created_by ? db.prepare('SELECT real_name, net_name FROM users WHERE user_id = ?').get(a.created_by) : null;
+    return {
+      id: a.id,
+      group_id: a.group_id,
+      content: a.content,
+      created_by: a.created_by,
+      author_name: a.created_by_name || (u && (u.real_name || u.net_name)) || a.created_by,
+      created_at: time.toISOString(a.created_at),
+      updated_at: a.updated_at ? time.toISOString(a.updated_at) : null
+    };
+  });
+}
+
+// groups.announcement 始终等于最新一条，旧客户端和中继的群组同步不会退化
+function syncLegacyAnnouncement(groupId) {
+  var latest = db.prepare(
+    'SELECT content, created_at FROM group_announcements WHERE group_id = ? ORDER BY id DESC LIMIT 1'
+  ).get(groupId);
+  db.prepare('UPDATE groups SET announcement = ?, announcement_at = ? WHERE id = ?')
+    .run(latest ? latest.content : '', latest ? latest.created_at : null, groupId);
+}
+
+function broadcastGroupAnnouncements(groupId, action, extra) {
+  var announcements = groupAnnouncementRows(groupId);
+  var localPayload = {
+    type: 'group_announcements_changed',
+    group_id: groupId,
+    action: action,
+    announcements: announcements
+  };
+  var relayPayload = { group_id: groupId, action: action, announcements: announcements };
+  var key;
+  for (key in (extra || {})) {
+    if (!Object.prototype.hasOwnProperty.call(extra, key)) continue;
+    localPayload[key] = extra[key];
+    relayPayload[key] = extra[key];
+  }
+  var group = stmtGetGroup.get(groupId);
+  if (group) {
+    var members = parseMembersJson(group.members_json);
+    for (var i = 0; i < members.length; i++) {
+      sendToClient(members[i], localPayload);
+    }
+  }
+  relayBus.relayOnly('group_announcements_changed', relayPayload);
+}
+
+function requireGroupOwnerForAnnouncement(ws, groupId) {
+  var group = stmtGetGroup.get(groupId);
+  if (!group) {
+    ws.send(JSON.stringify({ type: 'error', message: '群组不存在' }));
+    return null;
+  }
+  if (group.creator_id !== ws.userId) {
+    ws.send(JSON.stringify({ type: 'error', message: '只有群主才能管理群公告' }));
+    return null;
+  }
+  if (CLASS_GROUP_IDS.indexOf(groupId) !== -1) {
+    ws.send(JSON.stringify({ type: 'error', message: '班级群公告请联系班管发布' }));
+    return null;
+  }
+  return group;
+}
+
+function validateAnnouncementContent(ws, content) {
+  if (typeof content !== 'string' || !content.trim()) {
+    ws.send(JSON.stringify({ type: 'error', message: '公告内容不能为空' }));
+    return null;
+  }
+  var text = content.trim();
+  if (text.length > 1000) {
+    ws.send(JSON.stringify({ type: 'error', message: '公告内容不能超过1000字符' }));
+    return null;
+  }
+  return text;
+}
+
+function handleCreateGroupAnnouncement(ws, data) {
+  var userId = ws.userId;
+  if (!userId) {
+    ws.send(JSON.stringify({ type: 'error', message: '未连接' }));
+    return;
+  }
+  var groupId = data.group_id;
+  if (!groupId || !requireGroupOwnerForAnnouncement(ws, groupId)) return;
+  var text = validateAnnouncementContent(ws, data.content);
+  if (!text) return;
+  var countRow = db.prepare('SELECT COUNT(*) AS n FROM group_announcements WHERE group_id = ?').get(groupId);
+  if (countRow && countRow.n >= 20) {
+    ws.send(JSON.stringify({ type: 'error', message: '群公告最多保留20条，请先删除旧公告' }));
+    return;
+  }
+  var u = onlineUsers[userId] || {};
+  var info = db.prepare(
+    'INSERT INTO group_announcements (group_id, content, created_by, created_by_name) VALUES (?, ?, ?, ?)'
+  ).run(groupId, text, userId, u.real_name || u.net_name || userId);
+  syncLegacyAnnouncement(groupId);
+  relaySync.updateGroupWatermark();
+  broadcastGroupAnnouncements(groupId, 'created', {
+    announcement_id: Number(info.lastInsertRowid), announced_by: userId
+  });
+}
+
+function handleUpdateGroupAnnouncement(ws, data) {
+  var userId = ws.userId;
+  if (!userId) {
+    ws.send(JSON.stringify({ type: 'error', message: '未连接' }));
+    return;
+  }
+  var groupId = data.group_id;
+  if (!groupId || !requireGroupOwnerForAnnouncement(ws, groupId)) return;
+  var announcementId = Number(data.announcement_id);
+  if (!announcementId) {
+    ws.send(JSON.stringify({ type: 'error', message: '缺少公告ID' }));
+    return;
+  }
+  var existing = db.prepare('SELECT id FROM group_announcements WHERE id = ? AND group_id = ?').get(announcementId, groupId);
+  if (!existing) {
+    ws.send(JSON.stringify({ type: 'error', message: '公告不存在' }));
+    return;
+  }
+  var text = validateAnnouncementContent(ws, data.content);
+  if (!text) return;
+  var u = onlineUsers[userId] || {};
+  db.prepare("UPDATE group_announcements SET content = ?, created_by_name = ?, updated_at = datetime('now') WHERE id = ?")
+    .run(text, u.real_name || u.net_name || userId, announcementId);
+  syncLegacyAnnouncement(groupId);
+  relaySync.updateGroupWatermark();
+  broadcastGroupAnnouncements(groupId, 'updated', { announcement_id: announcementId, announced_by: userId });
+}
+
+function handleDeleteGroupAnnouncement(ws, data) {
+  var userId = ws.userId;
+  if (!userId) {
+    ws.send(JSON.stringify({ type: 'error', message: '未连接' }));
+    return;
+  }
+  var groupId = data.group_id;
+  if (!groupId || !requireGroupOwnerForAnnouncement(ws, groupId)) return;
+  var announcementId = Number(data.announcement_id);
+  if (!announcementId) {
+    ws.send(JSON.stringify({ type: 'error', message: '缺少公告ID' }));
+    return;
+  }
+  var info = db.prepare('DELETE FROM group_announcements WHERE id = ? AND group_id = ?').run(announcementId, groupId);
+  if (!info.changes) {
+    ws.send(JSON.stringify({ type: 'error', message: '公告不存在' }));
+    return;
+  }
+  syncLegacyAnnouncement(groupId);
+  relaySync.updateGroupWatermark();
+  broadcastGroupAnnouncements(groupId, 'deleted', { announcement_id: announcementId, announced_by: userId });
+}
+
 function handleSetAnnouncement(ws, data) {
   var userId = ws.userId;
   if (!userId) {
@@ -2626,7 +2787,17 @@ function handleSetAnnouncement(ws, data) {
   }
 
   stmtUpdateGroupAnnouncement.run(announcement, groupId);
+  // 旧协议客户端仍在用 set_announcement：内容同步进多条公告表，
+  // 这样新客户端不会漏看，且后续多条公告的「最新一条」与旧字段一致。
+  var legacyLatest = db.prepare('SELECT content FROM group_announcements WHERE group_id = ? ORDER BY id DESC LIMIT 1').get(groupId);
+  if (!legacyLatest || legacyLatest.content !== announcement) {
+    var legacyUser = onlineUsers[userId] || {};
+    db.prepare(
+      'INSERT INTO group_announcements (group_id, content, created_by, created_by_name) VALUES (?, ?, ?, ?)'
+    ).run(groupId, announcement, userId, legacyUser.real_name || legacyUser.net_name || userId);
+  }
   relaySync.updateGroupWatermark();
+  broadcastGroupAnnouncements(groupId, 'created', { announced_by: userId });
 
   var updatedGroup = stmtGetGroup.get(groupId);
   var announcementAt = updatedGroup ? time.toISOString(updatedGroup.announcement_at) : time.nowISO();
@@ -3119,6 +3290,15 @@ wss.on('connection', function connection(ws, req) {
         case 'set_announcement':
           handleSetAnnouncement(ws, data);
           break;
+        case 'create_group_announcement':
+          handleCreateGroupAnnouncement(ws, data);
+          break;
+        case 'update_group_announcement':
+          handleUpdateGroupAnnouncement(ws, data);
+          break;
+        case 'delete_group_announcement':
+          handleDeleteGroupAnnouncement(ws, data);
+          break;
         case 'kick_member':
           handleKickMember(ws, data);
           break;
@@ -3385,6 +3565,9 @@ function handleHttpMessage(userId, data) {
       case 'transfer_group': handleTransferGroup(fakeWs, data); break;
       case 'invite_to_group': handleInviteToGroup(fakeWs, data); break;
       case 'set_announcement': handleSetAnnouncement(fakeWs, data); break;
+      case 'create_group_announcement': handleCreateGroupAnnouncement(fakeWs, data); break;
+      case 'update_group_announcement': handleUpdateGroupAnnouncement(fakeWs, data); break;
+      case 'delete_group_announcement': handleDeleteGroupAnnouncement(fakeWs, data); break;
       case 'kick_member': handleKickMember(fakeWs, data); break;
       case 'rename_group': handleRenameGroup(fakeWs, data); break;
       case 'recall_message': handleRecallMessage(fakeWs, data); break;
