@@ -309,14 +309,14 @@
           </div>
         </div>
 
-        <!-- ============ AA 收款 ============ -->
+        <!-- ============ 收款 / 群收款 ============ -->
         <div v-else-if="tab === 'collect'" class="panel">
           <div class="ct-head">
             <div>
-              <div class="sec-title">AA 收款</div>
-              <div class="ct-desc">班费、买水、活动分摊 —— 每人一份，付了才算</div>
+              <div class="sec-title">收款</div>
+              <div class="ct-desc">向同学收一份钱，或在群里按总额均摊 —— 付了才算</div>
             </div>
-            <button class="ct-btn" @click="openCollectForm">发起</button>
+            <button class="ct-btn" @click="openCollectForm">发起收款</button>
           </div>
 
           <div v-if="collectTodo.length" class="ct-group">
@@ -324,9 +324,9 @@
             <div v-for="c in collectTodo" :key="'todo' + c.id" class="ct-item">
               <div class="ct-main">
                 <div class="ct-name">{{ c.title }}</div>
-                <div class="ct-sub">{{ c.creator }} 发起 · 每人 {{ money(c.per) }} 学元</div>
+                <div class="ct-sub">{{ c.creator }} 发起 · {{ c.mode === 'split' ? '群收款 · 你这份' : '每人' }} {{ money(c.my_amount) }} 学元</div>
               </div>
-              <button class="ct-btn" @click="startPayCollect(c)">付 {{ money(c.per) }}</button>
+              <button class="ct-btn" @click="startPayCollect(c)">付 {{ money(c.my_amount) }}</button>
             </div>
           </div>
 
@@ -336,6 +336,7 @@
               <div class="ct-main">
                 <div class="ct-name">
                   {{ c.title }}
+                  <em class="ct-tag">{{ c.mode === 'split' ? '群收款' : '收款' }}</em>
                   <em class="ct-tag" :class="c.status === 'closed' ? 'off' : (c.expired ? 'warn' : 'on')">
                     {{ c.status === 'closed' ? '已结束' : (c.expired ? '已过期' : '进行中') }}
                   </em>
@@ -350,7 +351,7 @@
 
           <div v-if="!collectTodo.length && !collects.created.length" class="empty small">
             <i :class="collectError ? 'fa-solid fa-triangle-exclamation' : 'fa-solid fa-users'"></i>
-            <p>{{ collectError ? 'AA 收款加载失败，请重新打开钱包页' : '还没有 AA 收款' }}</p>
+            <p>{{ collectError ? '收款列表加载失败，请重新打开钱包页' : '还没有收款单' }}</p>
           </div>
         </div>
 
@@ -805,17 +806,28 @@
       />
     </PayPage>
 
-    <!-- ============ 发起 AA 收款 ============ -->
-    <PayPage :visible="collectForm.open" title="发起 AA" subtitle="每人付一份，付了才算" @close="closeCollectForm">
+    <!-- ============ 发起收款 / 群收款 ============ -->
+    <PayPage :visible="collectForm.open" title="发起收款" subtitle="每人付一份，付了才算" @close="closeCollectForm">
       <div class="pay-form">
+        <div class="pay-row">
+          <span>方式</span>
+          <div class="scope-seg">
+            <button :class="{ active: collectForm.mode === 'fixed' }" :aria-pressed="collectForm.mode === 'fixed'"
+              @click="collectForm.mode = 'fixed'">每人固定</button>
+            <button :class="{ active: collectForm.mode === 'split' }" :aria-pressed="collectForm.mode === 'split'"
+              @click="collectForm.mode = 'split'">群收款均摊</button>
+          </div>
+        </div>
         <div class="pay-row">
           <span>事由</span>
           <input v-model.trim="collectForm.title" maxlength="40" placeholder="如：运动会买水" aria-label="如：运动会买水" />
         </div>
         <div class="pay-row">
-          <span>每人</span>
-          <input :value="collectForm.per" type="text" inputmode="decimal" maxlength="12" placeholder="每人金额（学元）"
-            aria-label="每人金额（学元）" @input="onMoneyInput(collectForm, 'per', $event)" />
+          <span>{{ collectForm.mode === 'split' ? '总额' : '每人' }}</span>
+          <input :value="collectForm.mode === 'split' ? collectForm.total : collectForm.per" type="text"
+            inputmode="decimal" maxlength="12"
+            :placeholder="collectForm.mode === 'split' ? '收款总额（学元）' : '每人金额（学元）'"
+            :aria-label="collectForm.mode === 'split' ? '收款总额（学元）' : '每人金额（学元）'" @input="onCollectAmountInput" />
         </div>
         <div class="pay-row" style="border-bottom:none">
           <span>筛选</span>
@@ -831,7 +843,9 @@
           <div v-if="!filteredPeople.length" class="people-empty">{{ peopleError ? '同学名单加载失败，请重新打开钱包重试' : '没有匹配的同学' }}</div>
         </div>
         <div class="pay-hint">
-          已选 {{ collectForm.members.length }} 人，合计 <b>{{ money(collectFormTotal) }}</b> 学元。
+          {{ collectForm.mode === 'split'
+            ? ('共 ' + collectForm.members.length + ' 人，总额 ' + money(collectFormTotal) + ' 学元 · 每人约 ' + money(collectPerTarget) + ' 学元（余数由最后一位承担）')
+            : ('已选 ' + collectForm.members.length + ' 人，合计 ' + money(collectFormTotal) + ' 学元') }}。
           每人付款时要用支付密码；你自己不用付这一份。
         </div>
         <button class="pay-primary" :disabled="!canCreateCollect" @click="submitCollectForm">
@@ -840,26 +854,27 @@
       </div>
     </PayPage>
 
-    <!-- ============ AA 付款 ============ -->
-    <PayPage :visible="collectPay.open" :title="collectPay.step === 'pin' ? 'AA 付款' : '确认付款'" @close="closePayCollect">
+    <!-- ============ 收款付款 ============ -->
+    <PayPage :visible="collectPay.open" :title="collectPay.step === 'pin' ? '收款付款' : '确认付款'" @close="closePayCollect">
       <div v-if="collectPay.step === 'form'" class="pay-form">
         <div class="ct-summary" v-if="collectPay.item">
           <div class="ct-summary-title">{{ collectPay.item.title }}</div>
           <div class="ct-summary-sub">
             {{ collectPay.item.creator }} 发起 · {{ collectPay.item.paid_count }}/{{ collectPay.item.member_count }} 人已付
+            · {{ collectPay.item.mode === 'split' ? '群收款均摊' : '每人固定' }}
           </div>
         </div>
         <div class="pay-amount">
           <span class="pay-currency">¥</span>
-          <span class="ct-amount">{{ money(collectPay.item ? collectPay.item.per : 0) }}</span>
+          <span class="ct-amount">{{ money(collectPay.item ? collectPay.item.my_amount : 0) }}</span>
         </div>
         <div class="pay-hint">付款后不能撤销；这笔钱会直接进发起人的学元余额。</div>
         <button class="pay-primary" :disabled="!collectPay.item" @click="collectPay.step = 'pin'">去付款</button>
       </div>
       <PayPinPad
         v-else
-        :title="'AA 付款'"
-        :amount="money(collectPay.item ? collectPay.item.per : 0) + ' 学元'"
+        :title="'收款付款'"
+        :amount="money(collectPay.item ? collectPay.item.my_amount : 0) + ' 学元'"
         :subtitle="collectPay.item ? collectPay.item.title : ''"
         :error="collectPay.error"
         :disabled="collectPay.busy"
@@ -1085,7 +1100,7 @@ export default {
         { key: 'ledger', label: '明细' },
         { key: 'transfer', label: '转账' },
         { key: 'packets', label: '红包' },
-        { key: 'collect', label: 'AA' },
+        { key: 'collect', label: '收款' },
         { key: 'withdraw', label: '提现' },
         { key: 'rank', label: '学元榜' },
         { key: 'invest', label: '投资' },
@@ -1154,7 +1169,7 @@ export default {
       // 免得「付款到一半去关掉列表」时把彼此的状态冲掉。
       collects: { created: [], joined: [] },
       collectError: false,   // 拉不到 ≠ 没有
-      collectForm: { open: false, title: '', per: '', members: [], busy: false },
+      collectForm: { open: false, title: '', mode: 'fixed', per: '', total: '', members: [], busy: false },
       collectPay: { open: false, item: null, step: 'form', error: '', busy: false, pool: 'grant' },
 
       // 待收款转账（2026-11-27）：不再即时到账，收款人点确认才入账
@@ -1237,16 +1252,31 @@ export default {
       });
     },
     collectFormTotal: function () {
-      var per = toNum(this.collectForm.per);
-      if (!isFinite(per) || per <= 0) return 0;
-      return per * (this.collectForm.members || []).length;
+      var f = this.collectForm;
+      var n = (f.members || []).length;
+      if (f.mode === 'split') return toNum(f.total);
+      var per = toNum(f.per);
+      return isFinite(per) && per > 0 ? per * n : 0;
+    },
+    // 均摊预览：让大家在发出前就知道每人要付多少
+    collectPerTarget: function () {
+      var f = this.collectForm;
+      var n = (f.members || []).length;
+      if (!n) return 0;
+      if (f.mode !== 'split') return toNum(f.per) || 0;
+      return Math.floor(toNum(f.total) / n * 100) / 100;
     },
     canCreateCollect: function () {
-      var chk = checkAmountInput(this.collectForm.per, Number(this.limits && this.limits.transfer) || 0);
-      return !this.collectForm.busy &&
-        !!String(this.collectForm.title || '').trim() &&
-        chk.ok &&
-        (this.collectForm.members || []).length > 0;
+      var f = this.collectForm;
+      var n = (f.members || []).length;
+      var perLimit = Number(this.limits && this.limits.transfer) || 0;
+      var chk = f.mode === 'split'
+        ? checkAmountInput(f.total, perLimit * n)
+        : checkAmountInput(f.per, perLimit);
+      return !f.busy &&
+        !!String(f.title || '').trim() &&
+        n > 0 &&
+        chk.ok;
     },
 
     filteredPeople: function () {
@@ -2272,11 +2302,14 @@ export default {
       }).catch(function (err) {
         // 拉不到 ≠ 没有：保留已有数据并显示错误态，绝不渲染「还没有 AA 收款」
         self.collectError = true;
-        self.toast(self.errMsg(err, 'AA 收款加载失败'), 'error');
+        self.toast(self.errMsg(err, '收款列表加载失败'), 'error');
       });
     },
+    onCollectAmountInput: function (e) {
+      this.onMoneyInput(this.collectForm, this.collectForm.mode === 'split' ? 'total' : 'per', e);
+    },
     openCollectForm: function () {
-      this.collectForm = { open: true, title: '', per: '', members: [], busy: false };
+      this.collectForm = { open: true, title: '', mode: 'fixed', per: '', total: '', members: [], busy: false };
       this.peopleQ = '';
       if (!this.people.length) this.loadPeople();
     },
@@ -2292,16 +2325,24 @@ export default {
     submitCollectForm: function () {
       var self = this;
       if (!self.canCreateCollect) return;
-      var per = checkAmountInput(self.collectForm.per, Number(self.limits && self.limits.transfer) || 0).value;
-      self.collectForm.busy = true;
-      api.post('/wallet/collect', {
-        title: String(self.collectForm.title || '').trim(),
-        per: per,
-        members: self.collectForm.members,
+      var f = self.collectForm;
+      var n = f.members.length;
+      var perLimit = Number(self.limits && self.limits.transfer) || 0;
+      var payload = {
+        title: String(f.title || '').trim(),
+        mode: f.mode,
+        members: f.members,
         requestId: 'ct' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
-      }).then(function (res) {
+      };
+      if (f.mode === 'split') {
+        payload.total = checkAmountInput(f.total, perLimit * n).value;
+      } else {
+        payload.per = checkAmountInput(f.per, perLimit).value;
+      }
+      self.collectForm.busy = true;
+      api.post('/wallet/collect', payload).then(function (res) {
         var d = (res.data && res.data.data) || {};
-        self.$toast && self.$toast.success('已发出，共 ' + (d.member_count || 0) + ' 人');
+        self.$toast && self.$toast.success((d.mode === 'split' ? '群收款已发出，共 ' : '收款单已发出，共 ') + (d.member_count || 0) + ' 人');
         self.collectForm.busy = false;
         self.collectForm.open = false;
         self.switchTab('collect');

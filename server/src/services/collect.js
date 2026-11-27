@@ -229,7 +229,7 @@ function list(userId, opts) {
   attachCounts(created);
 
   var joinedStmt = db.prepare([
-    'SELECT c.*, m.status AS my_status',
+    'SELECT c.*, m.status AS my_status, m.amount_cent AS my_amount_cent',
     'FROM xy_collect_member m JOIN xy_collect c ON c.id = m.collect_id',
     'WHERE m.user_id = ?' + (groupId ? ' AND c.group_id = ?' : '') + ' ORDER BY c.id DESC LIMIT ?'
   ].join('\n'));
@@ -241,6 +241,9 @@ function list(userId, opts) {
     joined: joinedRows.map(function (r) {
       var s = summarize(r);
       s.my_status = r.my_status;
+      // 均摊单最后一位的金额与 per_cent 不同，列表里的「待我付款」必须显示我这一份
+      s.my_amount_cent = Number(r.my_amount_cent) || Number(r.per_cent) || 0;
+      s.my_amount = xy.fromCent(s.my_amount_cent);
       return s;
     })
   };

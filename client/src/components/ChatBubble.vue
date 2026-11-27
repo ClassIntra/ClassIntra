@@ -111,7 +111,7 @@
         <div v-if="payCard.kind === 'packet'" class="pcp-seal" aria-hidden="true">学</div>
         <div class="pay-card-top">
           <span class="pay-card-ico" :class="'pay-card-ico--' + payCard.kind">
-            <i :class="payCard.kind === 'packet' ? 'fa-solid fa-envelope-open-text' : 'fa-solid fa-money-bill-transfer'"></i>
+            <i :class="payCard.kind === 'packet' ? 'fa-solid fa-envelope-open-text' : (payCard.kind === 'collect' ? 'fa-solid fa-users' : 'fa-solid fa-money-bill-transfer')"></i>
           </span>
           <span class="pay-card-head">
             <span class="pay-card-kicker">{{ payCardKicker }}</span>
@@ -324,7 +324,7 @@ export default {
     payCard: function() {
       var c = String(this.message.content || '');
       if (c.indexOf('[[pay:') !== 0) return null;
-      var m = /^\[\[pay:(transfer|packet)\]\]([\s\S]*)$/.exec(c);
+      var m = /^\[\[pay:(transfer|packet|collect)\]\]([\s\S]*)$/.exec(c);
       if (!m) return null;
       var d = {};
       try { d = JSON.parse(m[2]); } catch (e) { return null; }
@@ -335,17 +335,25 @@ export default {
       var c = this.payCard;
       if (!c) return '';
       if (c.kind === 'packet') return c.data.scope === 'cross' ? '跨班红包' : '学元红包';
+      if (c.kind === 'collect') return c.data.mode === 'split' ? '群收款' : '收款';
       return this.isOwn ? '我发出的转账' : '学元转账';
     },
     payCardTitle: function() {
       var c = this.payCard;
       if (!c) return '';
       if (c.kind === 'packet') return c.data.note || '恭喜发财';
+      if (c.kind === 'collect') return c.data.title || (c.data.mode === 'split' ? '群收款' : '收款');
       return Number(c.data.amount || 0).toFixed(2) + ' 学元';
     },
     payCardSub: function() {
       var c = this.payCard;
       if (!c) return '';
+      if (c.kind === 'collect') {
+        var face = c.data.mode === 'split'
+          ? ('总额 ' + Number(c.data.total || 0).toFixed(2) + ' 学元 · ' + (c.data.count || 0) + ' 人均摊')
+          : ('每人 ' + Number(c.data.per || 0).toFixed(2) + ' 学元 · ' + (c.data.count || 0) + ' 人');
+        return (this.isOwn ? '等你收齐' : '点开付款') + ' · ' + face;
+      }
       if (c.kind === 'packet') {
         var kind = c.data.kind || 'normal';
         var tail = this.isOwn ? '等同学来领' : '点开领取';
@@ -369,6 +377,7 @@ export default {
       var c = this.payCard;
       if (!c) return '';
       if (c.kind === 'packet') return this.isOwn ? '已发出' : '领取';
+      if (c.kind === 'collect') return this.isOwn ? '进度' : '付款';
       // 老卡片（无 id）是即时到账时代的历史消息，别再给「收款」的错误暗示
       return this.isOwn ? '查看' : (c.data.id ? '收款' : '查看');
     },
@@ -1902,6 +1911,14 @@ export default {
   color: #fff;
 }
 .pay-card--own.pay-card--packet { opacity: 0.94; }
+/* 收款 / 群收款卡：青绿票据，和转账（橙）、红包（红）一眼分开 */
+.pay-card--collect {
+  background: linear-gradient(168deg, #EDF7F5 0%, #CBE9E3 100%);
+  border: 1px solid rgba(24, 132, 116, 0.28);
+  color: #155F55;
+}
+.pay-card--collect .pay-card-title { color: #0E6459; font-size: 16px; }
+.pay-card--collect .pay-card-bottom { border-top-color: rgba(24, 132, 116, 0.16); }
 /* 右上角一枚小金印：唯一的品牌件，22px */
 .pcp-seal {
   position: absolute;
@@ -1940,6 +1957,7 @@ export default {
 }
 .pay-card-ico--transfer { background: rgba(200, 115, 26, 0.16); color: #B4620F; }
 .pay-card-ico--packet { background: rgba(255, 255, 255, 0.24); color: #FFF3D6; }
+.pay-card-ico--collect { background: rgba(24, 132, 116, 0.14); color: #0E7164; }
 .pay-card-head {
   flex: 1;
   min-width: 0;
@@ -1996,6 +2014,10 @@ export default {
 .pay-card--packet .pay-card-act {
   background: rgba(255, 255, 255, 0.24);
   color: #FFF3D6;
+}
+.pay-card--collect .pay-card-act {
+  background: rgba(24, 132, 116, 0.14);
+  color: #0E6459;
 }
 /* 上一条还在飞时的排队态：不吞消息，也不假装已发送 */
 .status-queued { color: var(--text-secondary, #8a8f98); font-size: 11px; }

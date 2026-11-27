@@ -70,3 +70,23 @@ test('地址栏伸展填满顶栏空白，玻璃只覆盖自身；导航与工�
     assert.equal(declarations(name)['backdrop-filter'], 'none');
   }
 });
+
+test('兼容模式画布独占内容区，全屏云游戏有可靠退出入口', () => {
+  assert.equal(compiled.errors.length, 0);
+  const canvas = all(compiled.ast, n => n.tag === 'canvas' && n.attrsMap?.class === 'browser-iframe browser-compat-canvas')[0];
+  const iframe = all(compiled.ast, n => n.tag === 'iframe' && n.attrsMap?.class === 'browser-iframe')[0];
+  const exit = all(compiled.ast, n => n.tag === 'button' && n.attrsMap?.class === 'browser-compat-fullscreen-exit')[0];
+  assert.ok(canvas);
+  assert.ok(iframe);
+  assert.ok(exit);
+  assert.equal(canvas.attrsMap['v-if'], 'compatMode');
+  assert.equal(iframe.attrsMap['v-if'], '!compatMode', '画布与 iframe 必须互斥，不能依赖位于中间按钮上的 v-else');
+  assert.equal(iframe.attrsMap['v-else'], undefined);
+  assert.equal(exit.attrsMap['v-if'], 'compatMode && isFullscreen');
+  assert.equal(exit.attrsMap['@click'], 'toggleFullscreen');
+  const canvasStyle = declarations('.browser-compat-canvas');
+  assert.equal(canvasStyle.width, '100%');
+  assert.equal(canvasStyle.height, '100%');
+  assert.equal(canvasStyle['object-fit'], 'contain');
+  assert.equal(declarations('.browser-fullscreen .browser-content').position, 'fixed');
+});

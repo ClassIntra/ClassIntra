@@ -304,6 +304,10 @@
                     <span class="plus-ico"><SystemSymbol name="mail" :size="24" /></span>
                     <span>红包</span>
                   </button>
+                  <button type="button" class="plus-item" @click="openMoneyForm('collect')">
+                    <span class="plus-ico"><SystemSymbol name="people" :size="24" /></span>
+                    <span>收款</span>
+                  </button>
                   <button type="button" class="plus-item" @click="showPlusMenu = false; showCloudPicker = true">
                     <span class="plus-ico"><SystemSymbol name="cloud" :size="24" /></span>
                     <span>云盘</span>
@@ -591,6 +595,89 @@
         </div>
         <div v-if="pay.open && pay.open.kind === 'phrase'" class="open-pk-phrase-tip">口令就是封上那句，原样输入</div>
       </div>
+    </PayPage>
+
+    <!-- ===== 收款 / 群收款（聊天内发起） ===== -->
+    <PayPage :visible="pay.view === 'collect'" title="发起收款" subtitle="每人付一份，付了才算" @close="closePay">
+      <div class="pay-form">
+        <div class="pay-row">
+          <span>方式</span>
+          <div class="scope-seg">
+            <button :class="{ active: pay.collectMode === 'fixed' }" :aria-pressed="pay.collectMode === 'fixed'"
+              @click="pay.collectMode = 'fixed'">每人固定</button>
+            <button :class="{ active: pay.collectMode === 'split' }" :aria-pressed="pay.collectMode === 'split'"
+              @click="pay.collectMode = 'split'">群收款均摊</button>
+          </div>
+        </div>
+        <div class="pay-row">
+          <span>事由</span>
+          <input v-model.trim="pay.collectTitle" maxlength="40" placeholder="如：运动会买水" aria-label="收款事由" />
+        </div>
+        <div class="pay-row">
+          <span>{{ pay.collectMode === 'split' ? '总额' : '每人' }}</span>
+          <input :value="pay.collectMode === 'split' ? pay.collectTotal : pay.collectAmount" type="text"
+            inputmode="decimal" maxlength="12"
+            :placeholder="pay.collectMode === 'split' ? '收款总额（学元）' : '每人金额（学元）'"
+            :aria-label="pay.collectMode === 'split' ? '收款总额（学元）' : '每人金额（学元）'" @input="onChatCollectAmountInput" />
+        </div>
+        <div class="pay-hint">
+          {{ pay.collectMode === 'split'
+            ? ('群内 ' + pay.collectMembers.length + ' 人 · 每人约 ' + fmtMoney(pay.collectMembers.length ? (Number(pay.collectTotal || 0) / pay.collectMembers.length) : 0) + ' 学元')
+            : ('收款对象：' + (pay.collectNames || '同学')) }}
+          · 对方付款后直接进你的学元余额
+        </div>
+        <button class="pay-primary" :disabled="pay.busy || !chatCollectReady" @click="submitCollectRequest">
+          {{ pay.busy ? '发出中…' : '发出收款单' }}
+        </button>
+      </div>
+    </PayPage>
+
+    <!-- ===== 收款单详情：进度 / 成员 / 付款 ===== -->
+    <PayPage :visible="pay.view === 'collectDetail'" :title="pay.collectStep === 'pin' ? '付款' : (pay.collectDetail && pay.collectDetail.is_creator ? '收款进度' : '收款单')"
+      subtitle="学元收款" @close="closePay">
+      <div v-if="pay.collectStep === 'pin'">
+        <PayPinPad
+          :title="'支付 ' + fmtMoney(pay.collectDetail ? pay.collectDetail.my_amount : 0) + ' 学元'"
+          :amount="fmtMoney(pay.collectDetail ? pay.collectDetail.my_amount : 0) + ' 学元'"
+          :subtitle="pay.collectDetail ? pay.collectDetail.title : ''"
+          :error="pay.pinError"
+          :disabled="pay.busy"
+          :pool.sync="pay.pool"
+          :cash-available="Number(payAvailCash)"
+          :grant-available="Number(payAvailGrant)"
+          show-pool
+          @submit="submitCollectPay"
+          @cancel="pay.collectStep = 'detail'"
+          @forgot="forgotPin"
+        />
+      </div>
+      <div v-else-if="pay.collectDetail" class="pay-form">
+        <div class="ct-summary">
+          <div class="ct-summary-title">{{ pay.collectDetail.title }}</div>
+          <div class="ct-summary-sub">
+            {{ pay.collectDetail.creator }} 发起 · {{ pay.collectDetail.mode === 'split' ? '群收款均摊' : '每人固定' }} ·
+            {{ pay.collectDetail.paid_count }}/{{ pay.collectDetail.member_count }} 人已付
+          </div>
+        </div>
+        <div class="pay-amount">
+          <span class="pay-currency">¥</span>
+          <span class="ct-amount">{{ fmtMoney(pay.collectDetail.is_creator ? pay.collectDetail.total : (pay.collectDetail.my_amount || pay.collectDetail.per)) }}</span>
+          <span class="pay-unit">学元</span>
+        </div>
+        <div v-if="pay.collectLoading" class="pk-detail-empty">加载中…</div>
+        <div v-else class="pk-detail-list">
+          <div v-for="m in pay.collectDetail.members" :key="m.user_id" class="pk-detail-row">
+            <span class="pk-detail-name">{{ m.net_name || m.user_id }}<em v-if="m.status === 'paid'">已付</em></span>
+            <span class="pk-detail-amount">{{ fmtMoney(m.amount) }}</span>
+          </div>
+        </div>
+        <button v-if="pay.collectDetail.can_pay" class="pay-primary" @click="pay.collectStep = 'pin'">
+          付 {{ fmtMoney(pay.collectDetail.my_amount) }} 学元
+        </button>
+        <button v-if="pay.collectDetail.is_creator && pay.collectDetail.status === 'open'" class="pay-secondary" @click="endCollectDetail">结束收款</button>
+        <div v-if="pay.collectError" class="pay-hint">{{ pay.collectError }}</div>
+      </div>
+      <div v-else class="pay-form"><div class="pk-detail-empty">{{ pay.collectError || '收款单加载中…' }}</div></div>
     </PayPage>
 
     <PayPage :visible="pay.view === 'detail'" title="红包领取记录" @close="closePay">
@@ -1124,7 +1211,11 @@ export default {
         view: '', kind: 'transfer', to: '', toName: '', amount: '', count: '5', note: '', scope: 'local',
         busy: false, pinError: '', result: null, open: null, openPhrase: '',
         cross: false, people: [], peopleQ: '', targets: [], pkt: 'normal',
-        pool: 'grant', setupPin: '', setupPassword: ''
+        pool: 'grant', setupPin: '', setupPassword: '',
+        // 收款 / 群收款：fixed = 每人固定，split = 群内总额均摊
+        collectMode: 'fixed', collectTitle: '', collectAmount: '', collectTotal: '',
+        collectMembers: [], collectNames: '', collectDetail: null,
+        collectStep: 'detail', collectLoading: false, collectError: ''
       },
       payAvailable: '0.00',
       payAvailCash: -1,
@@ -1465,6 +1556,16 @@ export default {
         }
         return m;
       });
+    },
+    // 收款表单：金额格式 + 场景上限 + 收款对象齐备才允许发出
+    chatCollectReady: function() {
+      var f = this.pay;
+      if (!String(f.collectTitle || '').trim() || !f.collectMembers || !f.collectMembers.length) return false;
+      var limit = Number(this.payLimit) || 0;
+      var chk = f.collectMode === 'split'
+        ? checkAmountInput(f.collectTotal, limit * f.collectMembers.length)
+        : checkAmountInput(f.collectAmount, limit);
+      return chk.ok;
     },
     availableInviteContacts: function() {
       var self = this;
@@ -3006,7 +3107,10 @@ export default {
         openStatus: '',
         tx: null, txLoading: false, txError: '',
         cross: false, people: this.pay && this.pay.people || [], peopleQ: '', targets: [], pkt: 'normal',
-        pool: 'grant', setupPin: '', setupPassword: ''
+        pool: 'grant', setupPin: '', setupPassword: '',
+        collectMode: 'fixed', collectTitle: '', collectAmount: '', collectTotal: '',
+        collectMembers: [], collectNames: '', collectDetail: null,
+        collectStep: 'detail', collectLoading: false, collectError: ''
       };
     },
     loadChatPeople: function() {
@@ -3055,6 +3159,7 @@ export default {
       next.to = m ? m[1] : '';
       self.pay = next;
       self.showPlusMenu = false;
+      if (mode === 'collect') self.initChatCollect();
       // 拉一次可用余额（转账页要显示「可用 xx」，避免填完才发现不够）
       api.get('/wallet').then(function(res) {
         var d = (res.data && res.data.data) || {};
@@ -3070,6 +3175,160 @@ export default {
           if (mode === 'packet') self.payLimit = String(d.limits.packet_total || 500000);
         }
       }).catch(function() { /* 拉不到就按默认值展示；真正提交仍由后端上限兜底 */ });
+    },
+    fmtMoney: function(n) {
+      var v = Number(n);
+      return (isFinite(v) ? v : 0).toFixed(2);
+    },
+    // 群聊默认群收款（群成员当付款人），私聊默认个人收款（只收对方一份）
+    initChatCollect: function() {
+      var self = this;
+      var f = self.pay;
+      var me = ((self.$store.state.auth || {}).user || {}).user_id || '';
+      if (self.currentGroup) {
+        var ids = (self.currentGroupMembers || []).map(function(m) { return m.user_id; })
+          .filter(function(id) { return id && id !== me; }).slice(0, 60);
+        self.pay = Object.assign({}, f, {
+          collectMode: 'split', collectTitle: '群收款', collectMembers: ids,
+          collectNames: self.currentGroup.group_name || '群成员'
+        });
+        if (!ids.length) {
+          self.$store.dispatch('chat/loadGroupMembers', self.currentChat).then(function() {
+            var list = (self.currentGroupMembers || []).map(function(m) { return m.user_id; })
+              .filter(function(id) { return id && id !== me; }).slice(0, 60);
+            self.pay = Object.assign({}, self.pay, { collectMembers: list });
+          }).catch(function() { /* 群成员拉不到时仍可手动改方式重试 */ });
+        }
+      } else {
+        var to = f.to ? [f.to] : [];
+        var peer = (self.contacts || []).filter(function(c) { return c.user_id === f.to; })[0];
+        self.pay = Object.assign({}, f, {
+          collectMode: 'fixed', collectTitle: '收款', collectMembers: to,
+          collectNames: peer ? (peer.net_name || peer.real_name || f.to) : (f.to || '同学')
+        });
+      }
+    },
+    onChatCollectAmountInput: function(e) {
+      var el = e && e.target;
+      var r = readAmountInput(el ? el.value : '');
+      var key = this.pay.collectMode === 'split' ? 'collectTotal' : 'collectAmount';
+      var self = this;
+      if (r.invalid || r.over) {
+        if (el) el.value = String(self.pay[key] || '');
+        self.$store.commit('toast/SHOW_TOAST', {
+          message: r.invalid ? '金额只能填数字，最多两位小数' : '金额最多 7 位整数、2 位小数', type: 'error'
+        });
+        return;
+      }
+      if (el && el.value !== r.text) el.value = r.text;
+      var patch = {}; patch[key] = r.text;
+      self.pay = Object.assign({}, self.pay, patch);
+    },
+    submitCollectRequest: function() {
+      var self = this;
+      var f = self.pay;
+      if (f.busy || !self.chatCollectReady) return;
+      var limit = Number(self.payLimit) || 0;
+      var chk = f.collectMode === 'split'
+        ? checkAmountInput(f.collectTotal, limit * f.collectMembers.length)
+        : checkAmountInput(f.collectAmount, limit);
+      if (!chk.ok) {
+        self.$store.commit('toast/SHOW_TOAST', { message: chk.error, type: 'error' });
+        return;
+      }
+      self.pay = Object.assign({}, f, { busy: true });
+      var payload = {
+        title: String(f.collectTitle || '').trim(),
+        mode: f.collectMode,
+        members: f.collectMembers,
+        groupId: f.collectMode === 'split' && self.currentGroup ? self.currentChat : '',
+        requestId: 'ct' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
+      };
+      if (f.collectMode === 'split') payload.total = chk.value; else payload.per = chk.value;
+      api.post('/wallet/collect', payload).then(function(res) {
+        var body = (res && res.data) || {};
+        if (body.code !== 200) throw new Error(body.message || '收款单发出失败');
+        var d = body.data || {};
+        // 和转账 / 红包同一套卡片协议，旧客户端只会看到一行说明文字
+        var text = '[[pay:collect]]' + JSON.stringify({
+          id: d.id, title: d.title, mode: d.mode, total: d.total, per: d.per,
+          count: d.member_count, group_id: d.group_id
+        });
+        self.sendMessage({ text: text });
+        self.pay = Object.assign(self.payReset(), {
+          view: 'result',
+          result: {
+            ok: true, title: '收款单已发出', amount: '',
+            text: '已向 ' + (d.member_count || 0) + ' 位同学发出收款单，付了才算'
+          }
+        });
+      }).catch(function(err) {
+        self.$store.commit('toast/SHOW_TOAST', {
+          message: (err && err.response && err.response.data && err.response.data.message) ||
+            (err && err.message) || '收款单发出失败', type: 'error'
+        });
+        self.pay = Object.assign({}, self.pay, { busy: false });
+      });
+    },
+    openCollectDetail: function(id) {
+      var self = this;
+      if (!(Number(id) > 0)) return;
+      self.pay = Object.assign(self.payReset(), {
+        view: 'collectDetail', collectStep: 'detail', collectLoading: true
+      });
+      api.get('/wallet/collect/' + Number(id)).then(function(res) {
+        var body = (res && res.data) || {};
+        if (body.code !== 200) throw new Error(body.message || '收款单加载失败');
+        self.pay = Object.assign({}, self.pay, {
+          collectLoading: false, collectDetail: body.data, collectError: ''
+        });
+      }).catch(function(err) {
+        self.pay = Object.assign({}, self.pay, {
+          collectLoading: false, collectError: (err && err.message) || '收款单加载失败'
+        });
+      });
+    },
+    submitCollectPay: function(pin) {
+      var self = this;
+      var d = self.pay.collectDetail;
+      if (!d || !d.can_pay || self.pay.busy) return;
+      self.pay = Object.assign({}, self.pay, { busy: true, pinError: '' });
+      api.post('/wallet/collect/' + d.id + '/pay', {
+        pin: pin, pool: self.pay.pool || 'grant'
+      }).then(function(res) {
+        var body = (res && res.data) || {};
+        if (body.code !== 200) {
+          var e = new Error(body.message || '付款失败');
+          e.payPin = body.data && body.data.pay_pin;
+          throw e;
+        }
+        var nd = body.data || {};
+        self.pay = Object.assign({}, self.pay, { busy: false, collectStep: 'detail', collectDetail: nd });
+        self.$store.commit('toast/SHOW_TOAST', {
+          message: '已付 ' + self.fmtMoney(nd.my_amount || d.my_amount) + ' 学元', type: 'success'
+        });
+      }).catch(function(err) {
+        var pp = err && err.payPin;
+        var msg = (err && err.response && err.response.data && err.response.data.message) || (err && err.message) || '付款失败';
+        if (pp && pp.need_setup) msg = '还没设置支付密码，请先设置';
+        else if (pp && pp.locked) msg = '连续输错已锁定，请 15 分钟后再试';
+        self.pay = Object.assign({}, self.pay, { busy: false, pinError: msg });
+      });
+    },
+    endCollectDetail: function() {
+      var self = this;
+      var d = self.pay.collectDetail;
+      if (!d || !d.is_creator || self.pay.busy) return;
+      self.pay = Object.assign({}, self.pay, { busy: true });
+      api.post('/wallet/collect/' + d.id + '/close').then(function(res) {
+        var body = (res && res.data) || {};
+        if (body.code !== 200) throw new Error(body.message || '结束失败');
+        self.pay = Object.assign({}, self.pay, { busy: false, collectDetail: body.data });
+        self.$store.commit('toast/SHOW_TOAST', { message: '已结束收款', type: 'success' });
+      }).catch(function(err) {
+        self.pay = Object.assign({}, self.pay, { busy: false });
+        self.$store.commit('toast/SHOW_TOAST', { message: (err && err.message) || '结束失败', type: 'error' });
+      });
     },
     // 金额输入：只留数字 + 最多两位小数；超限整体回退，绝不静默改数
     onPayAmountInput: function(e) {
@@ -3254,6 +3513,11 @@ export default {
     onPayCard: function(card) {
       var self = this;
       if (!card) return;
+      // 收款单：点开看进度；付款人可直接付，发起人可结束
+      if (card.kind === 'collect') {
+        self.openCollectDetail((card.data || {}).id);
+        return;
+      }
       if (card.kind === 'transfer') {
         var d = card.data || {};
         // 新卡片带「待收款单」id：对方点开是收款确认，自己点开是状态/撤回。
@@ -7163,6 +7427,11 @@ export default {
   font-weight: 600;
   color: var(--text-primary);
 }
+/* 收款单详情：摘要与「学元」单位（聊天页原生卡片没有这套类） */
+.ct-summary { padding: 10px 0 2px; }
+.ct-summary-title { font-size: 20px; font-weight: 700; color: var(--text-primary); }
+.ct-summary-sub { margin-top: 4px; font-size: 12px; color: var(--text-secondary); }
+.pay-unit { margin-left: 6px; padding-bottom: 4px; font-size: 14px; color: var(--text-secondary); }
 .pay-amount-input {
   flex: 1;
   min-width: 0;

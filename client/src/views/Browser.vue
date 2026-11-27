@@ -68,9 +68,8 @@
       <button v-if="compatMode" class="icon-btn browser-btn browser-audio-btn" :class="{ active: compatAudio, pulsing: compatAudioActive }" :disabled="!compatAudioSupported" @click="toggleCompatAudio" :title="compatAudioSupported ? (compatAudio ? '关闭声音' : '开启声音') : '当前页面无法采集声音'" :aria-label="compatAudio ? '关闭声音' : '开启声音'" :aria-pressed="compatAudio ? 'true' : 'false'">
         <i :class="compatAudio ? 'fa-solid fa-volume-high' : 'fa-solid fa-volume-xmark'"></i>
       </button>
-      <!-- 云游戏画质：高分辨率 / 高码率 / 恒 60fps，适合串流游戏与视频。
-           默认关闭（编码 CPU 与带宽开销明显更大） -->
-      <button v-if="compatMode" class="icon-btn browser-btn browser-game-btn" :class="{ active: compatGame }" :disabled="compatGameBusy" @click="toggleCompatGame" :title="compatGame ? '退出云游戏画质' : '云游戏画质（高分辨率 / 高码率 / 60fps）'" :aria-label="compatGame ? '退出云游戏画质' : '云游戏画质'" :aria-pressed="compatGame ? 'true' : 'false'">
+      <!-- 云游戏：帧率优先，自适应分辨率与码率，开启时自动全屏 -->
+      <button v-if="compatMode" class="icon-btn browser-btn browser-game-btn" :class="{ active: compatGame }" :disabled="compatGameBusy" @click="toggleCompatGame" :title="compatGame ? '退出云游戏模式' : '云游戏模式（优先 60fps，自动全屏）'" :aria-label="compatGame ? '退出云游戏模式' : '云游戏模式'" :aria-pressed="compatGame ? 'true' : 'false'">
         <i class="fa-solid fa-gauge-high"></i>
       </button>
       <button class="icon-btn browser-btn" @click="toggleFullscreen" :title="isFullscreen ? '退出全屏' : '全屏'" :aria-label="isFullscreen ? '退出全屏' : '全屏'">
@@ -136,7 +135,7 @@
       </button>
       <!-- 正在浏览：iframe -->
       <iframe
-        v-else
+        v-if="!compatMode"
         ref="browserFrame"
         :src="frameSrc || currentUrl"
         class="browser-iframe"
@@ -1261,6 +1260,7 @@ export default {
         if (msg.session) self._compatSessionId = String(msg.session);
         // 服务端回传的画质模式：重连后与本地偏好对齐（避免显示与实际不一致）
         if (typeof msg.game === 'boolean') self.compatGame = msg.game;
+        if (msg.game && !self.isFullscreen) self.isFullscreen = true;
         self.compatGameBusy = false;
         // 通道就绪后再挂视口监听：此时容器尺寸才是最终可用区域
         self.setupCompatResize();
@@ -2690,6 +2690,10 @@ export default {
 
 /* 兼容模式画布：等比缩放显示服务端渲染画面（留白居中，不拉伸变形） */
 .browser-compat-canvas {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
   object-fit: contain;
   object-position: center center;
   background: #fff;
