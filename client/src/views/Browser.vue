@@ -116,11 +116,24 @@
         @mouseup="onCompatMouseUp"
         @wheel.prevent="onCompatWheel"
         @keydown="onCompatKeyDown"
+        @keyup="onCompatKeyUp"
         @touchstart.prevent="onCompatTouchStart"
         @touchmove.prevent="onCompatTouchMove"
         @touchend.prevent="onCompatTouchEnd"
         @touchcancel.prevent="onCompatTouchCancel"
       ></canvas>
+      <!-- 全屏时的退出入口：顶栏在全屏下整条隐藏，游戏里必须有一个摸得到的出口。
+           尺寸压到 36px、半透明，尽量不挡游戏 HUD -->
+      <button
+        v-if="compatMode && isFullscreen"
+        type="button"
+        class="browser-compat-fullscreen-exit"
+        title="退出全屏"
+        aria-label="退出全屏"
+        @click="toggleFullscreen"
+      >
+        <i class="fa-solid fa-compress" aria-hidden="true"></i>
+      </button>
       <!-- 正在浏览：iframe -->
       <iframe
         v-else
@@ -144,8 +157,9 @@
         <i class="fa-solid fa-gauge-high"></i>
         <span>{{ compatGameTip }}</span>
       </div>
-      <!-- 移动端文字输入：画面流无法唤起系统键盘，用悬浮按钮 + 输入条代劳 -->
-      <template v-if="compatMode && compatTouch">
+      <!-- 移动端文字输入：画面流无法唤起系统键盘，用悬浮按钮 + 输入条代劳。
+           云游戏模式下隐藏这个按钮：它压在手势区 / 技能键上，误触代价太高 -->
+      <template v-if="compatMode && compatTouch && !compatGame">
         <button
           v-if="!compatKeyboardOpen"
           class="browser-compat-kbd-btn"
@@ -634,6 +648,11 @@ export default {
       self.syncBrowserData();
     };
     window.addEventListener('focus', self._onWindowFocus);
+    // 切走窗口时补发 keyup：否则回来后页面会以为按键还按着（游戏角色自己跑）
+    self._onWindowBlur = function() {
+      if (self.compatMode) self.releaseCompatKeys();
+    };
+    window.addEventListener('blur', self._onWindowBlur);
   },
   beforeDestroy: function() {
     // 清理加载指示器定时器
@@ -682,6 +701,10 @@ export default {
     if (this._onWindowFocus) {
       window.removeEventListener('focus', this._onWindowFocus);
       this._onWindowFocus = null;
+    }
+    if (this._onWindowBlur) {
+      window.removeEventListener('blur', this._onWindowBlur);
+      this._onWindowBlur = null;
     }
     // 清理浏览器数据同步的待发送队列
     clearTimeout(this._browserDataTimer);
@@ -930,11 +953,16 @@ export default {
       self.compatGameBusy = true;
       self.compatGame = next;
       try { localStorage.setItem(scopedKey('compat-game'), next ? '1' : '0'); } catch (e) {}
-      // 云游戏的清晰度来自服务端 2 倍合成表面（帧像素翻倍），页面排版宽度保持不变；
-      // dpr 只影响站点是否用 2 倍图，上限 2
+      // 帧像素按 dpr 上限 2 给（服务端再按档位收敛），页面排版宽度保持不变
       var dpr = Math.min(window.devicePixelRatio || 1, 2);
       self.flashCompatGameTip(next ? '正在切换云游戏画质…' : '正在恢复普通画质…', 8000);
       self.sendCompatInput({ type: 'mode', game: next, dpr: dpr });
+      // 打开云游戏时自动进全屏：顶栏占掉 60px（约 10% 可视高度），游戏里这块空间很值钱。
+      // 退出全屏：右上角小按钮或从屏幕顶端下滑（画布上的手势已专门放行）。
+      if (next && !self.isFullscreen) {
+        self.isFullscreen = true;
+        self.flashCompatGameTip('已进入全屏 · 右上角按钮或顶部下滑可退出', 3200);
+      }
       // 回执迟迟不来时解除按钮禁用，避免一直卡在禁用态
       clearTimeout(self._compatGameTimer);
       self._compatGameTimer = setTimeout(function() {
@@ -1117,6 +1145,9 @@ export default {
       this._compatTouchCount = 0;
       this._compatTouchDown = false;
       this._compatBusyAt = 0;
+      this._compatFsSwipe = null;
+      // 通道关闭前补发 keyup：否则服务端页面会以为按键一直按着
+      this.releaseCompatKeys();
       // 通道关闭后声音必然中断：停掉本地播放，但保留用户的开关偏好（重连时恢复）
       this.haltCompatAudio();
       this.teardownCompatResize();
@@ -1323,7 +1354,7 @@ export default {
         var fw = self.compatFrameW || self.compatViewW;
         var fh = self.compatFrameH || self.compatViewH;
         self.flashCompatGameTip(msg.game
-          ? '云游戏画质已开启 · 帧 ' + fw + '×' + fh + ' · 60fps'
+          ? '云游戏画质已开启 · 帧 ' + fw + '×' + fh + ' · 最高 60fps'
           : '已恢复普通画质 · 帧 ' + fw + '×' + fh);
         return;
       }
@@ -1815,8 +1846,24 @@ export default {
     onCompatTouchStart: function(e) {
       var self = this;
       if (!e.touches || !e.touches.length) return;
+      // 点画面就让画布拿到焦点：外接键盘（平板 + 蓝牙键盘）的按键事件才有地方落
+      var canvasEl = self.$refs.compatCanvas;
+      if (canvasEl && document.activeElement !== canvasEl) {
+        try { canvasEl.focus(); } catch (err) {}
+      }
       // 点画面即收起输入条，避免系统键盘一直占着半屏
       if (self.compatKeyboardOpen) self.compatKeyboardOpen = false;
+      // 全屏时顶部下滑退出全屏：画布吃掉了全部触摸，文档级的边缘手势在画布上收不到，
+      // 这里在画布上截住最顶部 26px 的单指下滑，不转发给页面（游戏里几乎不会在顶边操作）
+      if (self.isFullscreen && !self._compatPinch && e.touches.length === 1) {
+        var rect = self.compatRect();
+        var first = e.touches[0];
+        if (rect && first && (first.clientY - rect.top) <= 26) {
+          // 这段手势完全由本机处理，不下发、也不计入触摸状态（避免抬手时误发 cancel）
+          self._compatFsSwipe = { y0: first.clientY };
+          return;
+        }
+      }
       self._compatTouchCount = e.touches.length;
       self._compatTouchDown = true;
       // 3 指及以上才是页面缩放。2 指以内必须原样转发：
@@ -1852,6 +1899,16 @@ export default {
     // 重载页面上帧回调迟迟不来，慢速小位移就发不出去，表现就是「手指在滑、页面不动」。
     onCompatTouchMove: function(e) {
       var self = this;
+      // 顶部下滑退出全屏：这段手势没有下发给页面，只在本机判定
+      if (self._compatFsSwipe) {
+        var fsTouch = e.touches && e.touches[0];
+        if (!fsTouch) return;
+        if (fsTouch.clientY - self._compatFsSwipe.y0 > 60) {
+          self._compatFsSwipe = null;
+          self.isFullscreen = false;
+        }
+        return;
+      }
       if (!e.touches || !e.touches.length) return;
       if (self._compatPinch) {
         if (e.touches.length >= 3) self.moveCompatPinch(e);
@@ -1923,6 +1980,13 @@ export default {
     },
     onCompatTouchEnd: function(e) {
       var self = this;
+      // 顶部下滑手势：从未下发给页面，抬手不需要收尾
+      if (self._compatFsSwipe) {
+        self._compatFsSwipe = null;
+        self._compatTouchCount = 0;
+        self._compatTouchDown = false;
+        return;
+      }
       var left = e && e.touches ? e.touches.length : 0;
       // 缩放过程中：仍有三指以上就继续；降到两指以内则结束缩放，剩下的手指接着用
       if (self._compatPinch) {
@@ -1988,6 +2052,7 @@ export default {
       self.sendCompatInput({ type: 'touch', event: fired ? 'cancel' : 'end', points: [] });
     },
     onCompatTouchCancel: function() {
+      this._compatFsSwipe = null;
       this.clearCompatLongPress();
       this._compatHoldPending = false;
       this._compatHoldFired = false;
@@ -2053,23 +2118,64 @@ export default {
         this.sendCompatInput({ type: 'key', key: 'Backspace', event: 'down' });
       }
     },
-    // 键盘：功能键走 key 事件，可打印字符走 insertText（避免输入法与组合键问题）
-    onCompatKeyDown: function(e) {
-      var key = e.key;
-      if (!key) return;
-      // 组合键交给浏览器自身处理（复制粘贴等），不转发以免与服务端状态错乱
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
+    // 键盘事件里哪些键要转发给页面：功能键 + 单字符（字母 / 数字 / 空格 / 标点）。
+    // 云游戏靠 WASD / 空格 / 数字键操作，只发 insertText 是没有 keydown 的，游戏收不到。
+    compatForwardableKey: function(key) {
+      if (!key) return false;
       if (key === 'Enter' || key === 'Backspace' || key === 'Tab' || key === 'Escape' ||
           key === 'Delete' || key === 'ArrowUp' || key === 'ArrowDown' || key === 'ArrowLeft' ||
           key === 'ArrowRight' || key === 'Home' || key === 'End' || key === 'PageUp' || key === 'PageDown') {
-        e.preventDefault();
-        this.sendCompatInput({ type: 'key', key: key, event: 'down' });
-        return;
+        return true;
       }
-      if (key.length === 1) {
-        e.preventDefault();
-        this.sendCompatInput({ type: 'text', text: key });
+      return key.length === 1;
+    },
+    // 修饰键位掩码（CDP 定义：Alt=1 / Ctrl=2 / Meta=4 / Shift=8）
+    compatKeyModifiers: function(e) {
+      return (e.altKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.metaKey ? 4 : 0) | (e.shiftKey ? 8 : 0);
+    },
+    // 键盘按下：功能键与可打印字符统一走 keydown，页面能同时收到 keydown 与字符输入
+    onCompatKeyDown: function(e) {
+      var key = e.key;
+      if (!this.compatForwardableKey(key)) return;
+      // 组合键交给浏览器自身处理（复制粘贴 / 开发者快捷键等），不转发以免与服务端状态错乱
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      e.preventDefault();
+      if (!this._compatKeysDown) this._compatKeysDown = {};
+      // 按住不放时浏览器会持续发 keydown：只转发第一次，抬起时再发 keyup，
+      // 否则游戏里每帧都会收到一次「按下」，移动会一顿一顿
+      if (e.repeat || this._compatKeysDown[key]) return;
+      this._compatKeysDown[key] = true;
+      this.sendCompatInput({
+        type: 'key',
+        key: key,
+        event: 'down',
+        modifiers: this.compatKeyModifiers(e)
+      });
+    },
+    // 键盘抬起：游戏靠它停下角色（只发 keydown 不写 keyup，角色会一直往前跑）
+    onCompatKeyUp: function(e) {
+      var key = e.key;
+      if (!this.compatForwardableKey(key)) return;
+      var down = this._compatKeysDown;
+      if (!down || !down[key]) return;
+      delete down[key];
+      e.preventDefault();
+      this.sendCompatInput({
+        type: 'key',
+        key: key,
+        event: 'up',
+        modifiers: this.compatKeyModifiers(e)
+      });
+    },
+    // 通道断开 / 失焦时补发所有 keyup：否则页面会以为按键一直按着（角色自动跑、开火不停）
+    releaseCompatKeys: function() {
+      var down = this._compatKeysDown || {};
+      for (var k in down) {
+        if (Object.prototype.hasOwnProperty.call(down, k)) {
+          this.sendCompatInput({ type: 'key', key: k, event: 'up', modifiers: 0 });
+        }
       }
+      this._compatKeysDown = {};
     },
     // 从服务端拉取当前账号的浏览器数据，与本地合并后写回（多设备同步的核心）。
     // 本地还有未上传改动时跳过本次拉取，避免刚加的历史被远端旧数据覆盖。
@@ -2596,6 +2702,32 @@ export default {
   -webkit-touch-callout: none;
   -webkit-user-select: none;
   user-select: none;
+}
+/* 全屏兼容模式的退出按钮：半透明小圆角钮，浮在右上角，不拦截画布输入 */
+.browser-compat-fullscreen-exit {
+  position: absolute;
+  top: calc(8px + env(safe-area-inset-top, 0px));
+  right: calc(8px + env(safe-area-inset-right, 0px));
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: 10px;
+  background: rgba(15, 17, 21, 0.42);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  color: rgba(255, 255, 255, 0.78);
+  font-size: 13px;
+  opacity: 0.72;
+  transition: opacity 0.2s ease;
+}
+.browser-compat-fullscreen-exit:active {
+  opacity: 1;
+  transform: scale(0.94);
 }
 /* 兼容模式异常提示：底部悬浮条，避免整页被错误态占满 */
 .browser-compat-error {
