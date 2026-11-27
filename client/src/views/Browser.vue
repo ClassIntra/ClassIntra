@@ -642,6 +642,12 @@ export default {
     clearInterval(this._tickTimer);
     // 关闭兼容模式渲染会话（否则服务端标签页会一直占用内存）
     this.disconnectCompat();
+    // 心跳 / 探活定时器随组件一起释放
+    this.stopCompatHeartbeat();
+    clearTimeout(this._compatProbeTimer);
+    this._compatProbeTimer = null;
+    this._compatRectCache = null;
+    this._compatCtx = null;
     // 释放音频上下文（suspend 只是暂停，close 后才真正释放音频线程资源）
     if (this._audioCtx) {
       try { this._audioCtx.close(); } catch (e) {}
@@ -944,6 +950,8 @@ export default {
       // 先通知服务端停止采集，再断开通道
       this.stopCompatAudio();
       this.disconnectCompat();
+      // 主动退出：会话不做续接，清掉 id 避免下次进入时误续上一个页面
+      this._compatSessionId = '';
       this.stopLoading();
       // 退出兼容模式后回到普通 iframe：按当前代理开关重新计算 frameSrc
       var url = this.currentUrl;
@@ -971,9 +979,13 @@ export default {
       self.startLoading();
       self.sendCompatInput({ type: 'reload' });
     },
-    // 建立渲染通道；失败只影响兼容模式，不影响普通浏览
-    connectCompat: function(url) {
+    // 建立渲染通道；失败只影响兼容模式，不影响普通浏览。
+    // options.resume = 服务端会话 id：断线重连时优先原地续接（保留页面与滚动位置），
+    // 续接失败时服务端会按 url 新建会话，前端无感。
+    connectCompat: function(url, options) {
       var self = this;
+      var opts = options || {};
+      var resume = opts.resume ? String(opts.resume) : '';
       var info = getWebProxyInfo();
       if (!info || !info.render || !info.render.available) {
         self.compatError = '服务端未启用兼容模式';
@@ -988,12 +1000,17 @@ export default {
       self._compatFrameShown = false;
       self.compatKeyboardOpen = false;
       self.compatText = '';
-      self.compatCanBack = false;
-      self.compatCanForward = false;
+      // 续接时页面历史仍在服务端，清掉会闪一下返回按钮状态，这里按需保留
+      if (!resume) {
+        self.compatCanBack = false;
+        self.compatCanForward = false;
+      }
       // 新会话从「音频关闭」开始（ready 后会按用户偏好重新申请开启）
       self.compatAudioSupported = true;
       self.compatAudioActive = false;
       self._audioNext = 0;
+      self._compatRectCache = null;
+      self._compatCtx = null;
       // 视口按当前可用区域下发：移动端用窄视口 + 触摸仿真 + 移动 UA，
       // 否则服务端仍按 1280×800 桌面视口渲染，手机上只能看到缩小后的桌面版。
       var box = self.$refs.browserContent;
@@ -1016,7 +1033,8 @@ export default {
         + '&uid=' + encodeURIComponent(user.user_id || user.id || '')
         + '&uname=' + encodeURIComponent(uname)
         + '&token=' + encodeURIComponent(token)
-        + '&mode=' + (self.compatGame ? 'game' : 'normal');
+        + '&mode=' + (self.compatGame ? 'game' : 'normal')
+        + (resume ? '&resume=' + encodeURIComponent(resume) : '');
       var ws;
       try {
         ws = new WebSocket(wsUrl);
@@ -1026,9 +1044,12 @@ export default {
         return;
       }
       self._compatWs = ws;
+      self._compatLastMsgAt = Date.now();
       // 画面帧为二进制 JPEG：省掉 JSON.parse 与 base64 转换
       ws.binaryType = 'arraybuffer';
       ws.onmessage = function(ev) {
+        // 任何一条消息都说明链路是活的：心跳超时判定以此为准
+        self._compatLastMsgAt = Date.now();
         if (typeof ev.data !== 'string') {
           self.drawCompatFrame({ buffer: ev.data });
           return;
@@ -1046,6 +1067,7 @@ export default {
         self._compatWs = null;
         self._compatBusy = false;
         self._compatPending = null;
+        self.stopCompatHeartbeat();
         self.stopLoading();
         // 非主动断开（网络抖动 / 切网 / 服务端回收）时自动重建会话，
         // 避免画面停在最后一帧、还要用户手动刷新。最多连续重试两次。
@@ -1060,7 +1082,7 @@ export default {
           if (!self.compatMode || !self.currentUrl || self._compatWs) return;
           self._compatFrameShown = false;
           self.startLoading();
-          self.connectCompat(self.currentUrl);
+          self.connectCompat(self.currentUrl, { resume: self._compatSessionId });
         }, delay);
       };
     },
@@ -1073,6 +1095,9 @@ export default {
       this._compatClosing = true;
       clearTimeout(this._compatRetryTimer);
       this._compatRetryTimer = null;
+      this.stopCompatHeartbeat();
+      clearTimeout(this._compatProbeTimer);
+      this._compatProbeTimer = null;
       this.compatCanBack = false;
       this.compatCanForward = false;
       // 取消尚未发出的输入合并帧，避免断开后还往废弃通道发消息
@@ -1107,6 +1132,8 @@ export default {
       var box = self.$refs.browserContent;
       if (!box) return;
       self._compatResizeObs = new ResizeObserver(function() {
+        // 尺寸一变，坐标缓存立即作废（不等防抖结束），避免旋转后头几下手势坐标错位
+        self._compatRectCache = null;
         clearTimeout(self._compatResizeTimer);
         // 旋转/拖拽会产生连续回调，防抖后再下发，避免频繁重开 screencast
         self._compatResizeTimer = setTimeout(function() {
@@ -1144,13 +1171,14 @@ export default {
       var self = this;
       if (!self.compatMode) return;
       var ws = self._compatWs;
+      self._compatRectCache = null;
       if (!ws || ws.readyState > 1) {
         // 后台停留过久被服务端回收、或通道已断：回到前台立即重建会话，
         // 而不是把最后一帧冻在屏幕上等用户手动刷新
         if (!document.hidden && self.currentUrl && !self._compatRetryTimer) {
           self._compatFrameShown = false;
           self.startLoading();
-          self.connectCompat(self.currentUrl);
+          self.connectCompat(self.currentUrl, { resume: self._compatSessionId });
         }
         return;
       }
@@ -1169,6 +1197,20 @@ export default {
           try { self._audioCtx.resume(); } catch (e) {}
           self._audioNext = 0;
         }
+        // 回到前台先探活：后台期间定时器被节流，链路可能已经半开（切网 / NAT 超时）。
+        // 2 秒内收不到任何消息就主动断开重连，避免「回来了但画面永远不动」。
+        self.sendCompatInput({ type: 'ping', t: Date.now() });
+        clearTimeout(self._compatProbeTimer);
+        self._compatProbeTimer = setTimeout(function() {
+          self._compatProbeTimer = null;
+          if (document.hidden || !self.compatMode) return;
+          // 只有确认过「服务端会心跳」时才敢按无响应判死：老服务端不回 ping，
+          // 拿它当依据会导致每次切回前台都重连一次
+          if (self._compatServerPingSeen &&
+              Date.now() - (self._compatLastMsgAt || 0) > 1600) {
+            try { if (self._compatWs) self._compatWs.close(); } catch (e) {}
+          }
+        }, 2000);
       }
     },
     onCompatMessage: function(ev) {
@@ -1184,6 +1226,8 @@ export default {
         self.compatFrameW = Number(msg.frameWidth) || self.compatViewW;
         self.compatFrameH = Number(msg.frameHeight) || self.compatViewH;
         self.compatTouch = !!msg.touch;
+        // 记下会话 id：异常断开时带它重连，服务端可以原地续接（保留页面与滚动位置）
+        if (msg.session) self._compatSessionId = String(msg.session);
         // 服务端回传的画质模式：重连后与本地偏好对齐（避免显示与实际不一致）
         if (typeof msg.game === 'boolean') self.compatGame = msg.game;
         self.compatGameBusy = false;
@@ -1191,6 +1235,8 @@ export default {
         self.setupCompatResize();
         // 通道恢复正常：重置自动重连计数，下次异常断开重新从第一次开始
         self._compatRetry = 0;
+        // 心跳 + 解码耗时上报：服务端据此判断「这台设备解不动当前画质」并自动降档
+        self.startCompatHeartbeat();
         // 会话重建（刷新 / 重连）后恢复用户的声音偏好
         if (self.compatAudio && self.compatAudioSupported) {
           self._audioNext = 0;
@@ -1198,6 +1244,31 @@ export default {
         }
         // 后台自动重建的会话要立刻暂停，避免屏幕没亮着却还在跑帧流
         if (document.hidden) self.sendCompatInput({ type: 'pause' });
+        return;
+      }
+      if (msg.type === 'ping') {
+        // 服务端保活：立刻回 pong，让它知道链路仍然是活的。
+        // 同时记下「这个服务端会发心跳」——老版本服务端不发，前端就不能拿超时去重连，
+        // 否则会变成每 40 秒刷新一次页面。
+        self._compatServerPingSeen = true;
+        self.sendCompatInput({ type: 'pong', t: msg.t || Date.now() });
+        return;
+      }
+      if (msg.type === 'pong') return;
+      // 画质档位自适应回执：仅用于诊断（画质会自己升降，不打扰用户）
+      if (msg.type === 'quality') return;
+      // 页面加载失败（DNS 解析失败 / 连接被拒 / 证书错误）：服务端拿到 unreachableUrl 时下发，
+      // 避免前端一直转圈到 60 秒兜底
+      if (msg.type === 'load-error') {
+        self.stopLoading();
+        self.compatError = '页面加载失败：' + (msg.url || '目标站点不可达');
+        return;
+      }
+      // 渲染进程崩溃：服务端已在原地重载页面，这里只提示并恢复加载态
+      if (msg.type === 'crashed') {
+        self.compatError = msg.message || '页面渲染进程已崩溃，正在自动恢复…';
+        self._compatFrameShown = false;
+        self.startLoading();
         return;
       }
       if (msg.type === 'history') {
@@ -1318,6 +1389,8 @@ export default {
       if (self._compatBusy) {
         // 只保留最新一帧：解码跟不上时旧帧没有价值
         self._compatPending = msg;
+        // 计数：客户端解不动时由 perf 上报给服务端，触发自动降档
+        self._compatDroppedWindow = (self._compatDroppedWindow || 0) + 1;
         // 解码看门狗：个别内核上 createImageBitmap 可能迟迟不回调，
         // 忙标志一旦卡住，画面会永久停在上一帧（表现为「卡住、滑不动」）。
         if (Date.now() - (self._compatBusyAt || 0) > 1200) {
@@ -1329,20 +1402,32 @@ export default {
       }
       self._compatBusy = true;
       self._compatBusyAt = Date.now();
-      // 画布尺寸按图片真实像素设置（含 dpr），坐标换算另用 viewWidth/viewHeight
+      // 解码 + 绘制的端到端耗时（含解码线程排队）：这是「设备能不能吃下当前画质」的唯一可信指标，
+      // 服务端发送缓冲看不出来，只能由前端测量后上报
+      var startedAt = (window.performance && performance.now) ? performance.now() : Date.now();
+      // 画布尺寸按图片真实像素设置（含帧像素倍数），坐标换算另用 viewWidth/viewHeight
       var paint = function(source, cw, ch) {
         try {
           cw = cw || source.naturalWidth || source.videoWidth;
           ch = ch || source.naturalHeight || source.videoHeight;
           if (canvas.width !== cw) canvas.width = cw;
           if (canvas.height !== ch) canvas.height = ch;
-          canvas.getContext('2d').drawImage(source, 0, 0);
+          var ctx = self.compatCanvasContext(canvas);
+          if (ctx) ctx.drawImage(source, 0, 0);
         } catch (e) {}
         // 收到首帧即视为「已经能看了」：收起加载遮罩，否则页面迟迟不触发 load
         // 时会一直盖在画布上，导致触摸和点击全部被遮罩吞掉。
         if (!self._compatFrameShown) {
           self._compatFrameShown = true;
           self.stopLoading();
+        }
+        var now = (window.performance && performance.now) ? performance.now() : Date.now();
+        var cost = now - startedAt;
+        if (cost >= 0 && cost < 3000) {
+          self._compatDecodeEwma = self._compatDecodeEwma
+            ? self._compatDecodeEwma * 0.6 + cost * 0.4
+            : cost;
+          self._compatDrawnWindow = (self._compatDrawnWindow || 0) + 1;
         }
       };
       var next = function() {
@@ -1370,18 +1455,28 @@ export default {
       if (!self._compatUseImg && window.createImageBitmap) {
         var blob = makeBlob();
         if (blob) {
-          createImageBitmap(blob).then(function(bmp) {
-            paint(bmp, bmp.width, bmp.height);
-            try { if (bmp.close) bmp.close(); } catch (e) {}
-            next();
-          }).catch(function() {
-            // 个别内核的解码器不接受 Blob JPEG：回退并记住，后续直接走 Image
-            self._compatUseImg = true;
-            self._compatBusy = false;
-            self._compatBusyAt = 0;
-            self.drawCompatFrame(msg);
-          });
-          return;
+          var options = { imageOrientation: 'none', premultiplyAlpha: 'none', colorSpaceConversion: 'none' };
+          var task;
+          try {
+            task = createImageBitmap(blob, options);
+          } catch (e) {
+            // 老内核不认第三个参数：退回两参数调用
+            try { task = createImageBitmap(blob); } catch (e2) { task = null; }
+          }
+          if (task) {
+            task.then(function(bmp) {
+              paint(bmp, bmp.width, bmp.height);
+              try { if (bmp.close) bmp.close(); } catch (e) {}
+              next();
+            }).catch(function() {
+              // 个别内核的解码器不接受 Blob JPEG：回退并记住，后续直接走 Image
+              self._compatUseImg = true;
+              self._compatBusy = false;
+              self._compatBusyAt = 0;
+              self.drawCompatFrame(msg);
+            });
+            return;
+          }
         }
       }
       var img = new Image();
@@ -1412,6 +1507,65 @@ export default {
         next();
       };
       img.src = url;
+    },
+    // 画布 2D 上下文只创建一次：
+    //   · 每帧 getContext('2d') 是一次带参数解析的属性查找，高频绘制时纯属浪费
+    //   · alpha:false 让合成器跳过透明通道混合；desynchronized 提示浏览器走低延迟呈现路径，
+    //     触摸拖动时画面更跟手（不支持这两个选项的老内核会自动忽略 / 回退）
+    compatCanvasContext: function(canvas) {
+      if (this._compatCtx) return this._compatCtx;
+      if (!canvas) return null;
+      var ctx = null;
+      try { ctx = canvas.getContext('2d', { alpha: false, desynchronized: true }); } catch (e) { ctx = null; }
+      if (!ctx) {
+        try { ctx = canvas.getContext('2d', { alpha: false }); } catch (e) { ctx = null; }
+      }
+      if (!ctx) {
+        try { ctx = canvas.getContext('2d'); } catch (e) { ctx = null; }
+      }
+      this._compatCtx = ctx;
+      return ctx;
+    },
+    // 兼容模式心跳：服务端每 15 秒 ping 一次，这里回 pong；
+    // 同时每 3 秒上报一次解码耗时，供服务端判断是否需要降档。
+    // 40 秒一条消息都没收到说明链路已半开（切网 / NAT 超时），主动断开触发重连。
+    startCompatHeartbeat: function() {
+      var self = this;
+      self.stopCompatHeartbeat();
+      self._compatLastMsgAt = Date.now();
+      self._compatLastPingAt = 0;
+      self._compatPingTimer = setInterval(function() {
+        var ws = self._compatWs;
+        if (!self.compatMode || !ws || ws.readyState !== 1) return;
+        var now = Date.now();
+        if (self._compatServerPingSeen && !document.hidden &&
+            now - (self._compatLastMsgAt || now) > 40000) {
+          try { ws.close(); } catch (e) {}
+          return;
+        }
+        // 15 秒一次应用层心跳；解码耗时每 3 秒上报一次（供服务端按设备能力降档）
+        if (now - (self._compatLastPingAt || 0) >= 15000) {
+          self._compatLastPingAt = now;
+          self.sendCompatInput({ type: 'ping', t: now });
+        }
+        self.reportCompatPerf();
+      }, 3000);
+    },
+    stopCompatHeartbeat: function() {
+      if (this._compatPingTimer) {
+        clearInterval(this._compatPingTimer);
+        this._compatPingTimer = null;
+      }
+    },
+    reportCompatPerf: function() {
+      var drawn = this._compatDrawnWindow || 0;
+      var dropped = this._compatDroppedWindow || 0;
+      this._compatDrawnWindow = 0;
+      this._compatDroppedWindow = 0;
+      // 没有出过帧（页面静止）时不上报解码耗时：陈旧值会让服务端误判为「设备解不动」
+      if (!drawn && !dropped) return;
+      var decodeMs = drawn ? Math.round((this._compatDecodeEwma || 0) * 10) / 10 : 0;
+      this.sendCompatInput({ type: 'perf', decodeMs: decodeMs, dropped: dropped, drawn: drawn });
     },
     sendCompatInput: function(msg) {
       var ws = this._compatWs;
@@ -1512,14 +1666,34 @@ export default {
       clearTimeout(self._audioPulseTimer);
       self._audioPulseTimer = setTimeout(function() { self.compatAudioActive = false; }, 600);
     },
+    // 画布在视口内的位置与尺寸缓存：
+    // getBoundingClientRect 会触发布局信息回读（强制 flush 样式），
+    // 触摸滑动的每个 touchmove 都要调用一次的话，60–120Hz 下这段开销直接压在输入链路上。
+    // 画布本身不可滚动、位置只随窗口 / 顶栏尺寸变化，因此缓存 400ms 并主动失效即可。
+    compatRect: function() {
+      var canvas = this.$refs.compatCanvas;
+      if (!canvas) return null;
+      var now = Date.now();
+      var cached = this._compatRectCache;
+      if (cached && now - cached.at < 400) return cached;
+      var rect = canvas.getBoundingClientRect();
+      var entry = {
+        at: now,
+        left: rect.left,
+        top: rect.top,
+        width: rect.width,
+        height: rect.height
+      };
+      this._compatRectCache = entry;
+      return entry;
+    },
     // 把画布内的 CSS 坐标换算成无头浏览器的视口坐标（CSS 像素）
     // 画布以 object-fit: contain 居中缩放，两侧/上下可能有留白，需要按实际绘制区域换算。
-    // 注意：canvas.width/height 是物理像素（含 dpr），Input.* 需要 CSS 像素，
+    // 注意：canvas.width/height 是物理像素（含帧像素倍数），Input.* 需要 CSS 像素，
     // 所以必须用服务端下发的 viewWidth/viewHeight 换算，否则高 dpr 下坐标会偏移一倍。
     compatPointFromClient: function(clientX, clientY) {
-      var canvas = this.$refs.compatCanvas;
-      if (!canvas) return { x: 0, y: 0 };
-      var rect = canvas.getBoundingClientRect();
+      var rect = this.compatRect();
+      if (!rect) return { x: 0, y: 0 };
       var vw = this.compatViewW || 1280;
       var vh = this.compatViewH || 800;
       var scale = Math.min(rect.width / vw, rect.height / vh);
