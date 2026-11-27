@@ -1593,24 +1593,23 @@ function handleConnect(ws, data) {
 
   // Load user info from database
   var userRow = stmtGetUserInfo.get(userId);
-  var userInfo;
-  if (userRow) {
-    userInfo = {
-      user_id: userRow.user_id,
-      net_name: userRow.net_name,
-      real_name: userRow.real_name,
-      gender: userRow.gender,
-      status: 'online'
-    };
-  } else {
-    userInfo = {
-      user_id: userId,
-      net_name: userId,
-      real_name: userId,
-      gender: '',
-      status: 'online'
-    };
+  if (!userRow) {
+    // 账号已删除：token 还没过期也不能上线。
+    // 否则删号后旧 token 能重连、往会话里写消息，还会在群成员/在线列表里诈尸。
+    delete clients[userId];
+    try { removeUserSocket(userId, ws); } catch (e) {}
+    try { realtimeBus.unregister(userId); } catch (e) {}
+    try { ws.send(JSON.stringify({ type: 'error', message: '账号不存在或已注销', fatal: true })); } catch (e) {}
+    try { ws.close(); } catch (e) {}
+    return;
   }
+  var userInfo = {
+    user_id: userRow.user_id,
+    net_name: userRow.net_name,
+    real_name: userRow.real_name,
+    gender: userRow.gender,
+    status: 'online'
+  };
 
   onlineUsers[userId] = userInfo;
 

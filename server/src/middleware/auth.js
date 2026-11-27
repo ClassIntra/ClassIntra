@@ -105,34 +105,39 @@ function requireAuth(req, res, next) {
   req.user.is_class_admin = constants.isClassAdmin(req.user.user_id);
   try {
     var dbRow = loadAuthUserRow(req.user.user_id);
-    if (dbRow) {
-      req.dbUser = dbRow;
-      req.user.role = dbRow.role || 'user';
-      // teacher 角色视同班管级（spec §6.1：合规版老师身份；尾号 00 班管判定向后兼容不变）。
-      // 放在 is_admin 派生之前，保证派生口径一致。
-      if (req.user.role === 'teacher') {
-        req.user.is_class_admin = true;
-      }
-      req.user.officer_permissions = dbRow.officer_permissions || '[]';
-      req.user.officer_title = dbRow.officer_title || '';
-      req.user.is_admin = (dbRow.is_admin === 1 || req.user.is_class_admin) ? 1 : 0;
-      if (dbRow.status === 'disabled') {
-        if (dbRow.ban_expires_at) {
-          var expiresAt = new Date(dbRow.ban_expires_at + 'Z');
-          if (expiresAt <= new Date()) {
-            db.prepare('UPDATE users SET status = \'active\', ban_expires_at = NULL, ban_reason = NULL WHERE user_id = ?').run(req.user.user_id);
-            // 本次请求后续还要用 req.dbUser（check-status），先把对象改回 active，
-            // 否则这一个请求会拿旧值返回 403，前端会闪一下封禁页
-            dbRow.status = 'active';
-            dbRow.ban_expires_at = null;
-            dbRow.ban_reason = null;
-            invalidateUserAuthCache(req.user.user_id);
-          } else {
-            return res.status(403).json({ code: 403, message: '该账号已被禁用', ban_expires_at: dbRow.ban_expires_at, ban_reason: dbRow.ban_reason });
-          }
+    if (!dbRow) {
+      // 账号已不存在（被删除/注销）：token 签名再对也不能继续用。
+      // 否则删号后旧 token 仍可全权写接口 —— /api/user/settings 会给不存在的
+      // user_id 自动建默认行，孤儿行再被中继同步两端跑，表现为「删了又出现」。
+      clearAuthCookie(res);
+      return res.status(401).json({ code: 401, message: '账号不存在或已注销' });
+    }
+    req.dbUser = dbRow;
+    req.user.role = dbRow.role || 'user';
+    // teacher 角色视同班管级（spec §6.1：合规版老师身份；尾号 00 班管判定向后兼容不变）。
+    // 放在 is_admin 派生之前，保证派生口径一致。
+    if (req.user.role === 'teacher') {
+      req.user.is_class_admin = true;
+    }
+    req.user.officer_permissions = dbRow.officer_permissions || '[]';
+    req.user.officer_title = dbRow.officer_title || '';
+    req.user.is_admin = (dbRow.is_admin === 1 || req.user.is_class_admin) ? 1 : 0;
+    if (dbRow.status === 'disabled') {
+      if (dbRow.ban_expires_at) {
+        var expiresAt = new Date(dbRow.ban_expires_at + 'Z');
+        if (expiresAt <= new Date()) {
+          db.prepare('UPDATE users SET status = \'active\', ban_expires_at = NULL, ban_reason = NULL WHERE user_id = ?').run(req.user.user_id);
+          // 本次请求后续还要用 req.dbUser（check-status），先把对象改回 active，
+          // 否则这一个请求会拿旧值返回 403，前端会闪一下封禁页
+          dbRow.status = 'active';
+          dbRow.ban_expires_at = null;
+          dbRow.ban_reason = null;
+          invalidateUserAuthCache(req.user.user_id);
         } else {
-          return res.status(403).json({ code: 403, message: '该账号已被禁用', ban_reason: dbRow.ban_reason || '' });
+          return res.status(403).json({ code: 403, message: '该账号已被禁用', ban_expires_at: dbRow.ban_expires_at, ban_reason: dbRow.ban_reason });
         }
+      } else {
+        return res.status(403).json({ code: 403, message: '该账号已被禁用', ban_reason: dbRow.ban_reason || '' });
       }
     }
   } catch (e) {
