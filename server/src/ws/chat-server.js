@@ -382,7 +382,7 @@ var stmtInsertGroup = db.prepare(
 );
 
 var stmtGetGroup = db.prepare(
-  'SELECT id, name, creator_id, members_json, announcement, announcement_at, created_at FROM groups WHERE id = ?'
+  'SELECT id, name, creator_id, members_json, announcement, announcement_at, created_at, join_policy, mute_all, description FROM groups WHERE id = ?'
 );
 
 var stmtUpdateGroupMembers = db.prepare(
@@ -390,7 +390,7 @@ var stmtUpdateGroupMembers = db.prepare(
 );
 
 var stmtGetUserGroups = db.prepare(
-  'SELECT id, name, creator_id, members_json, announcement, announcement_at, created_at FROM groups'
+  'SELECT id, name, creator_id, members_json, announcement, announcement_at, created_at, join_policy, mute_all, description FROM groups'
 );
 
 var stmtDeleteGroupMessages = db.prepare(
@@ -2058,6 +2058,11 @@ function handleGroupMessage(ws, data) {
     ws.send(JSON.stringify({ type: 'error', message: '你不是该群组成员' }));
     return;
   }
+  // 全员禁言：群主和管理员仍可发言（用于发通知）
+  if (group.mute_all && !isGroupManager(groupId, userId)) {
+    ws.send(JSON.stringify({ type: 'error', message: '群聊已开启全员禁言' }));
+    return;
+  }
 
   // ⚠️ 名字必须以 users 表为准：poll 通道（平板轮询）与断线重连瞬间的用户
   //    不在内存 onlineUsers 里，走内存表会把 user_id（如 251800）当名字写进消息。
@@ -2067,10 +2072,19 @@ function handleGroupMessage(ws, data) {
 
   var msgType = normalizeChatMsgType(data.msg_type, content);
 
-  var extraJson = '{}';
-  if (data.reply_to) {
-    extraJson = JSON.stringify({ reply_to: data.reply_to });
+  // @提及：只保留群内成员，最多 50 人；@全体用 mention_all 标记
+  var extra = {};
+  if (data.reply_to) extra.reply_to = data.reply_to;
+  var mentions = [];
+  if (Array.isArray(data.mentions)) {
+    for (var mi = 0; mi < data.mentions.length && mentions.length < 50; mi++) {
+      var mid = String(data.mentions[mi] || '');
+      if (members.indexOf(mid) !== -1 && mentions.indexOf(mid) === -1) mentions.push(mid);
+    }
   }
+  if (mentions.length) extra.mentions = mentions;
+  if (data.mention_all === true) extra.mention_all = true;
+  var extraJson = Object.keys(extra).length ? JSON.stringify(extra) : '{}';
 
   var result = stmtInsertGroupMessage.run(groupId, userId, senderName, content, msgType, extraJson);
 
@@ -2088,6 +2102,8 @@ function handleGroupMessage(ws, data) {
     sender_id: userId,
     sender_name: senderName,
     reply_to: data.reply_to || null,
+    mentions: extra.mentions || [],
+    mention_all: !!extra.mention_all,
     temp_id: data.temp_id || null,
     recalled: 0,
     created_at: time.nowISO()
@@ -2101,6 +2117,17 @@ function handleGroupMessage(ws, data) {
       temp_id: data.temp_id || null,
       message: messageObj
     });
+    // 被 @ 的成员收到明确提醒（普通消息只有会话红点，容易被忽略）
+    if (extra.mention_all || mentions.indexOf(members[i]) !== -1) {
+      sendToClient(members[i], {
+        type: 'group_mention',
+        group_id: groupId,
+        sender_id: userId,
+        sender_name: senderName,
+        message_id: result.lastInsertRowid,
+        content_preview: content.substring(0, 80)
+      });
+    }
   }
   sendToClient(userId, {
     type: 'group_message_sent',
@@ -2561,34 +2588,30 @@ function handleInviteToGroup(ws, data) {
     return;
   }
 
-  members.push(inviteUserid);
-  stmtUpdateGroupMembers.run(JSON.stringify(members), groupId);
-  relaySync.updateGroupWatermark();
-
-  for (var i = 0; i < members.length; i++) {
-    if (members[i] !== inviteUserid) {
-      sendToClient(members[i], {
-        type: 'group_member_joined',
-        group_id: groupId,
-        user_id: inviteUserid,
-        user_name: (onlineUsers[inviteUserid] || {}).net_name || inviteUserid,
-        invited_by: userId
-      });
+  // 入群审批：邀请先变成待处理申请，群主/管理员同意后才真正入群
+  if ((group.join_policy || 'auto') === 'approval') {
+    var dup = db.prepare(
+      "SELECT id FROM group_join_requests WHERE group_id = ? AND user_id = ? AND status = 'pending'"
+    ).get(groupId, inviteUserid);
+    if (!dup) {
+      db.prepare('INSERT INTO group_join_requests (group_id, user_id, invited_by) VALUES (?, ?, ?)')
+        .run(groupId, inviteUserid, userId);
     }
+    ws.send(JSON.stringify({
+      type: 'group_invite_sent', group_id: groupId, user_id: inviteUserid,
+      message: '邀请已发送，等待群主或管理员审批'
+    }));
+    sendToClient(inviteUserid, {
+      type: 'group_invited', group_id: groupId, group_name: group.name, invited_by: userId
+    });
+    relayBus.relayOnly('group_invited', {
+      group_id: groupId, user_id: inviteUserid, group_name: group.name, invited_by: userId
+    });
+    broadcastJoinRequests(groupId);
+    return;
   }
 
-  sendToClient(inviteUserid, {
-    type: 'group_member_joined',
-    group_id: groupId,
-    user_id: inviteUserid,
-    user_name: (onlineUsers[inviteUserid] || {}).net_name || inviteUserid,
-    invited_by: userId,
-    group_name: group.name
-  });
-
-  relayBus.relayOnly('group_member_joined', {
-    group_id: groupId, user_id: inviteUserid, invited_by: userId, group_name: group.name
-  });
+  addMemberToGroup(groupId, inviteUserid, userId);
 }
 
 // ===== 多条群公告：读写辅助（旧的单条 set_announcement 仍保留兼容）=====
@@ -2651,8 +2674,8 @@ function requireGroupOwnerForAnnouncement(ws, groupId) {
     ws.send(JSON.stringify({ type: 'error', message: '群组不存在' }));
     return null;
   }
-  if (group.creator_id !== ws.userId) {
-    ws.send(JSON.stringify({ type: 'error', message: '只有群主才能管理群公告' }));
+  if (!isGroupManager(groupId, ws.userId)) {
+    ws.send(JSON.stringify({ type: 'error', message: '只有群主或管理员才能管理群公告' }));
     return null;
   }
   if (CLASS_GROUP_IDS.indexOf(groupId) !== -1) {
@@ -2752,6 +2775,212 @@ function handleDeleteGroupAnnouncement(ws, data) {
   broadcastGroupAnnouncements(groupId, 'deleted', { announcement_id: announcementId, announced_by: userId });
 }
 
+// ===== 群聊完整能力：管理员 / 入群审批 / 禁言 / 简介 =====
+function isGroupManager(groupId, userId) {
+  var group = stmtGetGroup.get(groupId);
+  if (!group || !userId) return false;
+  if (group.creator_id === userId) return true;
+  return !!db.prepare('SELECT 1 FROM group_admins WHERE group_id = ? AND user_id = ?').get(groupId, userId);
+}
+
+function requireGroupManager(ws, groupId) {
+  var group = stmtGetGroup.get(groupId);
+  if (!group) {
+    ws.send(JSON.stringify({ type: 'error', message: '群组不存在' }));
+    return null;
+  }
+  if (!isGroupManager(groupId, ws.userId)) {
+    ws.send(JSON.stringify({ type: 'error', message: '只有群主或管理员才能操作' }));
+    return null;
+  }
+  return group;
+}
+
+function groupUserName(userId) {
+  var u = stmtGetUserInfo.get(userId);
+  // 真实姓名只参与搜索匹配，界面展示仍用昵称
+  return (u && (u.net_name || u.real_name)) || userId;
+}
+
+function groupProfileOf(groupId) {
+  var group = stmtGetGroup.get(groupId);
+  if (!group) return null;
+  var admins = db.prepare('SELECT user_id FROM group_admins WHERE group_id = ?').all(groupId).map(function(r) {
+    return { user_id: r.user_id, user_name: groupUserName(r.user_id) };
+  });
+  return {
+    group_id: groupId,
+    join_policy: group.join_policy || 'auto',
+    mute_all: !!group.mute_all,
+    description: group.description || '',
+    admins: admins
+  };
+}
+
+function broadcastGroupProfile(groupId) {
+  var profile = groupProfileOf(groupId);
+  if (!profile) return;
+  var group = stmtGetGroup.get(groupId);
+  var members = parseMembersJson(group.members_json);
+  for (var i = 0; i < members.length; i++) {
+    sendToClient(members[i], { type: 'group_profile_changed', group_id: groupId, profile: profile });
+  }
+  relayBus.relayOnly('group_profile_changed', { group_id: groupId, profile: profile });
+}
+
+function pendingJoinRequests(groupId) {
+  return db.prepare(
+    "SELECT id, group_id, user_id, invited_by, status, created_at FROM group_join_requests " +
+    "WHERE group_id = ? AND status = 'pending' ORDER BY id DESC LIMIT 50"
+  ).all(groupId).map(function(r) {
+    return {
+      id: r.id,
+      group_id: r.group_id,
+      user_id: r.user_id,
+      user_name: groupUserName(r.user_id),
+      invited_by: r.invited_by || '',
+      created_at: time.toISOString(r.created_at)
+    };
+  });
+}
+
+function broadcastJoinRequests(groupId) {
+  var group = stmtGetGroup.get(groupId);
+  if (!group) return;
+  var list = pendingJoinRequests(groupId);
+  var members = parseMembersJson(group.members_json);
+  for (var i = 0; i < members.length; i++) {
+    if (isGroupManager(groupId, members[i])) {
+      sendToClient(members[i], { type: 'group_join_requests_changed', group_id: groupId, requests: list });
+    }
+  }
+  relayBus.relayOnly('group_join_requests_changed', { group_id: groupId, requests: list });
+}
+
+function addMemberToGroup(groupId, userId, invitedBy) {
+  var group = stmtGetGroup.get(groupId);
+  if (!group) return false;
+  var members = parseMembersJson(group.members_json);
+  if (members.indexOf(userId) !== -1) return false;
+  members.push(userId);
+  stmtUpdateGroupMembers.run(JSON.stringify(members), groupId);
+  relaySync.updateGroupWatermark();
+  var name = groupUserName(userId);
+  for (var i = 0; i < members.length; i++) {
+    sendToClient(members[i], {
+      type: 'group_member_joined', group_id: groupId, user_id: userId,
+      user_name: name, invited_by: invitedBy || '', group_name: group.name
+    });
+  }
+  relayBus.relayOnly('group_member_joined', {
+    group_id: groupId, user_id: userId, invited_by: invitedBy || '', group_name: group.name
+  });
+  return true;
+}
+
+function handleSetGroupAdmin(ws, data) {
+  var userId = ws.userId;
+  if (!userId) { ws.send(JSON.stringify({ type: 'error', message: '未连接' })); return; }
+  var groupId = data.group_id;
+  var target = data.user_id;
+  var group = stmtGetGroup.get(groupId);
+  if (!group) { ws.send(JSON.stringify({ type: 'error', message: '群组不存在' })); return; }
+  if (CLASS_GROUP_IDS.indexOf(groupId) !== -1) { ws.send(JSON.stringify({ type: 'error', message: '班级群不可设置管理员' })); return; }
+  if (group.creator_id !== userId) { ws.send(JSON.stringify({ type: 'error', message: '只有群主能设置管理员' })); return; }
+  if (!target || target === userId) { ws.send(JSON.stringify({ type: 'error', message: '不能把自己设为管理员' })); return; }
+  if (parseMembersJson(group.members_json).indexOf(target) === -1) {
+    ws.send(JSON.stringify({ type: 'error', message: '该用户不是群成员' }));
+    return;
+  }
+  if (data.enabled) {
+    db.prepare('INSERT OR IGNORE INTO group_admins (group_id, user_id) VALUES (?, ?)').run(groupId, target);
+  } else {
+    db.prepare('DELETE FROM group_admins WHERE group_id = ? AND user_id = ?').run(groupId, target);
+  }
+  relaySync.updateGroupWatermark();
+  broadcastGroupProfile(groupId);
+}
+
+function handleSetJoinPolicy(ws, data) {
+  var groupId = data.group_id;
+  var group = stmtGetGroup.get(groupId);
+  if (!group) { ws.send(JSON.stringify({ type: 'error', message: '群组不存在' })); return; }
+  if (CLASS_GROUP_IDS.indexOf(groupId) !== -1) { ws.send(JSON.stringify({ type: 'error', message: '班级群不可修改入群方式' })); return; }
+  if (group.creator_id !== ws.userId) { ws.send(JSON.stringify({ type: 'error', message: '只有群主能修改入群方式' })); return; }
+  var policy = data.policy === 'approval' ? 'approval' : 'auto';
+  db.prepare('UPDATE groups SET join_policy = ? WHERE id = ?').run(policy, groupId);
+  relaySync.updateGroupWatermark();
+  broadcastGroupProfile(groupId);
+}
+
+function handleSetMuteAll(ws, data) {
+  var groupId = data.group_id;
+  var group = stmtGetGroup.get(groupId);
+  if (!group) { ws.send(JSON.stringify({ type: 'error', message: '群组不存在' })); return; }
+  if (CLASS_GROUP_IDS.indexOf(groupId) !== -1) { ws.send(JSON.stringify({ type: 'error', message: '班级群不可设置禁言' })); return; }
+  if (group.creator_id !== ws.userId) { ws.send(JSON.stringify({ type: 'error', message: '只有群主能设置全员禁言' })); return; }
+  db.prepare('UPDATE groups SET mute_all = ? WHERE id = ?').run(data.enabled ? 1 : 0, groupId);
+  relaySync.updateGroupWatermark();
+  broadcastGroupProfile(groupId);
+}
+
+function handleUpdateGroupDescription(ws, data) {
+  var groupId = data.group_id;
+  if (!requireGroupManager(ws, groupId)) return;
+  if (CLASS_GROUP_IDS.indexOf(groupId) !== -1) { ws.send(JSON.stringify({ type: 'error', message: '班级群不可修改简介' })); return; }
+  var desc = typeof data.description === 'string' ? data.description.trim() : '';
+  if (desc.length > 200) { ws.send(JSON.stringify({ type: 'error', message: '群简介最多200字' })); return; }
+  db.prepare('UPDATE groups SET description = ? WHERE id = ?').run(desc, groupId);
+  relaySync.updateGroupWatermark();
+  broadcastGroupProfile(groupId);
+}
+
+function handleRequestJoinGroup(ws, data) {
+  var userId = ws.userId;
+  if (!userId) { ws.send(JSON.stringify({ type: 'error', message: '未连接' })); return; }
+  var groupId = data.group_id;
+  var group = stmtGetGroup.get(groupId);
+  if (!group) { ws.send(JSON.stringify({ type: 'error', message: '群组不存在' })); return; }
+  if (CLASS_GROUP_IDS.indexOf(groupId) !== -1) { ws.send(JSON.stringify({ type: 'error', message: '班级群请联系班管加入' })); return; }
+  if (parseMembersJson(group.members_json).indexOf(userId) !== -1) {
+    ws.send(JSON.stringify({ type: 'error', message: '你已在该群中' }));
+    return;
+  }
+  if ((group.join_policy || 'auto') === 'auto') {
+    addMemberToGroup(groupId, userId, '');
+    ws.send(JSON.stringify({ type: 'group_join_request_handled', group_id: groupId, approved: true, group_name: group.name }));
+    return;
+  }
+  var existing = db.prepare(
+    "SELECT id FROM group_join_requests WHERE group_id = ? AND user_id = ? AND status = 'pending'"
+  ).get(groupId, userId);
+  if (existing) {
+    ws.send(JSON.stringify({ type: 'group_join_request_handled', group_id: groupId, approved: false, pending: true, group_name: group.name }));
+    return;
+  }
+  db.prepare('INSERT INTO group_join_requests (group_id, user_id, invited_by) VALUES (?, ?, ?)').run(groupId, userId, '');
+  ws.send(JSON.stringify({ type: 'group_join_request_sent', group_id: groupId, group_name: group.name }));
+  broadcastJoinRequests(groupId);
+}
+
+function handleHandleJoinRequest(ws, data) {
+  var groupId = data.group_id;
+  if (!requireGroupManager(ws, groupId)) return;
+  var requestId = Number(data.request_id);
+  var request = db.prepare("SELECT * FROM group_join_requests WHERE id = ? AND group_id = ? AND status = 'pending'").get(requestId, groupId);
+  if (!request) { ws.send(JSON.stringify({ type: 'error', message: '入群申请不存在或已处理' })); return; }
+  var approved = !!data.approve;
+  if (approved) addMemberToGroup(groupId, request.user_id, ws.userId);
+  db.prepare("UPDATE group_join_requests SET status = ?, handled_by = ?, handled_at = datetime('now') WHERE id = ?")
+    .run(approved ? 'approved' : 'rejected', ws.userId, requestId);
+  broadcastJoinRequests(groupId);
+  var group = stmtGetGroup.get(groupId);
+  sendToClient(request.user_id, {
+    type: 'group_join_request_handled', group_id: groupId, approved: approved,
+    group_name: group ? group.name : ''
+  });
+}
+
 function handleSetAnnouncement(ws, data) {
   var userId = ws.userId;
   if (!userId) {
@@ -2772,8 +3001,8 @@ function handleSetAnnouncement(ws, data) {
     return;
   }
 
-  if (group.creator_id !== userId) {
-    ws.send(JSON.stringify({ type: 'error', message: '只有群主才能设置公告' }));
+  if (!isGroupManager(groupId, userId)) {
+    ws.send(JSON.stringify({ type: 'error', message: '只有群主或管理员才能设置公告' }));
     return;
   }
 
@@ -2848,8 +3077,8 @@ function handleKickMember(ws, data) {
     return;
   }
 
-  if (group.creator_id !== userId) {
-    ws.send(JSON.stringify({ type: 'error', message: '只有群主才能移出成员' }));
+  if (!isGroupManager(groupId, userId)) {
+    ws.send(JSON.stringify({ type: 'error', message: '只有群主或管理员才能移出成员' }));
     return;
   }
 
@@ -2922,8 +3151,8 @@ function handleRenameGroup(ws, data) {
     return;
   }
 
-  if (group.creator_id !== userId) {
-    ws.send(JSON.stringify({ type: 'error', message: '只有群主才能修改群名' }));
+  if (!isGroupManager(groupId, userId)) {
+    ws.send(JSON.stringify({ type: 'error', message: '只有群主或管理员才能修改群名' }));
     return;
   }
 
@@ -3299,6 +3528,24 @@ wss.on('connection', function connection(ws, req) {
         case 'delete_group_announcement':
           handleDeleteGroupAnnouncement(ws, data);
           break;
+        case 'set_group_admin':
+          handleSetGroupAdmin(ws, data);
+          break;
+        case 'set_join_policy':
+          handleSetJoinPolicy(ws, data);
+          break;
+        case 'set_mute_all':
+          handleSetMuteAll(ws, data);
+          break;
+        case 'update_group_description':
+          handleUpdateGroupDescription(ws, data);
+          break;
+        case 'request_join_group':
+          handleRequestJoinGroup(ws, data);
+          break;
+        case 'handle_join_request':
+          handleHandleJoinRequest(ws, data);
+          break;
         case 'kick_member':
           handleKickMember(ws, data);
           break;
@@ -3568,6 +3815,12 @@ function handleHttpMessage(userId, data) {
       case 'create_group_announcement': handleCreateGroupAnnouncement(fakeWs, data); break;
       case 'update_group_announcement': handleUpdateGroupAnnouncement(fakeWs, data); break;
       case 'delete_group_announcement': handleDeleteGroupAnnouncement(fakeWs, data); break;
+      case 'set_group_admin': handleSetGroupAdmin(fakeWs, data); break;
+      case 'set_join_policy': handleSetJoinPolicy(fakeWs, data); break;
+      case 'set_mute_all': handleSetMuteAll(fakeWs, data); break;
+      case 'update_group_description': handleUpdateGroupDescription(fakeWs, data); break;
+      case 'request_join_group': handleRequestJoinGroup(fakeWs, data); break;
+      case 'handle_join_request': handleHandleJoinRequest(fakeWs, data); break;
       case 'kick_member': handleKickMember(fakeWs, data); break;
       case 'rename_group': handleRenameGroup(fakeWs, data); break;
       case 'recall_message': handleRecallMessage(fakeWs, data); break;

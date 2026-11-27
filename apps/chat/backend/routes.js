@@ -53,6 +53,47 @@ function getAnnouncementRows(groupId) {
   });
 }
 
+// ===== 群完整能力：资料快照 / 用户 KV =====
+function getGroupProfile(groupId) {
+  var group = db.prepare(
+    'SELECT id, creator_id, join_policy, mute_all, description FROM groups WHERE id = ?'
+  ).get(groupId);
+  if (!group) return null;
+  var admins = db.prepare('SELECT user_id FROM group_admins WHERE group_id = ?').all(groupId).map(function(r) {
+    var u = db.prepare('SELECT real_name, net_name FROM users WHERE user_id = ?').get(r.user_id);
+    return { user_id: r.user_id, user_name: (u && (u.net_name || u.real_name)) || r.user_id };
+  });
+  return {
+    group_id: groupId,
+    creator_id: group.creator_id,
+    join_policy: group.join_policy || 'auto',
+    mute_all: !!group.mute_all,
+    description: group.description || '',
+    admins: admins
+  };
+}
+
+function isManagerOf(groupId, userId) {
+  var group = db.prepare('SELECT creator_id FROM groups WHERE id = ?').get(groupId);
+  if (!group) return false;
+  if (group.creator_id === userId) return true;
+  return !!db.prepare('SELECT 1 FROM group_admins WHERE group_id = ? AND user_id = ?').get(groupId, userId);
+}
+
+function getUserKv(userId, key) {
+  var row = db.prepare('SELECT value FROM user_kv_store WHERE user_id = ? AND key = ?').get(userId, key);
+  return row ? row.value : '';
+}
+
+function setUserKv(userId, key, value) {
+  var existing = db.prepare('SELECT id FROM user_kv_store WHERE user_id = ? AND key = ?').get(userId, key);
+  if (existing) {
+    db.prepare("UPDATE user_kv_store SET value = ?, updated_at = datetime('now') WHERE id = ?").run(value, existing.id);
+  } else {
+    db.prepare("INSERT INTO user_kv_store (user_id, key, value, updated_at) VALUES (?, ?, ?, datetime('now'))").run(userId, key, value);
+  }
+}
+
 function isWithinTwoMinutes(createdAt) {
   var msgTime = new Date(time.toISOString(createdAt)).getTime();
   var now = Date.now();
@@ -225,7 +266,7 @@ router.get('/users/search', function(req, res) {
 router.get('/groups', function(req, res) {
   try {
     var allGroups = db.prepare(
-      'SELECT id, name, creator_id, members_json, announcement, announcement_at, created_at FROM groups'
+      'SELECT id, name, creator_id, members_json, announcement, announcement_at, created_at, join_policy, mute_all, description FROM groups'
     ).all();
     var userGroupIds = [];
     var groupMemberMap = {};
@@ -305,6 +346,9 @@ router.get('/groups', function(req, res) {
         announcement_at: allGroups[k].announcement_at ? time.toISOString(allGroups[k].announcement_at) : null,
         announcements: groupAnnouncements,
         announcement_count: groupAnnouncements.length,
+        join_policy: allGroups[k].join_policy || 'auto',
+        mute_all: !!allGroups[k].mute_all,
+        description: allGroups[k].description || '',
         created_at: time.toISOString(allGroups[k].created_at),
         is_class_group: CLASS_GROUP_IDS.indexOf(allGroups[k].id) !== -1
       };
@@ -443,6 +487,8 @@ router.get('/groups/:groupId/members', function(req, res) {
         'SELECT user_id, net_name, real_name, gender FROM users WHERE user_id = ?'
       ).get(memberIds[i]);
       if (user) {
+        user.is_admin = !!db.prepare('SELECT 1 FROM group_admins WHERE group_id = ? AND user_id = ?').get(groupId, memberIds[i]);
+        user.group_nickname = getUserKv(memberIds[i], 'group_nick_' + groupId);
         members.push(user);
       }
     }
@@ -471,6 +517,126 @@ router.get('/groups/:groupId/announcements', function(req, res) {
     res.json({ code: 200, message: 'ok', data: { announcements: getAnnouncementRows(req.params.groupId) } });
   } catch (err) {
     console.error('Get group announcements error:', err);
+    res.status(500).json({ code: 500, message: '服务器内部错误', data: null });
+  }
+});
+
+// 群资料：入群方式 / 全员禁言 / 简介 / 管理员名单
+router.get('/groups/:groupId/profile', function(req, res) {
+  try {
+    var result = verifyGroupMember(req.params.groupId, req.user.user_id);
+    if (result.error) {
+      return res.status(result.code).json({ code: result.code, message: result.message, data: null });
+    }
+    res.json({ code: 200, message: 'ok', data: { profile: getGroupProfile(req.params.groupId) } });
+  } catch (err) {
+    console.error('Get group profile error:', err);
+    res.status(500).json({ code: 500, message: '服务器内部错误', data: null });
+  }
+});
+
+// 入群申请列表（仅群主 / 管理员）
+router.get('/groups/:groupId/join-requests', function(req, res) {
+  try {
+    var result = verifyGroupMember(req.params.groupId, req.user.user_id);
+    if (result.error) {
+      return res.status(result.code).json({ code: result.code, message: result.message, data: null });
+    }
+    if (!isManagerOf(req.params.groupId, req.user.user_id)) {
+      return res.status(403).json({ code: 403, message: '只有群主或管理员可以查看入群申请', data: null });
+    }
+    var rows = db.prepare(
+      "SELECT id, user_id, invited_by, status, created_at FROM group_join_requests " +
+      "WHERE group_id = ? AND status = 'pending' ORDER BY id DESC LIMIT 50"
+    ).all(req.params.groupId);
+    var requests = rows.map(function(r) {
+      var u = db.prepare('SELECT real_name, net_name FROM users WHERE user_id = ?').get(r.user_id);
+      return {
+        id: r.id,
+        user_id: r.user_id,
+        user_name: (u && (u.net_name || u.real_name)) || r.user_id,
+        real_name: (u && u.real_name) || '',
+        invited_by: r.invited_by || '',
+        created_at: time.toISOString(r.created_at)
+      };
+    });
+    res.json({ code: 200, message: 'ok', data: { requests: requests } });
+  } catch (err) {
+    console.error('Get join requests error:', err);
+    res.status(500).json({ code: 500, message: '服务器内部错误', data: null });
+  }
+});
+
+// 公告确认回执：谁已确认 / 谁未确认
+router.get('/groups/:groupId/announcement-readers', function(req, res) {
+  try {
+    var result = verifyGroupMember(req.params.groupId, req.user.user_id);
+    if (result.error) {
+      return res.status(result.code).json({ code: result.code, message: result.message, data: null });
+    }
+    var group = db.prepare('SELECT members_json FROM groups WHERE id = ?').get(req.params.groupId);
+    var members = [];
+    try { members = JSON.parse(group.members_json || '[]'); } catch (e) {}
+    var acked = {};
+    var rows = db.prepare("SELECT user_id, value FROM user_kv_store WHERE key = ?").all('announcement_ack_' + req.params.groupId);
+    for (var i = 0; i < rows.length; i++) {
+      if (members.indexOf(rows[i].user_id) !== -1) acked[rows[i].user_id] = rows[i].value;
+    }
+    var acknowledged = [];
+    var unacknowledged = [];
+    for (var j = 0; j < members.length; j++) {
+      var uid = members[j];
+      var u = db.prepare('SELECT real_name, net_name FROM users WHERE user_id = ?').get(uid);
+      var item = { user_id: uid, user_name: (u && (u.net_name || u.real_name)) || uid, at: acked[uid] || null };
+      if (acked[uid]) acknowledged.push(item);
+      else unacknowledged.push(item);
+    }
+    res.json({
+      code: 200, message: 'ok',
+      data: { total: members.length, acknowledged: acknowledged, unacknowledged: unacknowledged }
+    });
+  } catch (err) {
+    console.error('Get announcement readers error:', err);
+    res.status(500).json({ code: 500, message: '服务器内部错误', data: null });
+  }
+});
+
+// 我在本群的昵称（群成员列表与消息展示优先使用）
+router.get('/groups/:groupId/group-nickname', function(req, res) {
+  try {
+    var result = verifyGroupMember(req.params.groupId, req.user.user_id);
+    if (result.error) {
+      return res.status(result.code).json({ code: result.code, message: result.message, data: null });
+    }
+    var group = db.prepare('SELECT members_json FROM groups WHERE id = ?').get(req.params.groupId);
+    var members = [];
+    try { members = JSON.parse(group.members_json || '[]'); } catch (e) {}
+    var nicks = {};
+    for (var i = 0; i < members.length; i++) {
+      var nick = getUserKv(members[i], 'group_nick_' + req.params.groupId);
+      if (nick) nicks[members[i]] = nick;
+    }
+    res.json({
+      code: 200, message: 'ok',
+      data: { nickname: getUserKv(req.user.user_id, 'group_nick_' + req.params.groupId), members: nicks }
+    });
+  } catch (err) {
+    console.error('Get group nickname error:', err);
+    res.status(500).json({ code: 500, message: '服务器内部错误', data: null });
+  }
+});
+
+router.post('/groups/:groupId/group-nickname', function(req, res) {
+  try {
+    var result = verifyGroupMember(req.params.groupId, req.user.user_id);
+    if (result.error) {
+      return res.status(result.code).json({ code: result.code, message: result.message, data: null });
+    }
+    var nick = String(req.body.nickname || '').trim().substring(0, 20);
+    setUserKv(req.user.user_id, 'group_nick_' + req.params.groupId, nick);
+    res.json({ code: 200, message: 'ok', data: { nickname: nick } });
+  } catch (err) {
+    console.error('Set group nickname error:', err);
     res.status(500).json({ code: 500, message: '服务器内部错误', data: null });
   }
 });

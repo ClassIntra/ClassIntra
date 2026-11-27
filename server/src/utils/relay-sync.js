@@ -280,9 +280,9 @@ function getMissedBroadcasts(sinceId) {
 function getMissedGroups(sinceTime) {
   try {
     if (sinceTime) {
-      return db.prepare('SELECT id, name, creator_id, members_json, announcement, announcement_at, created_at FROM groups WHERE created_at > ? ORDER BY created_at ASC LIMIT ?').all(sinceTime, currentBatchSize);
+      return db.prepare('SELECT id, name, creator_id, members_json, announcement, announcement_at, created_at, join_policy, mute_all, description FROM groups WHERE created_at > ? ORDER BY created_at ASC LIMIT ?').all(sinceTime, currentBatchSize);
     }
-    return db.prepare('SELECT id, name, creator_id, members_json, announcement, announcement_at, created_at FROM groups ORDER BY created_at ASC LIMIT ?').all(currentBatchSize);
+    return db.prepare('SELECT id, name, creator_id, members_json, announcement, announcement_at, created_at, join_policy, mute_all, description FROM groups ORDER BY created_at ASC LIMIT ?').all(currentBatchSize);
   } catch (e) {
     return [];
   }
@@ -365,8 +365,8 @@ function getSyncStmts() {
     // 历史教训：该索引缺失时 OR IGNORE 退化为普通 INSERT，catchup 回灌每轮都新增行，
     // 又抬高同步水位线，形成两台服务器互推的正反馈风暴（实测每秒约 40 条）。
     bcInsert: db.prepare('INSERT OR IGNORE INTO broadcasts (content, priority, created_at) VALUES (?, ?, ?)'),
-    groupInsert: db.prepare('INSERT OR IGNORE INTO groups (id, name, creator_id, members_json, announcement, announcement_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'),
-    groupUpdate: db.prepare('UPDATE groups SET members_json = ?, announcement = ?, announcement_at = ? WHERE id = ?'),
+    groupInsert: db.prepare('INSERT OR IGNORE INTO groups (id, name, creator_id, members_json, announcement, announcement_at, created_at, join_policy, mute_all, description) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'),
+    groupUpdate: db.prepare('UPDATE groups SET members_json = ?, announcement = ?, announcement_at = ?, join_policy = ?, mute_all = ?, description = ? WHERE id = ?'),
     groupCheck: db.prepare('SELECT id FROM groups WHERE id = ?'),
     userInsert: db.prepare('INSERT OR IGNORE INTO users (user_id, net_name, real_name, gender, password_hash, status, is_admin, info_json, wechat, qq, phone, address, signature, privacy_settings, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'),
     userUpdate: db.prepare('UPDATE users SET net_name = ?, real_name = ?, gender = ?, status = ?, is_admin = ?, info_json = ?, wechat = ?, qq = ?, phone = ?, address = ?, signature = ?, privacy_settings = ? WHERE user_id = ?'),
@@ -660,9 +660,11 @@ function applySyncData(syncData) {
           } else {
             mergedMembers = grp.members_json;
           }
-          s.groupUpdate.run(mergedMembers, grp.announcement || '', grp.announcement_at || null, grp.id);
+          s.groupUpdate.run(mergedMembers, grp.announcement || '', grp.announcement_at || null,
+            grp.join_policy || 'auto', grp.mute_all ? 1 : 0, grp.description || '', grp.id);
         } else {
-          s.groupInsert.run(grp.id, grp.name, grp.creator_id, grp.members_json, grp.announcement || '', grp.announcement_at || null, grp.created_at);
+          s.groupInsert.run(grp.id, grp.name, grp.creator_id, grp.members_json, grp.announcement || '', grp.announcement_at || null, grp.created_at,
+            grp.join_policy || 'auto', grp.mute_all ? 1 : 0, grp.description || '');
         }
         result.groups++;
       } catch (e) { console.error('[relay-sync] 非致命异常已跳过:', e && e.message); }

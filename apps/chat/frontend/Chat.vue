@@ -329,6 +329,7 @@
               @focus="showEmoji = false"
               @input="onInputChange"
             ></textarea>
+            <button v-if="isGroupChat(currentChat)" type="button" class="composer-tool mention-toggle" aria-label="@成员" title="@成员" @click="openMentionPicker"><span class="mention-glyph">@</span></button>
             <button type="button" class="composer-tool emoji-toggle" aria-label="选择表情" aria-haspopup="dialog" :aria-expanded="showEmoji ? 'true' : 'false'" @click="toggleEmoji"><SystemSymbol name="face-smile" :size="22" /></button>
             <EmojiPicker ref="emojiPicker" :visible="showEmoji" :anchor="emojiAnchor" @select="insertEmoji" @close="showEmoji = false" />
             <button type="button" class="send-btn" aria-label="发送消息" title="发送消息" @click="sendMessage" :disabled="!inputText.trim()"><span class="send-glyph"><SystemSymbol name="arrow-up" :size="22" /></span></button>
@@ -809,7 +810,7 @@
                 <input type="checkbox" :value="user.user_id" v-model="newGroupMembers" />
                 <UserAvatar :user-id="user.user_id" :name="user.net_name || user.real_name || user.user_id" :size="28" class="member-select-avatar" />
                 <span class="member-select-text">
-                  <span class="member-select-name">{{ user.real_name || user.net_name || user.user_id }}</span>
+                  <span class="member-select-name">{{ user.net_name || user.real_name || user.user_id }}</span>
                   <span class="member-select-meta">{{ user.user_id }}<template v-if="user.class_label"> · {{ user.class_label }}</template></span>
                 </span>
               </label>
@@ -839,7 +840,28 @@
             <h2 id="group-settings-title" class="settings-title">{{ currentGroup ? currentGroup.group_name : chatTitle }}</h2>
             <p class="settings-summary-detail">{{ currentGroup && currentGroup.is_class_group ? '班级群' : '群聊' }} · {{ currentGroupMembers.length }} 位成员</p>
           </div>
-          <section v-if="isGroupOwnerOfCurrent && !(currentGroup && currentGroup.is_class_group)" class="settings-section" aria-labelledby="group-settings-conversation">
+          <section v-if="currentGroup && !(currentGroup.is_class_group)" class="settings-section" aria-labelledby="group-settings-profile">
+            <h3 id="group-settings-profile" class="settings-section-title">群资料</h3>
+            <div class="settings-list">
+              <div v-if="editingDescription" class="announcement-editor">
+                <textarea v-model="descriptionText" class="announcement-textarea" aria-label="群简介" placeholder="介绍一下这个群..." rows="3" maxlength="200"></textarea>
+                <div class="announcement-editor-actions">
+                  <button class="btn-cancel-sm" @click="editingDescription = false">取消</button>
+                  <button class="btn-confirm-sm" @click="saveDescription">保存</button>
+                </div>
+              </div>
+              <div v-else class="settings-row">
+                <span class="settings-row-label">群简介</span>
+                <span class="settings-row-value">{{ currentGroup.description || '未设置' }}</span>
+                <button v-if="isGroupManagerOfCurrent" class="settings-mini-btn" @click="startEditDescription">编辑</button>
+              </div>
+              <div class="settings-row">
+                <span class="settings-row-label">我的群昵称</span>
+                <input v-model="groupNicknameText" class="form-input settings-remark-input" aria-label="我在本群的昵称" placeholder="设置群昵称" maxlength="20" @change="saveGroupNickname" />
+              </div>
+            </div>
+          </section>
+          <section v-if="isGroupManagerOfCurrent && !(currentGroup && currentGroup.is_class_group)" class="settings-section" aria-labelledby="group-settings-conversation">
             <h3 id="group-settings-conversation" class="settings-section-title">会话</h3>
             <div class="settings-list">
               <button v-if="!editingGroupName" class="settings-action-btn" ref="groupNameEditButton" aria-label="修改群名称" @click="startEditGroupName">
@@ -851,6 +873,21 @@
                   <button class="btn-cancel-sm" @click="editingGroupName = false">取消</button>
                   <button class="btn-confirm-sm" @click="saveGroupName">保存</button>
                 </div>
+              </div>
+              <div v-if="isGroupOwnerOfCurrent" class="settings-row">
+                <span class="settings-row-label">入群方式</span>
+                <select class="settings-select" aria-label="入群方式" :value="currentJoinPolicy" @change="saveJoinPolicy($event.target.value)">
+                  <option value="auto">自动通过</option>
+                  <option value="approval">需要群主审批</option>
+                </select>
+              </div>
+              <div v-if="isGroupOwnerOfCurrent" class="settings-row">
+                <SystemSymbol name="bell" :size="20" />
+                <span class="settings-row-label">全员禁言</span>
+                <label class="toggle-switch">
+                  <input type="checkbox" aria-label="全员禁言" :checked="currentMuteAll" @change="saveMuteAll($event.target.checked)" />
+                  <span class="toggle-slider"></span>
+                </label>
               </div>
             </div>
           </section>
@@ -886,14 +923,20 @@
                   <div v-if="isUserOnline(member.user_id)" class="member-online-dot"></div>
                 </div>
                 <span class="member-text">
-                  <span class="member-name">{{ member.real_name || member.net_name || member.user_id }}</span>
+                  <span class="member-name">{{ displayMemberName(member) }}</span>
                   <span class="member-meta">{{ member.user_id }}<template v-if="member.real_name && member.net_name && member.net_name !== member.real_name"> · {{ member.net_name }}</template></span>
                 </span>
                 <span v-if="currentGroup && member.user_id === currentGroup.creator_id" class="member-role role-owner">群主</span>
-                <span v-else-if="getSenderRole(member.user_id) === 'admin'" class="member-role role-admin">管理员</span>
+                <span v-else-if="isGroupAdminMember(member)" class="member-role role-admin">管理员</span>
                 <span v-else class="member-role role-member">成员</span>
                 <button
                   v-if="isGroupOwnerOfCurrent && currentGroup && member.user_id !== currentGroup.creator_id"
+                  class="settings-mini-btn"
+                  @click="toggleGroupAdmin(member)"
+                  :title="isGroupAdminMember(member) ? '撤销管理员' : '设为管理员'"
+                >{{ isGroupAdminMember(member) ? '撤销' : '管理员' }}</button>
+                <button
+                  v-if="isGroupManagerOfCurrent && currentGroup && member.user_id !== currentGroup.creator_id"
                   class="member-kick-btn"
                   @click="kickMember(member)"
                   title="移出群聊"
@@ -904,6 +947,22 @@
             </div>
             <button v-if="currentGroupMembers.length > 4" class="settings-action-btn" :aria-expanded="settingsMembersExpanded ? 'true' : 'false'" @click="settingsMembersExpanded = !settingsMembersExpanded"><SystemSymbol name="people" :size="20" /><span class="settings-row-label">{{ settingsMembersExpanded ? '收起成员列表' : '查看全部 ' + currentGroupMembers.length + ' 位成员' }}</span><SystemSymbol :name="settingsMembersExpanded ? 'chevron-up' : 'chevron-down'" :size="16" class="settings-chevron" /></button>
             <button v-if="!(currentGroup && currentGroup.is_class_group)" class="settings-action-btn" @click="openInviteModal"><SystemSymbol name="plus" :size="20" /><span class="settings-row-label">邀请入群</span><SystemSymbol name="chevron-right" :size="16" class="settings-chevron" /></button>
+            </div>
+          </section>
+          <section v-if="isGroupManagerOfCurrent && currentJoinPolicy === 'approval'" class="settings-section" aria-labelledby="group-settings-requests">
+            <h3 id="group-settings-requests" class="settings-section-title">入群申请 <span v-if="joinRequests.length">{{ joinRequests.length }}</span></h3>
+            <div class="settings-list">
+              <div v-for="r in joinRequests" :key="r.id" class="join-request-item">
+                <div class="join-request-info">
+                  <span class="member-name">{{ r.user_name }}</span>
+                  <span class="member-meta">{{ r.user_id }}<template v-if="r.invited_by"> · 由 {{ r.invited_by }} 邀请</template></span>
+                </div>
+                <div class="join-request-actions">
+                  <button class="announcement-mini-btn" @click="handleJoinRequest(r, true)">同意</button>
+                  <button class="announcement-mini-btn announcement-mini-danger" @click="handleJoinRequest(r, false)">拒绝</button>
+                </div>
+              </div>
+              <div v-if="joinRequests.length === 0" class="announcement-empty">暂无待处理申请</div>
             </div>
           </section>
           <section class="settings-section" aria-labelledby="group-settings-announcement">
@@ -924,7 +983,8 @@
                   <span class="announcement-time">{{ formatAnnouncementTime(ann.created_at) }}{{ ann.updated_at ? ' · 已编辑' : '' }}</span>
                 </div>
                 <div class="announcement-item-content">{{ ann.content }}</div>
-                <div v-if="isGroupOwnerOfCurrent && !(currentGroup && currentGroup.is_class_group)" class="announcement-item-actions">
+                <div class="announcement-readers">已确认 {{ announcementReaders.acknowledged.length }}/{{ announcementReaders.total }} 人</div>
+                <div v-if="isGroupManagerOfCurrent && !(currentGroup && currentGroup.is_class_group)" class="announcement-item-actions">
                   <button class="announcement-mini-btn" @click="editAnnouncement(ann)">编辑</button>
                   <button class="announcement-mini-btn announcement-mini-danger" @click="deleteAnnouncement(ann)">删除</button>
                 </div>
@@ -933,7 +993,7 @@
                 <SystemSymbol :name="showAllAnnouncements ? 'chevron-up' : 'chevron-down'" :size="16" class="settings-chevron" />
                 <span class="settings-row-label">{{ showAllAnnouncements ? '收起公告' : '查看全部 ' + currentAnnouncements.length + ' 条公告' }}</span>
               </button>
-              <button v-if="isGroupOwnerOfCurrent && !(currentGroup && currentGroup.is_class_group)" class="settings-action-btn" ref="announcementEditButton" @click="createAnnouncement">
+              <button v-if="isGroupManagerOfCurrent && !(currentGroup && currentGroup.is_class_group)" class="settings-action-btn" ref="announcementEditButton" @click="createAnnouncement">
                 <SystemSymbol name="plus" :size="20" /><span class="settings-row-label">发布新公告</span><SystemSymbol name="chevron-right" :size="16" class="settings-chevron" />
               </button>
             </template>
@@ -945,11 +1005,15 @@
             <div class="settings-list">
               <button class="settings-action-btn" @click="openTransferModal"><SystemSymbol name="arrow-up-right" :size="20" /><span class="settings-row-label">转让群聊</span><SystemSymbol name="chevron-right" :size="16" class="settings-chevron" /></button>
               <button class="settings-danger-btn" @click="dissolveGroup"><SystemSymbol name="trash" :size="20" /><span class="settings-row-label">解散群聊</span></button>
+              <button class="settings-action-btn" @click="copyInviteLink"><i class="fa-solid fa-link"></i><span class="settings-row-label">复制邀请链接</span></button>
             </div>
           </section>
           <section v-else-if="!(currentGroup && currentGroup.is_class_group)" class="settings-section" aria-labelledby="group-settings-leave">
             <h3 id="group-settings-leave" class="settings-section-title">操作</h3>
-            <div class="settings-list"><button class="settings-danger-btn" @click="leaveGroup"><SystemSymbol name="sign-out" :size="20" /><span class="settings-row-label">退出群聊</span></button></div>
+            <div class="settings-list">
+              <button class="settings-action-btn" @click="copyInviteLink"><i class="fa-solid fa-link"></i><span class="settings-row-label">复制邀请链接</span></button>
+              <button class="settings-danger-btn" @click="leaveGroup"><SystemSymbol name="sign-out" :size="20" /><span class="settings-row-label">退出群聊</span></button>
+            </div>
           </section>
         </div>
       </div>
@@ -1072,7 +1136,7 @@
               <input type="checkbox" :value="user.user_id" v-model="inviteUserIds" />
               <UserAvatar :user-id="user.user_id" :name="user.net_name || user.real_name || user.user_id" :size="28" class="member-select-avatar" />
               <span class="member-select-text">
-                <span class="member-select-name">{{ user.real_name || user.net_name || user.user_id }}</span>
+                <span class="member-select-name">{{ user.net_name || user.real_name || user.user_id }}</span>
                 <span class="member-select-meta">{{ user.user_id }}<template v-if="user.class_label"> · {{ user.class_label }}</template><template v-if="user.in_contacts"> · 好友</template></span>
               </span>
             </label>
@@ -1081,7 +1145,50 @@
           </div>
           <div class="modal-actions">
             <button class="btn-cancel" @click="showInviteModal = false">取消</button>
+            <button class="btn-secondary" @click="copyInviteLink"><i class="fa-solid fa-link"></i> 复制邀请链接</button>
             <button class="btn-confirm" @click="inviteSelectedUsers" :disabled="inviteUserIds.length === 0">邀请</button>
+          </div>
+        </div>
+      </div>
+    </transition>
+
+    <!-- @ 成员选择器 -->
+    <transition name="modal-fade">
+      <div v-if="showMentionPicker" class="modal-overlay" @click.self="showMentionPicker = false">
+        <div class="modal-card" ref="mentionDialog" role="dialog" aria-modal="true" aria-label="@成员" tabindex="-1">
+          <h3 class="modal-title">@ 成员</h3>
+          <input v-model="mentionSearch" class="form-input member-search-input" placeholder="搜索成员：真实姓名 / 学号 / 昵称" aria-label="搜索要提及的成员" />
+          <div class="member-select-list scrollbar-thin" style="max-height: 300px;">
+            <button v-if="isGroupChat(currentChat)" type="button" class="member-select-item member-select-item-clickable" @click="insertMention('all')">
+              <span class="mention-all-avatar">全</span>
+              <span class="member-select-name">全体成员</span>
+              <span class="member-select-meta">@全体成员</span>
+            </button>
+            <button v-for="m in filteredMentionMembers" :key="m.user_id" type="button" class="member-select-item member-select-item-clickable" @click="insertMention(m.user_id)">
+              <UserAvatar :user-id="m.user_id" :name="m.real_name || m.net_name" :size="28" class="member-select-avatar" />
+              <span class="member-select-text">
+                <span class="member-select-name">{{ displayMemberName(m) }}</span>
+                <span class="member-select-meta">{{ m.user_id }}</span>
+              </span>
+            </button>
+            <div v-if="filteredMentionMembers.length === 0" class="empty-hint">没有匹配的成员</div>
+          </div>
+          <div class="modal-actions">
+            <button class="btn-cancel" @click="showMentionPicker = false">取消</button>
+          </div>
+        </div>
+      </div>
+    </transition>
+
+    <!-- 通过邀请链接申请入群 -->
+    <transition name="modal-fade">
+      <div v-if="showJoinGroupPrompt" class="modal-overlay">
+        <div class="modal-card" role="dialog" aria-modal="true" aria-label="加入群聊">
+          <h3 class="modal-title">加入群聊</h3>
+          <p class="modal-desc">{{ joinGroupPromptName }}</p>
+          <div class="modal-actions">
+            <button class="btn-cancel" @click="showJoinGroupPrompt = false">取消</button>
+            <button class="btn-confirm" @click="confirmJoinGroup">申请加入</button>
           </div>
         </div>
       </div>
@@ -1334,6 +1441,20 @@ export default {
       userSearchLoading: { createGroup: false, invite: false },
       userSearchTimer: {},
       memberSearch: '',
+      // 完整群聊能力
+      editingDescription: false,
+      descriptionText: '',
+      groupNicknameText: '',
+      groupNicknames: {},
+      joinRequests: [],
+      announcementReaders: { total: 0, acknowledged: [], unacknowledged: [] },
+      showMentionPicker: false,
+      mentionSearch: '',
+      mentionTargetIds: [],
+      mentionAll: false,
+      showJoinGroupPrompt: false,
+      joinGroupPromptId: '',
+      joinGroupPromptName: '',
       showTransferModal: false,
       transferGroupId: '',
       // 多条群公告：mode 为 '' / 'create' / 'edit'
@@ -1644,6 +1765,29 @@ export default {
       var group = this.currentGroup;
       var user = this.currentUser;
       return group && user && group.creator_id === user.user_id;
+    },
+    isGroupManagerOfCurrent: function() {
+      if (this.isGroupOwnerOfCurrent) return true;
+      var group = this.currentGroup;
+      var user = this.currentUser;
+      if (!group || !user) return false;
+      return (group.admins || []).some(function(a) { return a.user_id === user.user_id; });
+    },
+    currentJoinPolicy: function() {
+      return this.currentGroup ? (this.currentGroup.join_policy || 'auto') : 'auto';
+    },
+    currentMuteAll: function() {
+      return !!(this.currentGroup && this.currentGroup.mute_all);
+    },
+    filteredMentionMembers: function() {
+      var kw = (this.mentionSearch || '').trim().toLowerCase();
+      var self = this;
+      return this.currentGroupMembers.filter(function(m) {
+        if (kw && ![m.real_name, m.net_name, m.user_id].some(function(v) {
+          return String(v || '').toLowerCase().indexOf(kw) !== -1;
+        })) return false;
+        return m.user_id !== (self.currentUser ? self.currentUser.user_id : '');
+      }).slice(0, 30);
     },
     // 多条群公告：来自 /api/chat/groups 的快照，旧版本数据回退到单条 announcement
     currentAnnouncements: function() {
@@ -2127,6 +2271,13 @@ export default {
         if (this.showGroupSettings && target) target.focus();
       });
     },
+    '$route.query.join': function(gid) {
+      if (!gid || typeof gid !== 'string') return;
+      var group = this.groups.find(function(g) { return g.group_id === gid; });
+      this.joinGroupPromptId = gid;
+      this.joinGroupPromptName = group ? group.group_name : '邀请你加入群聊';
+      this.showJoinGroupPrompt = true;
+    },
     '$route.query.chat': function(target) {
       // 同一路由组件会被复用，应用内 toast 点击也需要立即切到对应会话。
       if (typeof target !== 'string' || !target) return;
@@ -2190,6 +2341,14 @@ export default {
       self.$nextTick(function() {
         self.scrollToBottom();
       });
+      // 通过邀请链接进入：/chat?join=group_xxx
+      var joinId = self.$route.query.join;
+      if (joinId && typeof joinId === 'string') {
+        var joinGroup = self.groups.find(function(g) { return g.group_id === joinId; });
+        self.joinGroupPromptId = joinId;
+        self.joinGroupPromptName = joinGroup ? joinGroup.group_name : '邀请你加入群聊';
+        self.showJoinGroupPrompt = true;
+      }
     }).catch(function() {
       self.chatLoadError = '聊天记录没加载出来，点下面的按钮重试';
       self.contactsLoadError = '联系人没加载出来';
@@ -2727,6 +2886,62 @@ export default {
         else self.$store.dispatch('chat/loadGroups').then(applySnapshot);
       };
       wsManager.on('group_announcements_changed', self._wsHandlers['group_announcements_changed']);
+
+      // 群资料：管理员 / 入群方式 / 禁言 / 简介
+      self._wsHandlers['group_profile_changed'] = function(data) {
+        self.$store.commit('chat/SET_GROUP_PROFILE', { groupId: data.group_id, profile: data.profile });
+        if (self.showGroupSettings && self.currentChat === data.group_id) self.loadGroupExtras(data.group_id);
+      };
+      wsManager.on('group_profile_changed', self._wsHandlers['group_profile_changed']);
+
+      self._wsHandlers['group_join_requests_changed'] = function(data) {
+        if (self.isGroupManagerOfCurrent && self.currentChat === data.group_id) {
+          self.joinRequests = data.requests || [];
+        }
+      };
+      wsManager.on('group_join_requests_changed', self._wsHandlers['group_join_requests_changed']);
+
+      self._wsHandlers['group_invited'] = function(data) {
+        self.joinGroupPromptId = data.group_id;
+        self.joinGroupPromptName = data.group_name || '某群聊';
+        self.showJoinGroupPrompt = true;
+      };
+      wsManager.on('group_invited', self._wsHandlers['group_invited']);
+
+      self._wsHandlers['group_invite_sent'] = function(data) {
+        self.$store.commit('toast/SHOW_TOAST', { message: data.message || '邀请已发送', type: 'success' });
+      };
+      wsManager.on('group_invite_sent', self._wsHandlers['group_invite_sent']);
+
+      self._wsHandlers['group_join_request_sent'] = function(data) {
+        self.$store.commit('toast/SHOW_TOAST', { message: '已发送入群申请，等待群主审批', type: 'success' });
+      };
+      wsManager.on('group_join_request_sent', self._wsHandlers['group_join_request_sent']);
+
+      self._wsHandlers['group_join_request_handled'] = function(data) {
+        if (data.approved) {
+          self.$store.dispatch('chat/loadGroups');
+          self.$store.commit('toast/SHOW_TOAST', { message: '已加入群聊：' + (data.group_name || ''), type: 'success' });
+        } else if (data.pending) {
+          self.$store.commit('toast/SHOW_TOAST', { message: '入群申请已提交，请等待审批', type: 'info' });
+        } else {
+          self.$store.commit('toast/SHOW_TOAST', { message: '入群申请未被通过', type: 'error' });
+        }
+      };
+      wsManager.on('group_join_request_handled', self._wsHandlers['group_join_request_handled']);
+
+      self._wsHandlers['group_mention'] = function(data) {
+        self.$store.commit('toast/SHOW_TOAST', {
+          message: (data.sender_name || '有人') + ' 在群聊中 @了你：' + (data.content_preview || ''), type: 'info'
+        });
+        if (self.currentChat !== data.group_id) {
+          self.$store.commit('chat/SET_UNREAD', {
+            chatId: data.group_id,
+            count: (self.$store.state.chat.unread[data.group_id] || 0) + 1
+          });
+        }
+      };
+      wsManager.on('group_mention', self._wsHandlers['group_mention']);
 
       self._wsHandlers['group_member_kicked'] = function(data) {
         var groupId = data.group_id;
@@ -4164,6 +4379,12 @@ export default {
           content_preview: self.replyingTo.content_preview
         };
       }
+      if (self.isGroupChat(self.currentChat)) {
+        if (self.mentionTargetIds.length) msg.mentions = self.mentionTargetIds.slice();
+        if (self.mentionAll) msg.mention_all = true;
+        self.mentionTargetIds = [];
+        self.mentionAll = false;
+      }
       // 入队即清空输入：连打第二句不再出现「按了发送没反应、字还留着」。
       // 失败气泡自带「重试」，不必靠输入框保留原文。
       if (!isForward && !fromOption) self.inputText = '';
@@ -4568,6 +4789,132 @@ export default {
         this.showPrivateSettings = true;
       }
     },
+    // 群资料 / 入群申请 / 群昵称 / 公告回执：打开设置时一次性拉取
+    loadGroupExtras: function(groupId) {
+      var self = this;
+      self.$store.dispatch('chat/loadGroupProfile', groupId);
+      self.$store.dispatch('chat/loadGroupNicknames', groupId).then(function(data) {
+        self.groupNicknames = data.members || {};
+        if (groupId === self.currentChat) self.groupNicknameText = data.nickname || '';
+      });
+      self.$store.dispatch('chat/loadAnnouncementReaders', groupId).then(function(data) {
+        self.announcementReaders = data || { total: 0, acknowledged: [], unacknowledged: [] };
+      });
+      if (self.isGroupManagerOfCurrent) {
+        self.$store.dispatch('chat/loadJoinRequests', groupId).then(function(list) {
+          self.joinRequests = list || [];
+        });
+      }
+    },
+    displayMemberName: function(member) {
+      if (!member) return '';
+      // 真实姓名只用于搜索匹配，界面仍显示昵称（用户明确要求不展示）
+      var nick = this.groupNicknames[member.user_id];
+      return nick || member.group_nickname || member.net_name || member.real_name || member.user_id;
+    },
+    isGroupAdminMember: function(member) {
+      if (!member || !this.currentGroup) return false;
+      if (member.is_admin) return true;
+      return (this.currentGroup.admins || []).some(function(a) { return a.user_id === member.user_id; });
+    },
+    startEditDescription: function() {
+      this.descriptionText = this.currentGroup ? (this.currentGroup.description || '') : '';
+      this.editingDescription = true;
+    },
+    saveDescription: function() {
+      var text = String(this.descriptionText || '').trim().substring(0, 200);
+      this.$store.dispatch('chat/updateGroupDescription', { groupId: this.currentChat, description: text });
+      this.editingDescription = false;
+      this.$store.commit('toast/SHOW_TOAST', { message: '群简介已更新', type: 'success' });
+    },
+    saveGroupNickname: function() {
+      var nick = String(this.groupNicknameText || '').trim().substring(0, 20);
+      var self = this;
+      self.$store.dispatch('chat/setGroupNickname', { groupId: this.currentChat, nickname: nick }).then(function() {
+        var myId = self.currentUser ? self.currentUser.user_id : '';
+        if (myId) self.$set(self.groupNicknames, myId, nick);
+        self.$store.commit('toast/SHOW_TOAST', { message: '群昵称已保存', type: 'success' });
+      }).catch(function() {
+        self.$store.commit('toast/SHOW_TOAST', { message: '群昵称保存失败', type: 'error' });
+      });
+    },
+    saveJoinPolicy: function(policy) {
+      this.$store.dispatch('chat/setJoinPolicy', { groupId: this.currentChat, policy: policy });
+      this.$store.commit('toast/SHOW_TOAST', {
+        message: policy === 'approval' ? '已开启入群审批' : '已改为自动通过', type: 'success'
+      });
+    },
+    saveMuteAll: function(enabled) {
+      this.$store.dispatch('chat/setMuteAll', { groupId: this.currentChat, enabled: enabled });
+      this.$store.commit('toast/SHOW_TOAST', { message: enabled ? '已开启全员禁言' : '已解除全员禁言', type: 'success' });
+    },
+    toggleGroupAdmin: function(member) {
+      var self = this;
+      var enabled = !self.isGroupAdminMember(member);
+      self.$store.dispatch('chat/setGroupAdmin', {
+        groupId: self.currentChat, userId: member.user_id, enabled: enabled
+      });
+      self.$store.commit('toast/SHOW_TOAST', {
+        message: enabled ? '已设为管理员' : '已撤销管理员', type: 'success'
+      });
+    },
+    handleJoinRequest: function(request, approve) {
+      this.$store.dispatch('chat/handleJoinRequest', {
+        groupId: this.currentChat, requestId: request.id, approve: approve
+      });
+    },
+    copyInviteLink: function() {
+      var gid = this.currentChat;
+      if (!this.isGroupChat(gid)) return;
+      var link = window.location.origin + window.location.pathname + '?join=' + encodeURIComponent(gid);
+      var self = this;
+      var input = document.createElement('textarea');
+      input.value = link;
+      input.style.position = 'fixed';
+      input.style.opacity = '0';
+      document.body.appendChild(input);
+      input.select();
+      try { document.execCommand('copy'); } catch (e) {}
+      document.body.removeChild(input);
+      self.$store.commit('toast/SHOW_TOAST', { message: '邀请链接已复制', type: 'success' });
+    },
+    confirmJoinGroup: function() {
+      var gid = this.joinGroupPromptId;
+      this.showJoinGroupPrompt = false;
+      if (!gid) return;
+      this.$store.dispatch('chat/requestJoinGroup', gid);
+      this.$router.push('/chat?chat=' + encodeURIComponent(gid));
+    },
+    openMentionPicker: function() {
+      this.mentionSearch = '';
+      this.showMentionPicker = true;
+    },
+    insertMention: function(userId) {
+      var self = this;
+      var label = '@全体成员';
+      if (userId === 'all') {
+        self.mentionAll = true;
+      } else {
+        var m = self.currentGroupMembers.find(function(x) { return x.user_id === userId; });
+        label = '@' + (m ? self.displayMemberName(m) : userId);
+        if (self.mentionTargetIds.indexOf(userId) === -1) self.mentionTargetIds.push(userId);
+      }
+      var el = self.$refs.composerInput;
+      var start = el ? el.selectionStart : self.inputText.length;
+      var end = el ? el.selectionEnd : self.inputText.length;
+      var before = self.inputText.substring(0, start);
+      var after = self.inputText.substring(end);
+      if (before && !/\s$/.test(before)) before += ' ';
+      self.inputText = before + label + ' ' + after;
+      self.showMentionPicker = false;
+      self.$nextTick(function() {
+        if (el) {
+          el.focus();
+          var pos = (before + label + ' ').length;
+          el.setSelectionRange(pos, pos);
+        }
+      });
+    },
     openGroupSettings: function() {
       this.settingsMembersExpanded = false;
       this.memberSearch = '';
@@ -4575,6 +4922,7 @@ export default {
       this.showGroupSettings = true;
       this.$store.dispatch('chat/loadGroupMembers', this.currentChat);
       this.$store.dispatch('chat/loadGroupAnnouncements', this.currentChat);
+      this.loadGroupExtras(this.currentChat);
       if (this.announcementUnread[this.currentChat]) {
         this.$set(this.announcementUnread, this.currentChat, false);
       }
@@ -5350,6 +5698,11 @@ export default {
     },
     onInputChange: function() {
       this.autoResizeInput();
+      // 用户手动删掉 @ 文本后不再通知被提及者
+      if (this.inputText.indexOf('@') === -1) {
+        this.mentionTargetIds = [];
+        this.mentionAll = false;
+      }
       if (!this.inputText.trim()) return;
       this.sendTyping();
     },
@@ -8645,6 +8998,54 @@ export default {
 .announcement-mini-danger { color: var(--danger-color); }
 .announcement-popup-meta {
   margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+/* 完整群聊能力 */
+.settings-mini-btn {
+  flex-shrink: 0;
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  color: var(--primary-color);
+  background: var(--ci-control-fill, var(--bg-color));
+}
+.settings-select {
+  min-height: 36px;
+  padding: 0 8px;
+  border: 0.5px solid var(--separator-color);
+  border-radius: var(--radius-sm);
+  font: inherit;
+  font-size: var(--font-size-footnote);
+  color: var(--text-primary);
+  background: var(--card-bg);
+}
+.btn-secondary {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: var(--radius-sm);
+  font-size: 14px;
+  color: var(--primary-color);
+  background: var(--ci-control-fill, var(--bg-color));
+}
+.mention-toggle { font-size: 24px; font-weight: 600; line-height: 1; }
+.mention-glyph { transform: translateY(-1px); }
+.mention-all-avatar {
+  width: 28px; height: 28px; flex-shrink: 0; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 13px; color: var(--text-primary); background: var(--ci-control-fill, var(--bg-color));
+}
+.join-request-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 10px 0;
+}
+.join-request-item + .join-request-item { border-top: 0.5px solid var(--separator-color); }
+.join-request-info { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
+.join-request-actions { display: flex; gap: 8px; flex-shrink: 0; }
+.announcement-readers {
+  margin-top: 6px;
   font-size: 12px;
   color: var(--text-secondary);
 }

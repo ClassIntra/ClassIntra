@@ -172,7 +172,9 @@ bus.register('group_message', function(payload, ctx) {
       var extraJson = JSON.stringify({
         relayed_from: ctx.sourceServer,
         original_id: gm.id || null,
-        reply_to: gm.reply_to || null
+        reply_to: gm.reply_to || null,
+        mentions: gm.mentions || [],
+        mention_all: !!gm.mention_all
       });
       var result = ctx.stmts.insertRelayedGroupMessage.run(
         gmGroupId, gm.sender_id, gm.sender_name, gm.content, gm.type || 'text', extraJson, gm.created_at || null
@@ -192,12 +194,24 @@ bus.register('group_message', function(payload, ctx) {
         sender_id: gm.sender_id,
         sender_name: gm.sender_name || '',
         reply_to: gm.reply_to || null,
+        mentions: gm.mentions || [],
+        mention_all: !!gm.mention_all,
         recalled: 0,
         created_at: gm.created_at || null
       };
       for (var i = 0; i < members.length; i++) {
         if (members[i] === gm.sender_id) continue;
         ctx.sendToClient(members[i], { type: 'group_message', group_id: gmGroupId, message: localMsg });
+        if (gm.mention_all || (gm.mentions || []).indexOf(members[i]) !== -1) {
+          ctx.sendToClient(members[i], {
+            type: 'group_mention',
+            group_id: gmGroupId,
+            sender_id: gm.sender_id,
+            sender_name: gm.sender_name || '',
+            message_id: gm.id,
+            content_preview: String(gm.content || '').substring(0, 80)
+          });
+        }
       }
     } catch (e) { console.error('[RelayBus] group_message error:', e.message); }
   } else {
@@ -927,6 +941,67 @@ bus.register('group_announcement', function(payload, ctx) {
       }
     }
   } catch (e) { console.error('[RelayBus] group_announcement error:', e.message); }
+});
+
+// 群资料（管理员 / 入群方式 / 禁言 / 简介）：全量快照同步
+bus.register('group_profile_changed', function(payload, ctx) {
+  try {
+    var group = ctx.stmts.getGroup.get(payload.group_id);
+    if (!group) return;
+    var p = payload.profile || {};
+    ctx.db.prepare("UPDATE groups SET join_policy = ?, mute_all = ?, description = ? WHERE id = ?")
+      .run(p.join_policy === 'approval' ? 'approval' : 'auto', p.mute_all ? 1 : 0,
+        String(p.description || '').substring(0, 200), payload.group_id);
+    if (Array.isArray(p.admins)) {
+      ctx.db.prepare('DELETE FROM group_admins WHERE group_id = ?').run(payload.group_id);
+      var insertAdmin = ctx.db.prepare('INSERT OR IGNORE INTO group_admins (group_id, user_id) VALUES (?, ?)');
+      for (var a = 0; a < p.admins.length; a++) {
+        var uid = String((p.admins[a] && p.admins[a].user_id) || '');
+        if (uid) insertAdmin.run(payload.group_id, uid);
+      }
+    }
+    ctx.relaySync.updateGroupWatermark();
+    var members = ctx.parseMembersJson(group.members_json);
+    for (var i = 0; i < members.length; i++) {
+      ctx.sendToClient(members[i], { type: 'group_profile_changed', group_id: payload.group_id, profile: p });
+    }
+  } catch (e) { console.error('[RelayBus] group_profile_changed error:', e.message); }
+});
+
+// 入群申请：只同步待处理列表，处理完的一方删除后快照会自然清掉对端
+bus.register('group_join_requests_changed', function(payload, ctx) {
+  try {
+    var group = ctx.stmts.getGroup.get(payload.group_id);
+    if (!group) return;
+    var list = Array.isArray(payload.requests) ? payload.requests : [];
+    ctx.db.prepare("DELETE FROM group_join_requests WHERE group_id = ? AND status = 'pending'").run(payload.group_id);
+    var insert = ctx.db.prepare(
+      "INSERT INTO group_join_requests (id, group_id, user_id, invited_by, status, created_at) " +
+      "VALUES (?, ?, ?, ?, 'pending', ?)"
+    );
+    for (var i = 0; i < list.length; i++) {
+      var r = list[i];
+      if (!r || !r.user_id) continue;
+      insert.run(Number(r.id) || null, payload.group_id, String(r.user_id), String(r.invited_by || ''), normalizeSqliteTime(r.created_at));
+    }
+    var members = ctx.parseMembersJson(group.members_json);
+    for (var j = 0; j < members.length; j++) {
+      var uid = members[j];
+      var manager = group.creator_id === uid || !!ctx.db.prepare('SELECT 1 FROM group_admins WHERE group_id = ? AND user_id = ?').get(payload.group_id, uid);
+      if (manager) {
+        ctx.sendToClient(uid, { type: 'group_join_requests_changed', group_id: payload.group_id, requests: list });
+      }
+    }
+  } catch (e) { console.error('[RelayBus] group_join_requests_changed error:', e.message); }
+});
+
+bus.register('group_invited', function(payload, ctx) {
+  try {
+    ctx.sendToClient(payload.user_id, {
+      type: 'group_invited', group_id: payload.group_id,
+      group_name: payload.group_name || '', invited_by: payload.invited_by || ''
+    });
+  } catch (e) { console.error('[RelayBus] group_invited error:', e.message); }
 });
 
 // 多条群公告：按「全量快照」同步，避免中间某条事件丢失导致两端列表不一致。

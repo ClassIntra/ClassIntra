@@ -329,6 +329,18 @@ var mutations = {
       return;
     }
   },
+  SET_GROUP_PROFILE: function(state, payload) {
+    if (!payload.profile) return;
+    for (var i = 0; i < state.groups.length; i++) {
+      if (state.groups[i].group_id !== payload.groupId) continue;
+      var p = payload.profile;
+      Vue.set(state.groups[i], 'join_policy', p.join_policy || 'auto');
+      Vue.set(state.groups[i], 'mute_all', !!p.mute_all);
+      Vue.set(state.groups[i], 'description', p.description || '');
+      Vue.set(state.groups[i], 'admins', p.admins || []);
+      return;
+    }
+  },
   SET_PRIVATE_MESSAGES: function(state, payload) {
     var existing = state.privateChats[payload.chatId];
     // 合并前记录本地已知的撤回状态，防止历史接口载荷缺失 recalled 时状态回退
@@ -725,6 +737,8 @@ var actions = {
     if (msg.reply_to) {
       sendData.reply_to = msg.reply_to;
     }
+    if (msg.mentions && msg.mentions.length) sendData.mentions = msg.mentions;
+    if (msg.mention_all) sendData.mention_all = true;
     var result = wsManager.send(sendData);
     context.commit('ADD_GROUP_MESSAGE', {
       groupId: msg.chatId,
@@ -847,6 +861,56 @@ var actions = {
       group_id: payload.groupId,
       announcement_id: payload.announcementId
     });
+  },
+  // ===== 完整群聊能力 =====
+  setGroupAdmin: function(context, payload) {
+    wsManager.send({
+      type: 'set_group_admin', group_id: payload.groupId,
+      user_id: payload.userId, enabled: !!payload.enabled
+    });
+  },
+  setJoinPolicy: function(context, payload) {
+    wsManager.send({ type: 'set_join_policy', group_id: payload.groupId, policy: payload.policy });
+  },
+  setMuteAll: function(context, payload) {
+    wsManager.send({ type: 'set_mute_all', group_id: payload.groupId, enabled: !!payload.enabled });
+  },
+  updateGroupDescription: function(context, payload) {
+    wsManager.send({ type: 'update_group_description', group_id: payload.groupId, description: payload.description });
+  },
+  requestJoinGroup: function(context, groupId) {
+    wsManager.send({ type: 'request_join_group', group_id: groupId });
+  },
+  handleJoinRequest: function(context, payload) {
+    wsManager.send({
+      type: 'handle_join_request', group_id: payload.groupId,
+      request_id: payload.requestId, approve: !!payload.approve
+    });
+  },
+  loadJoinRequests: function(context, groupId) {
+    return api.get('/chat/groups/' + groupId + '/join-requests').then(function(response) {
+      return (response.data && response.data.data && response.data.data.requests) || [];
+    });
+  },
+  loadGroupProfile: function(context, groupId) {
+    return api.get('/chat/groups/' + groupId + '/profile').then(function(response) {
+      var profile = (response.data && response.data.data && response.data.data.profile) || null;
+      context.commit('SET_GROUP_PROFILE', { groupId: groupId, profile: profile });
+      return profile;
+    });
+  },
+  loadAnnouncementReaders: function(context, groupId) {
+    return api.get('/chat/groups/' + groupId + '/announcement-readers').then(function(response) {
+      return (response.data && response.data.data) || { total: 0, acknowledged: [], unacknowledged: [] };
+    });
+  },
+  loadGroupNicknames: function(context, groupId) {
+    return api.get('/chat/groups/' + groupId + '/group-nickname').then(function(response) {
+      return (response.data && response.data.data) || { nickname: '', members: {} };
+    });
+  },
+  setGroupNickname: function(context, payload) {
+    return api.post('/chat/groups/' + payload.groupId + '/group-nickname', { nickname: payload.nickname });
   },
   kickMember: function(context, payload) {
     wsManager.send({
