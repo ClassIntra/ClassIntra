@@ -345,54 +345,56 @@ export default {
     payCardKicker: function() {
       var c = this.payCard;
       if (!c) return '';
-      if (c.kind === 'packet') return c.data.scope === 'cross' ? '跨班红包' : '学元红包';
+      var t = this.payCardTruth;
+      if (c.kind === 'packet') return (t && t.cross) ? '跨班红包' : '学元红包';
       if (c.kind === 'collect') {
-        return c.data.group_id === 'public' ? '班群收款' : (c.data.mode === 'split' ? '群收款' : '收款');
+        if (t && t.group_id === 'public') return '班群收款';
+        return (t && t.mode === 'split') ? '群收款' : '收款';
       }
       return this.isOwn ? '我发出的转账' : '学元转账';
     },
     payCardTitle: function() {
       var c = this.payCard;
       if (!c) return '';
-      if (c.kind === 'packet') return c.data.note || '恭喜发财';
-      if (c.kind === 'collect') return c.data.title || (c.data.mode === 'split' ? '群收款' : '收款');
-      return Number(c.data.amount || 0).toFixed(2) + ' 学元';
+      var t = this.payCardTruth;
+      // 只有服务端回查成功才展示真实金额；否则绝不读消息体里的 amount
+      if (c.kind === 'transfer') return t ? Number(t.amount || 0).toFixed(2) + ' 学元' : '学元转账';
+      if (c.kind === 'packet') return (t && t.note) || '学元红包';
+      if (c.kind === 'collect') return (t && t.title) || '收款单';
+      return '';
     },
     payCardSub: function() {
       var c = this.payCard;
       if (!c) return '';
+      var t = this.payCardTruth;
+      if (!t) {
+        return c.kind === 'packet' ? '金额以点开后为准 · 点开领取' : '点开查看（以服务端记录为准）';
+      }
       if (c.kind === 'collect') {
-        var face = c.data.mode === 'split'
-          ? ('总额 ' + Number(c.data.total || 0).toFixed(2) + ' 学元 · ' + (c.data.count || 0) + ' 人均摊')
-          : ('每人 ' + Number(c.data.per || 0).toFixed(2) + ' 学元 · ' + (c.data.count || 0) + ' 人');
+        var n = Number(t.member_count || (t.members || []).length) || 0;
+        var face = t.mode === 'split'
+          ? ('总额 ' + Number(t.total || 0).toFixed(2) + ' 学元 · ' + n + ' 人')
+          : ('每人 ' + Number(t.per || 0).toFixed(2) + ' 学元 · ' + n + ' 人');
         return (this.isOwn ? '等你收齐' : '点开付款') + ' · ' + face;
       }
       if (c.kind === 'packet') {
-        var kind = c.data.kind || 'normal';
-        var tail = this.isOwn ? '等同学来领' : '点开领取';
-        if (kind === 'designated') {
-          return '专属红包 · 只发给选中的同学 · ' + (this.isOwn ? '等 TA 来领' : (c.data.for_me ? '是发给你的' : tail));
-        }
-        if (kind === 'phrase') {
-          return '口令「' + (c.data.note || '') + '」· 共 ' + (c.data.count || 1) + ' 个 · ' + tail;
-        }
-        if (c.data.scope === 'cross' && c.data.code) {
-          return '红包码 ' + c.data.code + ' · 共 ' + (c.data.count || 1) + ' 个 · ' + tail;
-        }
-        return '共 ' + (c.data.count || 1) + ' 个 · ' + tail;
+        var p = this.payCardTruthText || {};
+        var total = p.total != null ? Number(p.total) : (Number(p.total_cent || 0) / 100);
+        return '共 ' + (Number(p.count || 1) || 1) + ' 个 · ' + total.toFixed(2) + ' 学元' +
+          (this.isOwn ? ' · 等同学来领' : ' · 点开领取');
       }
-      var who = this.isOwn ? ('给 ' + (c.data.to_name || c.data.to || '同学')) : '给你的转账';
-      // 2026-11-27：转账改为「待收款」——别人的卡要明确告诉他能点开收钱
-      var hint = (!this.isOwn && c.data.id) ? ' · 点开确认收款' : '';
-      return who + hint + (c.data.note ? ' · ' + c.data.note : '');
+      var who = this.isOwn ? ('给 ' + (t.to_name || '同学')) : (t.from_name ? ('来自 ' + t.from_name) : '给你的转账');
+      var pending = !this.isOwn && t.status === 'pending';
+      return who + (pending ? ' · 点开确认收款' : '') + (t.memo ? ' · ' + t.memo : '');
     },
     payCardAction: function() {
       var c = this.payCard;
       if (!c) return '';
+      var t = this.payCardTruth;
       if (c.kind === 'packet') return this.isOwn ? '已发出' : '领取';
       if (c.kind === 'collect') return this.isOwn ? '进度' : '付款';
       // 老卡片（无 id）是即时到账时代的历史消息，别再给「收款」的错误暗示
-      return this.isOwn ? '查看' : (c.data.id ? '收款' : '查看');
+      return this.isOwn ? '查看' : ((t && t.status === 'pending') ? '收款' : '查看');
     },
     // 发送者身份：气泡头像与个人主页共用。群消息用 sender_id，私聊/自己的用 user_id
     senderId: function() {
@@ -548,7 +550,11 @@ export default {
       return !!(user && user.info && user.info.browser_enabled);
     }
   },
+  watch: {
+    'message.content': function() { this.loadPayCardTruth(); }
+  },
   mounted: function() {
+    this.loadPayCardTruth();
     // 这里原来挂了一个 document click 监听，只为把 showContextMenu 置 false ——
     // 但这个状态从来没有被置为 true，模板也没读它。500 条消息 = 500 个全局监听，
     // 每次点击都要挨个跑一遍。右键菜单由父组件的 openContextMenu 统一管理，直接删掉。
@@ -579,6 +585,37 @@ export default {
   },
   methods: {
     packetSkinStyle: packetSkinStyle,
+    // 只按卡片里的 id / code 回查服务端；查不到就一律显示中性文案。
+    // 伪造 [[pay:transfer]]{"amount":1000000} 改不了这里显示的数字。
+    loadPayCardTruth: function() {
+      var c = this.payCard;
+      var self = this;
+      self.payCardTruth = null;
+      self.payCardTried = false;
+      if (!c || !c.data) { self.payCardTried = true; return; }
+      var url = '';
+      if (c.kind === 'transfer' || c.kind === 'collect') {
+        var id = Number(c.data.id);
+        if (!(id > 0)) { self.payCardTried = true; return; }
+        url = c.kind === 'transfer' ? ('/wallet/transfer/' + id) : ('/wallet/collect/' + id);
+      } else if (c.kind === 'packet') {
+        var code = String(c.data.code || '').trim().toUpperCase();
+        var phrase = String(c.data.note || '').trim();
+        if (!code && !phrase) { self.payCardTried = true; return; }
+        url = '/wallet/packet/info?' + (code ? 'code=' : 'phrase=') +
+          encodeURIComponent(code || phrase);
+        if (c.data.base) {
+          url += '&base=' + encodeURIComponent(c.data.base) +
+            '&server_id=' + encodeURIComponent(c.data.server_id || '');
+        }
+      }
+      if (!url) { self.payCardTried = true; return; }
+      api.get(url).then(function(res) {
+        var body = (res && res.data) || {};
+        if (body.code === 200) self.payCardTruth = body.data || null;
+      }).catch(function() { /* 查不到 = 不显示任何来自消息体的金额 */ })
+        .then(function() { self.payCardTried = true; });
+    },
     // 视频消息右下角补一个时长角标：3 秒还是 3 分钟，一眼能看出来。
     // 内容是 v-html 生成的，只能在这里手动等 loadedmetadata。
     initVideoDurations: function(rootEl) {

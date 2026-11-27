@@ -3833,12 +3833,14 @@ export default {
           self.pay = Object.assign(self.payReset(), {
             view: card.own ? 'txstate' : 'claim',
             txLoading: true,
+            // 金额/收款人/备注一律先置空，等服务端回查覆盖：
+            // 卡片文本是用户可编辑的普通消息，不能拿它当资金事实。
             tx: {
               id: Number(d.id),
               from_name: card.own ? '' : (card.senderName || '同学'),
-              to_name: d.to_name || '',
-              amount: Number(d.amount || 0),
-              memo: d.note || '',
+              to_name: '',
+              amount: 0,
+              memo: '',
               status: 'pending'
             }
           });
@@ -3859,9 +3861,9 @@ export default {
           result: {
             ok: true,
             title: '转账',
-            amount: Number(d.amount || 0).toFixed(2) + ' 学元',
-            text: (card.own ? ('转给 ' + (d.to_name || d.to || '同学')) : '收到的转账') +
-              (d.note ? ' · ' + d.note : '') + ' · 这笔转账在旧版已直接到账'
+            // 旧卡片没有服务端记录可回查：绝不展示消息体里的金额，避免被伪造
+            amount: '',
+            text: '这笔转账在旧版已直接到账，金额与收款人以学元钱包明细为准'
           }
         });
         return;
