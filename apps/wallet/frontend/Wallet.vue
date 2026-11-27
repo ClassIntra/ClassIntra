@@ -2218,14 +2218,22 @@ export default {
         if (body.code !== 200) throw new Error(body.message || '领取失败');
         var d = body.data || {};
         if (d.account) self.account = d.account;
+        // pending：网络抖动导致对端暂时没响应。服务端幂等（同 ref 同金额），
+        // 这里自动补领两次，不再让学生干等后台循环（旧版 60s 一次，红包早被抢完）。
+        if (d.pending) {
+          self.claimCode = Object.assign({}, self.claimCode, {
+            busy: true,
+            error: '网络有点抖，正在补领…'
+          });
+          self.retryPendingClaim(info, input, 2);
+          return;
+        }
         self.claimCode.open = false;
         self.result = {
           open: true,
-          title: d.pending ? '红包领取中' : '红包到账',
+          title: '红包到账',
           amount: d.amount || 0,
-          text: d.pending
-            ? '红包已在分配，班级之间网络恢复后会自动到账（不用重复操作）'
-            : (d.duplicate ? '这个红包你已经领过了' : '已存入学元余额'),
+          text: d.duplicate ? '这个红包你已经领过了' : '已存入学元余额',
           code: '',
           copied: false
         };
@@ -2239,6 +2247,59 @@ export default {
           error: self.errMsg(err, '领取失败')
         });
       });
+    },
+    // 补领：把同样的请求再发一遍（服务端幂等）。拿到非 pending 结果就走正常收尾。
+    retryPendingClaim: function (info, input, attemptsLeft) {
+      var self = this;
+      if (attemptsLeft <= 0) {
+        self.claimCode = Object.assign({}, self.claimCode, {
+          busy: false,
+          error: '红包正在后台分配，稍后自动到账（不用重复点）'
+        });
+        return;
+      }
+      setTimeout(function () {
+        var isPhrase = info.kind === 'phrase';
+        var req;
+        if (info.cross) {
+          req = api.post('/wallet/packet/claim-code', {
+            code: (!isPhrase && info.code) ? info.code : undefined,
+            phrase: isPhrase ? input : (info.code ? undefined : input),
+            packet_id: (!isPhrase && !info.code && info.cross && info.id) ? info.id : undefined,
+            base: info.base_url || '',
+            server_id: info.server_id || ''
+          });
+        } else if (info.code) {
+          req = api.post('/wallet/packet/claim-code', { code: info.code, base: info.base_url || '' });
+        } else {
+          req = api.post('/wallet/packet/' + info.id + '/claim', { phrase: info.kind === 'phrase' ? input : undefined });
+        }
+        req.then(function (res) {
+          var body = res.data || {};
+          if (body.code !== 200) throw new Error(body.message || '领取失败');
+          var d = body.data || {};
+          if (d.pending) return self.retryPendingClaim(info, input, attemptsLeft - 1);
+          if (d.account) self.account = d.account;
+          self.claimCode = Object.assign({}, self.claimCode, { busy: false, open: false });
+          self.result = {
+            open: true,
+            title: '红包到账',
+            amount: d.amount || 0,
+            text: d.duplicate ? '这个红包你已经领过了' : '已存入学元余额',
+            code: '',
+            copied: false
+          };
+          self.loadOverview();
+          self.loadPackets();
+          self.loadLedger(true);
+          if (self.tab === 'packets') self.switchTab('packets');
+        }).catch(function (err) {
+          self.claimCode = Object.assign({}, self.claimCode, {
+            busy: false,
+            error: self.errMsg(err, '领取失败')
+          });
+        });
+      }, attemptsLeft > 1 ? 1200 : 2000);
     },
     kindText: function (kind) {
       if (kind === 'designated') return '专属红包';

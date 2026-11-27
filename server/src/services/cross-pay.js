@@ -33,6 +33,12 @@ var SIG_WINDOW = 5 * 60 * 1000;
 var RETRY_GAP = 60 * 1000;
 var MAX_ATTEMPTS = 6;
 
+// keep-alive 连接池：跨班累积「领取/探测/回源」都是高频小请求，
+// 每次新建 TCP（甚至 TLS）握手在 Tailscale/局域网上也要几十到上百毫秒，
+// 抢红包时这点延迟直接决定抢不抢得到。复用长连接把这部分降到接近 0。
+var httpAgent = new http.Agent({ keepAlive: true, keepAliveMsecs: 15000, maxSockets: 16 });
+var httpsAgent = new https.Agent({ keepAlive: true, keepAliveMsecs: 15000, maxSockets: 16 });
+
 var retryTimer = null;
 var retrying = false;
 
@@ -142,6 +148,7 @@ function postJson(base, path, body, timeoutMs) {
       path: url.pathname,
       method: 'POST',
       timeout: Math.max(500, Number(timeoutMs) || NET_TIMEOUT),
+      agent: url.protocol === 'https:' ? httpsAgent : httpAgent,
       headers: {
         'Content-Type': 'application/json',
         'Content-Length': data.length

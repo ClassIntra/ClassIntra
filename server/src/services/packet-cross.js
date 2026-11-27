@@ -28,8 +28,9 @@ var yuanbao = require('./yuanbao');
 var payCode = require('./pay-code');
 var cashbook = require('../ledger/cashbook');
 
-var RETRY_GAP = 60 * 1000;
-var MAX_ATTEMPTS = 30;          // 约 30 分钟；领取接口幂等，重试是安全的
+var RETRY_GAP = 10 * 1000;      // 后台重试基础间隔（指数退避：10s→20s→40s…上限 5 分钟）
+var RETRY_TICK = 5 * 1000;      // 重试循环扫描频率
+var MAX_ATTEMPTS = 30;          // 领取接口幂等，重试是安全的
 var HINT_TTL = 30 * 60 * 1000;
 // 卡片 base → 归属班。发送方浏览器的 origin 可能对别的班不可达（LAN/nip.io），
 // 首次回退成功后记住「这张卡片该问谁」，之后同源卡片不再白等一次超时。
@@ -147,8 +148,9 @@ function pidOf(s) { return parseInt(String(s).slice(4), 10); }
 // 探测某班是否持有这个红包（locator：红包码 / 口令 / pid:xx）
 // 用短超时：卡片里的 base 是**发送方浏览器的 origin**，跨班时往往是对方班局域网地址，
 // 从本班不可达。旧版等满 8 秒超时才回退问登记表 —— 每笔跨班领取白等 8 秒，就是「特别慢」。
-// probe 只读且带签名，问错地址最多多一次 404，用 2.5 秒足够（VPN/局域网内一般 <300ms）。
-var PROBE_TIMEOUT = 2500;
+// probe 只读且带签名，问错地址最多多一次 404。1.5s 足够覆盖 VPN/局域网往返
+//（Tailscale 实测 <100ms；配合 60s 负缓存，不可达地址也只会白等这一次）。
+var PROBE_TIMEOUT = 1500;
 
 async function probe(base, locator) {
   try {
@@ -278,30 +280,50 @@ async function resolveOwner(locator, baseHint, serverIdHint) {
 
   // 一次性并行探测：probe 内部不发散错误，返回 { ok, unreachable }。
   // unreachable=true 的地址记进 60 秒负缓存，后续领取不再白等超时。
-  var tasks = candidates.map(function (c) {
-    return probe(c.base, locator).then(function (res) {
-      if (res.unreachable) { rememberDeadHint(c.base); return null; }
-      if (!res.ok) return null;
-      var d = res.data;
-      if (!c.server_id) peers.upsert(d.server_id || c.base, c.base, '', 'packet-fallback');
-      return { base_url: c.base, server_id: d.server_id || c.server_id || '', packet: d.packet, priority: c.priority };
+  //
+  // ⚠️ 关键：不能 await Promise.all —— 那是「等最慢的一个」。
+  //    卡片 origin 不可达时要 1.5s 才超时，而对端登记表地址 100ms 就应答了，
+  //    旧写法为了等那个必然失败的探测，白拖 1.5s，正是「点了领取半天没反应」的主因。
+  //    现在改为「首个成功命中即返回」：hint 命中优先级最高（给 250ms 宽限期，
+  //    局域网内 hint 一般 <50ms 就回），宽限期内 hint 没动静就用先到的其它命中。
+  var hintIndex = -1;
+  for (var ci = 0; ci < candidates.length; ci++) { if (candidates[ci].priority === 0) { hintIndex = ci; break; } }
+
+  var GRACE_MS = 250;
+  var hit = await new Promise(function (resolve) {
+    var settled = false;
+    var left = candidates.length;
+    var hintDone = hintIndex < 0;   // 没有 hint 候选 → 无需宽限
+    if (!left) return resolve(null);
+    function finish(v) { if (!settled) { settled = true; resolve(v); } }
+    candidates.forEach(function (c, idx) {
+      probe(c.base, locator).then(function (res) {
+        var one = null;
+        if (res.unreachable) {
+          rememberDeadHint(c.base);
+        } else if (res.ok) {
+          var d = res.data;
+          if (!c.server_id) peers.upsert(d.server_id || c.base, c.base, '', 'packet-fallback');
+          one = { base_url: c.base, server_id: d.server_id || c.server_id || '', packet: d.packet, priority: c.priority };
+        }
+        if (idx === hintIndex) hintDone = true;
+        if (!one) {
+          if (--left === 0) finish(null);
+          return;
+        }
+        if (idx === hintIndex) return finish(one);       // hint 命中：最高优先级，立即用
+        if (hintDone) return finish(one);                // hint 已确定没命中 → 直接用先到的
+        // hint 还没出结果：给 hint 一个宽限期，避免 pid 撞号时误选别的班
+        setTimeout(function () { finish(one); }, GRACE_MS);
+        // 宽限期内 hint 若命中，会由上面 finish(one) 抢先（settled 保护）
+      }, function () {
+        if (idx === hintIndex) hintDone = true;
+        if (--left === 0 && !settled) finish(null);
+      });
     });
   });
-  var results = await Promise.all(tasks);
-  var hits = [];
-  for (var i = 0; i < results.length; i++) { if (results[i]) hits.push(results[i]); }
 
-  if (hits.length === 0) return null;
-
-  // 命中结果按 hint(0) > 登记表(1) > relay(2) 取最优先的；
-  // 同优先级多个命中（pid 撞号的极端情况）时，server_id 非空的优先（更明确的归属）。
-  hits.sort(function (a, b) {
-    if (a.priority !== b.priority) return a.priority - b.priority;
-    var av = a.server_id ? 0 : 1;
-    var bv = b.server_id ? 0 : 1;
-    return av - bv;
-  });
-  var hit = hits[0];
+  if (!hit) return null;
 
   if (hint && hit.base_url !== hint) {
     hintCache[hint] = { base: hit.base_url, server_id: hit.server_id || '', at: nowMs() };
@@ -373,7 +395,10 @@ function mintFor(row, amountCent, pool, packetId, note, senderName, refSuffix) {
 }
 
 // 对一条 pending 记录再试一次：请求发送方 → 拿到金额 → 本地入账
-async function attempt(row) {
+// timeoutMs 可选：claimRemote 按剩余预算收紧，保证整笔领取不超过前端 10s。
+var CLAIM_TIMEOUT = 6000;
+
+async function attempt(row, timeoutMs) {
   ensure();
   // 口令优先用落库的（重试场景）；没存过的老记录退回旧行为（把 locator 当口令），
   // 至少拼手气/指定红包不受影响。新记录在 claimRemote 里都会带 phrase。
@@ -388,12 +413,17 @@ async function attempt(row) {
     claimer_name: userNameOf(row.user_id)
   });
 
+  var t0 = nowMs();
   var r;
   try {
-    r = await crossPay.postJson(row.owner_base, '/api/wallet/cross/packet/claim', payload);
+    r = await crossPay.postJson(row.owner_base, '/api/wallet/cross/packet/claim', payload,
+      Math.max(1000, Number(timeoutMs) || CLAIM_TIMEOUT));
   } catch (e) {
+    var spent = nowMs() - t0;
     bumpAttempt(row.ref, '网络异常：' + (e.message || '未知'));
-    return { pending: true, message: '班级之间网络不稳定，红包正在自动重试' };
+    // transient = 快速失败（连接拒绝/断链，几十毫秒就返回）→ 可以当场重试；
+    // 超时类失败（等满 6s 才断）不是 transient —— 重试只会把整笔领取拖过前端 10s 限制。
+    return { pending: true, message: '班级之间网络不稳定，红包正在自动重试', transient: spent < 1500 };
   }
 
   var body = r.body || {};
@@ -532,7 +562,25 @@ async function claimRemote(opts) {
     String(opts.phrase || '').slice(0, 24), uid, t, t);
 
   var row = db.prepare('SELECT * FROM xy_cross_packet WHERE ref = ?').get(ref);
-  var out = await attempt(row);
+  // 整笔领取的时间预算：探测已经花掉一部分，剩余留给「首次尝试 + 当场重试」，
+  // 总时长必须明显小于前端 axios 的 10s，否则用户看到超时但钱其实到了。
+  var deadline = nowMs() + 8500;
+  var out = await attempt(row, Math.min(CLAIM_TIMEOUT, deadline - nowMs()));
+
+  // 首次尝试「瞬时失败」（连接被拒/断链，通常几十毫秒就返回）→ 当场再抢。
+  // 旧版把 pending 丢给 60s 后台循环，学生盯着「正在自动重试」干等一分钟，
+  // 红包早被别人抢完。对端幂等（同 ref 返回同一金额），当场重试完全安全。
+  // 注意：超时类失败（等了 6s 才断）不再重试 —— 预算已经用掉，重试只会让前端先超时。
+  for (var rt = 0; rt < 2 && out && out.pending && out.transient; rt++) {
+    var remain = deadline - nowMs();
+    if (remain < 1200) break;
+    await new Promise(function (r2) { setTimeout(r2, 400); });
+    var rowNow = db.prepare('SELECT * FROM xy_cross_packet WHERE ref = ?').get(ref);
+    if (!rowNow || rowNow.status !== 'pending') break;
+    try {
+      out = await attempt(rowNow, Math.min(CLAIM_TIMEOUT, deadline - nowMs()));
+    } catch (e) { break; }
+  }
   if (out && out.pending) return out;
   return out;
 }
@@ -545,12 +593,18 @@ async function retryOnce() {
   var done = 0;
   try {
     // 1) 还没拿到金额的：重发请求（发送方幂等，重复请求返回同一金额）
+    //    退避策略：尝试次数越多间隔越长（10s/20s/40s/80s…，上限 5 分钟），
+    //    既不会像旧版那样 60s 一次让用户干等，也不会对持续离线的班疯狂重试。
     var pendingRows = db.prepare([
-      "SELECT * FROM xy_cross_packet WHERE status = 'pending' AND attempts < ? AND updated_at <= ?",
+      "SELECT * FROM xy_cross_packet WHERE status = 'pending' AND attempts < ?",
       'ORDER BY id ASC LIMIT 10'
-    ].join('\n')).all(MAX_ATTEMPTS, nowMs() - RETRY_GAP);
+    ].join('\n')).all(MAX_ATTEMPTS);
+    var now = nowMs();
     for (var i = 0; i < pendingRows.length; i++) {
-      try { await attempt(pendingRows[i]); done++; } catch (e) { /* 已记录 */ }
+      var pr = pendingRows[i];
+      var backoff = Math.min(5 * 60 * 1000, RETRY_GAP * Math.pow(2, Math.min(pr.attempts, 5)));
+      if (now - pr.updated_at < backoff) continue;
+      try { await attempt(pr); done++; } catch (e) { /* 已记录 */ }
     }
 
     // 2) 已拿到金额但本地没入账成功的：补 mint（ref 幂等）
@@ -593,7 +647,7 @@ function startRetryLoop() {
   if (retryTimer) return;
   retryTimer = setInterval(function () {
     retryOnce().catch(function () { /* 已记录 */ });
-  }, RETRY_GAP);
+  }, RETRY_TICK);
   if (retryTimer.unref) retryTimer.unref();
 }
 

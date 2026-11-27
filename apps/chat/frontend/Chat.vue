@@ -524,6 +524,8 @@
         <button class="open-pk-btn" :disabled="pay.busy" @click="claimOpenPacket">
           <span class="open-pk-btn-face">{{ pay.busy ? '…' : '拆' }}</span>
         </button>
+        <!-- 补领状态：网络抖动时自动重试的可见反馈，学生知道「在动、没死」 -->
+        <div v-if="pay.busy && pay.openStatus" class="open-pk-status">{{ pay.openStatus }}</div>
         <div v-if="pay.open && pay.open.kind === 'phrase'" class="open-pk-phrase">
           <input v-model.trim="pay.openPhrase" maxlength="12" placeholder="输入口令" @keyup.enter="claimOpenPacket" />
         </div>
@@ -2937,6 +2939,7 @@ export default {
       return {
         view: '', kind: 'transfer', to: '', toName: '', amount: '', count: '5', note: '', scope: 'local',
         busy: false, pinError: '', result: null, open: null, openPhrase: '', detail: null, detailLoading: false,
+        openStatus: '',
         cross: false, people: this.pay && this.pay.people || [], peopleQ: '', targets: [], pkt: 'normal',
         pool: 'cash', setupPin: '', setupPassword: ''
       };
@@ -3182,7 +3185,12 @@ export default {
       if (p.kind === 'phrase' && !phrase) {
         return self.$store.commit('toast/SHOW_TOAST', { message: '先输入口令', type: 'error' });
       }
-      self.pay = Object.assign({}, self.pay, { busy: true });
+      self.pay = Object.assign({}, self.pay, { busy: true, openStatus: '' });
+      self._doPacketClaim(p, phrase, 0);
+    },
+    // 发一次领取请求。attemptsLeft>0 表示这是 pending 后的自动补领。
+    _doPacketClaim: function(p, phrase, attemptsLeft) {
+      var self = this;
       var req;
       if (p.code || p.base || p.server_id) {
         // 跨班红包（或带红包码）：统一走跨班入口。
@@ -3202,47 +3210,82 @@ export default {
         var body = (res && res.data) || {};
         if (body.code !== 200) throw new Error(body.message || '领取失败');
         var d = body.data || {};
-        var pending = !!d.pending;
-        // 本班红包才有本地领取记录；跨班红包的 id 在对方班级，本地查不到。
-        // 注意不能用 base 判断：发送时给本班红包也写了 base（页面 origin）。
-        // 跨班领取记录也要能看：卡片带 code/server_id，查记录时回源对方班级。
-        var localPid = ((p.scope || 'local') === 'local' && p.id) ? p.id : 0;
-        var crossClaims = !localPid && (p.code || p.server_id)
-          ? { code: p.code, server_id: p.server_id || '', packet_id: (!p.code && p.id) ? p.id : 0 }
-          : null;
-        // 真的抢到了（非等待、非重复领）才给金币雨；duplicate 也别庆祝
-        var party = !pending && !d.duplicate && Number(d.amount || 0) > 0;
-        self.partyAmount = '+0.00';
-        self.pay = Object.assign({}, self.pay, {
-          busy: false,
-          view: 'result',
-          open: null,
-          openPhrase: '',
-          result: {
-            ok: true,
-            title: pending ? '红包领取中' : '红包',
-            amount: pending ? '' : ('+' + Number(d.amount || 0).toFixed(2)),
-            text: pending
-              ? '红包已在分配，班级之间网络恢复后自动到账（不用重复点）'
-              : (d.duplicate ? '这个红包你已经领过了' : '已存入学元余额'),
-            packetId: localPid,
-            crossClaims: crossClaims,
-            party: party,
-            skin: d.skin || ''
+        // pending（对端暂时没响应）→ 前端自动补试：服务端幂等（同 ref 同金额），
+        // 旧版只提示「正在自动重试」就完事，学生干等后台循环，红包早被抢完。
+        // 补试时保持「开红包页 + 转圈」，文案改成「正在补领」，拿到结果直接进结果页 ——
+        // 对学生来说只是多转两秒圈，没有「失败」感。
+        if (d.pending) {
+          if (attemptsLeft > 0) {
+            self.pay = Object.assign({}, self.pay, {
+              busy: true,
+              openStatus: attemptsLeft > 1 ? '网络有点抖，正在补领…' : '最后再试一次…'
+            });
+            setTimeout(function() {
+              if (!self.pay.busy || self.pay.view !== 'open') return;
+              self._doPacketClaim(p, phrase, attemptsLeft - 1);
+            }, attemptsLeft > 1 ? 1200 : 2000);
+            return;
           }
-        });
-        if (party) self.partyCountUp(Number(d.amount || 0));
-        // 转账成功：给「再转一笔」的快捷（保留收款人）
-        if (!isPacket && !d.duplicate) {
-          self.pay = Object.assign({}, self.pay, { result: Object.assign({}, self.pay.result, { again: 'transfer' }) });
+          // 补试也没拿到：如实告知，别让用户反复点
+          self.pay = Object.assign({}, self.pay, {
+            busy: false,
+            openStatus: '',
+            view: 'result',
+            open: null,
+            result: {
+              ok: true,
+              title: '红包领取中',
+              amount: '',
+              text: '红包已在分配，班级之间网络恢复后会自动到账（不用重复点）',
+              packetId: 0,
+              crossClaims: null,
+              party: false,
+              skin: d.skin || ''
+            }
+          });
+          return;
         }
+        self._packetClaimDone(d, p);
       }).catch(function(err) {
-        self.pay = Object.assign({}, self.pay, { busy: false });
+        self.pay = Object.assign({}, self.pay, { busy: false, openStatus: '' });
         self.$store.commit('toast/SHOW_TOAST', {
           message: (err && err.message) || '领取失败',
           type: 'error'
         });
       });
+    },
+    _packetClaimDone: function(d, p) {
+      var self = this;
+      // 本班红包才有本地领取记录；跨班红包的 id 在对方班级，本地查不到。
+      // 注意不能用 base 判断：发送时给本班红包也写了 base（页面 origin）。
+      // 跨班领取记录也要能看：卡片带 code/server_id，查记录时回源对方班级。
+      var localPid = ((p.scope || 'local') === 'local' && p.id) ? p.id : 0;
+      var crossClaims = !localPid && (p.code || p.server_id)
+        ? { code: p.code, server_id: p.server_id || '', packet_id: (!p.code && p.id) ? p.id : 0 }
+        : null;
+      // 真的抢到了（非重复领）才给金币雨；duplicate 也别庆祝
+      var party = !d.duplicate && Number(d.amount || 0) > 0;
+      if (localPid) self.claimedPackets = Object.assign({}, self.claimedPackets, { [localPid]: true });
+      if (d.packet_id) self.claimedPackets = Object.assign({}, self.claimedPackets, { [d.packet_id]: true });
+      self.partyAmount = '+0.00';
+      self.pay = Object.assign({}, self.pay, {
+        busy: false,
+        openStatus: '',
+        view: 'result',
+        open: null,
+        openPhrase: '',
+        result: {
+          ok: true,
+          title: '红包',
+          amount: '+' + Number(d.amount || 0).toFixed(2),
+          text: d.duplicate ? '这个红包你已经领过了' : '已存入学元余额',
+          packetId: localPid,
+          crossClaims: crossClaims,
+          party: party,
+          skin: d.skin || ''
+        }
+      });
+      if (party) self.partyCountUp(Number(d.amount || 0));
     },
     // 手气最佳：拼手气/口令红包领完之后，金额最大的人戴皇冠（并列都算）。
     // 指定红包人人等额，没有「最佳」；没领完也不揭晓，跟微信一样等领完。
@@ -7541,6 +7584,17 @@ export default {
 
 .open-pk-phrase input::placeholder { color: rgba(255, 237, 203, 0.55); }
 .open-pk-phrase-tip { margin-top: 8px; font-size: 11px; color: rgba(255, 237, 203, 0.65); }
+/* 补领状态：网络抖动的自动重试反馈（金线小字，不打断红包视觉） */
+.open-pk-status {
+  margin-top: 12px; font-size: 12px;
+  color: rgba(255, 237, 203, 0.9);
+  letter-spacing: .5px;
+  animation: open-pk-status-pulse 1.2s ease-in-out infinite;
+}
+@keyframes open-pk-status-pulse {
+  0%, 100% { opacity: .55; }
+  50% { opacity: 1; }
+}
 
 /* ===== 聊天体验 v2：可见的等待 / 错误出口 ===== */
 /* 不使用 flex gap：基线 Chrome 80 不支持，间距一律用 margin。 */

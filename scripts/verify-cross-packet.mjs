@@ -144,7 +144,7 @@ try {
   const created2 = await post(AURL + '/create', { uid: '800001', totalCent: 5000, count: 5, note: '第二个', scope: 'cross', kind: 'normal' });
   const claim2a = await post(BURL + '/claim-remote', { uid: '800002', code: created2.body.data.code, base: 'http://10.255.255.1:9999' });
   check('不可达 hint 下仍能领到（并行探测兜底）', claim2a.body && claim2a.body.code === 200, JSON.stringify(claim2a.body));
-  check('不可达 hint 首次耗时 < 6s（旧版要 8s+，还要串行等）', claim2a.ms < 6000, claim2a.ms + 'ms');
+  check('不可达 hint 首次耗时 < 4.5s（探测 1.5s 内速断）', claim2a.ms < 4500, claim2a.ms + 'ms');
 
   const created3 = await post(AURL + '/create', { uid: '800001', totalCent: 5000, count: 5, note: '第三个', scope: 'cross', kind: 'normal' });
   const claim2b = await post(BURL + '/claim-remote', { uid: '800002', code: created3.body.data.code, base: 'http://10.255.255.1:9999' });
