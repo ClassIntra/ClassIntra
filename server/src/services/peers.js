@@ -197,9 +197,13 @@ function list() {
   ensure();
   return db.prepare('SELECT server_id, base_url, name, source, last_seen FROM xy_peer ORDER BY last_seen DESC')
     .all().map(function (r) {
+      // 对外一律给「当前最快且测通」的地址：xy_peer.base_url 只是种子里的主地址，
+      // 可能正好是没放行的那条（局域网被防火墙拦）。公告转发、口令探测都走这个 base，
+      // 死地址会让每次跨班操作白等到超时。
+      var best = bestBaseOf(r.server_id);
       return {
         server_id: r.server_id,
-        base_url: r.base_url,
+        base_url: (best && best.base_url) || r.base_url,
         name: r.name || '',
         source: r.source || '',
         last_seen: r.last_seen
@@ -210,7 +214,9 @@ function list() {
 function byServer(id) {
   ensure();
   var r = db.prepare('SELECT * FROM xy_peer WHERE server_id = ?').get(String(id || ''));
-  return r ? { server_id: r.server_id, base_url: r.base_url, name: r.name || '' } : null;
+  if (!r) return null;
+  var best = bestBaseOf(r.server_id);
+  return { server_id: r.server_id, base_url: (best && best.base_url) || r.base_url, name: r.name || '' };
 }
 
 // 猜一个 base 是不是本班（同 base 就不该走跨班）

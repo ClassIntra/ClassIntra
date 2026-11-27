@@ -71,7 +71,10 @@ function warmOnce() {
     var base = payCode.normalizeBase(row.base_url);
     if (!base) return doneOne();
     var u;
-    try { u = new URL(base + '/api/system/health'); } catch (e) { return doneOne(); }
+    // 用 /api/system/heartbeat（只读版本号，几毫秒返回）而不是 /health（要查库、
+    // 汇总 WS/relay 状态，几十上百毫秒）—— 暖连接要测的是「链路 RTT」，
+    // 端点自身耗时会把局域网地址的延迟优势淹没掉。
+    try { u = new URL(base + '/api/system/heartbeat'); } catch (e) { return doneOne(); }
     var mod = u.protocol === 'https:' ? https : http;
     var t0 = Date.now();
     var req = mod.request({
