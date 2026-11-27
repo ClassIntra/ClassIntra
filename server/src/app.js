@@ -559,6 +559,12 @@ var server = app.listen(PORT, function() {
   try { require('./services/cross-pay').startRetryLoop(); } catch (e) {
     console.error('[CrossPay] 重试循环启动失败:', e.message);
   }
+  // 跨班暖连接：让对跨班班级的 TCP socket 始终是热的。
+  // 没有它，学生点「拆」那一刻要付一整次 TCP 握手（Tailscale 冷/热实测差 ~700ms），
+  // 抢红包拼的就是这几百毫秒。45s 一轮，低于对端 keepAliveTimeout(65s)。
+  try { require('./services/cross-pay').startWarmupLoop(); } catch (e) {
+    console.error('[CrossPay] 暖连接循环启动失败:', e.message);
+  }
   try {
     var jwtUtil = require('./utils/qweather-jwt');
     jwtUtil.warmUp().then(function(ok) {

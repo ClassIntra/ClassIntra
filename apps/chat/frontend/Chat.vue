@@ -567,7 +567,7 @@
     <PayPage :visible="pay.view === 'open'" title="" light @close="closePay">
       <!-- 学元红包：绒面纸红 + 品牌金印。封上一枚「学」字圆章，
            按钮是同一枚印的放大——按下去，金币从印里爆出来。 -->
-      <div class="open-pk" :style="openSkinVars">
+      <div class="open-pk" :class="{ 'open-pk--busy': pay.busy }" :style="openSkinVars">
         <div class="open-pk-aura"></div>
         <div class="open-pk-pack" :class="{ 'open-pk-pack--phrase': pay.open && pay.open.kind === 'phrase' }">
           <div class="pack-flap"></div>
@@ -575,11 +575,15 @@
           <div class="pack-greet">{{ pay.open ? (pay.open.note || '恭喜发财') : '' }}</div>
           <div class="pack-from">{{ pay.open ? ((pay.open.sender_name || '同学') + ' 的' + (pay.open.kind === 'designated' ? '专属红包' : (pay.open.kind === 'phrase' ? '口令红包' : '红包'))) : '' }}</div>
         </div>
-        <button class="open-pk-btn" :disabled="pay.busy" @click="claimOpenPacket">
-          <span class="open-pk-btn-face">{{ pay.busy ? '…' : '拆' }}</span>
+        <!-- 拆开中：点击瞬间就开始（不等网络结果），红包封抖动 + 金光脉冲。
+             跨班直领一次 RTT ~300ms，动画还在播结果就到了 —— 学生感知就是「立马领」。 -->
+        <div v-if="pay.busy" class="open-pk-opening" aria-live="polite">
+          <div class="open-pk-opening-ring"></div>
+          <div class="open-pk-opening-text">{{ pay.openStatus || '拆开中…' }}</div>
+        </div>
+        <button v-else class="open-pk-btn" @click="claimOpenPacket">
+          <span class="open-pk-btn-face">拆</span>
         </button>
-        <!-- 补领状态：网络抖动时自动重试的可见反馈，学生知道「在动、没死」 -->
-        <div v-if="pay.busy && pay.openStatus" class="open-pk-status">{{ pay.openStatus }}</div>
         <div v-if="pay.open && pay.open.kind === 'phrase'" class="open-pk-phrase">
           <input v-model.trim="pay.openPhrase" maxlength="12" placeholder="输入口令" @keyup.enter="claimOpenPacket" />
         </div>
@@ -3279,8 +3283,10 @@ export default {
       if (p.kind === 'phrase' && !phrase) {
         return self.$store.commit('toast/SHOW_TOAST', { message: '先输入口令', type: 'error' });
       }
+      // 点击瞬间就进入「拆」的动效（不等网络）。网络在动效背后并行，
+      // 动效结束前结果一般已到（跨班直领一次 RTT ~300ms）。
       self.pay = Object.assign({}, self.pay, { busy: true, openStatus: '' });
-      self._doPacketClaim(p, phrase, 0);
+      self._doPacketClaim(p, phrase, 2);
     },
     // 发一次领取请求。attemptsLeft>0 表示这是 pending 后的自动补领。
     _doPacketClaim: function(p, phrase, attemptsLeft) {
@@ -7749,6 +7755,28 @@ export default {
 
 .open-pk-phrase input::placeholder { color: rgba(255, 237, 203, 0.55); }
 .open-pk-phrase-tip { margin-top: 8px; font-size: 11px; color: rgba(255, 237, 203, 0.65); }
+/* 拆开中：点击瞬间开始的等待动效（红包封轻抖 + 金光环 + 呼吸文字）。
+   网络在动效背后并行 —— 直领一次 RTT ~300ms，动效还没播完结果就到了。 */
+.open-pk--busy .open-pk-pack { animation: open-pk-shake 0.5s ease-in-out infinite; }
+@keyframes open-pk-shake {
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(-2.5deg); }
+  75% { transform: rotate(2.5deg); }
+}
+.open-pk-opening { margin-top: 14px; text-align: center; }
+.open-pk-opening-ring {
+  width: 34px; height: 34px; margin: 0 auto;
+  border-radius: 50%;
+  border: 2.5px solid rgba(255, 215, 130, 0.25);
+  border-top-color: rgba(255, 215, 130, 0.95);
+  animation: open-pk-spin 0.8s linear infinite;
+}
+@keyframes open-pk-spin { to { transform: rotate(360deg); } }
+.open-pk-opening-text {
+  margin-top: 8px; font-size: 12px; letter-spacing: .5px;
+  color: rgba(255, 237, 203, 0.9);
+  animation: open-pk-status-pulse 1.2s ease-in-out infinite;
+}
 /* 补领状态：网络抖动的自动重试反馈（金线小字，不打断红包视觉） */
 .open-pk-status {
   margin-top: 12px; font-size: 12px;

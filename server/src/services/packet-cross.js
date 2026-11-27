@@ -217,17 +217,20 @@ async function resolveOwner(locator, baseHint, serverIdHint, opts) {
   // ---- 第 0 步：已知归属班（卡片/调用方带 server_id）→ 直接问登记表里的地址 ----
   // 这是最快路径：红包卡片里就写着签发班级，一次 RTT 直接命中。
   // trustServerId=true（领取场景）：server_id 来自签发班 create() 的响应，权威可信
-  // —— 红包必然在那个班，再 probe 一次纯属多一个往返（Tailscale 上就是 ~280ms）。
+  // —— 红包必然在那个班，再 probe 一次纯属多一个往返。
   // SQLite AUTOINCREMENT 不复用 id，所以不存在「那个班有同 id 的其他红包」。
+  // 地址择优：该班可能有多个地址（局域网 1-5ms / Tailscale 1000ms+），暖连接循环
+  // 每 45s 实测一遍延迟 —— 有「最近测通」的用最快的，没有就并行问所有候选。
   var sid = String(serverIdHint || '').trim();
   var sidTriedBase = '';   // 第 0 步问过、但没命中的地址，第 2 步不再重复问
   if (sid && sid !== peers.serverId()) {
-    var known = peers.byServer(sid);
+    var best = peers.bestBaseOf(sid);
+    if (o.trustServerId && best) return { base_url: best.base_url, server_id: sid, packet: null };
+    // 非直领路径：先问「最近实测最快」的地址，而不是 xy_peer 里那条主地址。
+    // 主地址可能是局域网 IP（防火墙没放行）—— 白等 1.5s 探测超时才轮到别的候选。
+    var known = best || peers.byServer(sid);
     if (known && known.base_url) {
       sidTriedBase = peers.normalizeBase(known.base_url);
-      if (o.trustServerId) {
-        return { base_url: known.base_url, server_id: sid, packet: null };
-      }
       var kr = await probe(known.base_url, locator);
       if (kr.ok) {
         var kd = kr.data;
@@ -271,9 +274,20 @@ async function resolveOwner(locator, baseHint, serverIdHint, opts) {
     candidates.push({ base: b, server_id: serverId || '', priority: priority });
   }
   if (hint) addCandidate(hint, '', 0);
-  for (var li = 0; li < list.length; li++) {
-    if (list[li].server_id === peers.serverId()) continue;
-    addCandidate(list[li].base_url, list[li].server_id, 1);
+  // 每个班的所有候选地址都进池（局域网 + Tailscale 并存时都试，
+  // 先命中的就是通的；暖连接循环随后会把慢地址沉到后面）
+  if (peers.allBases) {
+    var allB = peers.allBases();
+    for (var ab = 0; ab < allB.length; ab++) {
+      if (allB[ab].server_id === peers.serverId()) continue;
+      // 最近测通且延迟低的优先（priority 1）；未知/失败的排后面（priority 1.5 → 用 1 保持同等）
+      addCandidate(allB[ab].base_url, allB[ab].server_id, 1);
+    }
+  } else {
+    for (var li = 0; li < list.length; li++) {
+      if (list[li].server_id === peers.serverId()) continue;
+      addCandidate(list[li].base_url, list[li].server_id, 1);
+    }
   }
   var relays = relayCandidates();
   for (var ri = 0; ri < relays.length; ri++) addCandidate(relays[ri], '', 2);
@@ -574,6 +588,24 @@ async function claimRemote(opts) {
   // 总时长必须明显小于前端 axios 的 10s，否则用户看到超时但钱其实到了。
   var deadline = nowMs() + 8500;
   var out = await attempt(row, Math.min(CLAIM_TIMEOUT, deadline - nowMs()));
+
+  // 直领用的是「暖连接实测最快」的地址，正常不会错；但拓扑会变（局域网刚被防火墙拦、
+  // DHCP 换了 IP、对端换了端口）。瞬时失败（连接拒绝/断链，几十毫秒返回）说明地址死了，
+  // 重新并行探测一次换到能通的地址再抢 —— 不能盯死一个地址把整笔领取拖到超时。
+  if (out && out.pending && out.transient) {
+    try {
+      var owner2 = await resolveOwner(locator, '', sidHint, {});
+      var base2 = owner2 && peers.normalizeBase(owner2.base_url);
+      if (base2 && base2 !== peers.normalizeBase(row.owner_base)) {
+        db.prepare([
+          'UPDATE xy_cross_packet SET owner_base = ?,',
+          "  owner_server = COALESCE(NULLIF(?, ''), owner_server) WHERE ref = ?"
+        ].join('\n')).run(owner2.base_url, owner2.server_id || '', ref);
+        row = db.prepare('SELECT * FROM xy_cross_packet WHERE ref = ?').get(ref);
+        out = await attempt(row, Math.min(CLAIM_TIMEOUT, deadline - nowMs()));
+      }
+    } catch (e) { /* 探测失败就按原地址重试 */ }
+  }
 
   // 首次尝试「瞬时失败」（连接被拒/断链，通常几十毫秒就返回）→ 当场再抢。
   // 旧版把 pending 丢给 60s 后台循环，学生盯着「正在自动重试」干等一分钟，
