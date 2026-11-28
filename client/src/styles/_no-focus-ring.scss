@@ -1,81 +1,66 @@
 // ============================================================
-// 全站取消焦点框
+// 全站焦点策略：指针静默，键盘可见
 // ------------------------------------------------------------
-// 目标：应用内任何控件（按钮、链接、输入栏、文本域、下拉、可点卡片、
-// 滑块等）获得焦点时都不再画出边框/光晕，尤其是输入栏（聊天输入框、
-// 搜索框、表单输入）——它们此前会在点击后立刻出现一圈蓝框/蓝色光晕，
-// 观感上是"网页感"最强的破绽。
+// 旧版本在这里用 !important 把所有 :focus/:focus-visible 轮廓一律抹掉，
+// 视觉上"没有网页感"，但键盘用户完全看不到自己走到哪里（WCAG 2.4.7）。
 //
-// 为什么集中放在这里，而不是逐个组件删：
-//   焦点环散落在 40+ 处：global.scss 的全局 :focus-visible 环、
-//   _system-ui.scss 的 data-ci-focus 键盘环、ios27-lib 组件 CSS、
-//   _tablet-ui / _market-apps-ui，以及 30 多个应用的 scoped <style>。
-//   逐处删除既漏又难维护（新增页面又会带回焦点环），
-//   而各应用的 scoped 样式与本文件同级（作者样式、均非 !important），
-//   所以这里用 !important 就能一处压制全站，且不改变任何布局尺寸。
+// 新规范：
+//   - 鼠标/触摸点击：不画轮廓，保持干净克制（原设计目标保留）。
+//   - 键盘 Tab / 方向键走查：画 2px 主题焦点环 + 2px 偏移，必须可见。
+//   - Chrome 80 不支持 :focus-visible，用 focus-modality.js 写入的
+//     data-ci-focus="keyboard" / "pointer" 作为等价回退。
+//   - 输入类控件键盘聚焦时补一层低透明度辉光，光环不靠改边框/背景实现。
 //
-// 保留的东西（重要）：
-//   - 焦点行为本身不变：tabindex、弹窗焦点圈禁、程序 focus() 全部照旧，
-//     只是"焦点不被画出来"。光标（caret）与按压反馈仍在，位置感不丢。
-//   - .input-error 的红色错误提示是语义状态而非焦点框，明确排除。
-//   - 不改圆角、边框宽度、背景与阴影以外的任何属性，避免尺寸跳动。
-//
-// 本文件必须在所有样式之后导入（见 main.js 末尾），确保同优先级下最后生效。
+// 本文件在 main.js 最后导入，用 !important 覆盖各应用 scoped 样式与
+// ios27-lib 里的局部焦点规则；只改 outline/box-shadow，不动布局尺寸。
 // ============================================================
 
-// 1) 一切焦点：轮廓一律不画（含键盘 Tab 走查、容器 :focus-within 描边）
-#app :focus,
-#app :focus-visible,
-#app :focus-within,
-#app [data-ci-focus]:focus,
-#app [data-ci-focus='pointer']:focus,
-#app [data-ci-focus='keyboard']:focus {
+// 1) 指针聚焦：轮廓静默（含旧内核下没有 :focus-visible 的情况）
+#app :focus:not(:focus-visible):not([data-ci-focus='keyboard']) {
+  outline: none;
+  outline-offset: 0;
+}
+#app [data-ci-focus='pointer']:focus {
   outline: none !important;
   outline-offset: 0 !important;
 }
 
-// 2) 输入类控件：焦点光晕（box-shadow 圈）同样取消
-//    —— 这是"焦点在输入栏时出现焦点框"的直接来源：全局规则之外，
-//    ios27 TextField、各应用 .form-input / .search-box 都自带一层
-//    box-shadow: 0 0 0 3~4px 蓝色光晕。错误态 .input-error 除外。
-#app input:focus,
-#app input:focus-visible,
-#app textarea:focus,
-#app textarea:focus-visible,
-#app select:focus,
-#app select:focus-visible,
-#app [contenteditable='true']:focus,
-#app [contenteditable='true']:focus-visible {
-  box-shadow: none !important;
-}
-// 错误态的红框属于校验语义，不是焦点框：特异性高于上面的压制规则，单独恢复
-#app input.input-error:focus,
-#app textarea.input-error:focus,
-#app select.input-error:focus {
-  box-shadow: 0 0 0 3px rgba(var(--danger-rgb), 0.1) !important;
+// 2) 键盘聚焦：统一可见焦点环。--ci-focus-ink 允许黑岛/深色媒体页换浅色描边。
+#app :focus-visible:not([data-ci-focus='pointer']),
+#app [data-ci-focus='keyboard'] {
+  outline: var(--ios27-focus-ring-width, 2px) solid
+    var(--ci-focus-ink, var(--ios27-focus-ring-color, #0088ff)) !important;
+  outline-offset: var(--ios27-focus-ring-offset, 2px) !important;
 }
 
-// 3) 库级输入/开关/滑块：这些在 ios27-lib 里用 :focus-visible 单独画环
-#app .ios27-textfield-input:focus,
-#app .ios27-textfield-input:focus-visible,
-#app .ios27-searchbar-input:focus,
-#app .ios27-searchbar-input:focus-visible,
-#app .ios27-searchbar-field:focus-within,
-#app .ios27-textfield-clear:focus-visible,
-#app .ios27-slider-input:focus-visible,
-#app .ios27-slider-input:focus-visible::-webkit-slider-thumb,
-#app .ios27-slider-input:focus-visible::-moz-range-thumb {
-  outline: none !important;
+// 3) 输入类控件：键盘聚焦时补辉光；指针点击保持无光晕。
+//    错误态 .input-error 的红色校验提示优先，不能被通用辉光覆盖。
+#app input:focus-visible:not([data-ci-focus='pointer']):not(.input-error),
+#app input[data-ci-focus='keyboard']:not(.input-error),
+#app textarea:focus-visible:not([data-ci-focus='pointer']):not(.input-error),
+#app textarea[data-ci-focus='keyboard']:not(.input-error),
+#app select:focus-visible:not([data-ci-focus='pointer']):not(.input-error),
+#app select[data-ci-focus='keyboard']:not(.input-error),
+#app [contenteditable='true']:focus-visible:not([data-ci-focus='pointer']):not(.input-error),
+#app [contenteditable='true'][data-ci-focus='keyboard']:not(.input-error) {
+  box-shadow: 0 0 0 3px var(--ios27-focus-ring-glow, rgba(0, 136, 255, 0.18)) !important;
+}
+#app input:focus:not(:focus-visible):not([data-ci-focus='keyboard']),
+#app textarea:focus:not(:focus-visible):not([data-ci-focus='keyboard']),
+#app select:focus:not(:focus-visible):not([data-ci-focus='keyboard']),
+#app [contenteditable='true']:focus:not(:focus-visible):not([data-ci-focus='keyboard']) {
   box-shadow: none !important;
 }
 
-// 4) 搜索容器与外层包裹：焦点落在内层输入时只压轮廓，不碰容器自身的玻璃阴影。
-//    这些容器的静止态本来就有 box-shadow（如音乐搜索胶囊）；聚焦时清掉它反而
-//    会让外观突变，看起来像换了一圈“焦点框”。蓝色 focus-within 光晕已在各源样式中删除。
-#app [class*='search']:focus-within,
-#app .search-box:focus-within,
-#app .browser-url-wrap:focus-within,
+// 4) 容器级 :focus-within 不再画环，避免与内层控件的焦点环叠成一团。
+//    容器自身的玻璃阴影保持静止态，不能因为聚焦突变。
+// 注意排除输入控件本身：它们的 class 常含 search，而且自身也命中 :focus-within，
+// 若一起压制会把键盘焦点环连带抹掉（只剩辉光，键盘定位不够醒目）。
+#app [class*='search']:not(input):not(textarea):not(select):focus-within,
+#app .search-box:not(input):not(textarea):not(select):focus-within,
+#app .browser-url-wrap:not(input):not(textarea):not(select):focus-within,
 #app .input-wrap.input-focused,
-#app .ios-search-bar:focus-within {
+#app .ios-search-bar:not(input):not(textarea):not(select):focus-within,
+#app .ios27-searchbar-field:not(input):not(textarea):not(select):focus-within {
   outline: none !important;
 }

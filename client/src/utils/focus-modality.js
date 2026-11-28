@@ -12,8 +12,8 @@ export function installFocusModality(doc) {
     var app = doc.getElementById('app');
     if (!element || !element.setAttribute || !app || !app.contains(element)) return false;
     if (element.closest && element.closest(ignored)) return false;
-    // 编辑框保留光标/输入态；复选与单选是操作控件，应与按钮采用同一焦点策略。
-    if (element.isContentEditable || (element.matches && element.matches('input:not([type="checkbox"]):not([type="radio"]), textarea, select, [contenteditable="true"]'))) return false;
+    // 所有可聚焦控件都追踪输入方式：键盘聚焦要给可见焦点环，指针点击要静默。
+    // 编辑框的光标仍然保留；data-ci-focus 只决定「是否画环」，不改焦点/输入行为。
     return true;
   }
   function sync(element) {
