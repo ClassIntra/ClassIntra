@@ -32,6 +32,16 @@
 一句话：**赠金是乐趣，不是购买力**。商品订单只收 CASH（`settlement.maxGrantOffsetCent()` 恒 0，I9 绊线）。
 「池 / pool」是旧说法，V 章已用「账户 × 资产 × 分录」取代；接口参数仍保留 `pool` 只为兼容，**新代码不要再引入这个概念**。
 
+### 2.1 系统银行（2026-11-28 起）· 钱去哪了
+
+**背景**：手续费、强平没收、合约亏损、贷款利息此前全部沉进 `clearing`（发行方镜像）永久消失，经济体只漏水不进水——这就是「钱越用越少」的根因。
+
+- 新账户：`platform/bank`（`ledger.bankAccount()`）。**余额不可透支**，收手续费/强平没收/合约亏损/贷款利息，也可再投放。
+- 贷款资金改走银行：放款 `bank → user`，还款 `user → bank`（本息都回银行）。初始资本金由 clearing 一次性拨入（幂等 `bank:seed:v1`），此后靠利息自己长大。
+- 交易所（币市）与证券撮合的**手续费、没收、亏损**一律 `sink/feeSink: 'bank'`；卖出/盈利兑付用 `source:'auto'`——银行够就银行付，不够 clearing 兜底。
+- 贷款额度池 = `min(配置上限, 银行实有资金 + 在外本金)`：利息回流 → 可贷额度真实变大；坏账核销 → 额度真实缩水。`payoutSource`/`counterpartyId` 见 `ledger/trading.js`。
+- 贷款提额后的现行口径：单笔上限 20,000 学元；基础额度 1,000，每按时还款日 +1,000；等级封顶 C 2,000 / B 4,000 / A 8,000 / S 12,000 学元；津贴预支上限 2,000 学元。
+
 ## 3. 学生 · 在哪操作
 
 | 想做 | 去哪 |
@@ -71,7 +81,7 @@
 ### 发版门禁（每次改学元）
 
 ```
-pnpm --filter classintra-server run test:ledger      # 21 脚本 / 1448 项断言
+pnpm --filter classintra-server run test:ledger      # 22 脚本 / 1565 项断言（必须用系统 Node 运行）
 node server/scripts-test-wallet-contract.cjs         # 契约
 node server/scripts/ledger-unit-audit.cjs            # 单位口径
 node server/scripts/ledger-retire-check.cjs          # 旧账本无回潮

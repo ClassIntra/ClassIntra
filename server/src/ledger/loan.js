@@ -41,11 +41,11 @@ function cfgFlag(key, fallback) {
 
 // ---------- 金额与额度 ----------
 // 1 学元 = 100 单位；下面所有 *_cent 都是账本单位。
-var MAX_LOAN_CENT = units.yuanToUnits(cfgNum('loanMaxYuan', 2));        // 单笔上限 2000 学元
+var MAX_LOAN_CENT = units.yuanToUnits(cfgNum('loanMaxYuan', 20));        // 单笔上限 20000 学元
 var MIN_LOAN_CENT = units.yuanToUnits(cfgNum('loanMinYuan', 0.1));      // 100 学元
-var BASE_LIMIT_CENT = units.yuanToUnits(cfgNum('loanBaseLimitYuan', 0.5)); // 500
-var STEP_CENT = units.yuanToUnits(cfgNum('loanStepYuan', 0.5));         // 每个按时还款日 +500
-var MAX_LIMIT_CENT = units.yuanToUnits(cfgNum('loanMaxLimitYuan', 2));  // 2000
+var BASE_LIMIT_CENT = units.yuanToUnits(cfgNum('loanBaseLimitYuan', 1)); // 基础额度 1000 学元
+var STEP_CENT = units.yuanToUnits(cfgNum('loanStepYuan', 1));           // 每个按时还款日 +1000
+var MAX_LIMIT_CENT = units.yuanToUnits(cfgNum('loanMaxLimitYuan', 20));  // 额度封顶 20000
 var TERM_DAYS = Math.max(1, Math.round(cfgNum('loanTermDays', 7)));
 var INTEREST_PERCENT = Math.max(0, cfgNum('loanInterestPercent', 5));
 var GRACE_HOURS = Math.max(0, cfgNum('loanGraceHours', 24));
