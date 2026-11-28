@@ -184,7 +184,14 @@ var METHODS = {
   sell: 'sellSpot',
   perp_open: 'openPerp',
   perp_close: 'closePerp',
-  perp_margin: 'addMargin'
+  perp_margin: 'addMargin',
+  margin_stats: 'marginStats',
+  margin_preview: 'marginPreview',
+  margin_open: 'marginOpen',
+  margin_close: 'marginClose',
+  option_chain: 'optionChain',
+  option_buy: 'optionBuy',
+  option_list: 'optionList'
 };
 
 function provider() {

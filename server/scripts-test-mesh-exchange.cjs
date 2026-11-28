@@ -155,6 +155,16 @@ async function main() {
   var info2 = await call(SB, 'GET', '/api/stock/crypto/exchange-info', T);
   ok('余额随成交变化', info2.body.data.balance < 100, info2.body.data.balance);
 
+  var mstats = await call(SB, 'GET', '/api/stock/crypto/margin', T);
+  eq('从班杠杆面板（代理主班）200', mstats.status, 200);
+  eq('杠杆档位 2/3/5', ((mstats.body.data || {}).limits || {}).leverages.join(','), '2,3,5');
+  var mpv = await call(SB, 'POST', '/api/stock/crypto/margin/preview', T, { code: 'XYC', margin: 100, leverage: 3 });
+  eq('从班杠杆试算 200', mpv.status, 200);
+  near('试算借款 200', (mpv.body.data || {}).debt, 200, 0.01);
+  var ochain = await call(SB, 'GET', '/api/stock/crypto/options/chain?code=XYC', T);
+  eq('从班期权链（代理主班）200', ochain.status, 200);
+  eq('期权链 40 张', ((ochain.body.data || {}).items || []).length, 40);
+
   console.log('\n=== 3. 卖出 + 出金：主班镜像清零，本班练习金回流 ===');
   var pos = ovS.body.data.my.spot[0];
   var sell = await call(SB, 'POST', '/api/stock/crypto/sell', T, { code: 'XYC', qty: pos.qty });
