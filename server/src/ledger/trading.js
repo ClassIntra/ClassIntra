@@ -34,6 +34,28 @@ function clearingId() {
   return ledger.systemAccount('clearing').id;
 }
 
+// 结算对手方：clearing（发行方）/ bank（系统银行，钱留下来可再投放）/ 显式账户 id。
+// 默认仍是 clearing，保证既有调用方行为一字不变。
+function counterpartyId(name) {
+  var v = String(name == null ? '' : name).trim();
+  if (!v || v === 'clearing') return clearingId();
+  if (v === 'bank') return ledger.bankId();
+  var n = Number(v);
+  if (isFinite(n) && n > 0) return n;
+  throw new Error('未知的结算对手方: ' + v);
+}
+
+// auto：银行账上够就由银行付，不够才回到发行方。
+// 这是「钱要循环起来、但不能因为银行一时没钱就让交易失败」的折中：
+// 早期银行只收了买家付进来的钱，一笔大额盈利可能一时兑不出来，由发行方兜底，
+// 等手续费与亏损在银行里积起来之后，绝大多数兑付都会走银行。
+function payoutSource(name, asset, amountCent) {
+  var v = String(name == null ? '' : name).trim();
+  if (v !== 'auto') return counterpartyId(v);
+  var bankBal = ledger.balanceOf(ledger.bankId(), String(asset).toUpperCase());
+  return bankBal >= amountCent ? ledger.bankId() : clearingId();
+}
+
 function positiveInt(n, label) {
   if (typeof n !== 'number' || !isFinite(n) || Math.floor(n) !== n || n <= 0) {
     throw new Error(label + '必须是正整数分');
@@ -166,16 +188,23 @@ function settleBuy(opts) {
     });
 
     if (cost + fee > 0) {
+      // 成本与手续费可以分开落账：证券的成本走撮合对手方（clearing），
+      // 手续费是平台的经营收入，要落到 bank 才能在下一轮再投放出去。
+      // 只有手续费、没有成本时不能写一条 0 金额分录（账本拒绝 amount<=0）。
+      var body = [{ account_id: userAcc, asset: 'PRACTICE', direction: -1, amount_cent: cost + fee }];
+      if (cost > 0) {
+        body.push({ account_id: counterpartyId(o.sink), asset: 'PRACTICE', direction: 1, amount_cent: cost });
+      }
+      if (fee > 0) {
+        body.push({ account_id: counterpartyId(o.feeSink || o.sink), asset: 'PRACTICE', direction: 1, amount_cent: fee });
+      }
       out = ledger.post({
         ref: base,
         kind: 'order_settle',
         initiator: uid,
         memo: o.memo || '证券买入结算',
         payload: o.meta || null,
-        entries: [
-          { account_id: userAcc, asset: 'PRACTICE', direction: -1, amount_cent: cost + fee },
-          { account_id: clearingId(), asset: 'PRACTICE', direction: 1, amount_cent: cost + fee }
-        ]
+        entries: body
       });
     }
   });
@@ -202,7 +231,7 @@ function settleSell(userId, netCent, opts) {
     memo: o.memo || '证券卖出回款',
     payload: o.meta || null,
     entries: [
-      { account_id: clearingId(), asset: 'PRACTICE', direction: -1, amount_cent: net },
+      { account_id: payoutSource(o.source, 'PRACTICE', net), asset: 'PRACTICE', direction: -1, amount_cent: net },
       { account_id: ledger.accountOf('user', uid).id, asset: 'PRACTICE', direction: 1, amount_cent: net }
     ]
   });
@@ -219,11 +248,14 @@ function issue(userId, amountCent, opts) {
 
   var tx = ledger.post({
     ref: String(o.ref || genRef('practice')),
-    kind: 'practice',
+    // 来源是 clearing = 真·发行（月度补发）；来源是 bank = 银行把收进来的钱再付出去，
+    // 那是「投资收益 / 做市兑付」，不是发行 —— 科目必须分开，否则报表上分不清
+    // 「今年到底印了多少钱」和「银行周转了多少」。
+    kind: o.kind || (o.source === 'bank' ? 'profit' : 'practice'),
     initiator: o.operator || 'system',
     memo: o.memo || '发放练习金',
     entries: [
-      { account_id: clearingId(), asset: 'PRACTICE', direction: -1, amount_cent: amount },
+      { account_id: payoutSource(o.source, 'PRACTICE', amount), asset: 'PRACTICE', direction: -1, amount_cent: amount },
       { account_id: ledger.accountOf('user', uid).id, asset: 'PRACTICE', direction: 1, amount_cent: amount }
     ]
   });

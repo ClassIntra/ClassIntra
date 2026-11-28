@@ -6,10 +6,16 @@
 //   · 分期账单：每期一条，按账单还款、逐期逾期判断；提前还清不额外收费
 //   · 班管：延期、限额、调分、拉黑、核销，全部留审计
 //
-// 资金仍然只借 GRANT：
-//   放款 clearing → user；还款 user → clearing（本金+利息一起注销）。
+// 资金只借 GRANT，但**不再从 clearing 发行、也不再注销回 clearing**：
+//   放款  bank → user；还款  user → bank（本金 + 利息都留在银行）。
 //   投资贷在放款后再走 invest.move('in')：GRANT 作废、等额发行 PRACTICE，
 //   所以学生拿到的是证券本金，债务仍记在 GRANT 上 —— 真金 CASH 全程不参与。
+//
+// 为什么要从 clearing 改成 bank（2026-11-28）：
+//   以前还款是「user → clearing」，利息直接消失在发行方账户里，银行不留一分钱。
+//   结果是学生每还一次息，经济体里的钱就永久少一截，贷出去的额度也补不回来，
+//   整个系统只能靠不断新增发行维持 —— 这正是「钱越用越少」的根因。
+//   现在利息回到 bank，银行本金随利息增长，额度池真实变大，经济是循环的。
 //
 // 编码约定：var / function（服务端 CommonJS 风格）
 
@@ -58,11 +64,14 @@ var SCORE_WRITE_OFF = -150;
 var SCORE_ON_TIME_COOLDOWN_HOURS = Math.max(0, cfgNum('loanScoreCooldownHours', 24));
 
 // cap 是「额度上限」的账本单位。A/S 的额度上限一样，S 的奖励在利率。
+// 2026-11-28 提额（单位：账本单位，100 = 1 学元）
+//   C 1,000→2,000 学元；B 1,500→4,000；A 2,000→8,000；S 2,000→12,000。
+//   等级仍然决定「能借多少」，越按时还越敢给你 —— 这是信用体系的意义。
 var TIERS = [
-  { id: 'C', name: '谨慎', min: 300, max: 599, cap: 100000, rateAdj: 0 },   // 1000 学元
-  { id: 'B', name: '良好', min: 600, max: 699, cap: 150000, rateAdj: 0 },   // 1500
-  { id: 'A', name: '优秀', min: 700, max: 799, cap: 200000, rateAdj: -1 },  // 2000
-  { id: 'S', name: '极好', min: 800, max: 850, cap: 200000, rateAdj: -2 }   // 2000
+  { id: 'C', name: '谨慎', min: 300, max: 599, cap: 200000, rateAdj: 0 },    // 2,000 学元
+  { id: 'B', name: '良好', min: 600, max: 699, cap: 400000, rateAdj: 0 },    // 4,000
+  { id: 'A', name: '优秀', min: 700, max: 799, cap: 800000, rateAdj: -1 },   // 8,000
+  { id: 'S', name: '极好', min: 800, max: 850, cap: 1200000, rateAdj: -2 }   // 12,000
 ];
 
 function clampScore(n) {
@@ -107,7 +116,7 @@ var PRODUCTS = [
   {
     id: 'advance', name: '津贴预支', desc: '预支未来 3 天助学津贴，0 利息，每日津贴自动还',
     term_days: 7, periods: [1], period_days: 7,
-    min_cent: MIN_LOAN_CENT, max_cent: units.yuanToUnits(0.6),
+    min_cent: MIN_LOAN_CENT, max_cent: units.yuanToUnits(2),   // 提额后：预支上限 600→2000 学元
     base_rate: 0, invest: false, auto_repay: true
   }
 ];
@@ -357,15 +366,55 @@ function outstandingTotalCent() {
   return Number(row.s) || 0;
 }
 
+// ---------- 系统银行 ----------
+// 银行是贷款的放款方：本金从银行出、本息回银行。放款额受「银行实有资金」硬约束 ——
+// 银行没钱就是借不出，而不是让 clearing 再印一笔。
+// 初始资本金从 clearing 一次性拨入（幂等 ref），此后银行靠自己收的利息长大。
+var BANK_SEED_REF = 'bank:seed:v1';
+
+function ensureBankCapital() {
+  var bank = ledger.bankAccount();
+  if (ledger.findTxByRef(BANK_SEED_REF)) return bank;
+  if (POOL_CAP_CENT <= 0) return bank;
+  var clearing = ledger.systemAccount('clearing');
+  try {
+    ledger.post({
+      ref: BANK_SEED_REF,
+      kind: 'adjust',
+      initiator: 'system',
+      memo: '系统银行初始资本金（由发行方一次性拨付，构成贷款本金池）',
+      payload: { purpose: 'bank-capital', asset: 'GRANT', amount_cent: POOL_CAP_CENT },
+      entries: [
+        { account_id: clearing.id, asset: 'GRANT', direction: -1, amount_cent: POOL_CAP_CENT },
+        { account_id: bank.id, asset: 'GRANT', direction: 1, amount_cent: POOL_CAP_CENT }
+      ]
+    });
+  } catch (e) {
+    // 并发首次调用时另一条链路可能已写入，幂等键会挡住，这里按「已成功」处理
+    if (!ledger.findTxByRef(BANK_SEED_REF)) throw e;
+  }
+  return ledger.bankAccount();
+}
+
+function bankGrantCent() {
+  var bank = ensureBankCapital();
+  return Math.max(0, ledger.balanceOf(bank.id, 'GRANT'));
+}
+
 function poolInfo() {
   var used = outstandingTotalCent();
+  // 双重约束：配置的总额度上限，以及银行账上真实的钱。
+  // 后者让「利息回流 → 可贷额度变大」成为真实的经济反馈，而不是纸面数字。
+  var cap = Math.min(POOL_CAP_CENT, bankGrantCent() + used);
   return {
-    cap_cent: POOL_CAP_CENT,
-    cap: fromCent(POOL_CAP_CENT),
+    cap_cent: cap,
+    cap: fromCent(cap),
     used_cent: used,
     used: fromCent(used),
-    available_cent: Math.max(0, POOL_CAP_CENT - used),
-    available: fromCent(Math.max(0, POOL_CAP_CENT - used))
+    available_cent: Math.max(0, cap - used),
+    available: fromCent(Math.max(0, cap - used)),
+    bank_cent: bankGrantCent(),
+    bank: fromCent(bankGrantCent())
   };
 }
 
@@ -751,7 +800,8 @@ function apply(userId, amountCent, opts) {
   var openedAt = new Date();
   var schedule = buildSchedule(amt, interest, product, count, openedAt);
   var dueAt = schedule[schedule.length - 1].due_at;
-  var clearing = ledger.systemAccount('clearing');
+  // 放款方是银行，不是发行方：钱从银行账上出，学生还款也回银行。
+  var bank = ensureBankCapital();
   var loanId = 0;
   var duplicate = false;
 
@@ -764,8 +814,8 @@ function apply(userId, amountCent, opts) {
       return;
     }
 
-    if (outstandingTotalCent() + amt > POOL_CAP_CENT) {
-      throw new Error('本期贷款额度池已用完');
+    if (outstandingTotalCent() + amt > poolInfo().cap_cent) {
+      throw new Error('本期贷款额度池已用完（银行可贷资金不足）');
     }
 
     var info = q([
@@ -797,7 +847,7 @@ function apply(userId, amountCent, opts) {
         due_at: dueAt
       },
       entries: [
-        { account_id: clearing.id, asset: 'GRANT', direction: -1, amount_cent: amt },
+        { account_id: bank.id, asset: 'GRANT', direction: -1, amount_cent: amt },
         { account_id: acc.id, asset: 'GRANT', direction: 1, amount_cent: amt }
       ]
     });
@@ -865,7 +915,8 @@ function repay(userId, amountCent, opts) {
 
   var acc = ledger.findAccount('user', uid);
   if (!acc) throw new Error('账户不存在');
-  var clearing = ledger.systemAccount('clearing');
+  // 本息一起进银行：利息不再注销，而是变成银行的本金，下一轮可以再贷出去。
+  var bank = ensureBankCapital();
   var allocated = { principal_cent: 0, interest_cent: 0 };
   var closed = false;
   var lateFlag = false;
@@ -898,7 +949,7 @@ function repay(userId, amountCent, opts) {
       payload: { loan_id: loan.id, amount_cent: amt },
       entries: [
         { account_id: acc.id, asset: 'GRANT', direction: -1, amount_cent: amt },
-        { account_id: clearing.id, asset: 'GRANT', direction: 1, amount_cent: amt }
+        { account_id: bank.id, asset: 'GRANT', direction: 1, amount_cent: amt }
       ]
     });
     if (posted.duplicate) throw new Error('还款流水已存在但还款记录缺失，请联系管理员');

@@ -34,7 +34,10 @@ var marketProcess = require('./market-process');
 
 var rootDir = path.resolve(__dirname, '../../../');
 var marketAppsDir = manifestLoader.marketAppsDir;
-var marketThemesDir = path.join(rootDir, 'market-themes'); // 市场主题运行时目录（主题包：manifest.json + tokens.json + 合成的 pack.json）
+// MARKET_THEMES_DIR 与 MARKET_APPS_DIR 同口径：测试/多实例隔离运行时安装目录。
+var marketThemesDir = process.env.MARKET_THEMES_DIR
+  ? path.resolve(process.env.MARKET_THEMES_DIR)
+  : path.join(rootDir, 'market-themes'); // 市场主题运行时目录（主题包：manifest.json + tokens.json + 合成的 pack.json）
 var runtimePluginsDir = manifestLoader.pluginsDir; // 插件运行时目录（rootDir/plugins，源码维护于 market 仓库）
 
 // ========== 安装限制 ==========

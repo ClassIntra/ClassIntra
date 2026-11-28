@@ -133,6 +133,8 @@ test.before(async function() {
       DEV_PASSWORD: 'TestPass123',
       DB_PATH: path.join(tempDir, 'classintra.db'),
       MARKET_LOCAL_DIR: path.join(tempDir, 'market'),
+      MARKET_APPS_DIR: path.join(tempDir, 'market-apps'),
+      MARKET_THEMES_DIR: path.join(tempDir, 'market-themes'),
       CLASSINTRA_DEV_PREVIEW: '1',
       PORT: '19011',
       WS_PORT: '19012',
@@ -172,8 +174,10 @@ test('dev-preview 路由必须有管理员与环境变量双重闸门', function
   // 三条 dev-preview 路由全部要求 requireAdmin + 走闸门
   var gateCalls = source.match(/_devPreviewGate\(res\)/g) || [];
   assert.ok(gateCalls.length >= 3, '每条 dev-preview 路由都应调用闸门');
-  var adminGuards = source.match(/router\.(?:post|get|delete)\('\/dev-preview[^']*'[^]*?auth\.requireAdmin/g) || [];
-  assert.ok(adminGuards.length >= 3, 'dev-preview 路由应全部挂 requireAdmin');
+  var adminGuards = source.match(/router\.(?:post|get|delete)\('\/dev-preview[^']*'[^]*?(?:auth\.requireAdmin|requireMarketAdmin)/g) || [];
+  assert.ok(adminGuards.length >= 3, 'dev-preview 路由应全部挂管理员守卫');
+  // requireMarketAdmin 是市场管理面统一守卫：standard 必须落到 requireAdmin，不能在开发预览上放宽。
+  assert.match(source, /function requireMarketAdmin[\s\S]*?auth\.requireAdmin/);
   var service = fs.readFileSync(path.join(serverDir, 'src', 'core', 'market-service.js'), 'utf8');
   assert.match(service, /CLASSINTRA_DEV_PREVIEW/);
 });

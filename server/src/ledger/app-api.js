@@ -98,6 +98,8 @@ function settleBuy(appId, opts) {
     feeCent: o.feeCent,
     ref: o.ref,
     memo: o.memo,
+    sink: o.sink,
+    feeSink: o.feeSink,
     meta: { app: String(appId) }
   });
   // 兼容旧口径：证券要按「成本来自哪个池」记持仓。
@@ -118,18 +120,24 @@ function settleSell(appId, userId, netCent, opts) {
   return trading.settleSell(userId, netCent, {
     ref: o.ref,
     memo: o.memo,
+    source: o.source,
     meta: { app: String(appId) }
   });
 }
 
 // 发行练习金：练习金不可兑付，不占用充值配额，但必须带稳定 ref（月度补发）
-function issue(appId, userId, amountCent, ref, memo) {
+// 发行练习金：练习金不可兑付，不占用充值配额，但必须带稳定 ref（月度补发）。
+// opts.source = 'bank' 时改为「银行付款」（投资收益 / 做市兑付），不再新增发行量。
+function issue(appId, userId, amountCent, ref, memo, opts) {
+  var o = opts || {};
   var a = traderAccount(appId, userId);
   if (a.cfg.asset !== 'PRACTICE') throw new Error('该应用不允许发行资产');
   var r = trading.issue(userId, amountCent, {
     ref: ref,
     operator: 'app:' + a.id,
-    memo: memo
+    memo: memo,
+    source: o.source,
+    kind: o.kind
   });
   r.view = practiceAccount(appId, userId);
   return r;

@@ -1005,13 +1005,13 @@
             <div class="settings-list">
               <button class="settings-action-btn" @click="openTransferModal"><SystemSymbol name="arrow-up-right" :size="20" /><span class="settings-row-label">转让群聊</span><SystemSymbol name="chevron-right" :size="16" class="settings-chevron" /></button>
               <button class="settings-danger-btn" @click="dissolveGroup"><SystemSymbol name="trash" :size="20" /><span class="settings-row-label">解散群聊</span></button>
-              <button class="settings-action-btn" @click="copyInviteLink"><i class="fa-solid fa-link"></i><span class="settings-row-label">复制邀请链接</span></button>
+              <button class="settings-action-btn" @click="copyInviteLink"><SystemSymbol name="link" :size="20" /><span class="settings-row-label">复制邀请链接</span></button>
             </div>
           </section>
           <section v-else-if="!(currentGroup && currentGroup.is_class_group)" class="settings-section" aria-labelledby="group-settings-leave">
             <h3 id="group-settings-leave" class="settings-section-title">操作</h3>
             <div class="settings-list">
-              <button class="settings-action-btn" @click="copyInviteLink"><i class="fa-solid fa-link"></i><span class="settings-row-label">复制邀请链接</span></button>
+              <button class="settings-action-btn" @click="copyInviteLink"><SystemSymbol name="link" :size="20" /><span class="settings-row-label">复制邀请链接</span></button>
               <button class="settings-danger-btn" @click="leaveGroup"><SystemSymbol name="sign-out" :size="20" /><span class="settings-row-label">退出群聊</span></button>
             </div>
           </section>

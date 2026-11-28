@@ -119,19 +119,24 @@ function harness(t, overrides = {}) {
   const commits = [], dispatches = [];
   const group = { group_id: 'group_1', group_name: '项目小组', creator_id: 'owner', announcement: '明天讨论' };
   const members = [{ user_id: 'owner', net_name: '群主' }, { user_id: 'friend', net_name: '小林' }];
+  const announcements = [{
+    id: 1, content: '明天讨论', author_name: '群主', created_at: '2026-11-28 08:00:00', updated_at: null
+  }];
   const values = {
     currentGroup: group, currentGroupMembers: members, currentUser: { user_id: 'owner' },
     contacts: members, remoteOnlineUsers: [], onlineUsers: [{ user_id: 'friend' }],
     currentPrivateContact: members[1], isCurrentDnd: false, isCurrentPinned: false,
     chatTitle: '公共聊天室', transferableMembers: [members[1]],
+    currentAnnouncements: announcements, visibleAnnouncements: announcements,
     availableInviteContacts: [], filteredInviteContacts: [], ...overrides
   };
   const computed = Object.fromEntries(Object.keys(values).map(key => [key, () => values[key]]));
   for (const [key, getter] of Object.entries(options.computed)) {
-    if (/settings.*(state|stack)/i.test(key) || key === 'isGroupOwnerOfCurrent' || key === 'visibleSettingsMembers') computed[key] = getter;
+    if (/settings.*(state|stack)/i.test(key) || key === 'isGroupOwnerOfCurrent' ||
+      key === 'isGroupManagerOfCurrent' || key === 'visibleSettingsMembers') computed[key] = getter;
   }
   const watched = Object.fromEntries(Object.entries(options.watch).filter(([key]) =>
-    /settings|invite|transfer|confirmDialog|editingGroupName|showAnnouncementEditor/i.test(key)));
+    /settings|invite|transfer|confirmDialog|editingGroupName|announcementEditor/i.test(key)));
   const vm = new Vue({
     data: options.data, methods: options.methods, computed, watch: watched,
     beforeDestroy: options.beforeDestroy,
@@ -417,15 +422,22 @@ test('Escape 先取消群名/公告编辑并返回行按钮，第二次才关闭
   const announcement = { focus() { h.dom.activeElement = this; } };
   h.vm.$refs.groupNameEditButton = rename;
   h.vm.$refs.announcementEditButton = announcement;
-  for (const field of ['editingGroupName', 'showAnnouncementEditor']) {
-    h.vm[field] = true;
-    await flush();
-    h.key('Escape');
-    await flush();
-    assert.equal(h.vm[field], false);
-    assert.equal(h.vm.showGroupSettings, true);
-    assert.equal(h.dom.activeElement, field === 'editingGroupName' ? rename : announcement);
-  }
+  // 群名编辑：第一次 Escape 只取消编辑并回到行按钮
+  h.vm.editingGroupName = true;
+  await flush();
+  h.key('Escape');
+  await flush();
+  assert.equal(h.vm.editingGroupName, false);
+  assert.equal(h.vm.showGroupSettings, true);
+  assert.equal(h.dom.activeElement, rename);
+  // 公告编辑：同样先取消编辑，不关闭整个 inspector
+  h.vm.announcementEditor = { mode: 'edit', id: 1, text: '明天讨论' };
+  await flush();
+  h.key('Escape');
+  await flush();
+  assert.equal(h.vm.announcementEditor.mode, '');
+  assert.equal(h.vm.showGroupSettings, true);
+  assert.equal(h.dom.activeElement, announcement);
   h.key('Escape');
   await flush();
   assert.equal(h.dom.activeElement, h.opener);
@@ -443,14 +455,21 @@ test('群名和公告编辑保留真实 v-model、保存 handler 及群主权限
   assert.equal(h.vm.editingGroupName, false);
   assert.deepEqual(h.dispatches[0], ['chat/renameGroup', { groupId: 'group_1', newName: '新的小组' }]);
   tree = h.render('showGroupSettings');
-  button(tree, '编辑公告').data.on.click();
-  assert.equal(h.vm.announcementText, '明天讨论');
+  // 公告条目上的「编辑」，不是简介区那颗同名按钮
+  const annEdit = all(tree, node => node.tag === 'button' &&
+    /announcement-mini-btn/.test(node.data && node.data.staticClass || '') && textOf(node).trim() === '编辑')[0];
+  assert.ok(annEdit, '公告条目应有编辑入口');
+  annEdit.data.on.click();
+  assert.equal(h.vm.announcementEditor.mode, 'edit');
+  assert.equal(h.vm.announcementEditor.text, '明天讨论');
   tree = h.render('showGroupSettings');
   const textarea = find(tree, node => node.tag === 'textarea');
   textarea.data.on.input({ target: { value: '周五讨论', composing: false } });
   button(tree, '保存').data.on.click();
-  assert.equal(h.vm.showAnnouncementEditor, false);
-  assert.deepEqual(h.dispatches[1], ['chat/setAnnouncement', { groupId: 'group_1', announcement: '周五讨论' }]);
+  assert.equal(h.vm.announcementEditor.mode, '');
+  assert.deepEqual(h.dispatches[1], ['chat/updateGroupAnnouncement', {
+    groupId: 'group_1', announcementId: 1, content: '周五讨论'
+  }]);
   await flush();
 });
 

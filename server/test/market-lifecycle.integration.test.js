@@ -9,12 +9,10 @@ var jwt = require('jsonwebtoken');
 var serverDir = path.resolve(__dirname, '..');
 var projectDir = path.resolve(serverDir, '..');
 var marketSourceDir = path.join(projectDir, '..', 'market');
-var marketAppsDir = path.join(projectDir, 'market-apps');
 var tempDir;
+var marketAppsDir;
 var child;
 var childError = '';
-var backupMarketAppsDir = '';
-var hasMarketAppsBackup = false;
 var baseUrl = 'http://127.0.0.1:19001';
 var adminToken = '';
 var memberToken = '';
@@ -61,15 +59,9 @@ function memberHeaders() {
 test.before(async function() {
   tempDir = fs.mkdtempSync(path.join(os.tmpdir(), 'classintra-market-'));
   fs.cpSync(marketSourceDir, path.join(tempDir, 'market'), { recursive: true });
-  // 本用例会把 market-apps/ 清空再走一遍安装流程。该目录是开发者本地真实安装的运行时应用，
-  // 不能就这么被测试吃掉 —— 先整份备份到临时目录，after 里原样还原（用复制而非改名，
-  // 避免运行中的服务仍持有文件句柄导致 rename EBUSY/EPERM）。
-  backupMarketAppsDir = path.join(tempDir, 'market-apps-backup');
-  hasMarketAppsBackup = fs.existsSync(marketAppsDir);
-  if (hasMarketAppsBackup) {
-    fs.cpSync(marketAppsDir, backupMarketAppsDir, { recursive: true });
-  }
-  fs.rmSync(marketAppsDir, { recursive: true, force: true });
+  // 安装目录指向临时目录：测试只验证安装/卸载流程，不触碰开发者本机真实安装的应用。
+  marketAppsDir = path.join(tempDir, 'market-apps');
+  fs.mkdirSync(marketAppsDir, { recursive: true });
 
   child = childProcess.spawn(process.execPath, ['src/app.js'], {
     cwd: serverDir,
@@ -78,6 +70,8 @@ test.before(async function() {
       DEV_PASSWORD: 'TestPass123',
       DB_PATH: path.join(tempDir, 'classintra.db'),
       MARKET_LOCAL_DIR: path.join(tempDir, 'market'),
+      MARKET_APPS_DIR: marketAppsDir,
+      MARKET_THEMES_DIR: path.join(tempDir, 'market-themes'),
       PORT: '19001',
       WS_PORT: '19002',
       RELAY_PORT: '19003',
@@ -96,15 +90,6 @@ test.after(async function() {
   if (child && !child.killed) {
     child.kill('SIGTERM');
     await new Promise(function(resolve) { setTimeout(resolve, 500); });
-  }
-  fs.rmSync(marketAppsDir, { recursive: true, force: true });
-  // 还原开发者本地原有的运行时应用目录（测试过程只应影响临时副本）
-  if (hasMarketAppsBackup) {
-    try {
-      fs.cpSync(backupMarketAppsDir, marketAppsDir, { recursive: true });
-    } catch (e) {
-      console.error('[market-lifecycle] 还原 market-apps 失败，请手动从 market 仓复制回去:', e && e.message);
-    }
   }
   if (tempDir) {
     try { fs.rmSync(tempDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 }); } catch (e) {}
