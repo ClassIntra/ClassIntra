@@ -351,7 +351,7 @@
                   <div v-if="staticWallpapers.length === 0 && videoWallpapers.length === 0 && wpTab !== 'builtin'" class="wp-empty">
                     <i class="fa-solid fa-folder-open wp-empty-icon"></i>
                     <span>暂无自定义壁纸</span>
-                    <span class="wp-empty-hint">将图片或视频放入服务器 Resources/public/wallpaper/ 目录</span>
+                    <span class="wp-empty-hint">把图片或视频放进服务器 Resources/public/wallpaper/，下次打开就能看到</span>
                   </div>
                 </div>
               </template>

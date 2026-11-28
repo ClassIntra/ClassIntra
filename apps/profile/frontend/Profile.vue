@@ -240,7 +240,7 @@
             <i class="fa-solid fa-location-dot"></i><span class="k">地址</span><span class="v">{{ profile.address }}</span>
           </div>
         </div>
-        <p v-else class="profile-empty profile-empty--boxed">对方还没有公开任何资料</p>
+        <p v-else class="profile-empty profile-empty--boxed">对方暂时没有公开资料，问候一句就能认识啦</p>
       </section>
     </div>
 

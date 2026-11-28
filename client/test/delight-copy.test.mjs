@@ -25,4 +25,18 @@ test('空状态文案有温度但不啰嗦，保持各应用原有语气', () =>
 
   const music = read('apps/music/frontend/Music.vue');
   assert.match(music, /这首歌没有歌词，跟着旋律哼吧/);
+
+  const settings = read('apps/settings/frontend/Settings.vue');
+  assert.match(settings, /下次打开就能看到/);
+  const weather = read('apps/weather/frontend/Weather.vue');
+  assert.match(weather, /暂无逐小时预报，看看今天的整体天气吧/);
+  const integration = read('apps/integration/frontend/Integration.vue');
+  assert.match(integration, /暂无集成，接入外部系统后会自动出现在这里/);
+  const profile = read('apps/profile/frontend/Profile.vue');
+  assert.match(profile, /问候一句就能认识啦/);
+  const admin = read('apps/admin/frontend/Admin.vue');
+  assert.match(admin, /还没有班干，设置后这里会列出来/);
+  assert.match(admin, /还没有公告，发布后全班都会看到/);
+  const widget = read('apps/countdown/frontend/widgets/CountdownWidget.vue');
+  assert.match(widget, /暂无倒数日，加一个期待吧/);
 });

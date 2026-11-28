@@ -85,7 +85,7 @@
         </div>
         <div v-else-if="integrations.length === 0" class="empty-state">
           <i class="fa-solid fa-inbox"></i>
-          <p>暂无集成</p>
+          <p>暂无集成，接入外部系统后会自动出现在这里</p>
         </div>
         <div v-else class="integration-list">
           <div v-for="item in integrations" :key="item.id" class="integration-item" :class="{ inactive: !item.active }">

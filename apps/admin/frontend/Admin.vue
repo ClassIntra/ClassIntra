@@ -786,7 +786,7 @@
 
           <div v-if="officers.length === 0" class="perm-empty">
             <i class="fa-solid fa-user-shield"></i>
-            <p>暂无班干</p>
+            <p>还没有班干，设置后这里会列出来</p>
           </div>
 
           <div v-else class="officer-list">
@@ -970,7 +970,7 @@
           <div class="ann-admin-side">
           <h3 class="sub-title">已发布公告</h3>
           <div v-if="adminAnnouncements.length === 0" class="perm-empty">
-            <p>暂无公告</p>
+            <p>还没有公告，发布后全班都会看到</p>
           </div>
           <div v-else class="ann-admin-list">
             <div v-for="item in adminAnnouncements" :key="item.id" class="ann-admin-item" :class="{ pinned: item.pinned }">

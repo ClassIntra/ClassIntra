@@ -42,7 +42,7 @@
             <div class="weather-forecast">
               <section class="weather-section hourly-section" aria-labelledby="weather-hourly-heading">
                 <h2 id="weather-hourly-heading" class="section-title">逐小时预报</h2>
-                <p v-if="!hourly.length" class="forecast-empty">暂无逐小时预报</p>
+                <p v-if="!hourly.length" class="forecast-empty">暂无逐小时预报，看看今天的整体天气吧</p>
                 <div v-else class="hourly-scroll" tabindex="0" role="region" aria-label="逐小时天气，可横向滚动">
                   <div v-for="(h, i) in hourly" :key="h.fxTime || i" class="hourly-item">
                     <span class="h-time">{{ formatHourTime(h.fxTime, i) }}</span>

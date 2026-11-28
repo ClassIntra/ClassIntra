@@ -9,7 +9,7 @@
     </div>
     <div v-else-if="!nearest" class="cw-empty">
       <i class="fa-solid fa-hourglass-half"></i>
-      <span class="cw-empty-text">暂无倒数日</span>
+      <span class="cw-empty-text">暂无倒数日，加一个期待吧</span>
     </div>
     <div v-else class="cw-content" :style="{ '--cw-color': color }">
       <div class="cw-icon"><i v-if="isFaIcon" :class="icon"></i><template v-else>{{ icon }}</template></div>
