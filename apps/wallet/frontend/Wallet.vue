@@ -123,10 +123,6 @@
               :class="{ active: ledgerKind === k.key }"
               @click="setLedgerKind(k.key)"
              :aria-pressed="ledgerKind === k.key">{{ k.label }}</button>
-            <!-- 支付宝/微信都支持账单导出：给自己对账用，沿用当前筛选条件 -->
-            <button type="button" class="kind-chip export-chip" :disabled="exporting || !rows.length" :title="'导出当前筛选的流水（已加载 ' + rows.length + ' 条）'" @click="exportLedger">
-              <i class="fa-solid fa-file-arrow-down" aria-hidden="true"></i>{{ exporting ? '导出中…' : '导出流水' }}
-            </button>
           </div>
 
           <div v-if="ledgerLoading && !rows.length" class="hint">加载中…</div>
@@ -1192,7 +1188,6 @@ export default {
       rows: [],
       ledgerLoading: false,
       nextBeforeId: 0,
-      exporting: false,
 
       packets: { available: [], mine: [], claimed: [], mineCross: [] },
       copiedCode: '',
@@ -1625,57 +1620,6 @@ export default {
       }).then(function () {
         self.ledgerLoading = false;
       });
-    },
-
-    // 导出当前筛选条件下的全部流水（分页拉完），CSV 带 BOM，Excel 直接打开不乱码。
-    // 仅本机生成文件，不上传任何数据；时间按本机时区展示，与界面一致。
-    exportLedger: function () {
-      var self = this;
-      if (self.exporting) return;
-      self.exporting = true;
-      var params = { limit: 100, direction: self.direction };
-      if (self.ledgerKind) params.kind = self.ledgerKind;
-      var all = [];
-      var pages = 0;
-      function fetchPage(beforeId) {
-        if (beforeId) params.beforeId = beforeId;
-        else delete params.beforeId;
-        api.get('/wallet/ledger', { params: params }).then(function (res) {
-          var d = (res.data && res.data.data) || {};
-          all = all.concat(d.list || []);
-          var next = d.next_before_id || 0;
-          if (next && ++pages < 50) { fetchPage(next); return; }
-          var esc = function (v) {
-            var s = v === null || v === undefined ? '' : String(v);
-            return '"' + s.replace(/"/g, '""') + '"';
-          };
-          var lines = ['时间,类型,说明,收支(学元),资产池,变动后余额(学元),交易号'];
-          all.forEach(function (r) {
-            var t = new Date(r.created_at);
-            var stamp = isNaN(t.getTime()) ? String(r.created_at || '') : t.toLocaleString('zh-CN', { hour12: false });
-            lines.push([
-              esc(stamp), esc(r.kind_label || r.kind), esc(r.memo || ''),
-              esc((r.delta > 0 ? '+' : '') + r.delta), esc(r.pool_label || r.pool || ''),
-              esc(r.balance_after), esc(r.tx_id || '')
-            ].join(','));
-          });
-          var blob = new Blob(['\ufeff' + lines.join('\r\n')], { type: 'text/csv;charset=utf-8' });
-          var url = URL.createObjectURL(blob);
-          var a = document.createElement('a');
-          a.href = url;
-          a.download = 'ClassIntra-学元流水-' + new Date().toISOString().slice(0, 10) + '.csv';
-          document.body.appendChild(a);
-          a.click();
-          document.body.removeChild(a);
-          URL.revokeObjectURL(url);
-          self.toast('已导出 ' + all.length + ' 条流水', 'success');
-        }).catch(function (err) {
-          self.toast(self.errMsg(err, '导出失败'), 'error');
-        }).then(function () {
-          self.exporting = false;
-        });
-      }
-      fetchPage(0);
     },
 
     // 类型筛选：再点同一个 = 取消，回到全部
@@ -3511,13 +3455,6 @@ export default {
   background: var(--ci-sidebar-selected);
   color: var(--ci-link-text);
 }
-.export-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  border-style: dashed;
-}
-.export-chip:disabled { opacity: .5; cursor: default; }
 .ledger {
   background: var(--card-bg);
   overflow: hidden;
