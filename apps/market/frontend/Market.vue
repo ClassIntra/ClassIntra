@@ -729,6 +729,7 @@ export default {
       })(),
       catalogApps: [],
       installedApps: [],
+      installedError: false,
       searchQuery: '',
       catalogPlugins: [],
       installedPlugins: [],
@@ -1174,6 +1175,14 @@ export default {
       return api.get('/market/installed').then(function(response) {
         var data = response.data && response.data.data;
         self.installedApps = data && Array.isArray(data.apps) ? data.apps : [];
+        self.installedError = false;
+      }).catch(function(error) {
+        // 拉不到 ≠ 没安装应用：保留已有列表，明确报错，不把桌面已装应用显示成空白。
+        self.installedError = true;
+        self.$store.commit('toast/SHOW_TOAST', {
+          message: self.getErrorMessage(error, '已安装应用列表加载失败'), type: 'error'
+        });
+        return self.installedApps || [];
       });
     },
     installApp: function(app) {
