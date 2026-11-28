@@ -84,6 +84,7 @@ add('资金完整性', 'test:ledger 覆盖 ≥22 个脚本', ledgerScripts.lengt
 add('资金完整性', '加固验收脚本在门禁内', testLedger.indexOf('scripts-test-ledger-hardening.cjs') !== -1);
 add('资金完整性', '银行政策验收脚本在门禁内', testLedger.indexOf('scripts-test-bank-policy.cjs') !== -1);
 add('资金完整性', '组网银行验收脚本在门禁内', testLedger.indexOf('scripts-test-mesh-bank.cjs') !== -1);
+add('资金完整性', '组网交易所桥验收脚本在门禁内', testLedger.indexOf('scripts-test-mesh-exchange.cjs') !== -1);
 add('财政权限', '银行政策写端点走主从共管鉴权', (function () {
   const src = read('server/src/routes/ledger.js');
   return ["/admin/bank-policy'", "/admin/bank-policy/reset'"].every(function (p) {
