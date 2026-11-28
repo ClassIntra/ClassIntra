@@ -371,7 +371,7 @@
                 </div>
               </div>
             </transition>
-            <button v-if="isGroupChat(currentChat)" type="button" class="composer-tool mention-toggle" aria-label="@成员" title="@成员" @click="openMentionPicker"><span class="mention-glyph">@</span></button>
+            <button v-if="isGroupChat(currentChat) || currentChat === 'public'" type="button" class="composer-tool mention-toggle" aria-label="@成员" title="@成员" @click="openMentionPicker"><span class="mention-glyph">@</span></button>
             <button type="button" class="composer-tool emoji-toggle" aria-label="选择表情" aria-haspopup="dialog" :aria-expanded="showEmoji ? 'true' : 'false'" @click="toggleEmoji"><SystemSymbol name="face-smile" :size="22" /></button>
             <EmojiPicker ref="emojiPicker" :visible="showEmoji" :anchor="emojiAnchor" @select="insertEmoji" @close="showEmoji = false" />
             <button type="button" class="send-btn" :class="{ 'send-btn--pulse': sendPulse }" aria-label="发送消息" title="发送消息" @click="sendMessage" :disabled="!inputText.trim()"><span class="send-glyph"><SystemSymbol name="arrow-up" :size="22" /></span></button>
@@ -1798,10 +1798,14 @@ export default {
     currentMuteAll: function() {
       return !!(this.currentGroup && this.currentGroup.mute_all);
     },
+    // 群聊用群成员，公共聊天室用全班联系人；私聊不提供 @ 入口
+    mentionMembers: function() {
+      return this.currentChat === 'public' ? (this.contacts || []) : this.currentGroupMembers;
+    },
     filteredMentionMembers: function() {
       var kw = (this.mentionSearch || '').trim().toLowerCase();
       var self = this;
-      return this.currentGroupMembers.filter(function(m) {
+      return this.mentionMembers.filter(function(m) {
         if (kw && ![m.real_name, m.net_name, m.user_id].some(function(v) {
           return String(v || '').toLowerCase().indexOf(kw) !== -1;
         })) return false;
@@ -1812,8 +1816,8 @@ export default {
     // 键盘上下键和鼠标悬停共用同一套索引，视觉与操作永远一致。
     mentionOptions: function() {
       var options = [];
-      // 群内所有成员都可以 @全体成员，不做角色限制
-      if (this.isGroupChat(this.currentChat)) {
+      // 群聊与公共聊天室都提供 @全体；不做角色限制
+      if (this.isGroupChat(this.currentChat) || this.currentChat === 'public') {
         options.push({ id: 'all', all: true, name: '全体成员', meta: '@全体成员' });
       }
       var members = this.filteredMentionMembers || [];
@@ -4971,7 +4975,7 @@ export default {
       if (userId === 'all') {
         self.mentionAll = true;
       } else {
-        var m = self.currentGroupMembers.find(function(x) { return x.user_id === userId; });
+        var m = self.mentionMembers.find(function(x) { return x.user_id === userId; });
         label = '@' + (m ? self.displayMemberName(m) : userId);
         if (self.mentionTargetIds.indexOf(userId) === -1) self.mentionTargetIds.push(userId);
       }
@@ -5780,7 +5784,7 @@ export default {
       var text = el && typeof el.value === 'string' ? el.value : (this.inputText || '');
       // 小巧思：群聊里刚敲下 @ 就自动弹出选人面板，不用再去够工具栏按钮。
       // 只在光标紧跟 @ 且面板未开时触发，避免输入邮箱/普通文本时反复打扰。
-      if (this.isGroupChat(this.currentChat) && !this.showMentionPicker) {
+      if ((this.isGroupChat(this.currentChat) || this.currentChat === 'public') && !this.showMentionPicker) {
         var caret = el && typeof el.selectionStart === 'number' ? el.selectionStart : text.length;
         if (caret > 0 && text.charAt(caret - 1) === '@') this.openMentionPicker();
       }
