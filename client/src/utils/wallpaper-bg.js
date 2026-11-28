@@ -31,6 +31,7 @@ export var WALLPAPER_MAP = {
   // 内置壁纸：使用者提供的 10 张自然场景照片（素材授权由提供者确认，见 NOTICE.md）。
   // 蓝/青灰主调与蓝白玻璃 UI 同源，边缘留白保证桌面图标清晰。
   'default': '/resources/public/wallpaper/bessi-tree-736882_1920.jpg',
+  'sunset': '/resources/public/wallpaper/jplenio-sunset-7449868_1920.jpg',
   'ice': '/resources/public/wallpaper/htoh-ice-2381291_1920.jpg',
   'water': '/resources/public/wallpaper/couleur-water-3710420_1920.jpg',
   'blossom': '/resources/public/wallpaper/smiling_vivian-spring-2322682_1920.jpg',
@@ -56,7 +57,7 @@ export var WALLPAPER_PRESETS = [
   { id: 'clouds', name: '云海', gradient: WALLPAPER_MAP['clouds'] },
   { id: 'stars', name: '星轨', gradient: WALLPAPER_MAP['stars'] },
   { id: 'flame', name: '火焰花', gradient: WALLPAPER_MAP['flame'] },
-  { id: 'nighttree', name: '夜树', gradient: WALLPAPER_MAP['nighttree'] },
+  { id: 'sunset', name: '晨雾湖', gradient: WALLPAPER_MAP['sunset'] },
   { id: 'mountain', name: '秋山', gradient: WALLPAPER_MAP['mountain'] },
   { id: 'fog', name: '雾山', gradient: WALLPAPER_MAP['fog'] }
 ];
