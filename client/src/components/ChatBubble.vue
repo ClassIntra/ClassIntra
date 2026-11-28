@@ -35,7 +35,7 @@
       </div>
       <div class="bubble-main">
       <div v-if="!isOwn && message.recalled !== 1" class="bubble-sender">{{ message.sender_name }}<span v-if="senderRole === 'admin'" class="admin-badge-inline">管理</span><img v-if="showLevel && senderLevel >= 0" :src="'/resources/public/level/Lv' + senderLevel + '.svg'" :alt="'等级 ' + senderLevel" class="level-icon-chat" /></div>
-      <div v-if="message.recalled === 1" class="bubble-recalled">该消息已撤回</div>
+      <div v-if="message.recalled === 1" class="bubble-recalled">{{ recallText }}</div>
       <div v-else-if="message.type === 'community_forward'" class="bubble-content bubble-forward" @click="onForwardClick">
         <div class="forward-label"><i class="fa-solid fa-share-from-square"></i> 社区帖子 · {{ forwardTypeLabel }}</div>
         <div class="forward-card">
@@ -318,6 +318,21 @@ export default {
       var tick = this.nowTick;
       void tick;
       return this.formatTime(this.message.created_at);
+    },
+    // QQ 式撤回后缀：自己的撤回用一句轻轻的玩笑化解尴尬，对方的保持中性。
+    // 按 id 取固定一句，避免重渲染时文案跳变。
+    recallText: function() {
+      if (this.message.recalled !== 1) return '';
+      if (!this.isOwn) return '该消息已撤回';
+      var lines = [
+        '你撤回了一条消息，就当没发生过',
+        '你撤回了一条消息（悄悄改个错别字吧）',
+        '消息已撤回，重新说一遍？'
+      ];
+      var id = String(this.message.id || this.message.message_id || '');
+      var hash = 0;
+      for (var i = 0; i < id.length; i++) hash = (hash * 31 + id.charCodeAt(i)) >>> 0;
+      return lines[hash % lines.length];
     },
     // 消息定位用的稳定标识：搜索结果跳转 / 引用跳转按它查 DOM。
     // 渲染窗口化之后，不能再靠「第几条 = 第几个 .chat-bubble-wrapper」对索引。

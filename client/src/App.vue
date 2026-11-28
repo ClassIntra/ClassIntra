@@ -22,11 +22,12 @@
         <i :class="toastIconClass" class="toast-icon" aria-hidden="true"></i>
         <span class="toast-text">{{ toast.message }}</span>
         <span v-if="toast.link" class="toast-link">{{ toast.link.label || '查看' }}<i class="fa-solid fa-chevron-right" aria-hidden="true"></i></span>
-        <button v-else type="button" class="toast-close" aria-label="关闭提示" @click.stop="$store.commit('toast/HIDE_TOAST')">
+        <!-- 常驻提示也要能关掉，否则会一直挡在灵动岛下方 -->
+        <button type="button" class="toast-close" aria-label="关闭提示" @click.stop="$store.commit('toast/HIDE_TOAST')">
           <i class="fa-solid fa-xmark" aria-hidden="true"></i>
         </button>
-        <!-- 会自己走完的细线：不用数字倒计时，也能预感到提示即将消失 -->
-        <span class="toast-progress" :style="{ '--toast-duration': (toast.duration || 3000) + 'ms' }" aria-hidden="true"></span>
+        <!-- 会自己走完的细线：不用数字倒计时，也能预感到提示即将消失；常驻提示不画 -->
+        <span v-if="toast.duration > 0" class="toast-progress" :style="{ '--toast-duration': toast.duration + 'ms' }" aria-hidden="true"></span>
       </div>
     </transition>
     <ModalDialog ref="modalDialog" />

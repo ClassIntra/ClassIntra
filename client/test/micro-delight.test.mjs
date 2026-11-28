@@ -11,8 +11,20 @@ test('全局 toast 有生命周期进度条，连续提示会重新起跑', () =
   assert.match(app, /class="toast-progress" :style="\{ '--toast-duration'/);
   assert.match(app, /@keyframes toast-progress-shrink/);
   assert.match(app, /prefers-reduced-motion[\s\S]{0,120}\.toast-progress \{ animation: none/);
-  assert.match(store, /duration: 3000,\s*seq: 0/);
+  assert.match(store, /duration: 4000,\s*seq: 0/);
   assert.match(store, /state\.seq = \(state\.seq \|\| 0\) \+ 1/);
+  // Material 3：带操作的提示不自动消失；普通提示 4–10s
+  assert.match(store, /payload\.link \? 0 : 4000/);
+  assert.match(store, /if \(duration > 0\) \{[\s\S]{0,160}_toastTimer = setTimeout/);
+  assert.match(app, /v-if="toast\.duration > 0" class="toast-progress"/);
+});
+
+test('撤回自己的消息有一句轻轻的玩笑，对方的仍保持中性', () => {
+  const bubble = read('client/src/components/ChatBubble.vue');
+  assert.match(bubble, /class="bubble-recalled">\{\{ recallText \}\}</);
+  assert.match(bubble, /if \(!this\.isOwn\) return '该消息已撤回'/);
+  assert.match(bubble, /就当没发生过[\s\S]{0,80}悄悄改个错别字吧[\s\S]{0,80}重新说一遍/);
+  assert.match(bubble, /hash = \(hash \* 31 \+ id\.charCodeAt\(i\)\) >>> 0/);
 });
 
 test('聊天发送键有一次性轻弹反馈，并在销毁时清理计时器', () => {
