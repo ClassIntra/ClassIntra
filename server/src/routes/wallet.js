@@ -659,7 +659,7 @@ router.get('/search', function (req, res) {
       'SELECT user_id, net_name, real_name, password_hash FROM users',
       // 只有「停用」才排除。历史脏值（admin_promoted 等）不该让一个正常同学搜不到，
       // 见 migrations/031。
-      "WHERE status <> 'disabled' AND user_id <> ? AND (user_id LIKE ? OR net_name LIKE ? OR real_name LIKE ?)",
+      "WHERE IFNULL(status, '') <> 'disabled' AND user_id <> ? AND (user_id LIKE ? OR net_name LIKE ? OR real_name LIKE ?)",
       'ORDER BY user_id LIMIT 8'
     ].join('\n')).all(uid, like, like, like);
 
@@ -700,7 +700,7 @@ router.get('/people', function (req, res) {
     var stmt = db.prepare([
       'SELECT user_id, net_name, real_name, password_hash FROM users',
       // 同上：只排除停用账号，别把历史脏值状态的同学藏起来
-      "WHERE status <> 'disabled' AND user_id <> ?" + cond,
+      "WHERE IFNULL(status, '') <> 'disabled' AND user_id <> ?" + cond,
       'ORDER BY (password_hash IS NULL OR password_hash = \'\') ASC, user_id LIMIT ?'
     ].join('\n'));
     var rows = stmt.all.apply(stmt, params.concat([limit]));

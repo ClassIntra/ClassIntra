@@ -897,7 +897,7 @@ function receiveWhois(payload) {
       'SELECT user_id, net_name, real_name FROM users',
       // 只排除停用：历史脏值状态（admin_promoted 等）不该让收款人凭空消失，
       // 否则转账会报「没找到这位同学所在的班级」（见 migrations/031）
-      "WHERE user_id = ? AND status <> 'disabled' AND password_hash IS NOT NULL AND password_hash <> ''"
+      "WHERE user_id = ? AND IFNULL(status, '') <> 'disabled' AND password_hash IS NOT NULL AND password_hash <> ''"
     ].join('\n')).get(ids[i]);
     if (u) {
       found.push({ user_id: u.user_id, name: u.net_name || u.real_name || u.user_id });
@@ -934,7 +934,7 @@ function cachedHome(userId) {
 // 状态只排除「停用」：admin_promoted 之类的历史脏值不是封禁（见 migrations/031）
 function isLocalUser(userId) {
   var u = db.prepare([
-    "SELECT 1 FROM users WHERE user_id = ? AND status <> 'disabled'",
+    "SELECT 1 FROM users WHERE user_id = ? AND IFNULL(status, '') <> 'disabled'",
     "AND password_hash IS NOT NULL AND password_hash <> ''"
   ].join('\n')).get(String(userId));
   return !!u;

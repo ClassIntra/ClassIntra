@@ -454,7 +454,7 @@ function receive(payload) {
     var target = String(p.token).slice(5);
     var u = db.prepare([
       // 只排除停用；admin_promoted 之类的历史脏值不是封禁（见 migrations/031）
-      "SELECT user_id FROM users WHERE user_id = ? AND status <> 'disabled'",
+      "SELECT user_id FROM users WHERE user_id = ? AND IFNULL(status, '') <> 'disabled'",
       "AND password_hash IS NOT NULL AND password_hash <> ''"
     ].join('\n')).get(target);
     if (!u) return { code: 400, message: '收款人不在这个班，或不是有效用户' };
