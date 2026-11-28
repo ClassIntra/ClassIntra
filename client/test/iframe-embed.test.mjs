@@ -37,6 +37,27 @@ test('HTTPS 入口与 HTTP 入口一致放行 iframe 嵌入', () => {
   assert.match(https, /frameguard: false/);
 });
 
+test('postMessage 桥真正启动，并处理嵌入父页面握手', () => {
+  const main = read('client/src/main.js');
+  assert.match(main, /getIntegrationManager\(\)\.start\(\)/);
+  const bridge = read('client/src/integrations/postmessage-bridge.js');
+  assert.match(bridge, /window\.self !== window\.top/);
+  assert.match(bridge, /classintra:ready/);
+  assert.match(bridge, /self\.setTarget\(window\.parent, event\.origin\)/);
+  const contract = read('shared/src/integration-contract.js');
+  assert.match(contract, /'classintra:ready'/);
+  assert.match(contract, /'classintra:navigate-back'/);
+});
+
+test('第三方 iframe 的 Escape 与按键能转发给宿主', () => {
+  const adapter = read('client/public/ci-adapter.js');
+  assert.match(adapter, /key: function\(code\)/);
+  assert.match(adapter, /e\.key === 'Escape'/);
+  const runtime = read('client/src/components/MarketRuntime.vue');
+  assert.match(runtime, /case 'key':/);
+  assert.match(runtime, /dispatchEvent\(new KeyboardEvent\('keydown'/);
+});
+
 test('静态站 iframe 有加载/错误态与初始主题同步', () => {
   const src = read('client/src/components/MarketRuntime.vue');
   assert.match(src, /@load="onStaticFrameLoad"/);

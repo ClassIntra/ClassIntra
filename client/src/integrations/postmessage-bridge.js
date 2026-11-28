@@ -33,6 +33,22 @@ PostMessageBridge.prototype.start = function() {
   self._onMessageHandler = function(event) { self._onMessage(event); };
   window.addEventListener('message', self._onMessageHandler);
 
+  // 被外部页面嵌入时，嵌入者本身就是隐式信任方（它能把本站放进 iframe）。
+  // 用 referrer 推断父 origin 并主动发 ready，让父页面不必先猜协议就能握手；
+  // 真正的 origin 在收到父页面首条消息时再校准（见 _onMessage）。
+  self._embedded = false;
+  try { self._embedded = window.self !== window.top; } catch (e) {}
+  if (self._embedded) {
+    try {
+      var refOrigin = document.referrer ? new URL(document.referrer).origin : '';
+      if (refOrigin) {
+        self.setTarget(window.parent, refOrigin);
+        self.send('classintra:ready', { protocolVersion: '1.0', embedded: true });
+        self._readySent = true;
+      }
+    } catch (e) {}
+  }
+
   // 拉取 origin 白名单
   return api.get('/api/integrations/origins').then(function(res) {
     if (res.data && res.data.code === 200 && res.data.data && Array.isArray(res.data.data.origins)) {
@@ -147,9 +163,19 @@ PostMessageBridge.prototype.broadcast = function(channel, payload) {
 // 接收消息处理
 PostMessageBridge.prototype._onMessage = function(event) {
   var self = this;
-  // 1. 校验 origin
+  // 1. 校验 origin。嵌入态下，把本站放进 iframe 的父页面是隐式信任方：
+  //    它即便不在后台 origin 白名单里，也允许握手与 ready 通信。
+  var fromParent = false;
+  try { fromParent = self._embedded && event.source === window.parent; } catch (e) {}
   if (!self._isOriginAllowed(event.origin)) {
-    return; // 非白名单 origin，静默丢弃
+    if (!fromParent) return; // 非白名单 origin，静默丢弃
+    self.setTarget(window.parent, event.origin);
+  }
+  // 父页面没有 referrer（file:// / no-referrer）时，start() 无法提前发 ready；
+  // 收到父页首条消息即补发一次，握手闭环不依赖 referrer 策略。
+  if (fromParent && !self._readySent) {
+    self._readySent = true;
+    self.send('classintra:ready', { protocolVersion: '1.0', embedded: true });
   }
   // 2. 校验 envelope
   var env = event.data;

@@ -19,6 +19,9 @@ var DEFAULT_TOKEN_TTL_DAYS = 30;
 var CHANNELS = {
   'handshake:request': { direction: 'bidirectional', scope: null },
   'handshake:response': { direction: 'bidirectional', scope: null },
+  // 被外部页面 iframe 嵌入时的启动就绪通知与返回请求（子 → 父）
+  'classintra:ready': { direction: 'outbound', scope: null },
+  'classintra:navigate-back': { direction: 'outbound', scope: null },
   'ping': { direction: 'bidirectional', scope: null },
   'app:open': { direction: 'inbound', scope: 'app:write' },
   'user:info': { direction: 'inbound', scope: 'user:read' },

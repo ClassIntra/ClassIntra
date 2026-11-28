@@ -286,6 +286,10 @@ boot.onStage('services', 'serviceRegistry', function() {
   serviceRegistry.register('themeEngine', function() { return getThemeEngine(); });
   serviceRegistry.register('hotkey', function() { return getHotkeyManager(); });
   serviceRegistry.register('integration', function() { return getIntegrationManager(); });
+  // 真正启动 postMessage 桥：此前只注册了服务，start() 从未调用，
+  // 外部父页面按契约发 handshake:request 会永远超时（5s）。
+  // 启动失败不影响主流程（白名单接口不可用时仅集成能力不可用）。
+  getIntegrationManager().start().catch(function() {});
   serviceRegistry.register('search', function() { return getSearchRegistry(); });
   serviceRegistry.register('perfPolicy', function() { return getPerfPolicy(); });
   // 暴露到 Vue 原型，供组件通过 this.$services.resolve('xxx') 访问

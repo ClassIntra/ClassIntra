@@ -403,6 +403,20 @@ export default {
           reply(true, true);
           return;
         }
+        case 'key': {
+          // 第三方 iframe 焦点内的按键不会冒泡到宿主 window，
+          // 由 ci-adapter 转发到这里后再合成到宿主，保持 Esc/全局快捷键一致。
+          var code = String((d.params || {}).code || '');
+          if (code) {
+            try {
+              window.dispatchEvent(new KeyboardEvent('keydown', {
+                key: code, code: code, bubbles: true, cancelable: true
+              }));
+            } catch (err) {}
+          }
+          reply(true, true);
+          return;
+        }
         default:
           reply(false, '未知方法: ' + d.method);
       }
