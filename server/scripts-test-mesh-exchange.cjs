@@ -158,10 +158,25 @@ async function main() {
   eq('从班持仓接口 200', apos.status, 200);
   var ark = await call(SB, 'GET', '/api/stock/rank', T);
   eq('从班排行接口 200', ark.status, 200);
+  var apr = await call(SB, 'GET', '/api/stock/peer', T);
+  eq('跨班对决（代理主班）200', apr.status, 200);
+  var aac = await call(SB, 'GET', '/api/stock/achievements', T);
+  eq('成就（代理主班）200', aac.status, 200);
+  var aw = await call(SB, 'GET', '/api/stock/wallet', T);
+  eq('钱包标记统一市场', !!(aw.body.data && aw.body.data.unified && aw.body.data.unified.member), true);
+  near('钱包显示统一余额 30000', aw.body.data.unified.balance, 30000, 2);
   var mdb = new (require(path.join(SERVER, 'node_modules/better-sqlite3')))(MASTER_DB, { readonly: true });
   var topup = mdb.prepare("SELECT COUNT(*) c FROM xy_ledger_transactions WHERE ref LIKE 'stock:practice:%'").get().c;
   mdb.close();
   eq('镜像账户没有领月度练习金', topup, 0);
+
+  var invOut = await call(SB, 'POST', '/api/stock/invest', T, { direction: 'out', amount: 100 });
+  eq('投资转出（统一市场→钱包）200', invOut.status, 200);
+  eq('转出方向正确', invOut.body.data.direction, 'out');
+  var invIn = await call(SB, 'POST', '/api/stock/invest', T, { direction: 'in', amount: 100 });
+  eq('投资转入（钱包→统一市场）200', invIn.status, 200);
+  var infoInv = await call(SB, 'GET', '/api/stock/crypto/exchange-info', T);
+  near('往返后统一余额回到 30000', infoInv.body.data.balance, 30000, 2);
 
   console.log('\n=== 2. 交易：从班代理 = 主班同一盘口 ===');
   var buy = await call(SB, 'POST', '/api/stock/crypto/buy', T, { code: 'XYC', amount: 10 });

@@ -108,9 +108,13 @@ function ensureMirrorUser(uid, netName) {
     throw new Error('主班已存在同学号真实账号，无法建立交易所镜像');
   }
   if (!row) {
-    db.prepare("INSERT INTO users (user_id, net_name, real_name, password_hash, status) VALUES (?, ?, ?, '', 'active')")
+    // 并发入金可能同时建镜像：INSERT OR IGNORE 后重新确认，避免唯一键竞态直接 500。
+    db.prepare("INSERT OR IGNORE INTO users (user_id, net_name, real_name, password_hash, status) VALUES (?, ?, ?, '', 'active')")
       .run(id, netName || (classOf(id) + '班同学'), netName || '');
-  } else if (netName) {
+    var again = db.prepare('SELECT user_id, password_hash FROM users WHERE user_id = ?').get(id);
+    if (again && again.password_hash) throw new Error('主班已存在同学号真实账号，无法建立交易所镜像');
+  }
+  if (netName) {
     db.prepare('UPDATE users SET net_name = ? WHERE user_id = ?').run(String(netName).slice(0, 40), id);
   }
   return ledger.openUser(id);
@@ -222,7 +226,7 @@ function masterCall(payload) {
 // 从班的 A 股持仓/委托/排行也要落在主班，否则学员会有「A 股一个账户、
 // 交易所另一个账户」。做法：主班用自己的私钥签发一个短期 JWT，再回环调用
 // 本机 /api/stock/*，完全复用现有路由与撮合，不复制业务逻辑。
-var STOCK_GET = /^\/(overview|orders|trades|positions|rank|ledger|report)(\?|$)/;
+var STOCK_GET = /^\/(overview|orders|trades|positions|rank|ledger|report|peer|achievements)(\?|$)/;
 var STOCK_POST = /^\/(order|order\/condition|order\/\d+\/cancel|orders\/cancel-all)(\?|$)/;
 
 function masterStockProxy(payload) {
