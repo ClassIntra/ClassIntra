@@ -119,8 +119,9 @@ docs/superpowers/
 screenshot_*.png
 perf-trace-*.json.gz
 
-# 构建版本信息（构建时自动生成）
-server/version.json
+# 构建版本信息：随仓库分发。全新 clone 若缺该文件，前端会报 1.0.0、
+# 后端 /api/system/version 也会丢 changelog（见 client/scripts/prebuild.js 回退逻辑）。
+# server/version.json
 
 # npm lock（项目使用 pnpm）
 package-lock.json

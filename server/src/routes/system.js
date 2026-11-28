@@ -48,6 +48,15 @@ router.get('/version', function(req, res) {
   });
 });
 
+// 诊断上报里的 URL/错误文本可能带 ?token= 等凭据；与 app.js 的 safe-url 同一口径脱敏，
+// 避免明文落盘到 server/logs/diagnostics.ndjson。
+var SENSITIVE_PARAM_RE = /(token|access_token|refresh_token|secret|key|password|pwd)=([^&#\s]+)/gi;
+function redactSensitive(value) {
+  return String(value == null ? '' : value).replace(SENSITIVE_PARAM_RE, function(all, name) {
+    return name + '=[REDACTED]';
+  });
+}
+
 // 开发账号诊断信息：不记录 IP/MAC，仅按客户端生成的设备标识归类
 router.post('/diagnostics', function(req, res) {
   var auth = require('../middleware/auth');
@@ -73,8 +82,10 @@ router.post('/diagnostics', function(req, res) {
         viewport: body.viewport || null,
         touch_points: body.touch_points || 0,
         connection: body.connection || null,
-        url: String(body.url || '').substring(0, 2000),
-        errors: Array.isArray(body.errors) ? body.errors.slice(-20) : [],
+        url: redactSensitive(String(body.url || '').substring(0, 2000)),
+        errors: Array.isArray(body.errors)
+          ? body.errors.slice(-20).map(function(err) { return redactSensitive(JSON.stringify(err)); })
+          : [],
         timestamp: new Date().toISOString()
       };
       var logDir = path.join(__dirname, '../../logs');

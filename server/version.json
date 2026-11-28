@@ -1,0 +1,10 @@
+{
+  "minClientVersion": "1.0.0",
+  "version": "2.0.0",
+  "changelog": "【新增】\n云游戏视频通道按账号灰度 + 管理浮窗通道展示\n云游戏视频通道前端播放器（TS 解复用 + WebCodecs 解码上屏）\n\n【其他】\nchore(env): 补全 2.0.0 env 模板（市场/经济/贷款/插件/引擎全量），修正 HTTPS_PORT 与隧道端口兜底\nfeat(mesh): 网络层加固——5s 超时、6s 防重、client_ref 重试、RTT 可见\nchore(hygiene): 从索引移除历史备份与预览产物，补 backups/ 与二进制忽略规则\nfix(mesh): 同号真实账号按同一人合并，不再拒绝统一市场\nfix(mesh): 迁移脚本加载 .env（RELAY_SECRET）\nfeat(mesh): 8i 历史 A 股持仓迁移到主班，挂单统一取消\nfix(mesh): 统一市场收口——钱包余额、投资贷入金、对决/成就代理、镜像并发\nchore(release): 推送前同步——devkit 宿主版本更新到 2.0.0，统一 KataGo 后备权重出处\nfeat(mesh): 整站一个市场——A 股持仓/委托/排行也统一到主班\nfeat(embed): 启动 postMessage 桥并完成父页握手/ready；第三方 iframe 的 Escape 转发给宿主",
+  "buildTime": "2026-11-28T18:25:15.802Z",
+  "buildHash": "820ab84e2dee6a67",
+  "forceUpdate": false,
+  "updateUrl": "",
+  "lastBuiltVersion": "2.0.0"
+}
