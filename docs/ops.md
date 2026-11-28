@@ -2,6 +2,8 @@
 
 > 本文件是多处文档引用的运维权威入口：`preflight-go-live.mjs`、`system-excellence.md`、
 > `ledger-hardening-v2.md`、`economy-design.md`、`DEPLOY.md`。所有生产重启/升级/回滚以本文为准。
+>
+> 待办与阶段安排见 [生产就绪排期](./production-readiness-plan.md)。
 
 ## 1. 进程与端口
 
