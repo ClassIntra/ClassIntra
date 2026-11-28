@@ -9,6 +9,14 @@
 
 - 视频通道前端分流：Browser 页按能力选择播放路径，低配/兼容模式走轻量播放器；兼容模式 profile 持久化并补齐缓存策略（入口见 `client/src/views/Browser.vue`、`client/src/utils/ts-h264-player.js`）。
 
+### 网络层加固 · 跨班一跳不丢单（2026-11-29）
+
+- **超时**：主班证券代理 5 秒超时（此前只监听 timeout 事件却没 `setTimeout`，等于永不超时）；组网命令仍 8 秒。
+- **防重**：A 股 POST 与交易所改状态方法（买卖/合约/杠杆/期权）在 6 秒窗口内「同用户 + 同路径 + 同参数」只执行一次，重复请求回放首次结果；表 `xy_mesh_dedupe` 自动清理 1 小时前记录。
+- **可安全重试**：A 股下单带 `client_ref`，失败保留、重试复用，成功才清空；不受 6 秒窗口限制。
+- **延迟可见**：`sendCommand` 记录每次 RTT，`/crypto/exchange-info` 返回 `latency_ms`，从班交易所卡显示「主班延迟 xx ms / 网络异常」。
+- **测试**：组网双实例 **56 项**（新增重复提交只成交一次、client_ref 重试同结果、延迟字段）；账本 **26 脚本 1743 项**；证券 e2e 226、ui-probe 116、crypto 145、crypto-ui 43 全绿。
+
 ### 统一市场迁移 · 8i 历史持仓（2026-11-29）
 
 - **迁移脚本** `server/scripts-migrate-stock-mesh.cjs`：把从班本地 `stock_positions` 按原数量/成本搬到主班镜像账户；只搬持仓、不重复扣钱；`INSERT OR IGNORE` 保证重复执行不翻倍。
