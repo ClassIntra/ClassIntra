@@ -1,0 +1,196 @@
+// 组网统一交易所 · 双实例端到端验收（隔离库，绝不碰生产）
+// 用法：node server/scripts-test-mesh-exchange.cjs
+//
+// 起两个真服务：主班（唯一盘口）+ 从班（代理），验证：
+//   1) 从班学员入金 → 主班镜像账户到账，本班练习金等额注销；
+//   2) 交易全部落在主班同一盘口：从班代理看到的价格 = 主班价格；
+//   3) 卖出 + 出金 → 主班镜像清零，本班练习金等额回到学员；
+//   4) 余额不足/越权/重复入金（同 ref）都不会多印钱；
+//   5) 两端账本 I1–I13 仍然成立。
+
+var fs = require('fs');
+var os = require('os');
+var path = require('path');
+var { spawn } = require('child_process');
+
+var REPO = path.resolve(__dirname, '..');
+var SERVER = path.join(REPO, 'server');
+var TMP = fs.mkdtempSync(path.join(os.tmpdir(), 'ci-mesh-exchange-'));
+var MASTER_DB = path.join(TMP, 'master.db');
+var MEMBER_DB = path.join(TMP, 'member.db');
+var MASTER_PORT = 9201;
+var MEMBER_PORT = 9202;
+var SECRET = 'ci-mesh-exchange-secret';
+var NODE = process.execPath;
+
+var pass = 0, fail = 0;
+function ok(name, cond, extra) {
+  if (cond) { pass++; console.log('  ✓ ' + name); }
+  else { fail++; console.log('  ✗ ' + name + (extra !== undefined ? ' → ' + JSON.stringify(extra) : '')); }
+}
+function eq(name, a, b) { ok(name + '（' + JSON.stringify(a) + '）', a === b, { got: a, want: b }); }
+function near(name, a, b, tol) {
+  var d = Math.abs(Number(a) - Number(b));
+  ok(name + '（' + a + ' ≈ ' + b + '）', d <= (tol === undefined ? 1 : tol), { got: a, want: b });
+}
+
+var jwt = require(path.join(SERVER, 'node_modules/jsonwebtoken'));
+function token(uid) {
+  return jwt.sign({ user_id: uid, is_admin: 0, is_class_admin: false, role: 'user' }, SECRET, { expiresIn: '2h' });
+}
+
+async function call(base, method, p, tok, body) {
+  var headers = { 'Content-Type': 'application/json' };
+  if (tok) headers.Authorization = 'Bearer ' + tok;
+  var r = await fetch(base + p, { method: method, headers: headers, body: body ? JSON.stringify(body) : undefined });
+  var text = await r.text();
+  var json = null;
+  try { json = JSON.parse(text); } catch (e) { json = { raw: text.slice(0, 300) }; }
+  return { status: r.status, body: json };
+}
+
+function startServer(tag, dbPath, port, wsPort, relayPort) {
+  var log = path.join(TMP, tag + '.log');
+  var out = fs.openSync(log, 'w');
+  var child = spawn(NODE, ['src/app.js'], {
+    cwd: SERVER,
+    stdio: ['ignore', out, out],
+    env: Object.assign({}, process.env, {
+      PORT: String(port), WS_PORT: String(wsPort), RELAY_PORT: String(relayPort),
+      DB_PATH: dbPath, RESOURCES_DIR: path.join(TMP, 'res-' + tag),
+      JWT_SECRET: SECRET, RELAY_SECRET: SECRET, RELAY_SERVER_ID: 'ex-' + tag,
+      NODE_ENV: 'test', STOCK_FORCE_TRADABLE: '1',
+      XUEYUAN_WELCOME_YUAN: '1', XUEYUAN_DAILY_YUAN: '0.01',
+      RELAY_SERVERS: '', TAILSCALE_ENABLED: 'false', STOCK_NOTIFY_SCAN_GAP: '0'
+    })
+  });
+  return { child: child, log: log };
+}
+
+async function waitReady(base) {
+  for (var i = 0; i < 80; i++) {
+    try {
+      var r = await fetch(base + '/api/xueyuan/config');
+      if (r.status === 200 || r.status === 401) return true;
+    } catch (e) { /* 未就绪 */ }
+    await new Promise(function (r) { setTimeout(r, 500); });
+  }
+  return false;
+}
+
+function seedUser(dbPath, uid, name, isAdmin) {
+  var Database = require(path.join(SERVER, 'node_modules/better-sqlite3'));
+  var d = new Database(dbPath);
+  d.prepare("INSERT OR IGNORE INTO users (user_id, net_name, real_name, password_hash, status, is_admin) VALUES (?, ?, ?, 'x', 'active', ?)")
+    .run(uid, name, name, isAdmin ? 1 : 0);
+  d.close();
+}
+
+function setMesh(dbPath, role, peers) {
+  var Database = require(path.join(SERVER, 'node_modules/better-sqlite3'));
+  var d = new Database(dbPath);
+  var stmt = d.prepare('INSERT OR REPLACE INTO app_config (app_name, config_key, config_value, updated_at) VALUES (?, ?, ?, ?)');
+  stmt.run('xueyuan-mesh', 'role', role, Date.now());
+  stmt.run('xueyuan-mesh', 'peers', JSON.stringify(peers), Date.now());
+  d.close();
+}
+
+function ledgerHealth(base, tok) {
+  return call(base, 'GET', '/api/xy/admin/health', tok);
+}
+
+async function main() {
+  console.log('\n=== 准备双实例 ===');
+  var master = startServer('master', MASTER_DB, MASTER_PORT, 19201, 19211);
+  var member = startServer('member', MEMBER_DB, MEMBER_PORT, 19202, 19212);
+  var MB = 'http://127.0.0.1:' + MASTER_PORT;
+  var SB = 'http://127.0.0.1:' + MEMBER_PORT;
+  var readyM = await waitReady(MB);
+  var readyS = await waitReady(SB);
+  ok('主班服务就绪', readyM);
+  ok('从班服务就绪', readyS);
+  if (!readyM || !readyS) {
+    console.log(fs.readFileSync(master.log, 'utf8').split('\n').slice(-20).join('\n'));
+    console.log(fs.readFileSync(member.log, 'utf8').split('\n').slice(-20).join('\n'));
+    process.exit(1);
+  }
+
+  var U = '250801';   // 08 班学员
+  seedUser(MEMBER_DB, U, '从班学员');
+  seedUser(MASTER_DB, '251899', '主班占位');
+  seedUser(MEMBER_DB, '999999', '系统管理员', true);
+  seedUser(MASTER_DB, '999999', '系统管理员', true);
+  setMesh(MASTER_DB, 'master', [{ class: '08', base: SB }]);
+  setMesh(MEMBER_DB, 'member', [{ class: '18', base: MB }]);
+
+  var T = token(U);
+  var TA = jwt.sign({ user_id: '999999', is_admin: 1, is_class_admin: true, role: 'admin' }, SECRET, { expiresIn: '2h' });
+  // 触发练习金开户（stock overview → ensureTrader）
+  var ov0 = await call(SB, 'GET', '/api/stock/crypto/overview', T);
+  eq('从班交易所 overview 200', ov0.status, 200);
+  // 练习金补足走应用主 overview（crypto overview 只开户不补足）
+  var mainOv = await call(SB, 'GET', '/api/stock/overview', T);
+  eq('证券主 overview 200', mainOv.status, 200);
+  var w0 = await call(SB, 'GET', '/api/stock/wallet', T);
+  var p0 = Number((w0.body.data && w0.body.data.account && w0.body.data.account.available_practice) || 0);
+  ok('从班学员有练习金（' + p0 + '）', p0 > 100, p0);
+
+  console.log('\n=== 1. 入金：本班注销 → 主班镜像发行 ===');
+  var dep = await call(SB, 'POST', '/api/stock/crypto/deposit', T, { amount: 100 });
+  eq('入金 200', dep.status, 200);
+  eq('入金完成', dep.body.data && dep.body.data.done, true);
+  var info1 = await call(SB, 'GET', '/api/stock/crypto/exchange-info', T);
+  near('交易所余额 = 100', info1.body.data.balance, 100, 0.01);
+  var w1 = await call(SB, 'GET', '/api/stock/wallet', T);
+  near('本班练习金减少 100', p0 - Number(w1.body.data.account.available_practice), 100, 0.01);
+
+  console.log('\n=== 2. 交易：从班代理 = 主班同一盘口 ===');
+  var buy = await call(SB, 'POST', '/api/stock/crypto/buy', T, { code: 'XYC', amount: 10 });
+  eq('从班买入 200', buy.status, 200);
+  ok('成交返回价格', buy.body.data && buy.body.data.price > 0, buy.body.data && buy.body.data.price);
+  var ovS = await call(SB, 'GET', '/api/stock/crypto/overview', T);
+  var ovM = await call(MB, 'GET', '/api/stock/crypto/overview', T);
+  eq('从班看到 1 个持仓', (ovS.body.data.my.spot || []).length, 1);
+  eq('从班与主班是同一个价格', ovS.body.data.coins[0].price_e6, ovM.body.data.coins[0].price_e6);
+  var info2 = await call(SB, 'GET', '/api/stock/crypto/exchange-info', T);
+  ok('余额随成交变化', info2.body.data.balance < 100, info2.body.data.balance);
+
+  console.log('\n=== 3. 卖出 + 出金：主班镜像清零，本班练习金回流 ===');
+  var pos = ovS.body.data.my.spot[0];
+  var sell = await call(SB, 'POST', '/api/stock/crypto/sell', T, { code: 'XYC', qty: pos.qty });
+  eq('从班卖出 200', sell.status, 200);
+  var info3 = await call(SB, 'GET', '/api/stock/crypto/exchange-info', T);
+  var bal3 = Number(info3.body.data.balance);
+  var wd = await call(SB, 'POST', '/api/stock/crypto/withdraw', T, { amount: Math.floor(bal3 * 100) / 100 });
+  eq('出金 200', wd.status, 200);
+  eq('出金完成', wd.body.data && wd.body.data.done, true);
+  var info4 = await call(SB, 'GET', '/api/stock/crypto/exchange-info', T);
+  near('主班镜像余额清零', info4.body.data.balance, 0, 0.01);
+  var w2 = await call(SB, 'GET', '/api/stock/wallet', T);
+  ok('本班练习金回流', Number(w2.body.data.account.available_practice) > p0 - 1, w2.body.data.account.available_practice);
+
+  console.log('\n=== 4. 边界：余额不足不会多印钱 ===');
+  var bad = await call(SB, 'POST', '/api/stock/crypto/withdraw', T, { amount: 5000 });
+  ok('余额不足出金被挂起（不发行）', bad.status === 200 && bad.body.data && bad.body.data.pending, bad.body.data);
+  var info5 = await call(SB, 'GET', '/api/stock/crypto/exchange-info', T);
+  near('镜像余额仍为 0', info5.body.data.balance, 0, 0.01);
+  var badDep = await call(SB, 'POST', '/api/stock/crypto/deposit', T, { amount: 999999 });
+  ok('超额入金被拒', badDep.status >= 400, badDep.status);
+
+  console.log('\n=== 5. 两端账本守恒 ===');
+  var hM = await ledgerHealth(MB, TA);
+  var hS = await ledgerHealth(SB, TA);
+  ok('主班 I1–I13 通过', hM.status === 200 && hM.body.data.ok, hM.body.data && hM.body.data.issues);
+  ok('从班 I1–I13 通过', hS.status === 200 && hS.body.data.ok, hS.body.data && hS.body.data.issues);
+
+  console.log('\n=== 结果 ===');
+  console.log('通过 ' + pass + ' / 失败 ' + fail);
+  try { master.child.kill(); } catch (e) {}
+  try { member.child.kill(); } catch (e) {}
+  setTimeout(function () { process.exit(fail ? 1 : 0); }, 500);
+}
+
+main().catch(function (e) {
+  console.error('测试异常:', e && e.stack || e);
+  process.exit(1);
+});

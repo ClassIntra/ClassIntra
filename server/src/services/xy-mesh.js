@@ -98,7 +98,10 @@ function saveConfig(patch) {
 //     从班按主班下发的配额放款，避免两个班在同一时刻各借走全部可贷额；
 //   · 交易：两个班的手续费/亏损/利息本来就回流各自 bank，合并后属于同一家银行。
 // 主班只是「承载方」，不是上级；审计记录 origin_class，谁改的一目了然。
-var MASTER_WRITE_COMMANDS = { bank_policy_apply: 1, bank_policy_reset: 1 };
+var MASTER_WRITE_COMMANDS = {
+  bank_policy_apply: 1, bank_policy_reset: 1,
+  exchange_deposit: 1, exchange_withdraw: 1, exchange_call: 1
+};
 var _localClass = null;
 var _localClassAt = 0;
 var bankSnap = null;
@@ -448,10 +451,12 @@ function postJson(base, urlPath, body, headers) {
 
 // 主班把一条命令发给某个从班。失败直接抛错给管理端展示，
 // 班管重试即可 —— ref 幂等保证重试不会二次入账。
-function sendCommand(peer, command, payload) {
+function sendCommand(peer, command, payload, opts) {
   ensureLog();
+  var o = opts || {};
   var ts = String(nowMs());
-  var ref = makeRef();
+  // 允许调用方指定 ref：资金桥重试必须复用同一个 ref，才能命中 xy_mesh_log 幂等。
+  var ref = String(o.ref || makeRef());
   var payloadJson = JSON.stringify(payload || {});
   var sig = rawSign(canonical(ts, ref, command, payloadJson));
   return postJson(peer.base, '/api/xueyuan/mesh/command', {
@@ -487,7 +492,8 @@ function verifyHeaders(req) {
 // 若连 ping 都要求 member，漏配的那台就永远无法被发现）。
 var READ_COMMANDS = {
   ping: 1, students: 1, overview: 1, health: 1, recharges: 1, withdrawals: 1,
-  goods_list: 1, orders_list: 1, bank_state: 1, bank_policy_audit: 1
+  goods_list: 1, orders_list: 1, bank_state: 1, bank_policy_audit: 1,
+  exchange_balance: 1
 };
 
 // 写命令要求对端已把自己配置为从班。防「两端配置漂移」：
@@ -595,6 +601,20 @@ function dispatch(command, payload) {
 
     case 'bank_policy_audit':
       return { list: require('../ledger/bank-policy').auditList(payload.limit) };
+
+    // —— 组网统一交易所（主班承载唯一盘口）——
+    // 从班只能通过签名命令入金/出金/代理交易；镜子账户由 mesh-exchange 维护。
+    case 'exchange_balance':
+      return require('./mesh-exchange').masterBalance(payload);
+
+    case 'exchange_deposit':
+      return require('./mesh-exchange').masterDeposit(payload);
+
+    case 'exchange_withdraw':
+      return require('./mesh-exchange').masterWithdraw(payload);
+
+    case 'exchange_call':
+      return require('./mesh-exchange').masterCall(payload);
 
     case 'recharges':
       return { list: xy.listRecharges({ user: payload.user, limit: payload.limit || 30 }) };

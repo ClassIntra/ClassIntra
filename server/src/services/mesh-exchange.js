@@ -1,0 +1,416 @@
+// 组网统一交易所 · 入金/出金桥 + 主班代理交易
+// ============================================================
+// 目标（2026-11-29 负责人拍板）：组网统一管理时，交易只有一个盘口。
+// 难点：练习金 PRACTICE 是「封闭不可出域」资产，跨实例不能直接划转。
+// 方案（券商入金/出金）：
+//   入金：本班注销 PRACTICE（user → clearing）→ 主班镜像账户发行等额（clearing → mirror）；
+//   出金：主班镜像账户注销（mirror → clearing）→ 本班给学员发行等额（clearing → user）。
+// 两端各自单资产守恒；任一时刻全网 PRACTICE 总量不变。
+//
+// 交易本身全部在主班镜像账户上执行（同一个 crypto_pool / 同一个订单簿），
+// 从班只做代理。镜像账户 = 主班上 password_hash 为空的同号用户，永远无法登录。
+//
+// 幂等与重试：每笔桥流水有唯一 ref；入金先本地注销再调主班，出金先主班注销再本地发行；
+// 失败留 pending，由 info()/定时器重试（ref 相同，xy_mesh_log 与本地交易都幂等）。
+//
+// 编码约定：var / function（服务端 CommonJS 风格）
+
+var db = require('../utils/db');
+var ledger = require('../ledger/ledger');
+var units = require('../ledger/units');
+
+var MAX_BRIDGE_CENT = 5000000;   // 单笔 5,000,000 单位 = 5,000 学元 = ¥50
+var FLOW_LIMIT = 20;
+var INFO_TTL = 15000;
+
+function mesh() { return require('./xy-mesh'); }
+function role() { try { return mesh().getConfig().role; } catch (e) { return ''; } }
+function isMember() { return role() === 'member'; }
+function peer() {
+  try {
+    var c = mesh().getConfig();
+    return c.role === 'member' && c.peers.length ? c.peers[0] : null;
+  } catch (e) { return null; }
+}
+
+function fromCent(c) { return Math.round(Number(c) || 0) / 100; }
+function classOf(uid) { return String(uid || '').substr(2, 2); }
+function now() { return Date.now(); }
+
+function normalizeAmount(amountCent) {
+  var n = Number(amountCent);
+  if (!isFinite(n) || Math.floor(n) !== n || n <= 0) throw new Error('金额必须是正整数');
+  if (n > MAX_BRIDGE_CENT) throw new Error('单笔入金/出金不能超过 ' + fromCent(MAX_BRIDGE_CENT) + ' 学元');
+  return n;
+}
+
+function ensureFlows() {
+  db.exec([
+    'CREATE TABLE IF NOT EXISTS xy_mesh_exchange_flows (',
+    '  id INTEGER PRIMARY KEY AUTOINCREMENT,',
+    '  ref TEXT NOT NULL UNIQUE,',
+    '  user_id TEXT NOT NULL,',
+    '  kind TEXT NOT NULL,',
+    '  amount_cent INTEGER NOT NULL,',
+    "  status TEXT NOT NULL DEFAULT 'pending',",
+    '  error TEXT,',
+    '  created_at INTEGER NOT NULL,',
+    '  updated_at INTEGER NOT NULL',
+    ');',
+    'CREATE INDEX IF NOT EXISTS idx_mesh_exchange_status ON xy_mesh_exchange_flows(status, id);',
+    'CREATE INDEX IF NOT EXISTS idx_mesh_exchange_user ON xy_mesh_exchange_flows(user_id, id);'
+  ].join('\n'));
+}
+
+function insertFlow(ref, uid, kind, amount) {
+  ensureFlows();
+  var t = now();
+  db.prepare([
+    'INSERT OR IGNORE INTO xy_mesh_exchange_flows',
+    '(ref, user_id, kind, amount_cent, status, created_at, updated_at)',
+    "VALUES (?, ?, ?, ?, 'pending', ?, ?)"
+  ].join(' ')).run(ref, String(uid), kind, amount, t, t);
+}
+
+function markFlow(ref, status, error) {
+  db.prepare('UPDATE xy_mesh_exchange_flows SET status = ?, error = ?, updated_at = ? WHERE ref = ?')
+    .run(status, error ? String(error).slice(0, 300) : null, now(), String(ref));
+}
+
+function listFlows(uid, limit) {
+  ensureFlows();
+  return db.prepare([
+    'SELECT ref, kind, amount_cent, status, error, created_at, updated_at',
+    'FROM xy_mesh_exchange_flows WHERE user_id = ? ORDER BY id DESC LIMIT ?'
+  ].join(' ')).all(String(uid), Math.min(Math.max(Number(limit) || FLOW_LIMIT, 1), 50)).map(function (r) {
+    return {
+      ref: r.ref,
+      kind: r.kind,
+      amount: fromCent(r.amount_cent),
+      amount_cent: r.amount_cent,
+      status: r.status,
+      error: r.error || '',
+      created_at: r.created_at,
+      updated_at: r.updated_at
+    };
+  });
+}
+
+// ---------------- 主班侧：镜像账户 ----------------
+// 镜像账户用学员本来的学号，但 password_hash 强制为空（永远无法登录）。
+// 若主班已存在同号真实账号则拒绝：宁可失败，也不把两位同学的钱混进一个账户。
+function ensureMirrorUser(uid, netName) {
+  var id = String(uid || '');
+  if (!/^\d{6}$/.test(id)) throw new Error('学号格式不正确');
+  var row = db.prepare('SELECT user_id, password_hash FROM users WHERE user_id = ?').get(id);
+  if (row && row.password_hash) {
+    throw new Error('主班已存在同学号真实账号，无法建立交易所镜像');
+  }
+  if (!row) {
+    db.prepare("INSERT INTO users (user_id, net_name, real_name, password_hash, status) VALUES (?, ?, ?, '', 'active')")
+      .run(id, netName || (classOf(id) + '班同学'), netName || '');
+  } else if (netName) {
+    db.prepare('UPDATE users SET net_name = ? WHERE user_id = ?').run(String(netName).slice(0, 40), id);
+  }
+  return ledger.openUser(id);
+}
+
+function mirrorBalance(uid) {
+  var acc = ledger.findAccount('user', String(uid));
+  return acc ? ledger.balanceOf(acc.id, 'PRACTICE') : 0;
+}
+
+// 余额查询（只读）：不建账户、不写任何东西。
+function masterBalance(payload) {
+  var uid = String(payload.user_id || '');
+  if (!/^\d{6}$/.test(uid)) throw new Error('学号格式不正确');
+  var bal = mirrorBalance(uid);
+  return { balance_cent: bal, balance: fromCent(bal) };
+}
+
+function clearing() { return ledger.systemAccount('clearing'); }
+
+// 入金到达主班：发行等额 PRACTICE 给镜像账户。
+function masterDeposit(payload) {
+  var uid = String(payload.user_id || '');
+  var amt = normalizeAmount(payload.amount_cent);
+  if (classOf(uid) !== String(payload.class_no || classOf(uid))) {
+    throw new Error('入金学号与来源班级不匹配');
+  }
+  var acc = ensureMirrorUser(uid, payload.net_name);
+  var c = clearing();
+  ledger.post({
+    ref: String(payload.ref) + ':issue',
+    kind: 'adjust',
+    initiator: 'mesh',
+    memo: '组网统一交易所入金（' + classOf(uid) + ' 班）',
+    entries: [
+      { account_id: c.id, asset: 'PRACTICE', direction: -1, amount_cent: amt },
+      { account_id: acc.id, asset: 'PRACTICE', direction: 1, amount_cent: amt }
+    ]
+  });
+  return { balance_cent: ledger.balanceOf(acc.id, 'PRACTICE'), balance: fromCent(ledger.balanceOf(acc.id, 'PRACTICE')) };
+}
+
+// 出金离开主班：注销镜像账户的等额 PRACTICE，由从班给学员发行。
+function masterWithdraw(payload) {
+  var uid = String(payload.user_id || '');
+  var amt = normalizeAmount(payload.amount_cent);
+  var acc = ensureMirrorUser(uid, payload.net_name);
+  var bal = ledger.balanceOf(acc.id, 'PRACTICE');
+  if (bal < amt) throw new Error('交易所余额不足（可用 ' + fromCent(bal) + ' 学元）');
+  var c = clearing();
+  ledger.post({
+    ref: String(payload.ref) + ':burn',
+    kind: 'adjust',
+    initiator: 'mesh',
+    memo: '组网统一交易所出金（' + classOf(uid) + ' 班）',
+    entries: [
+      { account_id: acc.id, asset: 'PRACTICE', direction: -1, amount_cent: amt },
+      { account_id: c.id, asset: 'PRACTICE', direction: 1, amount_cent: amt }
+    ]
+  });
+  return { balance_cent: ledger.balanceOf(acc.id, 'PRACTICE'), balance: fromCent(ledger.balanceOf(acc.id, 'PRACTICE')) };
+}
+
+// ---------------- 主班侧：代理交易 ----------------
+// 交易函数由证券应用在加载时注册到 global.__ciStockExchange（同进程）。
+var METHODS = {
+  overview: 'overview',
+  chart: 'chart',
+  history: 'history',
+  book: 'book',
+  buy: 'buySpot',
+  sell: 'sellSpot',
+  perp_open: 'openPerp',
+  perp_close: 'closePerp',
+  perp_margin: 'addMargin'
+};
+
+function provider() {
+  var p = global.__ciStockExchange;
+  if (!p || typeof p.overview !== 'function') {
+    throw new Error('证券应用未加载，主班暂时无法代理交易');
+  }
+  return p;
+}
+
+function masterCall(payload) {
+  var method = String(payload.method || '');
+  var fnName = METHODS[method];
+  if (!fnName) throw new Error('不支持的交易所方法: ' + method);
+  var uid = String(payload.user_id || '');
+  if (!/^\d{6}$/.test(uid)) throw new Error('学号格式不正确');
+  ensureMirrorUser(uid, payload.net_name);
+  var p = provider();
+  var fn = p[fnName];
+  if (typeof fn !== 'function') throw new Error('主班交易所能力缺失: ' + method);
+  var args = Array.isArray(payload.args) ? payload.args : [];
+  // 第一个参数固定是镜像学号；调用方不能自己指定别人。
+  return fn.apply(p, [uid].concat(args));
+}
+
+// ---------------- 从班侧：入金 / 出金 / 代理 ----------------
+var MEMO_IN = '转入组网统一交易所';
+var MEMO_OUT = '组网统一交易所出金';
+
+function randomRef(prefix) {
+  return prefix + ':' + now().toString(36) + ':' + Math.random().toString(36).slice(2, 10);
+}
+
+function localBurn(uid, amt, ref) {
+  var acc = ledger.findAccount('user', String(uid));
+  if (!acc) acc = ledger.openUser(String(uid));
+  var c = clearing();
+  var bal = ledger.balanceOf(acc.id, 'PRACTICE');
+  if (bal < amt) throw new Error('练习金不足（可用 ' + fromCent(bal) + ' 学元）');
+  ledger.post({
+    ref: ref + ':burn',
+    kind: 'adjust',
+    initiator: String(uid),
+    memo: MEMO_IN,
+    entries: [
+      { account_id: acc.id, asset: 'PRACTICE', direction: -1, amount_cent: amt },
+      { account_id: c.id, asset: 'PRACTICE', direction: 1, amount_cent: amt }
+    ]
+  });
+}
+
+function localIssue(uid, amt, ref) {
+  var acc = ledger.findAccount('user', String(uid));
+  if (!acc) acc = ledger.openUser(String(uid));
+  var c = clearing();
+  ledger.post({
+    ref: ref + ':issue',
+    kind: 'adjust',
+    initiator: 'mesh',
+    memo: MEMO_OUT,
+    entries: [
+      { account_id: c.id, asset: 'PRACTICE', direction: -1, amount_cent: amt },
+      { account_id: acc.id, asset: 'PRACTICE', direction: 1, amount_cent: amt }
+    ]
+  });
+}
+
+function netNameOf(uid) {
+  try {
+    var u = db.prepare('SELECT net_name FROM users WHERE user_id = ?').get(String(uid));
+    return (u && u.net_name) || '';
+  } catch (e) { return ''; }
+}
+
+// 入金：先本地注销（失败可回滚），再调主班发行；主班失败留 pending 重试。
+function deposit(uid, amountCent) {
+  var p = peer();
+  if (!p) return Promise.reject(new Error('本班未配置为组网从班，无法使用统一交易所'));
+  var amt = normalizeAmount(amountCent);
+  var ref = randomRef('mesh:dep');
+  insertFlow(ref, uid, 'dep', amt);
+  invalidate(uid);
+  try {
+    localBurn(uid, amt, ref);
+  } catch (e) {
+    markFlow(ref, 'done', e.message);   // 本地没扣钱，标记结束避免反复重试
+    throw e;
+  }
+  return mesh().sendCommand(p, 'exchange_deposit', {
+    user_id: String(uid), amount_cent: amt, net_name: netNameOf(uid),
+    class_no: classOf(uid), ref: ref
+  }, { ref: ref }).then(function (d) {
+    markFlow(ref, 'done', null);
+    return { done: true, balance: d && d.balance, pending: false };
+  }).catch(function (e) {
+    markFlow(ref, 'pending', e.message);
+    return { done: false, pending: true, error: e.message };
+  });
+}
+
+// 出金：先主班注销，再本地发行；本地失败留 pending 重试（主班侧已幂等）。
+function withdraw(uid, amountCent) {
+  var p = peer();
+  if (!p) return Promise.reject(new Error('本班未配置为组网从班，无法使用统一交易所'));
+  var amt = normalizeAmount(amountCent);
+  var ref = randomRef('mesh:wd');
+  insertFlow(ref, uid, 'wd', amt);
+  invalidate(uid);
+  return mesh().sendCommand(p, 'exchange_withdraw', {
+    user_id: String(uid), amount_cent: amt, net_name: netNameOf(uid),
+    class_no: classOf(uid), ref: ref
+  }, { ref: ref }).then(function (d) {
+    localIssue(uid, amt, ref);
+    markFlow(ref, 'done', null);
+    return { done: true, balance: d && d.balance, pending: false };
+  }).catch(function (e) {
+    markFlow(ref, 'pending', e.message);
+    return { done: false, pending: true, error: e.message };
+  });
+}
+
+// 重试未完成的桥流水；返回处理条数。由 info() 与定时器触发。
+function retryPending(uid, limit) {
+  ensureFlows();
+  var rows = db.prepare([
+    "SELECT * FROM xy_mesh_exchange_flows WHERE user_id = ? AND status = 'pending'",
+    'ORDER BY id ASC LIMIT ?'
+  ].join(' ')).all(String(uid), Math.min(Math.max(Number(limit) || 5, 1), 20));
+  if (!rows.length) return Promise.resolve(0);
+  var p = peer();
+  if (!p) return Promise.resolve(0);
+  var chain = Promise.resolve();
+  var done = 0;
+  rows.forEach(function (f) {
+    chain = chain.then(function () {
+      if (f.kind === 'dep') {
+        return mesh().sendCommand(p, 'exchange_deposit', {
+          user_id: f.user_id, amount_cent: f.amount_cent, net_name: netNameOf(f.user_id),
+          class_no: classOf(f.user_id), ref: f.ref
+        }, { ref: f.ref }).then(function () {
+          markFlow(f.ref, 'done', null);
+          done++;
+        }).catch(function (e) { markFlow(f.ref, 'pending', e.message); });
+      }
+      // 出金：主班命令幂等，重复发会回放首次结果；成功后补本地发行（同一 ref 也幂等）。
+      return mesh().sendCommand(p, 'exchange_withdraw', {
+        user_id: f.user_id, amount_cent: f.amount_cent, net_name: netNameOf(f.user_id),
+        class_no: classOf(f.user_id), ref: f.ref
+      }, { ref: f.ref }).then(function () {
+        localIssue(f.user_id, f.amount_cent, f.ref);
+        markFlow(f.ref, 'done', null);
+        done++;
+      }).catch(function (e) { markFlow(f.ref, 'pending', e.message); });
+    });
+  });
+  return chain.then(function () { return done; });
+}
+
+var infoCache = {};
+
+function invalidate(uid) { try { delete infoCache[String(uid)]; } catch (e) {} }
+function info(uid) {
+  var key = String(uid);
+  var hit = infoCache[key];
+  if (hit && now() - hit.at < INFO_TTL) return Promise.resolve(hit.data);
+  var base = {
+    role: role(),
+    member: isMember(),
+    max_amount: fromCent(MAX_BRIDGE_CENT),
+    flows: listFlows(uid, 10)
+  };
+  if (!isMember()) {
+    base.balance = null;
+    infoCache[key] = { at: now(), data: base };
+    return Promise.resolve(base);
+  }
+  var p = peer();
+  if (!p) {
+    base.balance = null;
+    base.pending = true;
+    return Promise.resolve(base);
+  }
+  return retryPending(uid, 3).then(function () {
+    return mesh().sendCommand(p, 'exchange_balance', { user_id: key }, { ref: 'mesh:bal:' + key + ':' + now() });
+  }).then(function (d) {
+    base.balance = d && typeof d.balance === 'number' ? d.balance : fromCent(d && d.balance_cent);
+    base.balance_cent = d && d.balance_cent;
+    base.flows = listFlows(uid, 10);
+    base.pending = base.flows.some(function (f) { return f.status === 'pending'; });
+    infoCache[key] = { at: now(), data: base };
+    return base;
+  }).catch(function (e) {
+    base.balance = null;
+    base.error = e.message;
+    base.pending = true;
+    return base;
+  });
+}
+
+function proxy(method, uid, args) {
+  invalidate(uid);
+  var p = peer();
+  if (!p) return Promise.reject(new Error('本班未配置为组网从班，统一交易由主班承载'));
+  return mesh().sendCommand(p, 'exchange_call', {
+    method: String(method),
+    user_id: String(uid),
+    net_name: netNameOf(uid),
+    args: Array.isArray(args) ? args : []
+  }).then(function (d) { return d; });
+}
+
+module.exports = {
+  role: role,
+  isMember: isMember,
+  ensureMirrorUser: ensureMirrorUser,
+  mirrorBalance: mirrorBalance,
+  masterBalance: masterBalance,
+  masterDeposit: masterDeposit,
+  masterWithdraw: masterWithdraw,
+  masterCall: masterCall,
+  deposit: deposit,
+  withdraw: withdraw,
+  retryPending: retryPending,
+  info: info,
+  invalidate: invalidate,
+  proxy: proxy,
+  listFlows: listFlows,
+  MAX_BRIDGE_CENT: MAX_BRIDGE_CENT
+};
