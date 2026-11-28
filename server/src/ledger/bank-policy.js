@@ -185,6 +185,17 @@ function audit(action, operator, reason, beforeObj, afterObj, at) {
     afterObj ? JSON.stringify(afterObj) : null,
     at
   );
+  // 审计只保留最近 500 条：政策调整是低频操作，500 条足够追溯一个学期，
+  // 又不会让这张表随年份无限增长（删的是最早的行，不影响任何资金数据）。
+  try {
+    db.prepare([
+      'DELETE FROM xy_bank_policy_audit WHERE id <= (',
+      '  SELECT id FROM xy_bank_policy_audit ORDER BY id DESC LIMIT 1 OFFSET 500',
+      ')'
+    ].join('\n')).run();
+  } catch (e) {
+    console.warn('[bank-policy] 审计修剪失败（不影响本次修改）:', e.message);
+  }
 }
 
 // 批量更新。只写真正变化的字段；无变化时不写审计（避免刷日志）。
