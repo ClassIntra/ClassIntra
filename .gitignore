@@ -76,6 +76,10 @@ Resources/public/wallpaper/*
 !Resources/public/wallpaper/bessi-tree-736882_1920.jpg
 !Resources/public/wallpaper/florianhoellmueller-mountains-4950252_1920.jpg
 !Resources/public/wallpaper/elg21-fog-4436636.jpg
+# 预览缩略图随仓库分发（设置页用，桌面仍加载上面的全尺寸原图）
+!Resources/public/wallpaper/thumbs/
+Resources/public/wallpaper/thumbs/*
+!Resources/public/wallpaper/thumbs/*.webp
 # 保留媒体目录结构（空文件夹，实际内容不提交）
 !Resources/cloud/
 !Resources/music/

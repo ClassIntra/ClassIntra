@@ -296,7 +296,7 @@
                       :class="{ active: wallpaper === item.id }"
                       @click="setWallpaper(item.id)"
                     >
-                      <span class="wp-card-preview" :style="{ background: item.gradient }"></span>
+                      <span class="wp-card-preview" :style="builtinPreviewStyle(item)"></span>
                       <span class="wp-card-label">
                         <span class="wp-card-name">{{ item.name }}</span>
                         <i v-if="wallpaper === item.id" class="fa-solid fa-circle-check wp-card-check"></i>
@@ -487,7 +487,7 @@ import AppNavBar from '@/components/AppNavBar.vue';
 import ModalDialog from '@/components/ModalDialog.vue';
 import LiquidGlassLens from '@/components/LiquidGlassLens.vue';
 import { opticalGlassStatic } from '@/utils/optical-glass';
-import { isVideoWallpaper, resolveStaticWallpaper, readVideoWallpaperPoster, WALLPAPER_PRESETS } from '@/utils/wallpaper-bg';
+import { isVideoWallpaper, resolveStaticWallpaper, readVideoWallpaperPoster, WALLPAPER_PRESETS, wallpaperThumb } from '@/utils/wallpaper-bg';
 import { APP_REGISTRY } from '@/store/modules/desktop.js';
 import { getThemeEngine } from '@/core/theme-engine';
 
@@ -881,6 +881,16 @@ export default {
       index = Math.max(0, Math.min(4, Math.round(index)));
       var choice = this.glassChoices[index];
       if (choice.id !== this.glassTransparency) this.setGlassTransparency(choice.id);
+    },
+    // 内置壁纸预览统一走缩略图：原先把路径塞进 background 简写，浏览器判为无效值，
+    // 十张预览其实是空白；改用 backgroundImage + /thumbs/*.webp 后既能正常显示，
+    // 又把设置页首屏的壁纸流量从约 8MB 降到约 160KB（桌面仍用全尺寸原图）。
+    builtinPreviewStyle: function(item) {
+      var thumb = wallpaperThumb(item.gradient);
+      if (thumb) {
+        return { backgroundImage: 'url(' + thumb + ')', backgroundSize: 'cover', backgroundPosition: 'center' };
+      }
+      return { background: item.gradient };
     },
     setWallpaper: function(wallpaper) {
       this.$store.commit('settings/SET_WALLPAPER', wallpaper);

@@ -53,6 +53,8 @@ The source code of this project is released under the [MIT License](LICENSE) (Co
 | `florianhoellmueller-mountains-4950252_1920.jpg` | 秋山湖色 |
 | `elg21-fog-4436636.jpg` | 雾中山峦 |
 
+`thumbs/` 目录下是上述图片的 480px WebP 缩略图（由项目构建时本地生成），仅用于设置页预览；桌面仍加载原图。缩略图与原图同源，不引入新的第三方素材。
+
 **版权说明**：本项目无法核验这些图片的原始授权与许可条款；素材由提供者交付并确认可用于本项目。如需对外分发或商用，请提供者自行核实并补充许可信息。早前的程序化版本与 Unsplash 版本均已移除。
 
 各模块的详细出处（含界面参考、自研与第三方的边界说明）见对应应用 README，例如

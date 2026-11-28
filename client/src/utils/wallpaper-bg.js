@@ -48,6 +48,17 @@ export var WALLPAPER_MAP = {
   'dunes': '/resources/public/wallpaper/florianhoellmueller-mountains-4950252_1920.jpg'
 };
 
+/**
+ * 设置页预览用的缩略图地址：从完整壁纸路径推导 /thumbs/<同名>.webp。
+ * 桌面仍加载全尺寸原图，预览只加载约 160KB 的小图（原图合计约 8MB）。
+ * 不是内置图片（渐变 / 绝对 URL / 部署方自定义图）时返回空串，由调用方回退。
+ */
+export function wallpaperThumb(wp) {
+  var value = typeof wp === 'string' ? wp : '';
+  var m = value.match(/^(.*\/)([^/]+)\.(?:png|jpe?g|webp|gif|bmp)(?:[?#].*)?$/i);
+  return m ? m[1] + 'thumbs/' + m[2] + '.webp' : '';
+}
+
 /** 设置页「内置」壁纸列表（与 WALLPAPER_MAP 同源，避免两处漂移） */
 export var WALLPAPER_PRESETS = [
   { id: 'default', name: '夜树', gradient: WALLPAPER_MAP['default'] },
@@ -166,6 +177,7 @@ export function preloadWallpaper(wp) {
 export default {
   AUTH_WALLPAPER: AUTH_WALLPAPER,
   WALLPAPER_MAP: WALLPAPER_MAP,
+  wallpaperThumb: wallpaperThumb,
   isVideoWallpaper: isVideoWallpaper,
   isImageWallpaper: isImageWallpaper,
   resolveVideoWallpaperUrl: resolveVideoWallpaperUrl,
