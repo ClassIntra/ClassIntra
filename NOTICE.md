@@ -30,7 +30,8 @@ The source code of this project is released under the [MIT License](LICENSE) (Co
 | Pikafish | 象棋应用的「人机练习 / 局面分析」引擎（服务端 UCI 进程调用） | https://github.com/official-pikafish/Pikafish | GPL-3.0 | **否**（二进制与权重不入库，由 `scripts/chess-engine-setup.mjs` 在目标机按需下载；许可原文见 `market-apps/chess/backend/engine/`） |
 | Pikafish NNUE 权重 | 引擎评估网络 | https://github.com/official-pikafish/Networks | 见其 `NNUE-License.md` | **否**（同上） |
 | KataGo（v1.18.1，OpenCL 版） | 围棋应用的「人机练习 / AI 分析」引擎（服务端 `katago analysis` 子进程调用；CPU 后备为 Eigen 版） | https://github.com/lightvector/KataGo | MIT | **是**（自 1.6.0 起随市场包分发，位于 `apps/weiqi/backend/engine/`；也可用 `WEIQI_KATAGO_DIR` 覆盖；出处与许可登记见该目录 `THIRD-PARTY-LICENSE.md`） |
-| KataGo b18c384nbt 权重 | 围棋引擎主评估网络（`model.bin.gz`，约 98MB） | https://katagotraining.org/networks/ | KataGo Neural Network License（MIT 式） | **是**（随市场包分发，同上目录；后备 `model-b10c128.bin.gz` / `model-fast.bin.gz` 同） |
+| KataGo b18c384nbt 权重 | 围棋引擎主评估网络（`model.bin.gz`，约 98MB） | https://katagotraining.org/networks/ | KataGo Neural Network License（MIT 式） | **是**（随市场包分发，同上目录） |
+| KataGo 后备权重（b10c128 / b6c96） | `model-b10c128.bin.gz` / `model-fast.bin.gz`，低配与快速后备 | https://katagoarchive.org/g170/neuralnets/ | CC0（g170 系列） | **是**（随市场包分发，同上目录） |
 | iOS 27 Design System（seunghan91） | Web UI 的基础令牌与控件 CSS；宿主适配与折射层由 ClassIntra 实现 | https://github.com/seunghan91/ios27-design-system | MIT；原文见 `client/src/styles/ios27-lib/LICENSE` | **是**（收录的 CSS；未收录 Apple 字体、SF Symbols 或 Figma 原始素材） |
 | Liquidglass（gentpan） | 装饰背景层的 SVG 折射；生命周期和性能回退由宿主接入 | https://github.com/gentpan/liquidglass · https://liquidglass.dev/docs/ | MIT；原文见 `client/src/vendor/liquidglass/LICENSE` | **是**（固定提交 `d5db099` 的光学引擎，Chrome80 节点清理兼容修改；不引入整套组件） |
 | Apple Design Skill（dickwu） | UI 审查方法参考；布局、导航、材质与无障碍原则，未复制代码或素材 | https://github.com/dickwu/apple-design-skill | 上游未提供独立 LICENSE；引用的 Apple HIG 仍由 Apple 保留权利 | **否**（仅设计方法参考） |
