@@ -24,7 +24,7 @@
           </div>
           <div class="panel-head">
             <h2 class="panel-title">欢迎回来</h2>
-            <p class="panel-subtitle">登录你的 ClassIntra 账号</p>
+            <p class="panel-subtitle">{{ greeting }}，登录你的 ClassIntra 账号</p>
           </div>
           <form class="login-form" @submit.prevent="handleLogin">
             <div v-if="isLoggedIn && currentUserLabel" class="switch-hint">
@@ -62,8 +62,10 @@
                   enterkeyhint="go"
                   aria-label="密码"
                   @input="passwordError = false"
-                  @focus="passwordFocused = true"
-                  @blur="passwordFocused = false"
+                  @focus="passwordFocused = true; checkCapsLock($event)"
+                  @blur="passwordFocused = false; capsLockOn = false"
+                  @keydown="checkCapsLock($event)"
+                  @keyup="checkCapsLock($event)"
                 />
                 <button
                   type="button"
@@ -74,6 +76,8 @@
                   <i :class="showPassword ? 'fa-solid fa-eye-slash' : 'fa-solid fa-eye'" aria-hidden="true"></i>
                 </button>
               </div>
+              <!-- 大写锁定提醒：学生输错密码时最常见的隐形原因，轻轻提示一句就够了 -->
+              <p v-if="capsLockOn" class="caps-lock-hint" role="status">大写锁定已开启</p>
             </div>
             <transition name="error-fade">
               <div v-if="errorMsg" class="error-message" role="alert">
@@ -169,6 +173,7 @@ export default {
       passwordFocused: false,
       entered: false,
       showPassword: false,
+      capsLockOn: false,
       // 快捷上传相关
       showQuickUpload: false,
       quickCode: '',
@@ -177,6 +182,14 @@ export default {
     };
   },
   computed: {
+    // 一句随时间变化的问候：早上/中午/下午/晚上，让每天第一次打开有一点点温度。
+    greeting: function() {
+      var h = new Date().getHours();
+      if (h < 11) return '早上好';
+      if (h < 13) return '中午好';
+      if (h < 18) return '下午好';
+      return '晚上好';
+    },
     // 固定内置壁纸：不镜像桌面壁纸（部署方自添加的壁纸内容不出现在认证页）
     wallpaperStyle: function() {
       return { background: AUTH_WALLPAPER };
@@ -212,6 +225,10 @@ export default {
     });
   },
   methods: {
+    checkCapsLock: function(e) {
+      if (!e || typeof e.getModifierState !== 'function') return;
+      this.capsLockOn = e.getModifierState('CapsLock');
+    },
     onCodeInput: function() {
       // 自动转大写，过滤非字母数字
       this.quickCode = this.quickCode.toUpperCase().replace(/[^A-Z0-9]/g, '');
@@ -448,6 +465,13 @@ export default {
   height: 50px;
   object-fit: contain;
   filter: brightness(0.25);
+}
+
+/* 大小写提醒：不弹窗、不打断输入，只在密码框下轻轻出现一行小字 */
+.caps-lock-hint {
+  margin: 6px 2px 0;
+  font-size: 12px;
+  color: var(--warning-color, #ff9f0a);
 }
 
 /* ---------- 面板标题区 ---------- */

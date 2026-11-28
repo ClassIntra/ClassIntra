@@ -1809,7 +1809,8 @@ export default {
     // 键盘上下键和鼠标悬停共用同一套索引，视觉与操作永远一致。
     mentionOptions: function() {
       var options = [];
-      if (this.isGroupChat(this.currentChat) && this.isGroupManagerOfCurrent) {
+      // 群内所有成员都可以 @全体成员，不做角色限制
+      if (this.isGroupChat(this.currentChat)) {
         options.push({ id: 'all', all: true, name: '全体成员', meta: '@全体成员' });
       }
       var members = this.filteredMentionMembers || [];
@@ -4949,8 +4950,6 @@ export default {
       var self = this;
       var label = '@全体成员';
       if (userId === 'all') {
-        // 前端守卫（服务端另有同一条校验）：普通成员不能 @全体
-        if (!self.isGroupManagerOfCurrent) return;
         self.mentionAll = true;
       } else {
         var m = self.currentGroupMembers.find(function(x) { return x.user_id === userId; });

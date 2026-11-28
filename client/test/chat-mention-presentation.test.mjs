@@ -36,10 +36,11 @@ test('群聊里输入 @ 自动弹选人，键盘上下/Enter 可选，鼠标悬�
   assert.match(chat, /mentionSearch: function\(\)[\s\S]{0,120}mentionActiveIndex = 0/);
 });
 
-test('@全体成员只向群主/管理员开放，前后端都有守卫', () => {
+test('@全体成员对群内所有成员开放，前后端都不做角色限制', () => {
   const chat = readFileSync(new URL('../../apps/chat/frontend/Chat.vue', import.meta.url), 'utf8');
   const server = readFileSync(new URL('../../server/src/ws/chat-server.js', import.meta.url), 'utf8');
-  assert.match(chat, /if \(this\.isGroupChat\(this\.currentChat\) && this\.isGroupManagerOfCurrent\)[\s\S]{0,120}id: 'all'/);
-  assert.match(chat, /if \(userId === 'all'\)[\s\S]{0,120}if \(!self\.isGroupManagerOfCurrent\) return/);
-  assert.match(server, /data\.mention_all === true && isGroupManager\(groupId, userId\)/);
+  assert.match(chat, /if \(this\.isGroupChat\(this\.currentChat\)\)[\s\S]{0,120}id: 'all'/);
+  assert.doesNotMatch(chat, /if \(userId === 'all'\)[\s\S]{0,80}isGroupManagerOfCurrent/);
+  assert.match(server, /if \(data\.mention_all === true\) extra\.mention_all = true;/);
+  assert.doesNotMatch(server, /mention_all === true && isGroupManager/);
 });
