@@ -8,6 +8,14 @@ var time = require('../utils/time');
 
 var WALLPAPER_DIR = path.join(config.resourcesDir, 'public', 'wallpaper');
 var WEATHER_ICONS_DIR = path.join(config.resourcesDir, 'public', 'weather-icons');
+// 内置壁纸只在「内置」分类展示，不重复出现在「静态」里
+var BUILTIN_WALLPAPERS = [
+  'jplenio-sunset-7449868_1920.jpg', 'htoh-ice-2381291_1920.jpg',
+  'couleur-water-3710420_1920.jpg', 'smiling_vivian-spring-2322682_1920.jpg',
+  'photo-graphe-sky-3294543_1920.jpg', 'ptnorbert-star-trails-2234343_1920.jpg',
+  'roshan_bhatia-flowers-7382926_1920.jpg', 'bessi-tree-736882_1920.jpg',
+  'florianhoellmueller-mountains-4950252_1920.jpg', 'elg21-fog-4436636.jpg'
+];
 
 function setNoCache(res) {
   res.set('Cache-Control', 'no-store, no-cache, must-revalidate, proxy-revalidate');
@@ -32,6 +40,7 @@ router.get('/wallpapers', function(req, res) {
 
     for (var i = 0; i < files.length; i++) {
       var file = files[i];
+      if (BUILTIN_WALLPAPERS.indexOf(file) !== -1) continue;
       var ext = path.extname(file).toLowerCase();
       var name = path.basename(file, ext);
       // URL 带 mtime 版本：文件被替换（如 4K→1080p 转码）后 URL 立即变化，

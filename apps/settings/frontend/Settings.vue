@@ -271,10 +271,8 @@
               <div class="form-row">
                 <label class="form-label">壁纸</label>
               </div>
-              <div v-if="wallpaperLoading" class="wp-loading">
-                <i class="fa-solid fa-spinner fa-spin"></i> 加载中...
-              </div>
-              <template v-else>
+              <!-- 内置壁纸来自本地预设，不依赖接口，任何情况下都能显示 -->
+              <template>
                 <div class="wp-tabs" role="group" aria-label="壁纸类型">
                   <button type="button" class="wp-tab" :class="{ active: wpTab === 'builtin' }" :aria-pressed="wpTab === 'builtin' ? 'true' : 'false'" @click="wpTab = 'builtin'">
                     <i class="fa-solid fa-palette"></i> 内置
@@ -305,7 +303,9 @@
                       </span>
                     </button>
                   </div>
-                  <div v-if="wpTab === 'static'" class="wp-grid">
+                  <div v-if="wpTab === 'static'">
+                  <div v-if="wallpaperLoading" class="wp-loading"><i class="fa-solid fa-spinner fa-spin"></i> 加载中...</div>
+                  <div v-else class="wp-grid">
                     <button
                       v-for="wp in staticWallpapers"
                       :key="wp.filename"
@@ -323,7 +323,10 @@
                       </span>
                     </button>
                   </div>
-                  <div v-if="wpTab === 'video'" class="wp-grid">
+                  </div>
+                  <div v-if="wpTab === 'video'">
+                  <div v-if="wallpaperLoading" class="wp-loading"><i class="fa-solid fa-spinner fa-spin"></i> 加载中...</div>
+                  <div v-else class="wp-grid">
                     <button
                       v-for="vw in videoWallpapers"
                       :key="vw.filename"
@@ -347,6 +350,7 @@
                         <i v-if="wallpaper === vw.filename" class="fa-solid fa-circle-check wp-card-check"></i>
                       </span>
                     </button>
+                  </div>
                   </div>
                   <div v-if="staticWallpapers.length === 0 && videoWallpapers.length === 0 && wpTab !== 'builtin'" class="wp-empty">
                     <i class="fa-solid fa-folder-open wp-empty-icon"></i>

@@ -354,7 +354,7 @@ export default {
 
       cover: { has_cover: false, hash: '', crop: { zoom: 1, ox: 0, oy: 0 }, url: '', full_url: '' },
       coverBoxW: 0,
-      coverBoxH: 150,
+      coverBoxH: 200,
       coverNatural: { w: 0, h: 0 },
       coverFailed: false,
       showCoverCropper: false,
@@ -855,8 +855,9 @@ export default {
     },
     applyCoverWidth: function(w) {
       this.coverBoxW = w;
-      // 横幅保持克制；继续用 computeCropTransform 与原裁切参数定位照片。
-      this.coverBoxH = Math.min(160, Math.max(140, Math.round(w / 6)));
+      // 横幅按封面原始比例（COVER_ASPECT ≈ 3.2）显示，不再压成 140–160px 的细条；
+      // 继续用 computeCropTransform 与原裁切参数定位照片。
+      this.coverBoxH = Math.min(320, Math.max(200, Math.round(w / COVER_ASPECT)));
     },
     onCoverLoad: function(e) {
       this._coverRetry = 0;

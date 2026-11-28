@@ -130,11 +130,11 @@ test('profile is one scrolling document with banner, inline identity and navigat
   } finally { vm.$destroy(); }
 });
 
-test('wide banner remains 140–160px and cover preview preserves its visible crop', () => {
+test('wide banner uses the cover aspect ratio and cover preview preserves its visible crop', () => {
   const vm = harness({ coverNatural: { w: 1600, h: 1000 }, cover: { has_cover: true, url: '/cover', crop: { zoom: 1.4, ox: .2, oy: -.3 } } });
   try {
     vm.applyCoverWidth(912);
-    assert.ok(vm.coverBoxH >= 140 && vm.coverBoxH <= 160, `${vm.coverBoxH}px banner should leave content visible`);
+    assert.ok(vm.coverBoxH >= 200 && vm.coverBoxH <= 320, `${vm.coverBoxH}px banner should show the cover properly`);
     assert.equal(vm.coverImgStyle.transform, 'translate(-50%, -50%) ' + computeCropTransform(1600, 1000, 912, vm.coverBoxH, vm.cover.crop));
     assert.ok(Math.abs(vm.lightboxCoverW / vm.lightboxCoverH - vm.coverBoxW / vm.coverBoxH) < .04, 'preview uses the banner framing');
     assert.deepEqual(vm.cover.crop, { zoom: 1.4, ox: .2, oy: -.3 });
