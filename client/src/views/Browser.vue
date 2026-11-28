@@ -332,6 +332,8 @@ import {
   ACTIONS_CHILD_TO_PARENT as WEB_PROXY_ACTIONS,
   WEB_PROXY_BRIDGE_AVAILABLE
 } from '@/integrations/web-proxy-client';
+// 云游戏视频通道（H.264 + WebCodecs）：服务端 video-channel.js 的 TS 字节流在这里解码上屏
+import { H264TsPlayer, isVideoDecoderSupported } from '@/utils/ts-h264-player';
 
 // 旧版本把历史/收藏/主页存在全局键上，同一台设备切换账号后会互相看到记录。
 // 现改为按账号命名空间存储；旧数据在首次读取时迁移给当前登录账号后删除旧键。
@@ -545,6 +547,8 @@ export default {
       // 性能面板：默认关闭，纯诊断/观感用。数据全部来自服务端实测，不做本地猜测
       showCompatStats: false,
       compatStats: { fps: 0, encodeMs: 0, inputMs: 0, decodeMs: 0, width: 0, height: 0, scale: 0, quality: 0, level: 0 },
+      // 视频通道（H.264）：true 表示画面当前由 WebCodecs 解码上屏，JPEG 帧流已被服务端停掉
+      compatVideoMode: false,
       // 网络往返（EWMA，ms）：ping/pong 只用本机时钟计算
       compatRtt: 0,
       // 移动端边缘滑动手势状态（左边缘右滑返回）
@@ -995,7 +999,14 @@ export default {
       // 帧像素按 dpr 上限 2 给（服务端再按档位收敛），页面排版宽度保持不变
       var dpr = Math.min(window.devicePixelRatio || 1, 2);
       self.flashCompatGameTip(next ? '正在切换云游戏画质…' : '正在恢复普通画质…', 8000);
-      self.sendCompatInput({ type: 'mode', game: next, dpr: dpr });
+      // 运行中切换不重建通道：视频通道能力随 mode 消息一起告知服务端
+      // （连接时是普通模式的话 wantsVideo=false，服务端不会主动开视频）
+      self.sendCompatInput({
+        type: 'mode',
+        game: next,
+        dpr: dpr,
+        video: next && isVideoDecoderSupported() && self._compatVideoCapable !== false ? 1 : 0
+      });
       // 打开云游戏时自动进全屏：顶栏占掉 60px（约 10% 可视高度），游戏里这块空间很值钱。
       // 退出全屏：右上角小按钮或从屏幕顶端下滑（画布上的手势已专门放行）。
       if (next && !self.isFullscreen) {
@@ -1063,6 +1074,8 @@ export default {
       // disconnectCompat 会把通道标记为「主动关闭」，这里建立新通道后解除，
       // 否则后续真正的异常断开不会触发自动重连
       self._compatClosing = false;
+      // 新通道给视频通道一次重试机会（上次连接若解码失败，换会话可能就正常了）
+      self._compatVideoCapable = true;
       self.compatError = '';
       self._compatFrameShown = false;
       self.compatKeyboardOpen = false;
@@ -1101,6 +1114,9 @@ export default {
         + '&uname=' + encodeURIComponent(uname)
         + '&token=' + encodeURIComponent(token)
         + '&mode=' + (self.compatGame ? 'game' : 'normal')
+        // 视频通道能力声明：只有云游戏 + 本机支持 WebCodecs 才向服务端要 H.264 串流。
+        // 不声明时服务端一律走 JPEG（不会出现「服务端切了视频、前端解不了」的冻结画面）
+        + (self.compatGame && isVideoDecoderSupported() && self._compatVideoCapable !== false ? '&video=1' : '')
         + (resume ? '&resume=' + encodeURIComponent(resume) : '');
       var ws;
       try {
@@ -1120,14 +1136,18 @@ export default {
         if (typeof ev.data !== 'string') {
           // 首字节分流（服务端 video-channel 约定）：
           //   0xFF = JPEG SOI → 原有 canvas 绘制
-          //   0x03 = MPEG-TS 视频块 → 暂不支持解码，丢弃并提示服务端（老前端兜底，防花屏）
+          //   0x03 = MPEG-TS 视频块 → 视频通道解码器（WebCodecs）
           //   其余（老服务器不带标记的裸 JPEG）→ 直接按 JPEG 绘制
           var u8 = null;
           try { u8 = new Uint8Array(ev.data); } catch (e) { u8 = null; }
           if (u8 && u8.length > 4 && u8[0] === 0x03) {
-            // 视频块到达：M3 之前不渲染，只统计（让心跳保持活跃即可）
+            // 视频块：去掉 1 字节标记后喂给解复用器
+            if (self._compatVideo) self._compatVideo.push(u8.subarray(1));
             return;
           }
+          // 视频通道接管期间忽略 JPEG：服务端停帧流有一小段生效延迟，
+          // 这期间残留的 JPEG 会改写画布尺寸、与视频帧互相覆盖
+          if (self.compatVideoMode) return;
           self.drawCompatFrame({ buffer: ev.data });
           return;
         }
@@ -1188,6 +1208,8 @@ export default {
       clearTimeout(this._compatGameTipTimer);
       this._compatGameTipTimer = null;
       this.compatGameTip = '';
+      // 视频通道随会话一起释放：解码器持有 VideoFrame 与显存，不能等 GC
+      this.stopCompatVideo();
       this._compatTouch = null;
       this._compatPinch = null;
       this._compatMulti = false;
@@ -1266,6 +1288,9 @@ export default {
       if (ws.readyState !== 1) return;
       if (document.hidden) {
         self.sendCompatInput({ type: 'pause' });
+        // 页面在后台时视频通道已停（服务端 pause 分支），本地解码器同步释放；
+        // 回到前台服务端会重新发 video-start，这里重建
+        self.stopCompatVideo();
         self.compatAudioActive = false;
         self._audioNext = 0;
         if (self._audioCtx) {
@@ -1366,6 +1391,21 @@ export default {
       }
       // 画质档位自适应回执：仅用于诊断（画质会自己升降，不打扰用户）
       if (msg.type === 'quality') return;
+      // 视频通道就绪：服务端已停掉 JPEG 帧流，后续画面全部来自 0x03 TS 块
+      if (msg.type === 'video-start') {
+        self.startCompatVideo(msg);
+        return;
+      }
+      // 视频通道结束（服务端回落 JPEG / 暂停 / 关闭）：立刻释放解码器，等 JPEG 帧恢复
+      if (msg.type === 'video-stop') {
+        self.stopCompatVideo();
+        return;
+      }
+      // 视频通道的编码侧统计（服务端每 2 秒一条）：只更新性能面板
+      if (msg.type === 'video-stats') {
+        self.onCompatVideoStats(msg);
+        return;
+      }
       // 页面加载失败（DNS 解析失败 / 连接被拒 / 证书错误）：服务端拿到 unreachableUrl 时下发，
       // 避免前端一直转圈到 60 秒兜底
       if (msg.type === 'load-error') {
@@ -1457,7 +1497,8 @@ export default {
         return;
       }
       if (msg.type === 'frame') {
-        this.drawCompatFrame(msg);
+        // 视频通道接管期间不再接受 JPEG 帧（老协议 base64 帧同理）
+        if (!this.compatVideoMode) this.drawCompatFrame(msg);
         return;
       }
       if (msg.type === 'loaded') {
@@ -1634,6 +1675,74 @@ export default {
       }
       this._compatCtx = ctx;
       return ctx;
+    },
+    // ===== 视频通道（H.264 + WebCodecs）=====
+    // 服务端 video-start 后建立解码器；video-stop / 断开 / 解码失败时释放并回落 JPEG。
+    startCompatVideo: function(msg) {
+      var self = this;
+      self.stopCompatVideo();
+      var canvas = self.$refs.compatCanvas;
+      if (!canvas) return;
+      self._compatVideo = new H264TsPlayer(canvas, {
+        onFrame: function() {
+          // 首帧上屏即收起加载遮罩（与 JPEG 通道的 _compatFrameShown 同一语义）
+          if (!self._compatFrameShown) {
+            self._compatFrameShown = true;
+            self.stopLoading();
+          }
+          // 视频解码耗时也计入 EWMA：服务端降档逻辑用它判断设备能力
+          var st = self._compatVideo.stats();
+          if (st.decodeMs > 0) {
+            self._compatDecodeEwma = self._compatDecodeEwma
+              ? self._compatDecodeEwma * 0.6 + st.decodeMs * 0.4
+              : st.decodeMs;
+          }
+          self._compatDrawnWindow = (self._compatDrawnWindow || 0) + 1;
+        },
+        onError: function(message) {
+          // 解码失败（内核不支持 / 参数集异常）：释放解码器并让服务端停掉视频通道，
+          // 回到 JPEG。本会话内不再尝试视频（能力标记置否，重连也不再声明 video=1）
+          self._compatVideoCapable = false;
+          self.stopCompatVideo();
+          self.sendCompatInput({ type: 'video-off' });
+          self.flashCompatGameTip('视频通道已停止（' + (message || '解码失败') + '），已恢复普通画质');
+        }
+      });
+      self.compatVideoMode = true;
+      self._compatFrameShown = false;
+      self.startLoading();
+      self.flashCompatGameTip('视频通道已开启 · H.264 ' +
+        (msg.width || '?') + '×' + (msg.height || '?') + ' · 60fps');
+    },
+    stopCompatVideo: function() {
+      var v = this._compatVideo;
+      if (v) {
+        try { v.stop(); } catch (e) {}
+        this._compatVideo = null;
+      }
+      // 解码器已清空，画布上残留最后一帧没关系：JPEG 帧恢复后会被覆盖
+      this.compatVideoMode = false;
+    },
+    // 服务端编码侧统计：fps/frames/dropped 每 2 秒一条。
+    // 视频模式下 JPEG 的 stats 消息不再产生，性能面板的数据由这里接管。
+    onCompatVideoStats: function(msg) {
+      this._compatVideoStatsAt = Date.now();
+      this._compatVideoStats = {
+        fps: Number(msg.fps) || 0,
+        frames: Number(msg.frames) || 0,
+        dropped: Number(msg.dropped) || 0
+      };
+      var decodeMs = 0;
+      if (this._compatVideo) {
+        var st = this._compatVideo.stats();
+        decodeMs = st.decodeMs;
+      }
+      this.compatStats = Object.assign({}, this.compatStats, {
+        fps: this._compatVideoStats.fps,
+        width: this.compatFrameW || this.compatStats.width,
+        height: this.compatFrameH || this.compatStats.height,
+        decodeMs: decodeMs
+      });
     },
     // 兼容模式心跳：
     //   · 每 2 秒发一次应用层 ping，既当保活也算网络 RTT（性能面板里的「网络」）
