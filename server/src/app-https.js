@@ -35,7 +35,9 @@ var initDb = require('./utils/init-db');
 initDb.initDatabase();
 
 var app = express();
-var HTTPS_PORT = process.env.HTTPS_PORT || 9001;
+// 兜底 9443：与主服务 PORT=9001 错开。直接 `node src/app-https.js` 且不加载 .env 时，
+// 早先的 9001 会与主服务撞端口并无声退出；PM2 下由 ecosystem.config.js 注入 9443。
+var HTTPS_PORT = process.env.HTTPS_PORT || 9443;
 
 // 证书文件路径
 var certsDir = path.join(__dirname, '../certs');

@@ -5,7 +5,9 @@ var http = require('http');
 var fs = require('fs');
 var path = require('path');
 
-var PORT = parseInt(process.env.TUNNEL_GATEWAY_PORT, 10) || 10111;
+// 与 ecosystem.config.js:178 对齐：10111 曾被 CSB_CoreService.exe 占用，
+// Windows 会以 EACCES 表现成无声崩溃循环。改这里必须同步 frpc.ini 的 local_port。
+var PORT = parseInt(process.env.TUNNEL_GATEWAY_PORT, 10) || 10121;
 var UPSTREAM_PORT = parseInt(process.env.UPSTREAM_PORT, 10) || 9001;
 var UPSTREAM_HOST = '127.0.0.1';
 
