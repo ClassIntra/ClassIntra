@@ -1160,7 +1160,8 @@
           <h3 class="modal-title">@ 成员</h3>
           <input v-model="mentionSearch" class="form-input member-search-input" placeholder="搜索成员：真实姓名 / 学号 / 昵称" aria-label="搜索要提及的成员" />
           <div class="member-select-list scrollbar-thin" style="max-height: 300px;">
-            <button v-if="isGroupChat(currentChat)" type="button" class="member-select-item member-select-item-clickable" @click="insertMention('all')">
+            <!-- @全体成员等同于群广播：与微信/QQ 一致，只给群主/管理员，避免普通成员刷屏 -->
+            <button v-if="isGroupChat(currentChat) && isGroupManagerOfCurrent" type="button" class="member-select-item member-select-item-clickable" @click="insertMention('all')">
               <span class="mention-all-avatar">全</span>
               <span class="member-select-name">全体成员</span>
               <span class="member-select-meta">@全体成员</span>
@@ -4894,6 +4895,8 @@ export default {
       var self = this;
       var label = '@全体成员';
       if (userId === 'all') {
+        // 前端守卫（服务端另有同一条校验）：普通成员不能 @全体
+        if (!self.isGroupManagerOfCurrent) return;
         self.mentionAll = true;
       } else {
         var m = self.currentGroupMembers.find(function(x) { return x.user_id === userId; });

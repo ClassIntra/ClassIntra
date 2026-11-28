@@ -2082,7 +2082,9 @@ function handleGroupMessage(ws, data) {
     }
   }
   if (mentions.length) extra.mentions = mentions;
-  if (data.mention_all === true) extra.mention_all = true;
+  // @全体成员是群广播：与微信/QQ 一致只允许群主/管理员。老客户端可能绕过 UI 直接发，
+  // 这里静默降级为普通群消息（不写入标记、不推送 group_mention），避免普通成员刷屏。
+  if (data.mention_all === true && isGroupManager(groupId, userId)) extra.mention_all = true;
   var extraJson = Object.keys(extra).length ? JSON.stringify(extra) : '{}';
 
   var result = stmtInsertGroupMessage.run(groupId, userId, senderName, content, msgType, extraJson);

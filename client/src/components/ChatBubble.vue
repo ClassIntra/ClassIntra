@@ -820,7 +820,9 @@ export default {
       return RichTextRenderer.renderRichText(content, {
         highlightTerm: this.searchTerm,
         // 无超能岛浏览器权限时，链接显示为纯文本
-        linksAsText: !this.browserEnabled
+        linksAsText: !this.browserEnabled,
+        // 群聊里 @ 的人名要像微信/QQ 一样醒目，不能混在正文里
+        mentions: true
       });
     },    onContextMenu: function(e) {
       if (this.message.recalled === 1) return;
@@ -1037,6 +1039,20 @@ export default {
   font-size: 15px;
   line-height: 1.5;
   word-break: break-word;
+}
+
+/* @提及：v-html 插入的节点不带 scoped 属性，必须 ::v-deep 才能着色。
+   蓝底自己发的气泡里改用浅底+深色字，保证两种底色下都看得清。 */
+.bubble-content ::v-deep .chat-mention {
+  color: var(--ci-link-text, #0088ff);
+  background: rgba(0, 136, 255, .12);
+  border-radius: var(--radius-xs);
+  padding: 0 3px;
+  font-weight: 600;
+}
+.own-bubble .bubble-content ::v-deep .chat-mention {
+  color: #fff;
+  background: rgba(255, 255, 255, .24);
 }
 
 /* 气泡底色规则一律排除 pay-card：红包/转账卡有固定品牌色，

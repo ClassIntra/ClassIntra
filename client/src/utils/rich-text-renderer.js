@@ -87,6 +87,17 @@ function applyHighlight(html, term) {
   return html.replace(regex, '<mark class="search-highlight">$1</mark>');
 }
 
+/**
+ * @提及高亮（聊天专用）。必须在 HTML 转义之后、媒体占位符还原之前调用，
+ * 这样 @全体成员 / @张三 会被包成可着色的 chip，而链接、图片不受影响。
+ * @param {string} html - 已转义的 HTML 文本
+ * @returns {string} HTML
+ */
+function applyMentionHighlight(html) {
+  if (!html) return html;
+  return html.replace(/(@[^\s@<&]+)/g, '<span class="chat-mention">$1</span>');
+}
+
 // ========== 媒体 HTML 生成 ==========
 
 // 视频扩展名 → MIME 类型映射表
@@ -284,6 +295,11 @@ function renderRichText(content, options) {
   // Step 3: HTML 转义
   var html = escapeHtml(text);
 
+  // Step 3.5: @提及高亮（聊天气泡启用；其它富文本默认关闭）
+  if (options.mentions === true) {
+    html = applyMentionHighlight(html);
+  }
+
   // Step 4: 应用搜索高亮
   if (highlightTerm) {
     html = applyHighlight(html, highlightTerm);
@@ -344,6 +360,7 @@ export default {
   escapeHtml: escapeHtml,
   sanitizeHtml: sanitizeHtml,
   applyHighlight: applyHighlight,
+  applyMentionHighlight: applyMentionHighlight,
   generateMediaHtml: generateMediaHtml,
   getVideoMime: getVideoMime,
   renderRichText: renderRichText,
