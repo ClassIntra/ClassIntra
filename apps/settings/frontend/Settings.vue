@@ -483,7 +483,7 @@ import AppNavBar from '@/components/AppNavBar.vue';
 import ModalDialog from '@/components/ModalDialog.vue';
 import LiquidGlassLens from '@/components/LiquidGlassLens.vue';
 import { opticalGlassStatic } from '@/utils/optical-glass';
-import { isVideoWallpaper, resolveStaticWallpaper, readVideoWallpaperPoster } from '@/utils/wallpaper-bg';
+import { isVideoWallpaper, resolveStaticWallpaper, readVideoWallpaperPoster, WALLPAPER_PRESETS } from '@/utils/wallpaper-bg';
 import { APP_REGISTRY } from '@/store/modules/desktop.js';
 import { getThemeEngine } from '@/core/theme-engine';
 
@@ -512,14 +512,8 @@ export default {
       videoThumbLoaded: {},
       wallpaperLoading: false,
       wpTab: 'builtin',
-      builtinWallpapers: [
-        { id: 'default', name: '默认', gradient: 'linear-gradient(135deg, #003E80 0%, #0A84FF 50%, #5AC8FA 100%)' },
-        { id: 'ocean', name: '海洋', gradient: 'linear-gradient(135deg, #002E66 0%, #0066CC 50%, #409CFF 100%)' },
-        { id: 'sky', name: '天空', gradient: 'linear-gradient(135deg, #0A84FF 0%, #0A84FF 40%, #80D0FF 100%)' },
-        { id: 'night', name: '夜空', gradient: 'linear-gradient(135deg, #000000 0%, #1C1C1E 50%, #2C2C2E 100%)' },
-        { id: 'dawn', name: '黎明', gradient: 'linear-gradient(135deg, #003E80 0%, #0A84FF 30%, #FFE0B2 100%)' },
-        { id: 'arctic', name: '极地', gradient: 'linear-gradient(135deg, #E3F2FD 0%, #BBDEFB 50%, #5AC8FA 100%)' }
-      ],
+      // 与 WALLPAPER_MAP 同源：原创程序化自然场景，不引入任何第三方版权素材
+      builtinWallpapers: WALLPAPER_PRESETS,
       autoWallpaper: false,
       autoWallpaperTimer: null,
       // 设置页只剩身份基础信息；自定义资料在个人主页的编辑面板里
@@ -952,7 +946,8 @@ export default {
     },
     startAutoWallpaper: function() {
       var self = this;
-      var allWallpapers = ['default', 'ocean', 'sky', 'night', 'dawn', 'arctic'];
+      // 旧预设 id 仍可供已保存的设置继续工作；自动轮播只在当前可选的内置壁纸里挑。
+      var allWallpapers = WALLPAPER_PRESETS.map(function(item) { return item.id; });
       for (var i = 0; i < self.staticWallpapers.length; i++) {
         allWallpapers.push(self.staticWallpapers[i].url);
       }
@@ -2106,6 +2101,8 @@ export default {
   padding-bottom: 56.25%;
   position: relative;
   object-fit: cover;
+  background-size: cover;
+  background-position: center;
 }
 
 .wp-card-preview-video {

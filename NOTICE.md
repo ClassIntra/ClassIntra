@@ -36,5 +36,9 @@ The source code of this project is released under the [MIT License](LICENSE) (Co
 | Apple Design Skill（dickwu） | UI 审查方法参考；布局、导航、材质与无障碍原则，未复制代码或素材 | https://github.com/dickwu/apple-design-skill | 上游未提供独立 LICENSE；引用的 Apple HIG 仍由 Apple 保留权利 | **否**（仅设计方法参考） |
 | Apple HIG Materials / SF Symbols 设计约定 | 内容与控制层分工、系统符号语义和一致几何参考；`SystemSymbol` 路径由 ClassIntra 自绘，玻璃由 Web 近似实现 | https://developer.apple.com/design/human-interface-guidelines/materials · https://developer.apple.com/design/human-interface-guidelines/sf-symbols | Apple 文档权利归 Apple；自绘 SVG 与实现遵循本仓 MIT | **否**（未分发 Apple 字体、SF Symbols 文件或原生材质；自绘路径随仓分发） |
 
+### 原创桌面壁纸（无第三方版权素材）
+
+`Resources/public/wallpaper/` 下的 `aurora-night.png`、`ocean-dawn.png`、`misty-forest.png`、`dune-gold.png` 由本项目用 SVG 程序化绘制后栅格化生成（脚本思路见 `client/src/utils/wallpaper-bg.js` 的内置预设说明）。画面为抽象自然场景，不含第三方照片、品牌、人物或字体；随仓库分发，供 ClassIntra 内置壁纸使用。图像生成服务在本仓库交付物中未被使用。
+
 各模块的详细出处（含界面参考、自研与第三方的边界说明）见对应应用 README，例如
 `market-apps/chess/README.md`、`market-apps/weiqi/README.md`。

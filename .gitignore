@@ -65,6 +65,11 @@ Resources/public/*
 !Resources/public/wallpaper/
 Resources/public/wallpaper/*
 !Resources/public/wallpaper/.gitkeep
+# 内置原创壁纸随仓库分发（无第三方版权素材），其余壁纸仍由部署方自行放置
+!Resources/public/wallpaper/aurora-night.png
+!Resources/public/wallpaper/ocean-dawn.png
+!Resources/public/wallpaper/misty-forest.png
+!Resources/public/wallpaper/dune-gold.png
 # 保留媒体目录结构（空文件夹，实际内容不提交）
 !Resources/cloud/
 !Resources/music/

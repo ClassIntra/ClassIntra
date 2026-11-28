@@ -27,8 +27,22 @@ export var WALLPAPER_MAP = {
   'sky': 'radial-gradient(90% 70% at 85% 6%, rgba(255,255,255,0.75) 0%, rgba(255,255,255,0) 55%), linear-gradient(135deg, #0A84FF 0%, #3FA1F8 45%, #5AC8FA 75%, #BFEEFF 100%)',
   'night': 'linear-gradient(135deg, #000000 0%, #1C1C1E 50%, #2C2C2E 100%)',
   'dawn': 'radial-gradient(90% 70% at 80% 10%, rgba(255,204,0,0.55) 0%, rgba(255,204,0,0) 55%), linear-gradient(135deg, #FF2D55 0%, #FF9500 55%, #FFCC00 100%)',
-  'arctic': 'radial-gradient(90% 70% at 82% 10%, rgba(255,255,255,0.8) 0%, rgba(255,255,255,0) 55%), linear-gradient(135deg, #90CAF9 0%, #BBDEFB 50%, #E3F2FD 100%)'
+  'arctic': 'radial-gradient(90% 70% at 82% 10%, rgba(255,255,255,0.8) 0%, rgba(255,255,255,0) 55%), linear-gradient(135deg, #90CAF9 0%, #BBDEFB 50%, #E3F2FD 100%)',
+  // 内置自然场景壁纸：本项目用 SVG 程序化原创绘制并栅格化，未使用任何第三方素材。
+  // 深蓝/青绿主调与蓝白玻璃 UI 同源，边缘留白保证桌面图标清晰。
+  'aurora': '/resources/public/wallpaper/aurora-night.png',
+  'seashore': '/resources/public/wallpaper/ocean-dawn.png',
+  'forest': '/resources/public/wallpaper/misty-forest.png',
+  'dunes': '/resources/public/wallpaper/dune-gold.png'
 };
+
+/** 设置页「内置」壁纸列表（与 WALLPAPER_MAP 同源，避免两处漂移） */
+export var WALLPAPER_PRESETS = [
+  { id: 'aurora', name: '极光夜', gradient: WALLPAPER_MAP['aurora'] },
+  { id: 'seashore', name: '海面', gradient: WALLPAPER_MAP['seashore'] },
+  { id: 'forest', name: '晨雾林', gradient: WALLPAPER_MAP['forest'] },
+  { id: 'dunes', name: '沙丘', gradient: WALLPAPER_MAP['dunes'] }
+];
 
 // 允许 URL 携带 ?v=mtime / #hash（壁纸列表给静态图加了版本参数）
 var VIDEO_RE = /\.(mp4|webm|mov)(?:[?#].*)?$/i;
@@ -92,7 +106,16 @@ export function resolveStaticWallpaper(wp) {
     };
   }
   if (WALLPAPER_MAP[value]) {
-    return { background: WALLPAPER_MAP[value] };
+    var mapped = WALLPAPER_MAP[value];
+    // 内置预设可以是渐变简写，也可以是本地图片路径
+    if (mapped.indexOf('/') === 0 || mapped.indexOf('http') === 0) {
+      return {
+        backgroundImage: 'url(' + mapped + ')',
+        backgroundSize: 'cover',
+        backgroundPosition: 'center'
+      };
+    }
+    return { background: mapped };
   }
   return { background: WALLPAPER_MAP['default'] };
 }
@@ -109,6 +132,7 @@ export function preloadWallpaper(wp) {
   var url = '';
   if (value.indexOf('/') === 0 || value.indexOf('http') === 0) url = value;
   else if (isImageWallpaper(value)) url = '/resources/public/wallpaper/' + value;
+  else if (WALLPAPER_MAP[value] && WALLPAPER_MAP[value].indexOf('/') === 0) url = WALLPAPER_MAP[value];
   if (!url) return Promise.resolve();
   return new Promise(function(resolve) {
     var img = new Image();

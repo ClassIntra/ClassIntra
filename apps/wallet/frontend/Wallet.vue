@@ -58,15 +58,6 @@
 
         <!-- 快捷操作 -->
         <div class="quick-row">
-          <button class="quick" @click="openTransfer">
-            <span class="q-ico blue"><SystemSymbol name="right-left" :size="22" /></span>
-            <span class="q-txt">转账</span>
-            <span v-if="transfers.counts.incoming" class="q-badge">{{ transfers.counts.incoming }}</span>
-          </button>
-          <button class="quick" @click="openPacket">
-            <span class="q-ico red"><SystemSymbol name="envelope-open-text" :size="22" /></span>
-            <span class="q-txt">发红包</span>
-          </button>
           <button class="quick" @click="switchTab('withdraw')">
             <span class="q-ico purple"><SystemSymbol name="arrow-up-right" :size="22" /></span>
             <span class="q-txt">提现</span>
@@ -81,7 +72,7 @@
           <span class="psr-ico"><i class="fa-solid fa-shield-halved"></i></span>
           <span class="psr-main">
             <span class="psr-title">支付密码</span>
-            <span class="psr-sub">{{ payPinSet.set ? '已设置 · 修改或重设' : '转账或发红包前请先设置' }}</span>
+            <span class="psr-sub">{{ payPinSet.set ? '已设置 · 修改或重设' : '对外付款前请先设置' }}</span>
           </span>
           <span class="psr-act"><i class="fa-solid fa-chevron-right"></i></span>
         </button>
@@ -97,7 +88,7 @@
             :class="{ active: tab === t.key }"
             :aria-pressed="tab === t.key"
             @click="switchTab(t.key)"
-          >{{ t.label }}<span v-if="t.key === 'transfer' && transfers.counts.incoming" class="seg-dot" aria-label="有待收转账"></span></button>
+          >{{ t.label }}</button>
         </div>
 
         <!-- ============ 明细 ============ -->
@@ -129,13 +120,12 @@
           <div v-else-if="!rows.length" class="empty">
             <i class="fa-solid fa-receipt"></i>
             <p>还没有学元流水</p>
-            <p class="empty-sub">先领今天的津贴，再给同学发个红包，这里就会开始记账</p>
-            <!-- 空态不能只是「没有」：给三个能立刻点的下一步 -->
+            <p class="empty-sub">先领今天的津贴，再看一眼学元榜，这里就会开始记账</p>
+            <!-- 空态不能只是「没有」：给两个能立刻点的下一步 -->
             <div style="margin-top:14px; display:flex; flex-wrap:wrap; justify-content:center; align-items:center;">
               <button v-if="!daily.claimed" class="daily-btn" style="margin:4px;" @click="claimDaily">
                 领今日津贴 +{{ money(daily.amount) }}
               </button>
-              <button class="table-btn sm" style="margin:4px;" @click="openPacket">给同学发红包</button>
               <button class="table-btn sm" style="margin:4px;" @click="switchTab('rank')">看看学元榜</button>
             </div>
           </div>
@@ -159,199 +149,6 @@
             <button v-if="nextBeforeId" class="more-btn" :disabled="ledgerLoading" @click="loadMore">
               {{ ledgerLoading ? '加载中…' : '加载更多' }}
             </button>
-          </div>
-        </div>
-
-        <!-- ============ 转账（待收款）============ -->
-        <div v-else-if="tab === 'transfer'" class="panel">
-          <div class="tr-hero">
-            <div class="tr-hero-glow" aria-hidden="true"></div>
-            <div class="tr-hero-main">
-              <span class="tr-hero-kicker">待我收款</span>
-              <span class="tr-hero-num">{{ money(transfers.counts.incoming_amount) }}<em>学元</em></span>
-              <span class="tr-hero-sub">
-                {{ transfers.counts.incoming
-                  ? (transfers.counts.incoming + ' 笔转账等你确认，确认后才到账')
-                  : '有人转给你时，这里会出现「收款」按钮' }}
-              </span>
-            </div>
-            <button class="tr-hero-btn" type="button" @click="openTransfer">
-              <i class="fa-solid fa-paper-plane"></i> 发起转账
-            </button>
-          </div>
-
-          <div v-if="transfers.incoming.length" class="tr-group">
-            <div class="tr-group-title">待我收款 <em>{{ transfers.incoming.length }}</em></div>
-            <div v-for="t in transfers.incoming" :key="'tri' + t.id" class="tr-card tr-card--in">
-              <span class="tr-ava">{{ initialOf(t.from_name) }}</span>
-              <span class="tr-main">
-                <span class="tr-name">{{ t.from_name }} <em>转给你</em></span>
-                <span class="tr-note">{{ t.memo || '同学转账' }} · {{ transferPoolText(t) }} · {{ transferExpireText(t) }}</span>
-              </span>
-              <span class="tr-right">
-                <span class="tr-amt in">+{{ money(t.amount) }}</span>
-                <button class="tr-claim" type="button" @click="askClaimTransfer(t)">收款</button>
-              </span>
-            </div>
-          </div>
-
-          <div class="tr-group">
-            <div class="tr-group-title">我发出的</div>
-            <div v-if="transfersError" class="empty small">
-              <i class="fa-solid fa-triangle-exclamation"></i>
-              <p>转账记录加载失败，请点右上角刷新</p>
-            </div>
-            <div v-else-if="!transfers.outgoing.length" class="empty small">
-              <i class="fa-solid fa-paper-plane"></i>
-              <p>还没转过账</p>
-              <p class="empty-sub">转出去的钱先冻结，对方确认后才到对方账上</p>
-            </div>
-            <div v-for="t in transfers.outgoing" :key="'tro' + t.id" class="tr-card">
-              <span class="tr-ava out">{{ initialOf(t.to_name) }}</span>
-              <span class="tr-main">
-                <span class="tr-name">给 {{ t.to_name }}
-                  <em class="tr-state" :class="t.status">{{ transferStateText(t) }}</em>
-                </span>
-                <span class="tr-note">
-                  {{ t.memo || '同学转账' }} · {{ transferPoolText(t) }}
-                  <template v-if="t.status === 'pending'"> · {{ transferExpireText(t) }}</template>
-                  <template v-else-if="t.status === 'claimed'"> · 对方已收下</template>
-                </span>
-              </span>
-              <span class="tr-right">
-                <span class="tr-amt" :class="{ 'is-pending': t.status === 'pending' }">-{{ money(t.amount) }}</span>
-                <button v-if="t.status === 'pending'" class="tr-cancel" type="button" @click="cancelTransfer(t)">撤回</button>
-              </span>
-            </div>
-          </div>
-
-          <p class="tr-tip">
-            转账发出后钱先冻结在自己名下，对方点「收款」才真正到账；24 小时没人收，学元自动退回。
-            跨班转账仍为实时到账（对班不在线时无法等待确认）。
-          </p>
-        </div>
-
-        <!-- ============ 红包 ============ -->
-        <div v-else-if="tab === 'packets'" class="panel">
-          <div class="pkt-actions">
-            <button class="pkt-send" @click="openPacket">
-              <i class="fa-solid fa-envelope-open-text"></i> 发一个红包
-            </button>
-            <button class="pkt-code-btn" @click="openClaimCode">
-              <i class="fa-solid fa-keyboard"></i> 红包码 / 口令
-            </button>
-          </div>
-          <div class="pkt-tip">
-            本班红包在下面直接拆；跨班红包会得到一个 6 位红包码，凭码领取。聊天里的红包点气泡也能领。24 小时没领完，剩余自动退回。
-          </div>
-
-          <div v-if="packets.available.length" class="pkt-avail">
-            <div class="pkt-avail-head">
-              <span>可领红包</span>
-              <em>{{ packets.available.length }}</em>
-            </div>
-            <div v-for="p in packets.available" :key="'a' + p.id" class="pkt-card avail">
-              <span class="pkt-face gold pkt-face-seal">学</span>
-              <span class="pkt-main">
-                <span class="pkt-title">{{ p.sender_name }} 的红包 · {{ money(p.total) }} 学元</span>
-                <span class="pkt-sub">
-                  {{ p.note || '恭喜发财' }} · 还剩 {{ p.remaining_count }} 个 · {{ packetStateShort(p) }}
-                  <em v-if="p.kind === 'designated'" class="pkt-tag">给你的</em>
-                </span>
-              </span>
-              <button class="pkt-claim" type="button" :disabled="claimingPacketId === p.id" @click="claimPacket(p)">
-                {{ claimingPacketId === p.id ? '…' : (p.kind === 'phrase' ? '输口令' : '拆') }}
-              </button>
-            </div>
-          </div>
-
-          <div v-if="packets.mineCross && packets.mineCross.length" class="pkt-codes">
-            <div class="pkt-codes-head">我的跨班红包码</div>
-            <div v-for="p in packets.mineCross" :key="'x' + p.id" class="pkt-code-row">
-              <span class="pcr-code">{{ p.code }}</span>
-              <span class="pcr-main">{{ p.note || '红包' }} · {{ money(p.total) }} 元 / {{ p.count }} 个</span>
-              <span class="pcr-left">{{ p.remaining_count > 0 ? ('还剩 ' + p.remaining_count) : '已领完' }}</span>
-              <button class="pcr-copy" @click="copyPacketCode(p.code)">{{ copiedCode === p.code ? '已复制' : '复制' }}</button>
-            </div>
-          </div>
-
-          <div class="sec-title">我发出的</div>
-          <div v-if="!packets.mine.length" class="empty small">
-            <i class="fa-solid fa-paper-plane"></i>
-            <p>还没发过红包</p>
-          </div>
-          <div v-else class="pkt-list">
-            <div v-for="p in packets.mine" :key="'m' + p.id" class="pkt-card mine" @click="openPktDetail(p)" role="button" tabindex="0" :aria-label="(p.note || '红包') + '领取记录'" @keydown.enter="openPktDetail(p)" @keydown.space.prevent="openPktDetail(p)">
-              <span class="pkt-face gold pkt-face-seal">学</span>
-              <span class="pkt-main">
-                <span class="pkt-title">{{ p.note || '红包' }} · {{ money(p.total) }} 学元</span>
-                <span class="pkt-sub">{{ p.claimed_count }}/{{ p.count }} 已领 · {{ packetStateText(p) }}</span>
-              </span>
-              <span class="pkt-state" :class="p.status">{{ packetStateShort(p) }}</span>
-              <i class="fa-solid fa-chevron-right pkt-more"></i>
-            </div>
-          </div>
-
-          <div class="sec-title">我领到的</div>
-          <div v-if="!packets.claimed.length" class="empty small">
-            <i class="fa-solid fa-hand-holding-heart"></i>
-            <p>还没抢到过红包</p>
-          </div>
-          <div v-else class="pkt-list">
-            <div v-for="c in packets.claimed" :key="'c' + c.id + c.created_at" class="pkt-card claimed">
-              <span class="pkt-face"><i class="fa-solid fa-check"></i></span>
-              <span class="pkt-main">
-                <span class="pkt-title">{{ c.sender_name }} 的红包</span>
-                <span class="pkt-sub">{{ c.note || '恭喜发财' }} · {{ fmtTime(c.created_at) }}</span>
-              </span>
-              <span class="pkt-amount in">+{{ money(c.amount) }}</span>
-            </div>
-          </div>
-        </div>
-
-        <!-- ============ 收款 / 群收款 ============ -->
-        <div v-else-if="tab === 'collect'" class="panel">
-          <div class="ct-head">
-            <div>
-              <div class="sec-title">收款</div>
-              <div class="ct-desc">向同学收一份钱，或在群里按总额均摊 —— 付了才算</div>
-            </div>
-            <button class="ct-btn" @click="openCollectForm">发起收款</button>
-          </div>
-
-          <div v-if="collectTodo.length" class="ct-group">
-            <div class="ct-group-title">待我付款</div>
-            <div v-for="c in collectTodo" :key="'todo' + c.id" class="ct-item">
-              <div class="ct-main">
-                <div class="ct-name">{{ c.title }}</div>
-                <div class="ct-sub">{{ c.creator }} 发起 · {{ c.mode === 'split' ? '群收款 · 你这份' : '每人' }} {{ money(c.my_amount) }} 学元</div>
-              </div>
-              <button class="ct-btn" @click="startPayCollect(c)">付 {{ money(c.my_amount) }}</button>
-            </div>
-          </div>
-
-          <div v-if="collects.created.length" class="ct-group">
-            <div class="ct-group-title">我发起的</div>
-            <div v-for="c in collects.created" :key="'mine' + c.id" class="ct-item">
-              <div class="ct-main">
-                <div class="ct-name">
-                  {{ c.title }}
-                  <em class="ct-tag">{{ c.mode === 'split' ? '群收款' : '收款' }}</em>
-                  <em class="ct-tag" :class="c.status === 'closed' ? 'off' : (c.expired ? 'warn' : 'on')">
-                    {{ c.status === 'closed' ? '已结束' : (c.expired ? '已过期' : '进行中') }}
-                  </em>
-                </div>
-                <div class="ct-sub">
-                  {{ c.paid_count }}/{{ c.member_count }} 人已付 · 收 {{ money(c.paid) }} / {{ money(c.total) }} 学元
-                </div>
-              </div>
-              <button v-if="c.status === 'open'" class="ct-btn ghost" @click="endCollect(c)">结束</button>
-            </div>
-          </div>
-
-          <div v-if="!collectTodo.length && !collects.created.length" class="empty small">
-            <i :class="collectError ? 'fa-solid fa-triangle-exclamation' : 'fa-solid fa-users'"></i>
-            <p>{{ collectError ? '收款列表加载失败，请重新打开钱包页' : '还没有收款单' }}</p>
           </div>
         </div>
 
@@ -416,17 +213,6 @@
             </div>
           </div>
           <p class="rank-tip">榜单只统计余额，不含冻结。钱多不代表会投资 —— 证券里的收益率榜更值得看。</p>
-        </div>
-
-        <!-- ============ 集市（小铺已搬去社区，这里只留指路牌） ============ -->
-        <div v-else-if="tab === 'shop'" class="panel">
-          <div class="shop-moved">
-            <div class="sm-lamps" aria-hidden="true"><i class="fa-solid fa-store"></i></div>
-            <h3>小铺搬到社区集市啦</h3>
-            <p class="sm-desc">官铺、同学摊位、我的摊位，都可以在社区集市中找到。</p>
-            <button class="sm-go" type="button" @click="goMarket">去社区集市 →</button>
-            <p class="sm-note">还是只能用自己充值的学元买东西；赠送学元可以转账、发红包。</p>
-          </div>
         </div>
 
         <!-- ============ 个性化装扮（红包皮肤 / 主页皮肤） ============ -->
@@ -1098,13 +884,9 @@ export default {
       tab: 'ledger',
       tabs: [
         { key: 'ledger', label: '明细' },
-        { key: 'transfer', label: '转账' },
-        { key: 'packets', label: '红包' },
-        { key: 'collect', label: '收款' },
         { key: 'withdraw', label: '提现' },
         { key: 'rank', label: '学元榜' },
         { key: 'invest', label: '投资' },
-        { key: 'shop', label: '集市' },
         { key: 'dress', label: '装扮' }
       ],
       filters: [
