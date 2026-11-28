@@ -584,6 +584,9 @@
           <span class="proxy-meta-item" :class="{ ok: proxyInfo.available }">
             <i class="fa-solid fa-desktop"></i> {{ proxyInfo.available ? '兼容浏览器可用' : '兼容浏览器不可用' }}
           </span>
+          <span v-if="proxyVideoInfo" class="proxy-meta-item" :class="{ ok: proxyVideoInfo.enabled }" :title="'视频通道（H.264 云游戏串流）' + (proxyVideoInfo.enabled ? '已启用' : '未启用')">
+            <i class="fa-solid fa-film"></i> 视频通道 {{ proxyVideoInfo.enabled ? (proxyVideoInfo.active || 0) + '/' + (proxyVideoInfo.limit || 0) : '未启用' }}
+          </span>
         </div>
 
         <div v-if="proxyError" class="proxy-error">
@@ -659,6 +662,75 @@
           </div>
         </div>
 
+        <!-- 云游戏视频通道灰度：决定谁能走 H.264 串流（与「可使用者」相互独立） -->
+        <div class="proxy-access proxy-video-access">
+          <div class="proxy-access-head">
+            <strong><i class="fa-solid fa-film"></i> 云游戏视频通道</strong>
+            <small>{{ proxyVideoAccessDraft.mode === 'allowlist' ? '仅选中的成员走 H.264 串流，其余仍用 JPEG' : '全班成员都能使用 H.264 串流' }}</small>
+          </div>
+          <div class="proxy-access-modes">
+            <button
+              type="button"
+              class="proxy-mode-btn"
+              :class="{ active: proxyVideoAccessDraft.mode === 'all' }"
+              @click="setProxyVideoAccessMode('all')"
+            >全部成员</button>
+            <button
+              type="button"
+              class="proxy-mode-btn"
+              :class="{ active: proxyVideoAccessDraft.mode === 'allowlist' }"
+              @click="setProxyVideoAccessMode('allowlist')"
+            >仅指定成员</button>
+          </div>
+          <div v-if="proxyVideoAccessDraft.mode === 'allowlist'" class="proxy-access-body">
+            <div class="proxy-user-search">
+              <i class="fa-solid fa-magnifying-glass"></i>
+              <input
+                v-model="proxyVideoUserQuery"
+                type="text"
+                placeholder="搜索成员昵称 / 姓名 / 学号"
+                @input="onProxyVideoUserQuery"
+              />
+              <span v-if="proxyVideoUserSearching" class="mini-spinner"></span>
+            </div>
+            <div v-if="proxyVideoUserResults.length" class="proxy-user-results">
+              <button
+                v-for="user in proxyVideoUserResults"
+                :key="user.id"
+                type="button"
+                class="proxy-user-result"
+                :disabled="isProxyVideoUserPicked(user.id)"
+                @click="addProxyVideoUser(user)"
+              >
+                <span class="proxy-user-name">{{ user.name || user.id }}</span>
+                <small>{{ user.id }}</small>
+                <i class="fa-solid" :class="isProxyVideoUserPicked(user.id) ? 'fa-check' : 'fa-plus'"></i>
+              </button>
+            </div>
+            <div class="proxy-picked">
+              <span v-for="user in proxyVideoAccessDraft.users" :key="user.id" class="proxy-picked-chip">
+                {{ user.name || user.id }}
+                <button type="button" @click="removeProxyVideoUser(user.id)" aria-label="移除"><i class="fa-solid fa-xmark"></i></button>
+              </span>
+              <small v-if="!proxyVideoAccessDraft.users.length" class="proxy-picked-empty">
+                尚未选择成员；管理员与班管始终可用
+              </small>
+            </div>
+          </div>
+          <div class="proxy-access-foot">
+            <small>需服务端开启视频总开关后生效；保存后立即生效，正在串流的会话不受影响。</small>
+            <button
+              type="button"
+              class="secondary-action"
+              :disabled="!proxyVideoAccessDirty || proxyVideoSaving"
+              @click="saveProxyVideoAccess"
+            >
+              <span v-if="proxyVideoSaving" class="mini-spinner"></span>
+              <span v-else>保存</span>
+            </button>
+          </div>
+        </div>
+
         <div v-if="proxyLoading && !proxySessions.length" class="proxy-empty">
           <span class="mini-spinner"></span> 正在读取使用情况…
         </div>
@@ -674,6 +746,11 @@
                 <i class="fa-solid fa-user"></i>
                 <strong>{{ sess.user && sess.user.name ? sess.user.name : '未知用户' }}</strong>
                 <span class="proxy-duration">{{ formatDuration(sess.duration) }}</span>
+                <!-- 画面通道：h264 = 云游戏视频串流；jpeg = 兜底逐帧 -->
+                <span class="proxy-chip" :class="sess.channel === 'h264' ? 'video' : ''">
+                  <i class="fa-solid" :class="sess.channel === 'h264' ? 'fa-film' : 'fa-image'"></i>
+                  {{ sess.channel === 'h264' ? 'H.264' : 'JPEG' }}
+                </span>
                 <span v-if="sess.audioEnabled" class="proxy-chip audio"><i class="fa-solid fa-volume-high"></i> 声音开</span>
                 <span v-else class="proxy-chip"><i class="fa-solid fa-volume-xmark"></i> 声音关</span>
               </div>
@@ -778,6 +855,16 @@ export default {
       proxyUserResults: [],
       proxyUserSearching: false,
       proxyUserTimer: null,
+      // 云游戏视频通道（H.264）状态与灰度名单：与「可使用者」相互独立的第二道闸
+      proxyVideoInfo: null,
+      proxyVideoAccess: { mode: 'all', users: [] },
+      proxyVideoAccessDraft: { mode: 'all', users: [] },
+      proxyVideoAccessDirty: false,
+      proxyVideoSaving: false,
+      proxyVideoUserQuery: '',
+      proxyVideoUserResults: [],
+      proxyVideoUserSearching: false,
+      proxyVideoUserTimer: null,
       // 市场源管理（第三方自建源）
       sourcePanelOpen: false,
       sourceSaving: false,
@@ -1600,6 +1687,9 @@ export default {
       self.proxyAccessDirty = false;
       self.proxyUserQuery = '';
       self.proxyUserResults = [];
+      self.proxyVideoAccessDirty = false;
+      self.proxyVideoUserQuery = '';
+      self.proxyVideoUserResults = [];
       self.refreshProxySessions();
       self.stopProxyPolling();
       // 打开期间每 3 秒刷新：会话随时可能开始或结束
@@ -1616,8 +1706,13 @@ export default {
       this.proxyAccessDirty = false;
       this.proxyUserQuery = '';
       this.proxyUserResults = [];
+      this.proxyVideoAccessDirty = false;
+      this.proxyVideoUserQuery = '';
+      this.proxyVideoUserResults = [];
       clearTimeout(this.proxyUserTimer);
       this.proxyUserTimer = null;
+      clearTimeout(this.proxyVideoUserTimer);
+      this.proxyVideoUserTimer = null;
     },
     stopProxyPolling: function() {
       if (this.proxyTimer) {
@@ -1634,10 +1729,17 @@ export default {
         if (!data) return;
         self.proxyInfo = data;
         self.proxySessions = Array.isArray(data.sessions) ? data.sessions : [];
+        // 视频通道运行状态（总开关 / 当前路数 / 上限）：没开总开关时面板显示「未启用」
+        self.proxyVideoInfo = data.video || null;
         // 可使用者设置随会话列表一起下发；编辑中不覆盖用户未保存的改动
         if (data.access) {
           self.proxyAccess = data.access;
           if (!self.proxyAccessDirty) self.syncProxyAccessDraft();
+        }
+        // 视频通道灰度同理：编辑中不覆盖草稿
+        if (data.videoAccess) {
+          self.proxyVideoAccess = data.videoAccess;
+          if (!self.proxyVideoAccessDirty) self.syncProxyVideoAccessDraft();
         }
         self.proxyError = '';
       }).catch(function(error) {
@@ -1752,6 +1854,83 @@ export default {
         self.proxyError = self.getErrorMessage(error, '保存可使用者设置失败');
       }).finally(function() {
         self.proxyAccessSaving = false;
+      });
+    },
+    // ===== 云游戏视频通道灰度（与可使用者同构，独立草稿与搜索状态）=====
+    syncProxyVideoAccessDraft: function() {
+      this.proxyVideoAccessDraft = {
+        mode: this.proxyVideoAccess.mode === 'allowlist' ? 'allowlist' : 'all',
+        users: (this.proxyVideoAccess.users || []).map(function(user) {
+          return { id: user.id, name: user.name || '' };
+        })
+      };
+      this.proxyVideoAccessDirty = false;
+    },
+    setProxyVideoAccessMode: function(mode) {
+      if (this.proxyVideoAccessDraft.mode === mode) return;
+      this.proxyVideoAccessDraft.mode = mode === 'allowlist' ? 'allowlist' : 'all';
+      this.proxyVideoAccessDirty = true;
+      if (this.proxyVideoAccessDraft.mode === 'allowlist' && !this.proxyVideoUserResults.length) {
+        this.searchProxyVideoUsers();
+      }
+    },
+    onProxyVideoUserQuery: function() {
+      var self = this;
+      clearTimeout(self.proxyVideoUserTimer);
+      self.proxyVideoUserTimer = setTimeout(function() {
+        self.proxyVideoUserTimer = null;
+        self.searchProxyVideoUsers();
+      }, 300);
+    },
+    searchProxyVideoUsers: function() {
+      var self = this;
+      if (self.proxyVideoUserSearching) return;
+      self.proxyVideoUserSearching = true;
+      var q = (self.proxyVideoUserQuery || '').trim();
+      api.get('/web-proxy/users?q=' + encodeURIComponent(q)).then(function(response) {
+        var data = response.data && response.data.data;
+        self.proxyVideoUserResults = data && Array.isArray(data.users) ? data.users : [];
+      }).catch(function(error) {
+        self.proxyError = self.getErrorMessage(error, '搜索成员失败');
+      }).finally(function() {
+        self.proxyVideoUserSearching = false;
+      });
+    },
+    isProxyVideoUserPicked: function(id) {
+      return this.proxyVideoAccessDraft.users.some(function(user) { return user.id === id; });
+    },
+    addProxyVideoUser: function(user) {
+      if (!user || !user.id || this.isProxyVideoUserPicked(user.id)) return;
+      this.proxyVideoAccessDraft.users.push({ id: user.id, name: user.name || '' });
+      this.proxyVideoAccessDirty = true;
+    },
+    removeProxyVideoUser: function(id) {
+      this.proxyVideoAccessDraft.users = this.proxyVideoAccessDraft.users.filter(function(user) {
+        return user.id !== id;
+      });
+      this.proxyVideoAccessDirty = true;
+    },
+    saveProxyVideoAccess: function() {
+      var self = this;
+      if (self.proxyVideoSaving) return;
+      self.proxyVideoSaving = true;
+      api.post('/web-proxy/video-access', {
+        mode: self.proxyVideoAccessDraft.mode,
+        users: self.proxyVideoAccessDraft.users
+      }).then(function(response) {
+        var data = response.data && response.data.data;
+        if (data) {
+          self.proxyVideoAccess = data;
+          self.syncProxyVideoAccessDraft();
+        }
+        self.$store.commit('toast/SHOW_TOAST', {
+          message: data && data.mode === 'allowlist' ? '已保存：仅指定成员可使用 H.264 串流' : '已保存：全班成员可使用 H.264 串流',
+          type: 'success'
+        });
+      }).catch(function(error) {
+        self.proxyError = self.getErrorMessage(error, '保存视频通道灰度失败');
+      }).finally(function() {
+        self.proxyVideoSaving = false;
       });
     },
 
@@ -1946,7 +2125,7 @@ h1, h2, h3, h4, p { margin: 0; }
 .proxy-meta { display: flex; flex-wrap: wrap; flex-shrink: 0; margin: 12px -4px; }
 .proxy-meta-item, .proxy-chip { display: inline-flex; align-items: center; margin: 4px; padding: 3px 10px; border-radius: var(--ci-radius-control); background: var(--bg-color); color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; }
 .proxy-meta-item > i, .proxy-chip > i { margin-right: 5px; }
-.proxy-meta-item.ok, .proxy-chip.audio { color: var(--ci-link-text); background: var(--primary-light); }
+.proxy-meta-item.ok, .proxy-chip.audio, .proxy-chip.video { color: var(--ci-link-text); background: var(--primary-light); }
 .proxy-error { flex-shrink: 0; margin-bottom: 12px; padding: 10px 12px; border: 1px solid var(--danger-color); border-radius: var(--ci-radius-row); background: var(--card-bg); color: var(--text-primary); font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
 .proxy-error i { margin-right: 6px; color: var(--danger-color); }
 .proxy-empty, .perm-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; flex-shrink: 0; min-height: 144px; padding: 20px 12px; color: var(--ci-secondary-text); text-align: center; }
