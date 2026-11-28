@@ -101,7 +101,7 @@ function saveConfig(patch) {
 var MASTER_WRITE_COMMANDS = {
   bank_policy_apply: 1, bank_policy_reset: 1,
   exchange_deposit: 1, exchange_withdraw: 1, exchange_call: 1,
-  stock_proxy: 1
+  stock_proxy: 1, stock_migrate: 1
 };
 var _localClass = null;
 var _localClassAt = 0;
@@ -619,6 +619,9 @@ function dispatch(command, payload) {
 
     case 'stock_proxy':
       return require('./mesh-exchange').masterStockProxy(payload);
+
+    case 'stock_migrate':
+      return require('./mesh-exchange').masterStockMigrate(payload);
 
     case 'recharges':
       return { list: xy.listRecharges({ user: payload.user, limit: payload.limit || 30 }) };

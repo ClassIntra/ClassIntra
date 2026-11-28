@@ -226,8 +226,8 @@ function masterCall(payload) {
 // 从班的 A 股持仓/委托/排行也要落在主班，否则学员会有「A 股一个账户、
 // 交易所另一个账户」。做法：主班用自己的私钥签发一个短期 JWT，再回环调用
 // 本机 /api/stock/*，完全复用现有路由与撮合，不复制业务逻辑。
-var STOCK_GET = /^\/(overview|orders|trades|positions|rank|ledger|report|peer|achievements)(\?|$)/;
-var STOCK_POST = /^\/(order|order\/condition|order\/\d+\/cancel|orders\/cancel-all)(\?|$)/;
+var STOCK_GET = /^\/(overview|orders|trades|positions|rank|ledger|report|peer|achievements|market|search|rules|notify|quote\/[\w.-]+|kline\/[\w.-]+|trends\/[\w.-]+|profile\/[\w.-]+|news(\/[\w.-]+)?)(\?|$)/;
+var STOCK_POST = /^\/(order|order\/condition|order\/\d+\/cancel|orders\/cancel-all|notify\/read)(\?|$)/;
 
 function masterStockProxy(payload) {
   var uid = String(payload.user_id || '');
@@ -265,6 +265,42 @@ function masterStockProxy(payload) {
     if (bodyText) req.write(bodyText);
     req.end();
   });
+}
+
+// 一次性迁移：从班历史 A 股持仓搬到主班镜像账户。
+// 只搬持仓（钱已经在本班历史里花掉，不能重复扣款），不搬挂单（挂单由本班取消）。
+// INSERT OR IGNORE：主班已有同标的持仓时不覆盖，重复执行安全。
+function masterStockMigrate(payload) {
+  var uid = String(payload.user_id || '');
+  if (!/^\d{6}$/.test(uid)) throw new Error('学号格式不正确');
+  ensureMirrorUser(uid, payload.net_name);
+  var list = Array.isArray(payload.positions) ? payload.positions : [];
+  if (list.length > 300) throw new Error('单次迁移持仓过多');
+  var stmt = db.prepare([
+    'INSERT OR IGNORE INTO stock_positions',
+    '(user_id, code, name, qty, available_qty, cost_cent, cost_cash_cent, cost_grant_cent,',
+    ' cost_practice_cent, opened_at, updated_at)',
+    'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
+  ].join(' '));
+  var inserted = 0;
+  var t = Date.now();
+  list.forEach(function (x) {
+    var code = String(x.code || '').trim();
+    if (!/^[A-Za-z0-9.]{2,12}$/.test(code)) return;
+    var qty = Math.floor(Number(x.qty));
+    if (!isFinite(qty) || qty <= 0) return;
+    var cost = Math.max(0, Math.floor(Number(x.cost_cent) || 0));
+    var avail = Math.max(0, Math.floor(Number(x.available_qty == null ? qty : x.available_qty)));
+    var r = stmt.run(
+      uid, code, String(x.name || '').slice(0, 40), qty, Math.min(avail, qty), cost,
+      Math.max(0, Math.floor(Number(x.cost_cash_cent) || 0)),
+      Math.max(0, Math.floor(Number(x.cost_grant_cent) || 0)),
+      Math.max(0, Math.floor(Number(x.cost_practice_cent) || cost)),
+      Math.max(0, Math.floor(Number(x.opened_at) || t)), t
+    );
+    inserted += r.changes;
+  });
+  return { user_id: uid, received: list.length, inserted: inserted };
 }
 
 // 从班调用：把 A 股请求整体转给主班执行。
@@ -481,6 +517,7 @@ module.exports = {
   invalidate: invalidate,
   proxy: proxy,
   masterStockProxy: masterStockProxy,
+  masterStockMigrate: masterStockMigrate,
   proxyStock: proxyStock,
   listFlows: listFlows,
   MAX_BRIDGE_CENT: MAX_BRIDGE_CENT

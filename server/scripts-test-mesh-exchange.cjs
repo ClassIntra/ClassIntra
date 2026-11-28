@@ -162,6 +162,10 @@ async function main() {
   eq('跨班对决（代理主班）200', apr.status, 200);
   var aac = await call(SB, 'GET', '/api/stock/achievements', T);
   eq('成就（代理主班）200', aac.status, 200);
+  var arules = await call(SB, 'GET', '/api/stock/rules', T);
+  eq('交易规则（代理主班）200', arules.status, 200);
+  var anotify = await call(SB, 'GET', '/api/stock/notify', T);
+  eq('通知（代理主班）200', anotify.status, 200);
   var aw = await call(SB, 'GET', '/api/stock/wallet', T);
   eq('钱包标记统一市场', !!(aw.body.data && aw.body.data.unified && aw.body.data.unified.member), true);
   near('钱包显示统一余额 30000', aw.body.data.unified.balance, 30000, 2);
@@ -220,6 +224,49 @@ async function main() {
   near('镜像余额仍为 0', info5.body.data.balance, 0, 0.01);
   var badDep = await call(SB, 'POST', '/api/stock/crypto/deposit', T, { amount: 999999 });
   ok('超额入金被拒', badDep.status >= 400, badDep.status);
+
+  console.log('=== 4.5 历史持仓迁移 ===');
+  var Database2 = require(path.join(SERVER, 'node_modules/better-sqlite3'));
+  var mdb2 = new Database2(MEMBER_DB);
+  mdb2.prepare([
+    'INSERT OR REPLACE INTO stock_positions',
+    '(user_id, code, name, qty, available_qty, cost_cent, cost_cash_cent, cost_grant_cent, cost_practice_cent, opened_at, updated_at)',
+    "VALUES (?, 'SH600000', '浦发银行', 100, 100, 100000, 0, 0, 100000, ?, ?)"
+  ].join(' ')).run(U, Date.now(), Date.now());
+  mdb2.prepare([
+    'INSERT INTO stock_orders (user_id, code, name, side, order_type, price_cent, qty, status, created_at, updated_at)',
+    "VALUES (?, 'SH600000', '浦发银行', 'buy', 'limit', 1000, 100, 'pending', ?, ?)"
+  ].join(' ')).run(U, Date.now(), Date.now());
+  mdb2.close();
+
+  var { spawnSync } = require('child_process');
+  var mig = spawnSync(process.execPath, ['scripts-migrate-stock-mesh.cjs'], {
+    cwd: SERVER, encoding: 'utf8',
+    env: Object.assign({}, process.env, {
+      DB_PATH: MEMBER_DB, RELAY_SECRET: SECRET, RELAY_SERVER_ID: 'ex-member'
+    })
+  });
+  ok('迁移脚本执行成功', mig.status === 0, (mig.stderr || mig.stdout || '').slice(-300));
+  var mdb3 = new Database2(MASTER_DB, { readonly: true });
+  var migrated = mdb3.prepare('SELECT qty, available_qty FROM stock_positions WHERE user_id = ? AND code = ?')
+    .get(U, 'SH600000');
+  mdb3.close();
+  ok('持仓已到主班镜像', !!migrated && migrated.qty === 100, migrated);
+  var sdb3 = new Database2(MEMBER_DB, { readonly: true });
+  var cancelled = sdb3.prepare("SELECT COUNT(*) c FROM stock_orders WHERE user_id = ? AND status = 'cancelled'").get(U).c;
+  sdb3.close();
+  eq('本班挂单已取消', cancelled, 1);
+  // 重复执行不翻倍
+  var mig2 = spawnSync(process.execPath, ['scripts-migrate-stock-mesh.cjs'], {
+    cwd: SERVER, encoding: 'utf8',
+    env: Object.assign({}, process.env, {
+      DB_PATH: MEMBER_DB, RELAY_SECRET: SECRET, RELAY_SERVER_ID: 'ex-member'
+    })
+  });
+  var mdb4 = new Database2(MASTER_DB, { readonly: true });
+  var dup = mdb4.prepare('SELECT COUNT(*) c FROM stock_positions WHERE user_id = ? AND code = ?').get(U, 'SH600000').c;
+  mdb4.close();
+  eq('重复迁移不翻倍', dup, 1);
 
   console.log('\n=== 5. 两端账本守恒 ===');
   var hM = await ledgerHealth(MB, TA);
