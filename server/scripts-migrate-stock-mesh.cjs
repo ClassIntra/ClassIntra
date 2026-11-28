@@ -9,6 +9,7 @@
 // INSERT OR IGNORE：重复执行不会翻倍。
 
 var path = require('path');
+require('dotenv').config({ path: path.join(__dirname, '.env') });
 var db = require('./src/utils/db');
 var mesh = require('./src/services/xy-mesh');
 
