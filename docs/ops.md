@@ -49,14 +49,22 @@ pm2 delete classintra-server && pm2 start ecosystem.config.js --only classintra-
 库启用 `journal_mode=WAL`，裸拷贝 `.db` 会漏掉 WAL 中的提交，得到不一致快照。必须用 `VACUUM INTO`。
 :::
 
+推荐用脚本（含一致性校验、自动保留 7 份、每月 1 号永久保留）：
+
 ```bash
-mkdir -p backup
-node -e "const D=require('better-sqlite3');const db=new D('server/database/classintra.db',{readonly:true});const dst='backup/classintra_'+new Date().toISOString().slice(0,10)+'.db';db.exec('VACUUM INTO \''+dst+'\'');db.close()"
-cp server/.env server/keys backup/ 2>/dev/null || true
+node scripts/backup-db.mjs                 # 只备 DB
+node scripts/backup-db.mjs --with-config   # 连同 .env / keys / version.json
 ```
 
-保留策略：每日一份、保留 7 份、每月一份长期归档；每次备份后做一次
-`PRAGMA integrity_check`。数据库与密钥不同步到另一台机器（见 `.stignore`），需另行异地存放。
+Windows 计划任务（每天 03:00）：
+
+```powershell
+schtasks /Create /TN "ClassIntra DB Backup" /TR "cmd /c cd /d D:\NetWork\Integration\ClassIntra && node scripts\backup-db.mjs --with-config >> logs\backup.log 2>&1" /SC DAILY /ST 03:00 /F
+```
+
+Linux crontab：`0 3 * * * cd /path/to/ClassIntra && node scripts/backup-db.mjs --with-config >> logs/backup.log 2>&1`
+
+数据库与密钥不同步到另一台机器（见 `.stignore`），需另行异地存放。
 
 ## 4. 恢复与回滚
 
@@ -87,5 +95,8 @@ cp server/.env server/keys backup/ 2>/dev/null || true
   `GET /api/system/runtime-health`（管理员，含 DB 路径/WAL 大小/市场计数）。
 - 管理页实时轮询 `server-stats`（CPU/内存/磁盘/在线数）。
 - 日志：`logs/*.log`（PM2，已配 logrotate）、`server/logs/crash.log`（5MB 单代轮转）。
-- **当前没有外部探针与告警通道**——服务 `max_restarts` 耗尽、磁盘满、错误率升高都只体现在
-  本地日志/管理页，需要人工巡检。建议接入企业微信/邮件 webhook，定时拉 health + PM2 状态。
+- **探针**：`node scripts/health-probe.mjs` 拉 `/api/system/health` + PM2 状态 + 磁盘占用，
+  异常写 `logs/health-probe.log` 并以退出码 1 返回；配置 `OPS_WEBHOOK_URL` 可额外推送告警
+  （内网没有 webhook 时留空即可，只写日志）。建议每天定时跑，例如：
+  `schtasks /Create /TN "ClassIntra Health Probe" /TR "cmd /c cd /d D:\NetWork\Integration\ClassIntra && node scripts\health-probe.mjs" /SC HOURLY /F`
+- **仍缺**：错误率阈值、连续重启告警的主动通知——内网没有外部监控时只能靠巡检日志。
