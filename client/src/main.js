@@ -184,6 +184,10 @@ Vue.config.errorHandler = function(err, vm, info) {
 };
 
 window.onerror = function(msg, url, line, col, error) {
+  // 浏览器在 ResizeObserver 回调里改尺寸后会抛这条良性通知，谁都没做错事。
+  // 它不该进 crash.log、不该通知订阅者、也不该在控制台伪装成真错误。
+  var text = String(msg || '');
+  if (text.indexOf('ResizeObserver loop') !== -1) return true;
   console.error('[Global Error]', msg, url, line, col, error);
   reportMarketError(error || msg, { source: 'window', url: url });
   globalErrorHandler.handle(error || msg);
