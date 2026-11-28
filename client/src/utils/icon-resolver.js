@@ -55,46 +55,11 @@ export function resolveIconPath(path) {
   return THUMB_DIR + m[1].replace(/\.(png|svg)$/i, '.png') + suffix;
 }
 
-// 日历图标显示「今天」：系统日历类图标在 iOS / iPadOS 上都是动态日期，
-// 静态 PNG 会一直停在某个旧日期（截图里是 JUL 17），这是桌面最显眼的细节瑕疵。
-// 用 SVG data URI 复用同一套红白日历视觉，不新增网络请求，也不改 manifest。
-var CALENDAR_MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
-var _calendarKey = '';
-var _calendarIcon = '';
-
-function calendarIconDataUri() {
-  var now = new Date();
-  var key = now.getFullYear() + '-' + now.getMonth() + '-' + now.getDate();
-  if (key === _calendarKey) return _calendarIcon;
-  var month = CALENDAR_MONTHS[now.getMonth()];
-  var day = String(now.getDate());
-  var svg = '<svg xmlns="http://www.w3.org/2000/svg" width="180" height="180" viewBox="0 0 180 180">' +
-    '<defs>' +
-    '<linearGradient id="paper" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#fff"/><stop offset="1" stop-color="#eceef2"/></linearGradient>' +
-    '<linearGradient id="red" x1="0" y1="0" x2="0" y2="1"><stop stop-color="#ff5a52"/><stop offset="1" stop-color="#e42620"/></linearGradient>' +
-    '<filter id="shadow" x="-30%" y="-30%" width="160%" height="180%"><feDropShadow dx="0" dy="5" stdDeviation="7" flood-color="#000" flood-opacity="0.28"/></filter>' +
-    '</defs>' +
-    '<g filter="url(#shadow)">' +
-    '<rect x="10" y="8" width="160" height="164" rx="36" fill="url(#paper)"/>' +
-    '<rect x="10" y="8" width="160" height="66" rx="36" fill="url(#red)"/>' +
-    '<rect x="10" y="52" width="160" height="22" fill="url(#red)"/>' +
-    '<rect x="10.5" y="8.5" width="159" height="163" rx="35.5" fill="none" stroke="#000" stroke-opacity="0.08"/>' +
-    '</g>' +
-    '<text x="90" y="58" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="25" font-weight="700" letter-spacing="1" fill="#fff">' + month + '</text>' +
-    '<text x="90" y="140" text-anchor="middle" font-family="Arial,Helvetica,sans-serif" font-size="82" font-weight="300" fill="#1c1c1e">' + day + '</text>' +
-    '</svg>';
-  _calendarKey = key;
-  _calendarIcon = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(svg);
-  return _calendarIcon;
-}
-
 // 解析应用图标路径
 // app: APP_REGISTRY 中的应用对象，含 icon 字段
 // 返回：图标 URL 字符串
 export function resolveAppIcon(app) {
-  if (!app) return '';
-  if (app.name === 'calendar') return calendarIconDataUri();
-  if (!app.icon) return '';
+  if (!app || !app.icon) return '';
   return resolveIconPath(app.icon);
 }
 

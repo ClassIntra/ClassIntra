@@ -154,17 +154,6 @@ test('图标预加载限并发、同 URL 去重，失败静默不阻塞', async 
   }
 });
 
-test('日历图标跟随当天日期，不再停在静态旧日期', function() {
-  var icon = resolveAppIcon(apps.calendar);
-  assert.match(icon, /^data:image\/svg\+xml/);
-  var decoded = decodeURIComponent(icon);
-  var months = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
-  var now = new Date();
-  assert.ok(decoded.indexOf('>' + months[now.getMonth()] + '<') !== -1, '月份应为当前月');
-  assert.ok(decoded.indexOf('>' + now.getDate() + '<') !== -1, '日期应为今天');
-  assert.doesNotMatch(resolveAppIcon(apps.chat), /^data:/, '其它应用仍走常规图标解析');
-});
-
 test('图标加载中显示中性占位（不再露字标），缩略图失败尝试原图，最终失败才回退字标', async function() {
   var vm = harness('AppIcon', { app: apps.chat });
   try {
