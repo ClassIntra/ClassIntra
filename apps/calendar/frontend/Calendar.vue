@@ -937,7 +937,7 @@ export default {
 .ym-weekdays { margin-bottom: 4px; }
 .ym-wd, .ym-cell { text-align: center; font-size: 13px; line-height: 20px; color: var(--ci-secondary-text); }
 .ym-wd.weekend { color: var(--danger-color); }
-.ym-cell { position: relative; min-height: 28px; padding: 4px 0; border-radius: 8px; color: var(--text-primary); }
+.ym-cell { position: relative; min-height: 28px; padding: 4px 0; border-radius: var(--radius-sm); color: var(--text-primary); }
 .ym-cell.ym-other { color: var(--ci-secondary-text); }
 .ym-cell.ym-today { background: var(--ci-action-fill); color: #fff; font-weight: 600; }
 .ym-cell.ym-has-event::after { content: ''; position: absolute; bottom: 1px; left: 50%; width: 3px; height: 3px; margin-left: -1px; border-radius: 50%; background: var(--ci-link-text); }

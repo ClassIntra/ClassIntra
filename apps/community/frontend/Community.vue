@@ -3148,7 +3148,7 @@ export default {
 .community-page input::placeholder, .community-page textarea::placeholder { color: var(--ci-secondary-text); opacity: 1; }
 .community-body { display: flex; flex: 1; min-height: 0; overflow: hidden; }
 .community-sidebar { display: flex; flex-direction: column; flex-shrink: 0; width: 220px; padding: 12px 12px 16px; background: var(--ci-sidebar-bg); border-right: .5px solid var(--ci-divider); box-sizing: border-box; }
-.community-quick { display: inline-flex; align-items: center; justify-content: center; gap: 6px; align-self: flex-start; box-sizing: border-box; height: 44px; margin: 0 0 12px 56px; padding: 0 15px; border: 1px solid var(--ci-glass-border); border-radius: 999px; background: var(--ci-glass-fill); color: var(--text-primary); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; -webkit-backdrop-filter: blur(var(--ci-glass-blur)); backdrop-filter: blur(var(--ci-glass-blur)); }
+.community-quick { display: inline-flex; align-items: center; justify-content: center; gap: 6px; align-self: flex-start; box-sizing: border-box; height: 44px; margin: 0 0 12px 56px; padding: 0 15px; border: 1px solid var(--ci-glass-border); border-radius: var(--radius-pill); background: var(--ci-glass-fill); color: var(--text-primary); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; -webkit-backdrop-filter: blur(var(--ci-glass-blur)); backdrop-filter: blur(var(--ci-glass-blur)); }
 .community-quick i { font-size: 15px; }
 .community-quick:active { transform: scale(.97); }
 .sidebar-menu { display: flex; flex: 1; min-height: 0; flex-direction: column; }

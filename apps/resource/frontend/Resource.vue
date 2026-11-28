@@ -912,10 +912,10 @@ button { min-width: 44px; min-height: 44px; cursor: pointer; border: 0; }
 .video-js-container >>> .vjs-time-divider { min-width: 0; padding: 0; line-height: 44px; }
 /* 进度/音量：4px 细条 + 胶囊端点；缓冲色用白 18%，不用 video.js 的蓝灰 */
 .video-js-container >>> .vjs-progress-control { min-width: 72px; padding: 0 8px; }
-.video-js-container >>> .vjs-progress-holder { height: 4px; border-radius: 999px; background: rgba(255, 255, 255, .24); }
+.video-js-container >>> .vjs-progress-holder { height: 4px; border-radius: var(--radius-pill); background: rgba(255, 255, 255, .24); }
 .video-js-container >>> .vjs-load-progress,
-.video-js-container >>> .vjs-load-progress div { border-radius: 999px; background: rgba(255, 255, 255, .18); }
-.video-js-container >>> .vjs-play-progress { border-radius: 999px; background: #fff; }
+.video-js-container >>> .vjs-load-progress div { border-radius: var(--radius-pill); background: rgba(255, 255, 255, .18); }
+.video-js-container >>> .vjs-play-progress { border-radius: var(--radius-pill); background: #fff; }
 /* 进度圆点用 CSS 画圆：\f111 在 12px 下是竖椭圆 */
 .video-js-container >>> .vjs-play-progress::before { content: ''; top: 50%; right: -6px; width: 12px; height: 12px; margin-top: -6px; border-radius: 50%; background: #fff; font-size: 0; }
 /* 音量：常显一条与进度条同规格的 4px 滑条（含白色圆点）。
@@ -923,8 +923,8 @@ button { min-width: 44px; min-height: 44px; cursor: pointer; border: 0; }
    这里固定面板宽度 = 静音键 44px + 滑条 72px，悬停不再改变控制栏布局。 */
 .video-js-container >>> .vjs-volume-panel.vjs-volume-panel-horizontal { width: 116px; transition: none; }
 .video-js-container >>> .vjs-volume-panel.vjs-volume-panel-horizontal .vjs-volume-control.vjs-volume-horizontal { display: flex; align-items: center; justify-content: center; width: 72px; height: 44px; margin: 0; padding: 0 8px; box-sizing: border-box; visibility: visible; opacity: 1; position: relative; transition: none; }
-.video-js-container >>> .vjs-volume-bar.vjs-slider-horizontal { width: 100%; height: 4px; margin: 0; border-radius: 999px; background: rgba(255, 255, 255, .24); }
-.video-js-container >>> .vjs-volume-level { height: 4px; border-radius: 999px; background: #fff; }
+.video-js-container >>> .vjs-volume-bar.vjs-slider-horizontal { width: 100%; height: 4px; margin: 0; border-radius: var(--radius-pill); background: rgba(255, 255, 255, .24); }
+.video-js-container >>> .vjs-volume-level { height: 4px; border-radius: var(--radius-pill); background: #fff; }
 .video-js-container >>> .vjs-volume-level::before { content: ''; top: 50%; right: -6px; width: 12px; height: 12px; margin-top: -6px; border-radius: 50%; background: #fff; font-size: 0; }
 .video-js-container >>> .vjs-playback-rate { min-width: 44px; }
 .video-js-container >>> .vjs-playback-rate .vjs-playback-rate-value { line-height: 44px; font-size: 12px; font-variant-numeric: tabular-nums; }
@@ -1029,7 +1029,7 @@ button { min-width: 44px; min-height: 44px; cursor: pointer; border: 0; }
 /* 顶部让出悬浮导航带（返回键 + 导航搜索），内容滚动时才从玻璃下穿过 */
 .resource-body { display: block; overflow-y: auto; -webkit-overflow-scrolling: touch; padding: calc(60px + env(safe-area-inset-top, 0px)) 20px 16px calc(20px + env(safe-area-inset-left, 0px)); }
 /* 搜索框长在导航带里：与返回键同排、在云盘等操作按钮左侧 */
-.resource-search { display: flex; align-items: center; box-sizing: border-box; flex: 1 1 auto; width: 100%; min-width: 0; height: 44px; margin-right: 8px; padding: 0 12px; border: 1px solid var(--ci-glass-border); border-radius: 999px; background: var(--ci-glass-fill); pointer-events: auto; }
+.resource-search { display: flex; align-items: center; box-sizing: border-box; flex: 1 1 auto; width: 100%; min-width: 0; height: 44px; margin-right: 8px; padding: 0 12px; border: 1px solid var(--ci-glass-border); border-radius: var(--radius-pill); background: var(--ci-glass-fill); pointer-events: auto; }
 .resource-search > i { flex-shrink: 0; color: var(--ci-secondary-text); font-size: 15px; }
 .resource-search input { flex: 1; width: 0; min-width: 0; height: 42px; margin-left: 10px; padding: 0; border: 0; background: transparent; color: var(--text-primary); font: inherit; font-size: 14px; }
 .resource-search input::placeholder { color: var(--ci-secondary-text); opacity: 1; }

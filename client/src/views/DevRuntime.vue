@@ -232,8 +232,8 @@ export default {
 .dr-bar-row { display: flex; align-items: center; padding: 2px 0; }
 .dr-bar-row > * + * { margin-left: 8px; }
 .dr-bar-label { width: 84px; font-size: 13px; color: var(--ci-secondary-text); }
-.dr-bar-track { flex: 1; height: 8px; border-radius: 4px; background: var(--separator, rgba(0,0,0,0.08)); overflow: hidden; }
-.dr-bar-fill { display: block; height: 100%; background: var(--primary-color, #007AFF); border-radius: 4px; }
+.dr-bar-track { flex: 1; height: 8px; border-radius: var(--radius-xs); background: var(--separator, rgba(0,0,0,0.08)); overflow: hidden; }
+.dr-bar-fill { display: block; height: 100%; background: var(--primary-color, #007AFF); border-radius: var(--radius-xs); }
 .dr-bar-value { width: 56px; text-align: right; font-size: 13px; font-variant-numeric: tabular-nums; color: var(--ci-secondary-text); }
 .dr-warn { margin-top: 8px; }
 .dr-error-row { font-size: 13px; color: var(--ci-danger-text, #b4232d); padding: 3px 0; line-height: 20px; }
@@ -246,7 +246,7 @@ export default {
 .dr-tr > span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .dr-th { color: var(--ci-secondary-text); font-size: 13px; border-bottom: 1px solid var(--separator, rgba(0,0,0,0.1)); }
 .dr-name { font-weight: 600; color: var(--text-primary, #000); }
-.dr-tr-bad { background: rgba(255, 59, 48, 0.06); border-radius: 8px; }
+.dr-tr-bad { background: rgba(255, 59, 48, 0.06); border-radius: var(--radius-sm); }
 .dr-num-bad { color: var(--ci-danger-text, #b4232d); font-weight: 600; }
 .dr-dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 6px; }
 .dr-dot-active { background: #34C759; }

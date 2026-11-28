@@ -125,7 +125,7 @@ export default {
   min-height: 44px;
   padding: 0 4px;
   border: none;
-  border-radius: 16px;
+  border-radius: var(--radius-lg);
   background: transparent;
   color: inherit;
   font: inherit;

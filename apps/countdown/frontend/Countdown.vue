@@ -809,7 +809,7 @@ export default {
 .section-label h2 { margin: 0; color: var(--text-primary); font-size: 17px; line-height: 24px; font-weight: 600; }
 .section-count { margin-left: auto; font-variant-numeric: tabular-nums; }
 .pinned-scroll { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); grid-gap: 16px; }
-.pinned-card { min-width: 0; min-height: 248px; position: relative; overflow: hidden; padding: 20px; border: 1px solid var(--ci-divider); border-radius: 24px; background: var(--card-bg); cursor: pointer; }
+.pinned-card { min-width: 0; min-height: 248px; position: relative; overflow: hidden; padding: 20px; border: 1px solid var(--ci-divider); border-radius: var(--radius-2xl); background: var(--card-bg); cursor: pointer; }
 .pinned-card::before { content: ''; position: absolute; top: 0; right: 0; left: 0; height: 4px; background: var(--card-color); }
 .pinned-card:hover { border-color: var(--card-color); }
 .pinned-card:active { transform: scale(.99); }
@@ -858,7 +858,7 @@ export default {
 .event-row { display: flex; align-items: center; min-width: 0; padding: 10px 12px; }
 .event-row + .event-row { border-top: 1px solid var(--ci-divider); }
 .er-icon { flex-shrink: 0; display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; margin-right: 12px; border-radius: var(--ci-radius-row, 12px); font-size: 20px; color: #fff; }
-.er-main { flex: 1; min-width: 0; min-height: 44px; padding: 2px 4px; border-radius: 8px; cursor: pointer; }
+.er-main { flex: 1; min-width: 0; min-height: 44px; padding: 2px 4px; border-radius: var(--radius-sm); cursor: pointer; }
 .er-title { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 16px; line-height: 24px; font-weight: 600; }
 .er-repeat { margin-left: 4px; color: var(--ci-secondary-text); font-size: 12px; }
 .er-date { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; font-size: 13px; line-height: 20px; color: var(--ci-secondary-text); }

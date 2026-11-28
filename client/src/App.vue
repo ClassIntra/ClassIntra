@@ -1019,7 +1019,7 @@ export default {
 .app-close-leave-to {
   transform: translate(var(--ac-x, 0px), var(--ac-y, 0px)) scale(var(--ac-sx, 1), var(--ac-sy, 1));
   opacity: 0;
-  border-radius: 28px;
+  border-radius: var(--radius-3xl);
 }
 /* 桌面回场快速淡入 */
 .app-close-enter-active {

@@ -78,7 +78,7 @@ export default {
   min-height: 44px;
   padding: 0;
   border: none;
-  border-radius: 4px;
+  border-radius: var(--radius-xs);
   background: transparent;
   font-size: 14px;
   line-height: 20px;

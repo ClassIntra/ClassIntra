@@ -229,7 +229,7 @@ export default {
 /* Chrome 80 不支持 flex gap（会静默失效），一律用 margin 控制间距 */
 .xy-ov-badge {
   display: inline-block;
-  padding: 5px 11px; border-radius: 999px; font-size: 13px; font-weight: 600;
+  padding: 5px 11px; border-radius: var(--radius-pill); font-size: 13px; font-weight: 600;
   color: #fff; background: #8a8f98; margin-right: 12px; white-space: nowrap;
 }
 .xy-ov-badge i { margin-right: 5px; }
@@ -295,7 +295,7 @@ export default {
 .xy-ov-issues { margin-top: 10px; }
 .xy-ov-issue { font-size: 12px; line-height: 1.7; color: var(--text-primary, inherit); }
 .xy-ov-issue em {
-  font-style: normal; font-size: 11px; padding: 1px 5px; border-radius: 4px;
+  font-style: normal; font-size: 11px; padding: 1px 5px; border-radius: var(--radius-xs);
   background: rgba(216,82,74,.14); color: #d8524a; margin-right: 6px;
 }
 .xy-ov-alert {

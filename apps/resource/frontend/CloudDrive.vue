@@ -1148,7 +1148,7 @@ button:focus, input:focus, select:focus, .file-card:focus { outline: 2px solid v
 .nav-action-btn:hover, .nav-action-btn.review-active { background: var(--primary-light); }
 .cloud-content { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 20px 16px; -webkit-overflow-scrolling: touch; }
 .cloud-chrome { display: flex; align-items: center; height: 56px; padding-left: 56px; box-sizing: border-box; }
-.cloud-count-pill { display: inline-flex; align-items: center; height: 32px; padding: 0 14px; border: 1px solid var(--ci-glass-border); border-radius: 999px; background: var(--ci-glass-fill); color: var(--ci-secondary-text); font-size: 13px; font-weight: 500; }
+.cloud-count-pill { display: inline-flex; align-items: center; height: 32px; padding: 0 14px; border: 1px solid var(--ci-glass-border); border-radius: var(--radius-pill); background: var(--ci-glass-fill); color: var(--ci-secondary-text); font-size: 13px; font-weight: 500; }
 /* 上传码与说明并列，保留时间与安全提示，避免挤掉首屏文件。 */
 .upload-code-card { display: grid; grid-template-columns: 224px minmax(0, 1fr); grid-column-gap: 24px; margin-bottom: 12px; padding: 12px 16px; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-group); background: var(--card-bg); }
 .upload-code-header { display: flex; align-items: center; justify-content: space-between; grid-column: 1; grid-row: 1; min-height: 44px; }
@@ -1286,7 +1286,7 @@ button:focus, input:focus, select:focus, .file-card:focus { outline: 2px solid v
 .cluss-check-row input { width: 20px; height: 20px; margin: 0 10px 0 0; flex-shrink: 0; }
 .cluss-ok { color: var(--success-color); }
 .cluss-warn { color: var(--danger-color); }
-.cluss-thumb, .cluss-file-icon { width: 36px; height: 36px; margin-right: 8px; border-radius: 8px; background: var(--bg-color); object-fit: cover; flex-shrink: 0; }
+.cluss-thumb, .cluss-file-icon { width: 36px; height: 36px; margin-right: 8px; border-radius: var(--radius-sm); background: var(--bg-color); object-fit: cover; flex-shrink: 0; }
 .cluss-file-icon { display: flex; align-items: center; justify-content: center; font-size: 20px; color: var(--ci-link-text); }
 .cluss-file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .cluss-file-size { margin-left: 8px; flex-shrink: 0; color: var(--ci-secondary-text); }

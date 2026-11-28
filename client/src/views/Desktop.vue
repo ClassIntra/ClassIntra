@@ -2542,7 +2542,7 @@ export default {
   width: 44px;
   height: 44px;
   padding: 0;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   background: transparent;
   color: var(--text-primary);
   border: none;

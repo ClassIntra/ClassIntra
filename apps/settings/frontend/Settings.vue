@@ -1266,7 +1266,7 @@ export default {
 }
 
 /* AppNavBar 仍负责真实返回行为，只在本页重排其标题和返回控件。 */
-.settings-nav-search { position: absolute; z-index: 21; top: calc(12px + env(safe-area-inset-top, 0px)); left: calc(68px + env(safe-area-inset-left, 0px)); right: 12px; display: flex; align-items: center; box-sizing: border-box; height: 44px; padding: 0 12px; border: 1px solid var(--ci-glass-border); border-radius: 999px; background: var(--ci-glass-fill); -webkit-backdrop-filter: blur(var(--ci-glass-blur)); backdrop-filter: blur(var(--ci-glass-blur)); }
+.settings-nav-search { position: absolute; z-index: 21; top: calc(12px + env(safe-area-inset-top, 0px)); left: calc(68px + env(safe-area-inset-left, 0px)); right: 12px; display: flex; align-items: center; box-sizing: border-box; height: 44px; padding: 0 12px; border: 1px solid var(--ci-glass-border); border-radius: var(--radius-pill); background: var(--ci-glass-fill); -webkit-backdrop-filter: blur(var(--ci-glass-blur)); backdrop-filter: blur(var(--ci-glass-blur)); }
 .settings-nav-search i { margin-right: 8px; color: var(--ci-secondary-text); font-size: 15px; }
 .settings-nav-search input { flex: 1; width: 0; min-width: 0; height: 42px; padding: 0; border: 0; background: transparent; color: var(--text-primary); font: inherit; font-size: 15px; }
 .settings-nav-search input::placeholder { color: var(--ci-secondary-text); opacity: 1; }

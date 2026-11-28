@@ -3461,7 +3461,7 @@ export default {
   height: 44px;
   margin: 0 0 12px 39px;
   padding: 2px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   border: 1px solid var(--ci-glass-border);
   background: rgba(120, 120, 128, 0.16);
   box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.08);
@@ -3474,7 +3474,7 @@ export default {
   bottom: 2px;
   left: 2px;
   width: calc(50% - 2px);
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: #fff;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
   transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -3500,7 +3500,7 @@ export default {
   justify-content: center;
   padding: 0 6px;
   border: 0;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   background: transparent;
   color: var(--ci-secondary-text);
   font-size: 13px;

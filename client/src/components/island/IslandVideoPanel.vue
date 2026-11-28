@@ -141,7 +141,7 @@ export default {
   cursor: pointer;
 }
 .video-info { display: flex; align-items: center; padding: 0 4px; }
-.video-thumb { position: relative; display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 88px; height: 56px; margin-right: 12px; border-radius: 12px; background: var(--island-black-control, #121214); overflow: hidden; }
+.video-thumb { position: relative; display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 88px; height: 56px; margin-right: 12px; border-radius: var(--radius-md); background: var(--island-black-control, #121214); overflow: hidden; }
 .video-thumb-placeholder { font-size: 20px; color: var(--island-black-secondary, #b8b8bf); }
 .video-thumb-overlay { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: flex; align-items: center; justify-content: center; background: rgba(0, 0, 0, 0.3); }
 .video-play-btn {
@@ -164,7 +164,7 @@ export default {
 .video-owner i { margin-right: 6px; flex-shrink: 0; }
 .video-owner span { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 /* 四像素视觉轨道与四十四像素触控区分离，不缩小实际命中范围。 */
-.video-progress { position: relative; min-height: 44px; margin-top: 4px; border-radius: 8px; cursor: pointer; }
+.video-progress { position: relative; min-height: 44px; margin-top: 4px; border-radius: var(--radius-sm); cursor: pointer; }
 .video-progress::before { content: ''; position: absolute; top: 20px; left: 0; right: 0; height: 4px; border-radius: var(--island-black-pill, 9999px); background: var(--island-black-line, #303034); }
 .video-progress-bar { position: absolute; top: 20px; left: 0; width: 100%; height: 4px; border-radius: var(--island-black-pill, 9999px); background: var(--island-black-text, #f5f5f7); transform: scaleX(0); transform-origin: left center; transition: transform var(--duration-fast) var(--ease-standard); }
 .video-time { display: flex; justify-content: space-between; font-size: 11px; line-height: 18px; font-variant-numeric: tabular-nums; color: var(--island-black-secondary, #b8b8bf); }

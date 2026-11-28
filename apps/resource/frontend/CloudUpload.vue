@@ -858,7 +858,7 @@ button { min-width: 44px; min-height: 44px; border: none; cursor: pointer; trans
 .vf-record-btn { display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 64px; height: 64px; margin: 0 12px; padding: 5px; border: 3px solid #fff; border-radius: 50%; background: transparent; }
 .vf-btn-inner { width: 100%; height: 100%; border-radius: 50%; background: #fff; transition: transform .2s ease; }
 .vf-record-btn.recording { border-color: var(--danger-color); }
-.vf-record-btn.recording .vf-btn-inner { border-radius: 8px; background: var(--danger-color); transform: scale(.48); }
+.vf-record-btn.recording .vf-btn-inner { border-radius: var(--radius-sm); background: var(--danger-color); transform: scale(.48); }
 .upload-overlay { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 10000; display: flex; align-items: center; justify-content: center; padding: 20px; background: rgba(0, 0, 0, .45); }
 .upload-progress-box { display: flex; flex-direction: column; align-items: center; min-width: 240px; max-width: 100%; padding: 28px; border: 1px solid var(--ci-glass-border); border-radius: var(--ci-radius-panel); background: var(--card-bg); color: var(--text-primary); box-shadow: var(--ci-glass-shadow); }
 .upload-progress-box > * + * { margin-top: 16px; }

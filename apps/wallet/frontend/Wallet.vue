@@ -3648,7 +3648,7 @@ export default {
 .pkt-avail-head em {
   margin-left: 6px;
   padding: 0 7px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   font-style: normal;
   font-size: 12px;
   font-weight: 600;
@@ -3664,7 +3664,7 @@ export default {
 .pkt-tag {
   margin-left: 6px;
   padding: 1px 6px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   font-style: normal;
   font-size: 12px;
   color: var(--ci-link-text);
@@ -5160,7 +5160,7 @@ export default {
 .tr-group-title em {
   margin-left: 6px;
   padding: 0 7px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   font-style: normal;
   font-size: 12px;
   font-weight: 600;
@@ -5223,7 +5223,7 @@ export default {
 .tr-state {
   margin-left: 6px;
   padding: 1px 7px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   font-size: 12px;
   color: var(--ci-warning-text);
   background: rgba(208, 138, 23, .15);
@@ -5328,7 +5328,7 @@ export default {
   height: 34px;
   margin: 0 4px 6px;
   padding: 0 12px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   border: 1px solid var(--ci-divider);
   background: transparent;
   color: var(--ci-secondary-text);

@@ -69,7 +69,7 @@ export default {
 
 <style scoped>
 .notif-row { display: flex; align-items: center; min-height: 64px; }
-.notif-icon { display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; margin-right: 12px; flex-shrink: 0; border-radius: 12px; background: var(--island-black-control, #121214); color: var(--island-black-text, #f5f5f7); font-size: 17px; }
+.notif-icon { display: flex; align-items: center; justify-content: center; width: 36px; height: 36px; margin-right: 12px; flex-shrink: 0; border-radius: var(--radius-md); background: var(--island-black-control, #121214); color: var(--island-black-text, #f5f5f7); font-size: 17px; }
 .notif-icon-pulse { animation: notif-icon-pop 0.3s var(--ease-spring); }
 @keyframes notif-icon-pop {
   0% { transform: scale(0.94); }
@@ -98,7 +98,7 @@ export default {
   from { transform: scaleX(1); }
   to { transform: scaleX(0); }
 }
-.ptag { display: inline-block; margin-right: 4px; padding: 0 5px; border-radius: 4px; font-size: 11px; font-weight: 600; line-height: 18px; vertical-align: middle; }
+.ptag { display: inline-block; margin-right: 4px; padding: 0 5px; border-radius: var(--radius-xs); font-size: 11px; font-weight: 600; line-height: 18px; vertical-align: middle; }
 .ptag-urgent { background: var(--island-black-control, #121214); color: var(--island-black-urgent, #ffb4ab); }
 .ptag-low { background: var(--island-black-control, #121214); color: var(--island-black-secondary, #b8b8bf); }
 @media (prefers-reduced-motion: reduce) {

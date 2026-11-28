@@ -6129,7 +6129,7 @@ export default {
    扣掉内距和放大镜图标，输入区仅 96px，「搜索功能」几乎塞满。
    改为独占第二行、与下方 tabs 同宽（200px），输入区恢复到 153px。 */
 .admin-nav { min-height: 60px; padding: calc(12px + env(safe-area-inset-top, 0px)) 12px 4px calc(16px + env(safe-area-inset-left, 0px)); }
-.admin-nav-search { position: absolute; z-index: 21; top: calc(64px + env(safe-area-inset-top, 0px)); left: calc(12px + env(safe-area-inset-left, 0px)); right: 12px; display: flex; align-items: center; box-sizing: border-box; height: 44px; padding: 0 12px; border: 1px solid var(--ci-glass-border); border-radius: 999px; background: var(--ci-glass-fill); }
+.admin-nav-search { position: absolute; z-index: 21; top: calc(64px + env(safe-area-inset-top, 0px)); left: calc(12px + env(safe-area-inset-left, 0px)); right: 12px; display: flex; align-items: center; box-sizing: border-box; height: 44px; padding: 0 12px; border: 1px solid var(--ci-glass-border); border-radius: var(--radius-pill); background: var(--ci-glass-fill); }
 .admin-nav-search i { margin-right: 7px; color: var(--ci-secondary-text); font-size: 14px; }
 .admin-nav-search input { flex: 1; width: 0; min-width: 0; height: 42px; padding: 0; border: 0; background: transparent; color: var(--text-primary); font: inherit; font-size: 14px; }
 .admin-nav-search input::placeholder { color: var(--ci-secondary-text); opacity: 1; }

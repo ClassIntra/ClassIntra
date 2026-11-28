@@ -556,7 +556,7 @@ function getComputedStyleColor(varName, fallback) {
 .fn-toggle { flex-shrink: 0; width: 44px; display: flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: var(--ci-radius-row, 12px); background: transparent; }
 .fn-dot { width: 14px; height: 14px; border: 2px solid transparent; border-radius: 50%; }
 .fn-prefix { flex-shrink: 0; font: 13px/20px 'SF Mono', 'Menlo', monospace; font-weight: 600; color: var(--text-primary); }
-.fn-input { flex: 1; min-width: 0; min-height: 44px; width: 100%; padding: 6px; border: 0; border-radius: 8px; background: transparent; color: var(--text-primary); font: 15px/24px 'SF Mono', 'Menlo', 'Consolas', monospace; }
+.fn-input { flex: 1; min-width: 0; min-height: 44px; width: 100%; padding: 6px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-primary); font: 15px/24px 'SF Mono', 'Menlo', 'Consolas', monospace; }
 .fn-input::placeholder { color: var(--ci-secondary-text); font-family: inherit; font-size: 13px; }
 .fn-error-tip { flex-shrink: 0; color: var(--danger-color); font-size: 13px; }
 .fn-del { flex-shrink: 0; width: 44px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--ci-secondary-text); font-size: 14px; }

@@ -1770,10 +1770,10 @@ button:focus, input:focus, select:focus { outline: 2px solid var(--ci-link-text)
 h1, h2, h3, h4, p { margin: 0; }
 .market-content { display: flex; flex: 1; min-height: 0; overflow: hidden; }
 .market-sidebar { flex: 0 0 216px; width: 216px; min-height: 0; padding: 12px; border-right: 1px solid var(--ci-divider); background: var(--ci-sidebar-bg); overflow-y: auto; }
-.market-nav-tools { display: flex; align-items: center; box-sizing: border-box; height: 48px; margin: 0 0 12px 56px; padding: 2px; border: 1px solid var(--ci-glass-border); border-radius: 999px; background: var(--ci-panel-fill); }
-.market-nav-manage { display: flex; flex: 0 0 44px; align-items: center; justify-content: center; width: 44px; height: 44px; min-width: 44px; min-height: 44px; padding: 0; border: 0; border-radius: 999px; background: transparent; color: var(--text-primary); font-size: 15px; }
+.market-nav-tools { display: flex; align-items: center; box-sizing: border-box; height: 48px; margin: 0 0 12px 56px; padding: 2px; border: 1px solid var(--ci-glass-border); border-radius: var(--radius-pill); background: var(--ci-panel-fill); }
+.market-nav-manage { display: flex; flex: 0 0 44px; align-items: center; justify-content: center; width: 44px; height: 44px; min-width: 44px; min-height: 44px; padding: 0; border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--text-primary); font-size: 15px; }
 .market-nav-manage:active { transform: scale(.94); }
-.market-nav-source { flex: 1; min-width: 0; height: 44px; padding: 0 10px 0 8px; border: 0; border-radius: 999px; background: transparent; color: var(--text-primary); font: inherit; font-weight: 600; cursor: pointer; appearance: none; -webkit-appearance: none; text-overflow: ellipsis; }
+.market-nav-source { flex: 1; min-width: 0; height: 44px; padding: 0 10px 0 8px; border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--text-primary); font: inherit; font-weight: 600; cursor: pointer; appearance: none; -webkit-appearance: none; text-overflow: ellipsis; }
 .market-nav-source option { background: var(--card-bg); color: var(--text-primary); font-weight: 400; }
 .market-refresh-action { display: flex; align-items: center; justify-content: center; width: 44px; min-width: 44px; height: 44px; padding: 0; color: var(--text-primary); }
 .market-refresh-action:disabled { opacity: .5; cursor: default; }

@@ -992,7 +992,7 @@ export default {
 .class-time { font-size: 13px; line-height: 20px; color: var(--ci-secondary-text); font-variant-numeric: tabular-nums; }
 .class-edit-icon { position: absolute; top: 6px; right: 6px; font-size: 10px; opacity: 0; pointer-events: none; }
 .class-item:hover .class-edit-icon, .class-item:focus .class-edit-icon { opacity: 1; }
-.week-adjust-tag { position: absolute; top: 2px; left: 2px; padding: 0 3px; border-radius: 4px; font-size: 11px; line-height: 16px; background: var(--card-bg); color: var(--ci-secondary-text); }
+.week-adjust-tag { position: absolute; top: 2px; left: 2px; padding: 0 3px; border-radius: var(--radius-xs); font-size: 11px; line-height: 16px; background: var(--card-bg); color: var(--ci-secondary-text); }
 .empty-cell-add { width: 100%; height: 100%; min-height: 54px; display: flex; align-items: center; justify-content: center; border: 1px dashed var(--ci-divider); border-radius: var(--ci-radius-row, 12px); background: transparent; color: var(--ci-secondary-text); font-size: 13px; }
 .empty-cell-add:hover { background: var(--ci-sidebar-selected); color: var(--ci-link-text); }
 .legend { padding: 12px 16px 16px; }

@@ -279,7 +279,7 @@ export default {
 .pool-badge {
   font-style: normal;
   padding: 1px 7px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   font-size: 12px;
   color: var(--ci-warning-text);
   background: rgba(208, 138, 23, 0.14);

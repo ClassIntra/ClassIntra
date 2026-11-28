@@ -2074,7 +2074,7 @@ export default {
 .status-queued-text { margin-left: 3px; }
 /* 机器人回复的轻量 Markdown：代码块 / 行内代码 / 列表 */
 .inline-code {
-  padding: 1px 5px; border-radius: 4px; font-size: .92em;
+  padding: 1px 5px; border-radius: var(--radius-xs); font-size: .92em;
   background: rgba(127,127,127,.16);
 }
 .bot-code-block {

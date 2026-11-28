@@ -7015,7 +7015,7 @@ export default {
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   color: var(--text-secondary);
 }
 
@@ -7044,7 +7044,7 @@ export default {
   min-width: 0;
   height: 36px;
   padding: 0 10px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--border-color);
   background: var(--bg-color);
   color: var(--text-primary);
@@ -8788,7 +8788,7 @@ export default {
   color: var(--text-secondary);
   font-size: 11px;
 }
-.pkt-pick { border: 1px solid var(--border-color); border-radius: 12px; padding: 10px 12px; margin-bottom: 10px; }
+.pkt-pick { border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 10px 12px; margin-bottom: 10px; }
 .pp-head { margin-bottom: 4px; font-size: 12px; color: var(--text-secondary); }
 .peer-picked {
   display: flex;
@@ -8867,7 +8867,7 @@ export default {
 .chat-empty-hint { margin-top: 8px; font-size: 12px; opacity: .72; }
 .chat-retry-btn {
   margin-top: 14px; min-height: 44px; padding: 0 20px;
-  border: none; border-radius: 12px; cursor: pointer;
+  border: none; border-radius: var(--radius-md); cursor: pointer;
   background: var(--primary-color, #4a7cf7); color: #fff; font-size: 14px;
 }
 .chat-retry-btn:active { transform: scale(.97); }
@@ -8880,7 +8880,7 @@ export default {
 .bot-typing-row { display: flex; align-items: center; padding: 6px 14px 14px; }
 .bot-typing-bubble {
   display: inline-flex; align-items: center;
-  background: var(--card-bg, #fff); border-radius: 16px; padding: 10px 14px;
+  background: var(--card-bg, #fff); border-radius: var(--radius-lg); padding: 10px 14px;
   box-shadow: 0 1px 4px rgba(0,0,0,.08);
 }
 .bot-typing-bubble span {
@@ -8939,7 +8939,7 @@ export default {
   margin-top: 12px;
   padding: 8px 14px;
   box-sizing: border-box;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   background: var(--card-bg);
   border: 1px solid var(--ci-divider);
   color: var(--text-primary);
@@ -8951,7 +8951,7 @@ export default {
   display: inline-block;
   margin-top: 12px;
   padding: 3px 12px;
-  border-radius: 999px;
+  border-radius: var(--radius-pill);
   font-size: 13px;
   color: var(--ci-secondary-text);
   background: rgba(127, 127, 127, .12);

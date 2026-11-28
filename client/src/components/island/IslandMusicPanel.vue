@@ -150,7 +150,7 @@ export default {
   margin-right: 12px;
   padding: 0;
   border: none;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   overflow: hidden;
   flex-shrink: 0;
   background: var(--island-black-control, #121214);
@@ -164,7 +164,7 @@ export default {
   min-height: 44px;
   padding: 0;
   border: none;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   background: transparent;
   color: var(--island-black-text, #f5f5f7);
   font-size: 14px;
@@ -202,7 +202,7 @@ export default {
 .music-expanded-bottom { display: flex; align-items: center; margin-top: 4px; }
 .music-time-label { min-width: 32px; flex-shrink: 0; font-size: 11px; line-height: 18px; color: var(--island-black-secondary, #b8b8bf); font-variant-numeric: tabular-nums; }
 .music-time-label:last-child { text-align: right; }
-.music-expanded-progress { display: flex; align-items: center; flex: 1; min-width: 0; min-height: 44px; margin: 0 8px; border-radius: 8px; cursor: pointer; }
+.music-expanded-progress { display: flex; align-items: center; flex: 1; min-width: 0; min-height: 44px; margin: 0 8px; border-radius: var(--radius-sm); cursor: pointer; }
 .music-progress-track { width: 100%; height: 4px; position: relative; border-radius: var(--island-black-pill, 9999px); background: var(--island-black-line, #303034); }
 .music-progress-fill { width: 100%; height: 100%; border-radius: inherit; background: var(--island-black-text, #f5f5f7); transform: scaleX(0); transform-origin: left center; transition: transform var(--duration-fast) var(--ease-standard); }
 .music-progress-dot { position: absolute; top: 50%; width: 8px; height: 8px; border-radius: 50%; background: var(--island-black-text, #f5f5f7); transform: translate(-50%, -50%); }
