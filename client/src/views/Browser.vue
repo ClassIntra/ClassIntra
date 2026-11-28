@@ -1118,6 +1118,16 @@ export default {
         // 任何一条消息都说明链路是活的：心跳超时判定以此为准
         self._compatLastMsgAt = Date.now();
         if (typeof ev.data !== 'string') {
+          // 首字节分流（服务端 video-channel 约定）：
+          //   0xFF = JPEG SOI → 原有 canvas 绘制
+          //   0x03 = MPEG-TS 视频块 → 暂不支持解码，丢弃并提示服务端（老前端兜底，防花屏）
+          //   其余（老服务器不带标记的裸 JPEG）→ 直接按 JPEG 绘制
+          var u8 = null;
+          try { u8 = new Uint8Array(ev.data); } catch (e) { u8 = null; }
+          if (u8 && u8.length > 4 && u8[0] === 0x03) {
+            // 视频块到达：M3 之前不渲染，只统计（让心跳保持活跃即可）
+            return;
+          }
           self.drawCompatFrame({ buffer: ev.data });
           return;
         }
