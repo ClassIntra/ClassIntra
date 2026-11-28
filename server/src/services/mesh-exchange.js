@@ -19,7 +19,7 @@ var db = require('../utils/db');
 var ledger = require('../ledger/ledger');
 var units = require('../ledger/units');
 
-var MAX_BRIDGE_CENT = 5000000;   // 单笔 5,000,000 单位 = 5,000 学元 = ¥50
+var MAX_BRIDGE_CENT = 500000;   // 单笔 500,000 单位 = 5,000 学元 = ¥50（1 学元 = 100 单位）
 var FLOW_LIMIT = 20;
 var INFO_TTL = 15000;
 
