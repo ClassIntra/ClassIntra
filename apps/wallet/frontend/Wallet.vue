@@ -219,7 +219,14 @@
         <div v-else-if="tab === 'dress'" class="panel">
           <div v-if="dressLoading" class="hint">加载中…</div>
           <template v-else>
-            <div class="dress-sec">
+            <div v-if="!expPacketSkin && !expProfileSkin" class="dress-experimental-hint">
+              <i class="fa-solid fa-flask"></i>
+              <div>
+                <div class="dress-experimental-title">装扮为实验性功能，当前未开启</div>
+                <div class="dress-experimental-desc">在「设置 → 个性化 → 实验性功能」开启红包皮肤或个人资料皮肤后，这里会显示可选装扮。已装备的数据会保留。</div>
+              </div>
+            </div>
+            <div v-if="expPacketSkin" class="dress-sec">
               <div class="dress-sec-head">
                 <span class="dress-sec-title">红包皮肤</span>
                 <span class="dress-sec-sub">装备后，你发出的红包就是这枚封</span>
@@ -255,7 +262,7 @@
               </div>
             </div>
 
-            <div class="dress-sec">
+            <div v-if="expProfileSkin" class="dress-sec">
               <div class="dress-sec-head">
                 <span class="dress-sec-title">主页皮肤</span>
                 <span class="dress-sec-sub">看你的人，主页就是这颜色</span>
@@ -288,7 +295,7 @@
                 </div>
               </div>
             </div>
-            <div class="dress-note">购买走学元账本（充值学元），需要支付密码；皮肤一穿上，收红包的同学立刻能看到。</div>
+            <div v-if="expPacketSkin || expProfileSkin" class="dress-note">购买走学元账本（充值学元），需要支付密码；皮肤一穿上，收红包的同学立刻能看到。</div>
           </template>
         </div>
 
@@ -838,6 +845,7 @@ import SystemSymbol from '@/components/SystemSymbol.vue';
 import PayPage from '@/components/pay/PayPage.vue';
 import PayPinPad from '@/components/pay/PayPinPad.vue';
 import { packetSkinStyle } from '@/utils/packet-skins';
+import experimental from '@/core/experimental-features';
 import { readAmountInput, checkAmountInput } from '@shared/amount-input';
 
 var KIND_ICON = {
@@ -1008,6 +1016,9 @@ export default {
   },
 
   computed: {
+    // 皮肤为实验性功能，默认关闭；开关在「设置 → 个性化 → 实验性功能」
+    expPacketSkin: function () { return experimental.isEnabled('packetSkin'); },
+    expProfileSkin: function () { return experimental.isEnabled('profileSkin'); },
     // 装扮目录按类目分组（模板两个分区直接取）
     dressItems: function () {
       var items = this.dress.items || [];
@@ -3117,6 +3128,23 @@ export default {
   color: var(--wallet-outgoing); }
 
 /* ---------- 个性化装扮 ---------- */
+/* 实验性功能未开启时的说明（默认状态） */
+.dress-experimental-hint {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+  padding: 18px;
+  border-radius: var(--radius-lg, 16px);
+  background: var(--card-bg, rgba(255,255,255,0.06));
+  border: 1px dashed var(--separator-color, rgba(255,255,255,0.14));
+}
+.dress-experimental-hint > i {
+  font-size: 18px;
+  color: var(--primary-color);
+  margin-top: 2px;
+}
+.dress-experimental-title { font-size: 14px; font-weight: 600; color: var(--text-primary); }
+.dress-experimental-desc { margin-top: 4px; font-size: 12px; line-height: 1.6; color: var(--ci-secondary-text); }
 .dress-sec { margin-bottom: 18px; }
 .dress-sec-head {
   display: flex;

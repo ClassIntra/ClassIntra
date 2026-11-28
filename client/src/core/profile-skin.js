@@ -33,6 +33,7 @@
 
 import { PROFILE_TOKENS, sanitizeProfileTokens } from '@shared/theme-extension-schema';
 import { getThemeEngine } from '@/core/theme-engine';
+import experimental from '@/core/experimental-features';
 
 var STORAGE_KEY = 'ci:profile-skin';
 var VAR_PREFIX = '--ci-profile-';
@@ -220,7 +221,10 @@ function clear() {
 }
 
 // 启动时恢复上次选择。main.js 的 services 阶段调用一次即可。
+// 主页皮肤为实验性功能（默认关闭）：关闭时不把装扮写到 html，
+// 但保留 localStorage 数据，用户在设置里开启后刷新即可恢复。
 function restore() {
+  if (!experimental.isEnabled('profileSkin')) return null;
   _ensureThemeHook();
   var saved = null;
   try {
@@ -255,6 +259,9 @@ function tokenSpec() {
 // 令牌 → 内联样式对象，给 Vue 的 :style 直接用（元素级装扮，不碰全局）
 // 返回值与 apply 对齐：{ style, tokens, warnings }
 function toStyle(skin) {
+  if (!experimental.isEnabled('profileSkin')) {
+    return { id: 'default', style: {}, tokens: {}, warnings: [] };
+  }
   var raw = skin;
   var presetId = 'custom';
   if (typeof skin === 'string') {

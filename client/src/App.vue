@@ -115,21 +115,30 @@ export default {
       // 应用内前进/后退方向（iPadOS push 从右入、pop 从左入）
       var back = !!this._navBack;
       this._navBack = false;
-      if (!appOpenTransition.enabled()) return;
+      // 先判定动画种类，再过实验性开关——开关关闭时不消费图标 rect，
+      // 这样用户在设置里开启后，下一次从桌面打开应用仍能正常播放。
+      var kind = null;
       if (fromDesktop && !toDesktop && appOpenTransition.hasPendingOrigin()) {
+        kind = 'open';
+      } else if (!fromDesktop && toDesktop && appOpenTransition.canCollapse(from && from.path)) {
+        kind = 'home';
+      } else if (!fromDesktop && !toDesktop && from && to && from.path !== to.path) {
+        kind = back ? 'pop' : 'push';
+      }
+      if (!kind || !appOpenTransition.enabled(kind)) return;
+      if (kind === 'open') {
         var o = appOpenTransition.consumeOrigin(to.path);
         if (!o) return;
         this.scheduleRouteMotion('open', o);
-      } else if (!fromDesktop && toDesktop && appOpenTransition.canCollapse(from && from.path)) {
+      } else if (kind === 'home') {
         // 返回桌面保留壁纸原尺寸，不再把整屏缩成小图标然后放大。
-        // 取后即清；应用与打开时不一致（深链/管控重定向到别的应用）由 canCollapse 拦下走普通 fade
         var origin = appOpenTransition.getLastOrigin();
         appOpenTransition.clearLast();
         if (!origin) return;
         this.scheduleRouteMotion('home');
-      } else if (!fromDesktop && !toDesktop && from && to && from.path !== to.path) {
+      } else {
         // 应用内页面切换：push 从右侧滑入、pop 从左侧滑入
-        this.scheduleRouteMotion(back ? 'pop' : 'push');
+        this.scheduleRouteMotion(kind);
       }
     },
     // 登录 / 登出 / 被封禁（WS 推送改 user.status）时也要立即生效，不必等路由跳转

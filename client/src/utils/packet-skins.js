@@ -4,6 +4,10 @@
 // 服务端管「有没有 / 花多少钱」，这里管「长什么样」。
 // 金印恒为「学」—— 皮肤只换封底颜色，不换品牌印字（品牌纪律）。
 // 未知的 code 一律回退 classic：老红包、跨班红包、未来的新皮肤都安全。
+// 红包皮肤自 2.0 起为实验性功能（默认关闭）——关闭时一律按经典红渲染，
+// 已装备的皮肤数据保留，用户在设置里开启后自动恢复。
+
+import experimental from '@/core/experimental-features';
 
 export var PACKET_SKINS = {
   classic:  { name: '经典红', card: ['#E15043', '#C43A2E'], deep: '#A2271F', ink: '#FFEDCB' },
@@ -13,6 +17,7 @@ export var PACKET_SKINS = {
 };
 
 export function packetSkin(code) {
+  if (!experimental.isEnabled('packetSkin')) return PACKET_SKINS.classic;
   return PACKET_SKINS[code] || PACKET_SKINS.classic;
 }
 

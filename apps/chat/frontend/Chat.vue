@@ -474,7 +474,7 @@
     <PayPage :visible="pay.view === 'packet'" title="发红包" subtitle="塞钱进红包" @close="closePay">
       <div class="pay-form">
         <!-- 当前红包封：买了皮肤要让人知道「我的红包长这样」，换封一键到装扮页 -->
-        <div class="pk-skin-tip" @click="goDressTab">
+        <div v-if="expPacketSkin" class="pk-skin-tip" @click="goDressTab">
           <span class="pk-skin-swatch" :style="myPacketSkinStyle"></span>
           <span class="pk-skin-name">{{ myPacketSkinName }}</span>
           <span class="pk-skin-change">换封<i class="fa-solid fa-chevron-right"></i></span>
@@ -1360,6 +1360,7 @@ import ChatBubble from '@/components/ChatBubble.vue';
 import PayPage from '@/components/pay/PayPage.vue';
 import PayPinPad from '@/components/pay/PayPinPad.vue';
 import { packetSkinStyle, packetSkin } from '@/utils/packet-skins';
+import experimental from '@/core/experimental-features';
 // 时间戳归一化比较：created_at 有 SQLite/ISO 两种格式并存，裸 localeCompare 同日内必错序
 import { cmpTimeDesc } from '@/utils/time-compare';
 import EmojiPicker from '@/components/EmojiPicker.vue';
@@ -1565,6 +1566,8 @@ export default {
     };
   },
   computed: {
+    // 红包皮肤为实验性功能（默认关闭）：关闭时隐藏「换封」入口
+    expPacketSkin: function() { return experimental.isEnabled('packetSkin'); },
     visibleSettingsMembers: function() {
       var kw = (this.memberSearch || '').trim().toLowerCase();
       var list = this.currentGroupMembers;
