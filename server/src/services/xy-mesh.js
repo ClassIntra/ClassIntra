@@ -224,11 +224,31 @@ function getMeshBankSummary(opts) {
   return bankInflight;
 }
 
+// 写政策的响应也带上当前合并口径：否则从班拿到 values 后会把本地的
+// consolidated/quota 覆盖成 null（曾实测 quota 掉回 0）。
+function attachMeshSnapshot(d) {
+  if (!d || !d.mesh) return d;
+  if (!bankSnap) {
+    getMeshBankSummary({}).catch(function (e) { console.warn('[xy-mesh] 写政策后刷新合并口径失败:', e.message); });
+    return d;
+  }
+  d.mesh.consolidated = bankSnap.consolidated;
+  d.mesh.quota_cent = bankSnap.quota_cent;
+  d.mesh.members = bankSnap.members;
+  d.mesh.peer_classes = bankSnap.peer_classes;
+  return d;
+}
+
 // 把主班下发的 describe/快照写进本地 config + 进程缓存。
 function applyMasterBank(d) {
   var cfg = getConfig();
   var peer = cfg.peers[0] || {};
   var mesh = (d && d.mesh) || {};
+  var prev = null;
+  try {
+    var old = appConfig.readValues(APP_NAME).master_bank;
+    prev = old ? JSON.parse(old) : null;
+  } catch (e) { prev = null; }
   var mb = {
     policy: (d && d.values) || {},
     quota_cent: mesh.quota_cent == null ? null : Number(mesh.quota_cent),
@@ -238,6 +258,13 @@ function applyMasterBank(d) {
     peer_classes: mesh.peer_classes || [peer.class || ''],
     fetched_at: Date.now()
   };
+  // 主班偶尔只回政策（如重置响应没带聚合），不要把已有的合并口径清空。
+  if (prev) {
+    if (mb.quota_cent == null && prev.quota_cent != null) mb.quota_cent = Number(prev.quota_cent);
+    if (!mb.consolidated && prev.consolidated) mb.consolidated = prev.consolidated;
+    if (!mb.members.length && prev.members && prev.members.length) mb.members = prev.members;
+    if (!mb.peer_classes.length && prev.peer_classes) mb.peer_classes = prev.peer_classes;
+  }
   try { appConfig.saveValues(APP_NAME, { master_bank: JSON.stringify(mb) }); }
   catch (e) { console.warn('[xy-mesh] 保存主班银行快照失败:', e.message); }
   meshBank.set({
@@ -550,20 +577,20 @@ function dispatch(command, payload) {
     // 从班班管改政策 → 主班代为落库（主班是承载方，不是上级）。
     case 'bank_policy_apply': {
       var bpA = require('../ledger/bank-policy');
-      return bpA.update(payload.values || {}, {
+      return attachMeshSnapshot(bpA.update(payload.values || {}, {
         operator: payload.operator,
         reason: payload.reason,
         origin_class: payload.origin_class || localClassNo()
-      });
+      }));
     }
 
     case 'bank_policy_reset': {
       var bpR = require('../ledger/bank-policy');
-      return bpR.reset(payload.keys || [], {
+      return attachMeshSnapshot(bpR.reset(payload.keys || [], {
         operator: payload.operator,
         reason: payload.reason,
         origin_class: payload.origin_class || localClassNo()
-      });
+      }));
     }
 
     case 'bank_policy_audit':
