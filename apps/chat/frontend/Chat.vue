@@ -1158,23 +1158,36 @@
       <div v-if="showMentionPicker" class="modal-overlay" @click.self="showMentionPicker = false">
         <div class="modal-card" ref="mentionDialog" role="dialog" aria-modal="true" aria-label="@成员" tabindex="-1">
           <h3 class="modal-title">@ 成员</h3>
-          <input v-model="mentionSearch" class="form-input member-search-input" placeholder="搜索成员：真实姓名 / 学号 / 昵称" aria-label="搜索要提及的成员" />
-          <div class="member-select-list scrollbar-thin" style="max-height: 300px;">
-            <!-- @全体成员等同于群广播：与微信/QQ 一致，只给群主/管理员，避免普通成员刷屏 -->
-            <button v-if="isGroupChat(currentChat) && isGroupManagerOfCurrent" type="button" class="member-select-item member-select-item-clickable" @click="insertMention('all')">
-              <span class="mention-all-avatar">全</span>
-              <span class="member-select-name">全体成员</span>
-              <span class="member-select-meta">@全体成员</span>
-            </button>
-            <button v-for="m in filteredMentionMembers" :key="m.user_id" type="button" class="member-select-item member-select-item-clickable" @click="insertMention(m.user_id)">
-              <UserAvatar :user-id="m.user_id" :name="m.real_name || m.net_name" :size="28" class="member-select-avatar" />
+          <input
+            ref="mentionSearchInput"
+            v-model="mentionSearch"
+            class="form-input member-select-search"
+            placeholder="搜索成员：真实姓名 / 学号 / 昵称"
+            aria-label="搜索要提及的成员"
+            @keydown.down.prevent="moveMentionSelection(1)"
+            @keydown.up.prevent="moveMentionSelection(-1)"
+            @keydown.enter.prevent="pickMentionAtActive"
+          />
+          <div ref="mentionList" class="member-select-list scrollbar-thin" style="max-height: 300px;">
+            <button
+              v-for="(opt, index) in mentionOptions"
+              :key="opt.id"
+              type="button"
+              class="member-select-item member-select-item-clickable"
+              :class="{ 'is-active': index === mentionActiveIndex }"
+              @mouseenter="mentionActiveIndex = index"
+              @click="insertMention(opt.id)"
+            >
+              <span v-if="opt.all" class="mention-all-avatar">全</span>
+              <UserAvatar v-else :user-id="opt.id" :name="opt.name" :size="28" class="member-select-avatar" />
               <span class="member-select-text">
-                <span class="member-select-name">{{ displayMemberName(m) }}</span>
-                <span class="member-select-meta">{{ m.user_id }}</span>
+                <span class="member-select-name">{{ opt.name }}</span>
+                <span class="member-select-meta">{{ opt.meta }}</span>
               </span>
             </button>
-            <div v-if="filteredMentionMembers.length === 0" class="empty-hint">没有匹配的成员</div>
+            <div v-if="mentionOptions.length === 0" class="empty-hint">没有匹配的成员</div>
           </div>
+          <p class="mention-hint">↑ ↓ 选择 · Enter 插入 · Esc 关闭</p>
           <div class="modal-actions">
             <button class="btn-cancel" @click="showMentionPicker = false">取消</button>
           </div>
@@ -1452,6 +1465,7 @@ export default {
       announcementReaders: { total: 0, acknowledged: [], unacknowledged: [] },
       showMentionPicker: false,
       mentionSearch: '',
+      mentionActiveIndex: 0,
       mentionTargetIds: [],
       mentionAll: false,
       showJoinGroupPrompt: false,
@@ -1790,6 +1804,23 @@ export default {
         })) return false;
         return m.user_id !== (self.currentUser ? self.currentUser.user_id : '');
       }).slice(0, 30);
+    },
+    // 选择器里的统一候选列表：@全体（仅群管）+ 过滤后的群成员。
+    // 键盘上下键和鼠标悬停共用同一套索引，视觉与操作永远一致。
+    mentionOptions: function() {
+      var options = [];
+      if (this.isGroupChat(this.currentChat) && this.isGroupManagerOfCurrent) {
+        options.push({ id: 'all', all: true, name: '全体成员', meta: '@全体成员' });
+      }
+      var members = this.filteredMentionMembers || [];
+      for (var i = 0; i < members.length; i++) {
+        options.push({
+          id: members[i].user_id,
+          name: this.displayMemberName(members[i]),
+          meta: members[i].user_id
+        });
+      }
+      return options;
     },
     // 多条群公告：来自 /api/chat/groups 的快照，旧版本数据回退到单条 announcement
     currentAnnouncements: function() {
@@ -2272,6 +2303,10 @@ export default {
         var target = mode ? this.$refs.announcementInput : this.$refs.announcementEditButton;
         if (this.showGroupSettings && target) target.focus();
       });
+    },
+    mentionSearch: function() {
+      // 搜索词一变候选就重排，旧索引可能指向另一个人，必须归零。
+      this.mentionActiveIndex = 0;
     },
     '$route.query.join': function(gid) {
       if (!gid || typeof gid !== 'string') return;
@@ -4889,7 +4924,26 @@ export default {
     },
     openMentionPicker: function() {
       this.mentionSearch = '';
+      this.mentionActiveIndex = 0;
       this.showMentionPicker = true;
+      this.$nextTick(function() {
+        var el = this.$refs.mentionSearchInput;
+        if (el && el.focus) el.focus();
+      }.bind(this));
+    },
+    moveMentionSelection: function(delta) {
+      var total = this.mentionOptions.length;
+      if (!total) return;
+      this.mentionActiveIndex = (this.mentionActiveIndex + delta + total) % total;
+      this.$nextTick(function() {
+        var list = this.$refs.mentionList;
+        var el = list && list.children[this.mentionActiveIndex];
+        if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
+      }.bind(this));
+    },
+    pickMentionAtActive: function() {
+      var opt = this.mentionOptions[this.mentionActiveIndex];
+      if (opt) this.insertMention(opt.id);
     },
     insertMention: function(userId) {
       var self = this;
@@ -5702,6 +5756,13 @@ export default {
     },
     onInputChange: function() {
       this.autoResizeInput();
+      // 小巧思：群聊里刚敲下 @ 就自动弹出选人面板，不用再去够工具栏按钮。
+      // 只在光标紧跟 @ 且面板未开时触发，避免输入邮箱/普通文本时反复打扰。
+      if (this.isGroupChat(this.currentChat) && !this.showMentionPicker) {
+        var el = this.$refs.composerInput;
+        var caret = el && typeof el.selectionStart === 'number' ? el.selectionStart : this.inputText.length;
+        if (caret > 0 && this.inputText.charAt(caret - 1) === '@') this.openMentionPicker();
+      }
       // 用户手动删掉 @ 文本后不再通知被提及者
       if (this.inputText.indexOf('@') === -1) {
         this.mentionTargetIds = [];
@@ -7359,8 +7420,19 @@ export default {
   transition: background var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
 }
 
-.member-select-item:hover {
+.member-select-item:hover,
+.member-select-item.is-active {
   background: var(--bg-color);
+}
+/* 键盘高亮只加一圈内描边，不改尺寸/圆角，观感与鼠标悬停一致 */
+.member-select-item.is-active {
+  box-shadow: inset 0 0 0 1px var(--border-color);
+}
+
+.mention-hint {
+  margin: 8px 2px 0;
+  font-size: 12px;
+  color: var(--text-tertiary, var(--text-secondary));
 }
 
 .member-select-item:active {

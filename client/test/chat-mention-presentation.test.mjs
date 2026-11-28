@@ -25,10 +25,21 @@ test('@高亮不破坏链接、搜索高亮与 HTML 转义', () => {
   assert.doesNotMatch(html, /<script>/);
 });
 
+test('群聊里输入 @ 自动弹选人，键盘上下/Enter 可选，鼠标悬停同步高亮', () => {
+  const chat = readFileSync(new URL('../../apps/chat/frontend/Chat.vue', import.meta.url), 'utf8');
+  assert.match(chat, /caret > 0 && this\.inputText\.charAt\(caret - 1\) === '@'\) this\.openMentionPicker\(\)/);
+  assert.match(chat, /@keydown\.down\.prevent="moveMentionSelection\(1\)"/);
+  assert.match(chat, /@keydown\.up\.prevent="moveMentionSelection\(-1\)"/);
+  assert.match(chat, /@keydown\.enter\.prevent="pickMentionAtActive"/);
+  assert.match(chat, /:class="\{ 'is-active': index === mentionActiveIndex \}"/);
+  assert.match(chat, /mentionOptions: function\(\)/);
+  assert.match(chat, /mentionSearch: function\(\)[\s\S]{0,120}mentionActiveIndex = 0/);
+});
+
 test('@全体成员只向群主/管理员开放，前后端都有守卫', () => {
   const chat = readFileSync(new URL('../../apps/chat/frontend/Chat.vue', import.meta.url), 'utf8');
   const server = readFileSync(new URL('../../server/src/ws/chat-server.js', import.meta.url), 'utf8');
-  assert.match(chat, /v-if="isGroupChat\(currentChat\) && isGroupManagerOfCurrent"[^\n]*@click="insertMention\('all'\)"/);
+  assert.match(chat, /if \(this\.isGroupChat\(this\.currentChat\) && this\.isGroupManagerOfCurrent\)[\s\S]{0,120}id: 'all'/);
   assert.match(chat, /if \(userId === 'all'\)[\s\S]{0,120}if \(!self\.isGroupManagerOfCurrent\) return/);
   assert.match(server, /data\.mention_all === true && isGroupManager\(groupId, userId\)/);
 });
