@@ -43,6 +43,11 @@
 - 贷款提额后的现行口径：单笔上限 20,000 学元；基础额度 1,000，每按时还款日 +1,000；等级封顶 C 2,000 / B 4,000 / A 8,000 / S 12,000 学元；津贴预支上限 2,000 学元。
 - **银行准备金（`loanBankReserveRatio`，默认 0.1）**：参考现实存款准备金制度，bank 的 GRANT 至少留 10% 不许放贷，保证盈利兑付与奖池开奖永远取得出钱。额度池因此收紧为 `min(配置上限, 银行×(1−准备金率) + 在外本金)`；`poolInfo()` 对外暴露 `reserved_cent` / `reserve_ratio`。专项门禁 `scripts-test-ledger-reserve.cjs`（17 项）。
 - 各产品基准利率全部配置化：`loanInterestPercent`(5) / `loanInstallmentRatePercent`(6) / `loanInvestRatePercent`(4) / `loanAdvanceRatePercent`(0)；等级调整 `rateAdj` 在 `TIERS` 里定义（A −1、S −2 个百分点）。
+- **班管运行时调政策（2026-11-28）**：上面这些参数不再只能改 `.env` + 重启。班管在「学元证券 → 银行」页即可调整白名单字段（贷款开关、单笔最低/上限、基础额度、每日提额、额度池上限、准备金率、四种产品利率、期限、宽限、计分冷却、核销冷静期），保存即生效。
+  - 端点：`GET/POST /api/xy/admin/bank-policy`、`POST /api/xy/admin/bank-policy/reset`、`GET .../audit`，全部 `requireTreasury`（组网 member 角色同样封锁）。
+  - 存储：`xy_bank_policy`（覆盖值，无行 = 用 env 默认）+ `xy_bank_policy_audit`（前后值/操作人/原因）；迁移 `057_bank_policy.js`。
+  - 红线：`yuanRate`、存量余额、发行/扣减一律不在白名单；每项有硬上下限与交叉校验（最低 ≤ 上限、基础额度/提额 ≤ 单笔上限）；修改必须填原因。
+  - 门禁：`scripts-test-bank-policy.cjs`（36 项，含白名单/边界/即时生效/审计/重置/财政权守卫/守恒）。
 
 ## 3. 学生 · 在哪操作
 

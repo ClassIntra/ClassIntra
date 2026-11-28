@@ -82,6 +82,14 @@ const ledgerScripts = testLedger.split('&&').map(function (s) { return s.trim();
 add('资金完整性', 'test:ledger 覆盖 ≥22 个脚本', ledgerScripts.length >= 22,
   ledgerScripts.length + ' 个');
 add('资金完整性', '加固验收脚本在门禁内', testLedger.indexOf('scripts-test-ledger-hardening.cjs') !== -1);
+add('资金完整性', '银行政策验收脚本在门禁内', testLedger.indexOf('scripts-test-bank-policy.cjs') !== -1);
+add('财政权限', '银行政策写端点全部走 requireTreasury', (function () {
+  const src = read('server/src/routes/ledger.js');
+  return ["/admin/bank-policy'", "/admin/bank-policy/reset'"].every(function (p) {
+    const i = src.indexOf(p);
+    return i >= 0 && src.slice(i, i + 120).indexOf('treasury.requireTreasury') !== -1;
+  });
+})());
 
 const migrations = (function () {
   try { return fs.readdirSync(path.join(ROOT, 'server/src/migrations')).filter(function (f) { return f.endsWith('.js'); }); }
@@ -191,7 +199,16 @@ for (const rel of frontFiles.concat(backFiles)) {
   for (const line of lines) {
     const t = line.trim();
     if (!t || t.startsWith('//') || t.startsWith('*') || t.startsWith('/*')) continue;
-    if (/\binset\s*:/.test(t) && !t.startsWith('inset: {')) insetHits.push(rel);
+    // 只拦「真正的 inset 简写属性」：Chrome 80 不支持 top/right/bottom/left 的简写。
+    // 三类合法写法必须放过，否则门禁会长期挂着假阳性（2026-11-28 实测 3 处全是假报）：
+    //   · box-shadow: inset 0 0 ...  —— 阴影内阴影关键字，与定位无关
+    //   · --content-inset: 16px      —— CSS 变量名里含 inset
+    //   · inset 出现在 box-shadow / text-shadow 属性值里
+    if (/\binset\s*:/.test(t) && !t.startsWith('inset: {') &&
+        !/^--[a-z0-9-]*inset[a-z0-9-]*\s*:/i.test(t) &&
+        !/box-shadow|text-shadow|-webkit-box-shadow/i.test(t)) {
+      insetHits.push(rel);
+    }
     if (/background(?:-color)?\s*:\s*#fff(?:fff)?\b/i.test(t)) whiteHits++;
   }
   emptyCatch += (text.match(/catch\s*\([^)]*\)\s*\{\s*\}/g) || []).length;

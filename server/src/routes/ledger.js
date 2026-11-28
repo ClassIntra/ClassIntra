@@ -14,6 +14,7 @@ var auth = require('../middleware/auth');
 var svc = require('../ledger/service');
 var ledger = require('../ledger/ledger');
 var loan = require('../ledger/loan');
+var bankPolicy = require('../ledger/bank-policy');
 var units = require('../ledger/units');
 var errors = require('../ledger/errors');
 var treasury = require('../middleware/treasury');
@@ -496,6 +497,46 @@ router.post('/admin/credit/:userId/blacklist', treasury.requireTreasury, wrap(fu
     reason: b.reason
   });
   return ok(res, r, b.until ? '已暂停借款' : '已解除借款限制');
+}));
+
+// ---------- 系统银行政策（班管，第三方应用内可调） ----------
+// 政策改动不直接动钱，但会改变后续放款/计息的口径，所以和发行同级别鉴权：
+// 只认班管/系统管理员，组网 member 角色下同样封锁。
+router.get('/admin/bank-policy', treasury.requireTreasury, wrap(function (req, res) {
+  var data = bankPolicy.describe();
+  data.pool = loan.poolInfo();
+  data.stats = loan.stats();
+  return ok(res, data);
+}));
+
+router.post('/admin/bank-policy', treasury.requireTreasury, wrap(function (req, res) {
+  var b = req.body || {};
+  var patch = {};
+  if (b.values && typeof b.values === 'object') {
+    Object.keys(b.values).forEach(function (k) { patch[k] = b.values[k]; });
+  } else {
+    Object.keys(b).forEach(function (k) {
+      if (k !== 'reason' && k !== 'ref') patch[k] = b[k];
+    });
+  }
+  var data = bankPolicy.update(patch, {
+    operator: String(req.user.user_id),
+    reason: b.reason
+  });
+  return ok(res, Object.assign(data, { pool: loan.poolInfo() }), '银行政策已更新，立即生效');
+}));
+
+router.post('/admin/bank-policy/reset', treasury.requireTreasury, wrap(function (req, res) {
+  var b = req.body || {};
+  var data = bankPolicy.reset(b.keys || [], {
+    operator: String(req.user.user_id),
+    reason: b.reason
+  });
+  return ok(res, Object.assign(data, { pool: loan.poolInfo() }), '已恢复默认值');
+}));
+
+router.get('/admin/bank-policy/audit', treasury.requireTreasury, wrap(function (req, res) {
+  return ok(res, { list: bankPolicy.auditList(req.query.limit) });
 }));
 
 // ---------- 健康度（班管） ----------

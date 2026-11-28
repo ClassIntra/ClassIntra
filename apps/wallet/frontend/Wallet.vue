@@ -126,6 +126,7 @@
               <button v-if="!daily.claimed" class="daily-btn" style="margin:4px;" @click="claimDaily">
                 领今日津贴 +{{ money(daily.amount) }}
               </button>
+              <button class="table-btn sm" style="margin:4px;" @click="openPacket">给同学发红包</button>
               <button class="table-btn sm" style="margin:4px;" @click="switchTab('rank')">看看学元榜</button>
             </div>
           </div>
