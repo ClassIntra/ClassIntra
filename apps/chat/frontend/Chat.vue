@@ -5761,21 +5761,24 @@ export default {
       if (!id) return;
       self.scrollToMessage(id);
     },
-    onInputChange: function() {
+    onInputChange: function(e) {
       this.autoResizeInput();
+      // v-model 与 @input 都监听 input 事件，执行顺序不保证；必须直接读 DOM 最新值，
+      // 否则 this.inputText 可能还是上一次的值，刚敲的 @ 读不到。
+      var el = e && e.target ? e.target : this.$refs.composerInput;
+      var text = el && typeof el.value === 'string' ? el.value : (this.inputText || '');
       // 小巧思：群聊里刚敲下 @ 就自动弹出选人面板，不用再去够工具栏按钮。
       // 只在光标紧跟 @ 且面板未开时触发，避免输入邮箱/普通文本时反复打扰。
       if (this.isGroupChat(this.currentChat) && !this.showMentionPicker) {
-        var el = this.$refs.composerInput;
-        var caret = el && typeof el.selectionStart === 'number' ? el.selectionStart : this.inputText.length;
-        if (caret > 0 && this.inputText.charAt(caret - 1) === '@') this.openMentionPicker();
+        var caret = el && typeof el.selectionStart === 'number' ? el.selectionStart : text.length;
+        if (caret > 0 && text.charAt(caret - 1) === '@') this.openMentionPicker();
       }
       // 用户手动删掉 @ 文本后不再通知被提及者
-      if (this.inputText.indexOf('@') === -1) {
+      if (text.indexOf('@') === -1) {
         this.mentionTargetIds = [];
         this.mentionAll = false;
       }
-      if (!this.inputText.trim()) return;
+      if (!text.trim()) return;
       this.sendTyping();
     },
     sendTyping: function() {

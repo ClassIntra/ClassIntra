@@ -25,9 +25,9 @@ test('内置壁纸改为原创自然场景，设置页与解析层共用同一�
   const settings = read('apps/settings/frontend/Settings.vue');
   const store = read('client/src/store/modules/settings.js');
   assert.match(bg, /WALLPAPER_PRESETS/);
-  assert.match(bg, /'aurora': '\/resources\/public\/wallpaper\/aurora-night\.png'/);
+  assert.match(bg, /'aurora': '\/resources\/public\/wallpaper\/unsplash-aurora\.jpg'/);
   assert.match(settings, /WALLPAPER_PRESETS/);
   assert.match(store, /wallpaper: localStorage\.getItem\('wallpaper'\) \|\| 'aurora'/);
-  const files = ['aurora-night.png', 'ocean-dawn.png', 'misty-forest.png', 'dune-gold.png'];
+  const files = ['unsplash-aurora.jpg', 'unsplash-ocean.jpg', 'unsplash-forest.jpg', 'unsplash-dunes.jpg'];
   files.forEach((f) => assert.ok(existsSync(new URL('../../Resources/public/wallpaper/' + f, import.meta.url)), f));
 });

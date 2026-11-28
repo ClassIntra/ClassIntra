@@ -28,12 +28,12 @@ export var WALLPAPER_MAP = {
   'night': 'linear-gradient(135deg, #000000 0%, #1C1C1E 50%, #2C2C2E 100%)',
   'dawn': 'radial-gradient(90% 70% at 80% 10%, rgba(255,204,0,0.55) 0%, rgba(255,204,0,0) 55%), linear-gradient(135deg, #FF2D55 0%, #FF9500 55%, #FFCC00 100%)',
   'arctic': 'radial-gradient(90% 70% at 82% 10%, rgba(255,255,255,0.8) 0%, rgba(255,255,255,0) 55%), linear-gradient(135deg, #90CAF9 0%, #BBDEFB 50%, #E3F2FD 100%)',
-  // 内置自然场景壁纸：本项目用 SVG 程序化原创绘制并栅格化，未使用任何第三方素材。
-  // 深蓝/青绿主调与蓝白玻璃 UI 同源，边缘留白保证桌面图标清晰。
-  'aurora': '/resources/public/wallpaper/aurora-night.png',
-  'seashore': '/resources/public/wallpaper/ocean-dawn.png',
-  'forest': '/resources/public/wallpaper/misty-forest.png',
-  'dunes': '/resources/public/wallpaper/dune-gold.png'
+  // 内置自然场景壁纸：Unsplash 免费授权照片（无需强制署名，来源见 NOTICE.md）。
+  // 深蓝/青绿主调与蓝白玻璃 UI 同源，桌面图标仍保持清晰。
+  'aurora': '/resources/public/wallpaper/unsplash-aurora.jpg',
+  'seashore': '/resources/public/wallpaper/unsplash-ocean.jpg',
+  'forest': '/resources/public/wallpaper/unsplash-forest.jpg',
+  'dunes': '/resources/public/wallpaper/unsplash-dunes.jpg'
 };
 
 /** 设置页「内置」壁纸列表（与 WALLPAPER_MAP 同源，避免两处漂移） */

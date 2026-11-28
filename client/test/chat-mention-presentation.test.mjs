@@ -27,7 +27,10 @@ test('@高亮不破坏链接、搜索高亮与 HTML 转义', () => {
 
 test('群聊里输入 @ 自动弹选人，键盘上下/Enter 可选，鼠标悬停同步高亮', () => {
   const chat = readFileSync(new URL('../../apps/chat/frontend/Chat.vue', import.meta.url), 'utf8');
-  assert.match(chat, /caret > 0 && this\.inputText\.charAt\(caret - 1\) === '@'\) this\.openMentionPicker\(\)/);
+  // 必须直接读 DOM 最新值：v-model 与 @input 的执行顺序不保证
+  assert.match(chat, /var el = e && e\.target \? e\.target : this\.\$refs\.composerInput/);
+  assert.match(chat, /var text = el && typeof el\.value === 'string' \? el\.value : \(this\.inputText \|\| ''\)/);
+  assert.match(chat, /caret > 0 && text\.charAt\(caret - 1\) === '@'\) this\.openMentionPicker\(\)/);
   assert.match(chat, /@keydown\.down\.prevent="moveMentionSelection\(1\)"/);
   assert.match(chat, /@keydown\.up\.prevent="moveMentionSelection\(-1\)"/);
   assert.match(chat, /@keydown\.enter\.prevent="pickMentionAtActive"/);
