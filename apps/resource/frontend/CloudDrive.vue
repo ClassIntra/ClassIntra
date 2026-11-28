@@ -331,7 +331,7 @@
     <div v-if="showImport" class="modal-overlay" @click.self="showImport = false">
       <div ref="importDialog" class="modal-sheet" role="dialog" aria-modal="true" tabindex="-1" aria-label="导入分享分组">
         <h3>导入分享分组</h3>
-        <input v-model="importCode" class="modal-input code-input" placeholder="输入 8 位分享码" maxlength="8" @input="importCode = importCode.toUpperCase()" />
+        <input v-model="importCode" class="modal-input code-input" placeholder="输入 8 位分享码" maxlength="8" @input="onImportCodeInput($event)" />
         <div v-if="importPreview" class="import-preview">
           <div class="import-preview-header">
             <i class="fa-solid fa-folder"></i>
@@ -521,6 +521,13 @@ export default {
     this.checkInvalidResources();
   },
   methods: {
+    onImportCodeInput: function(e) {
+      var el = e && e.target;
+      var raw = el && typeof el.value === 'string' ? el.value : (this.importCode || '');
+      var code = raw.toUpperCase();
+      this.importCode = code;
+      if (el && el.value !== code) el.value = code;
+    },
     showToast: function(msg) {
       var self = this;
       self.toastMsg = msg;

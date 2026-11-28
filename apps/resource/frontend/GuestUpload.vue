@@ -27,7 +27,7 @@
           :class="{ 'input-error': manualError }"
           placeholder="6位上传码"
           maxlength="6"
-          @input="onManualInput"
+          @input="onManualInput($event)"
           @keyup.enter="!manualChecking && verifyManualCode()"
         />
         <transition name="error-fade">
@@ -328,8 +328,13 @@ export default {
     },
 
     // ===== 上传码输入 =====
-    onManualInput: function() {
-      this.manualCode = this.manualCode.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    onManualInput: function(e) {
+      // 直接读 DOM 最新值，避免 v-model/@input 顺序导致最后一个字符没被规范化
+      var el = e && e.target;
+      var raw = el && typeof el.value === 'string' ? el.value : (this.manualCode || '');
+      var code = raw.toUpperCase().replace(/[^A-Z0-9]/g, '');
+      this.manualCode = code;
+      if (el && el.value !== code) el.value = code;
       if (this.manualError) this.manualError = '';
     },
     verifyManualCode: function() {

@@ -9,6 +9,14 @@ test('@ 选人不会留下触发用的多余 @', () => {
   assert.match(chat, /before = before\.replace\(\/@\\s\*\$\/, ''\)/);
 });
 
+test('v-model 输入处理读 DOM 最新值，避免最后一个字符慢一拍', () => {
+  for (const p of ['client/src/views/Login.vue', 'apps/resource/frontend/GuestUpload.vue', 'apps/resource/frontend/CloudDrive.vue']) {
+    const src = read(p);
+    assert.match(src, /e && e\.target/);
+  }
+  assert.match(read('apps/resource/frontend/CloudDrive.vue'), /onImportCodeInput\(-?\$?event\)/);
+});
+
 test('云盘多选会把全部选中文件回传，不再只取第一个', () => {
   const picker = read('apps/resource/frontend/CloudFilePicker.vue');
   const receiver = read('client/src/mixins/cloud-picker-receiver.js');

@@ -130,7 +130,7 @@
                 autocomplete="off"
                 autocapitalize="characters"
                 spellcheck="false"
-                @input="onCodeInput"
+                @input="onCodeInput($event)"
               />
             </div>
             <transition name="error-fade">
@@ -229,9 +229,13 @@ export default {
       if (!e || typeof e.getModifierState !== 'function') return;
       this.capsLockOn = e.getModifierState('CapsLock');
     },
-    onCodeInput: function() {
-      // 自动转大写，过滤非字母数字
-      this.quickCode = this.quickCode.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    onCodeInput: function(e) {
+      // v-model 与 @input 顺序不保证，直接读 DOM 最新值，避免最后一个字符慢一拍
+      var el = e && e.target;
+      var raw = el && typeof el.value === 'string' ? el.value : (this.quickCode || '');
+      var code = raw.toUpperCase().replace(/[^A-Z0-9]/g, '');
+      this.quickCode = code;
+      if (el && el.value !== code) el.value = code;
       if (this.quickError) this.quickError = '';
     },
     closeQuickUpload: function() {
