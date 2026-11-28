@@ -968,6 +968,8 @@
           <section class="settings-section" aria-labelledby="group-settings-announcement">
             <h3 id="group-settings-announcement" class="settings-section-title">群公告 <span v-if="currentAnnouncements.length">{{ currentAnnouncements.length }}</span></h3>
             <div class="settings-list">
+            <!-- 回执是「本群公告」维度的一组状态，不是每条公告各自的数据，只在分区显示一次 -->
+            <div v-if="currentAnnouncements.length && announcementReaders.total" class="announcement-readers-summary">全员已确认 {{ announcementReaders.acknowledged.length }}/{{ announcementReaders.total }} 人</div>
             <div v-if="announcementEditor.mode" class="announcement-editor">
               <textarea v-model="announcementEditor.text" class="announcement-textarea" ref="announcementInput" aria-label="群公告内容" placeholder="输入群公告内容..." rows="4" maxlength="1000"></textarea>
               <div class="announcement-editor-actions">
@@ -983,7 +985,6 @@
                   <span class="announcement-time">{{ formatAnnouncementTime(ann.created_at) }}{{ ann.updated_at ? ' · 已编辑' : '' }}</span>
                 </div>
                 <div class="announcement-item-content">{{ ann.content }}</div>
-                <div class="announcement-readers">已确认 {{ announcementReaders.acknowledged.length }}/{{ announcementReaders.total }} 人</div>
                 <div v-if="isGroupManagerOfCurrent && !(currentGroup && currentGroup.is_class_group)" class="announcement-item-actions">
                   <button class="announcement-mini-btn" @click="editAnnouncement(ann)">编辑</button>
                   <button class="announcement-mini-btn announcement-mini-danger" @click="deleteAnnouncement(ann)">删除</button>
@@ -9060,8 +9061,8 @@ export default {
 .join-request-item + .join-request-item { border-top: 0.5px solid var(--separator-color); }
 .join-request-info { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
 .join-request-actions { display: flex; gap: 8px; flex-shrink: 0; }
-.announcement-readers {
-  margin-top: 6px;
+.announcement-readers-summary {
+  margin-bottom: 8px;
   font-size: 12px;
   color: var(--text-secondary);
 }

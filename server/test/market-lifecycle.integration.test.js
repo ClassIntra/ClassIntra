@@ -5,6 +5,7 @@ var fs = require('node:fs');
 var os = require('node:os');
 var path = require('node:path');
 var jwt = require('jsonwebtoken');
+var Database = require('better-sqlite3');
 
 var serverDir = path.resolve(__dirname, '..');
 var projectDir = path.resolve(serverDir, '..');
@@ -105,11 +106,21 @@ test('市场应用生命周期应在真实 HTTP 服务中完成', async function
   assert.equal(login.response.status, 200);
   assert.equal(login.body.code, 200);
   adminToken = login.body.data.token;
+  // requireAuth 现在会校验 DB 里是否真有这个账号，光签一个不存在的 user_id 会 401。
+  // 测试库是临时的，直接补一个真实成员行，再签发对应 token。
+  var testDb = new Database(path.join(tempDir, 'classintra.db'));
+  try {
+    testDb.prepare(
+      'INSERT OR IGNORE INTO users (net_name, real_name, user_id, password_hash, status, is_admin, info_json) VALUES (?, ?, ?, ?, ?, 0, ?)'
+    ).run('测试成员', '测试成员', '123456', 'test-only-not-a-real-hash', 'active', '{}');
+  } finally {
+    testDb.close();
+  }
   memberToken = jwt.sign(
     {
       user_id: '123456',
-      net_name: '普通成员',
-      real_name: '普通成员',
+      net_name: '测试成员',
+      real_name: '测试成员',
       is_admin: 0,
       role: 'user'
     },

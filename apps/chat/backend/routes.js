@@ -901,6 +901,12 @@ router.delete('/messages/group/:groupId', auth.requireAdmin, function(req, res) 
 router.post('/groups/:groupId/acknowledge-announcement', auth.requireAuth, function(req, res) {
   var userId = req.user.user_id;
   var groupId = req.params.groupId;
+  // 回执只能由群成员提交：否则任意登录账号都能给任意 groupId 写入确认状态，
+  // 还会让公告确认列表出现不存在的「已确认成员」。
+  var check = verifyGroupMember(groupId, userId);
+  if (check.error) {
+    return res.status(check.code).json({ code: check.code, message: check.message, data: null });
+  }
   try {
     var existing = db.prepare('SELECT id FROM user_kv_store WHERE user_id = ? AND key = ?').get(userId, 'announcement_ack_' + groupId);
     if (existing) {
@@ -919,6 +925,10 @@ router.post('/groups/:groupId/acknowledge-announcement', auth.requireAuth, funct
 router.get('/groups/:groupId/announcement-status', auth.requireAuth, function(req, res) {
   var userId = req.user.user_id;
   var groupId = req.params.groupId;
+  var check = verifyGroupMember(groupId, userId);
+  if (check.error) {
+    return res.status(check.code).json({ code: check.code, message: check.message, data: null });
+  }
   try {
     var row = db.prepare('SELECT value FROM user_kv_store WHERE user_id = ? AND key = ?').get(userId, 'announcement_ack_' + groupId);
     var group = db.prepare('SELECT announcement_at FROM groups WHERE id = ?').get(groupId);

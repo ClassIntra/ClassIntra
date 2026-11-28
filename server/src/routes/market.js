@@ -455,7 +455,7 @@ function _devPreviewGate(res) {
 }
 
 // 挂载/刷新一个预览：body { dir: '<包目录绝对路径>' }。重复挂载同名包 = 刷新（后端改码热重载）
-router.post('/dev-preview', auth.requireAuth, requireMarketAdmin, function(req, res) {
+router.post('/dev-preview', auth.requireAuth, auth.requireAdmin, function(req, res) {
   if (!_devPreviewGate(res)) return;
   var dir = req.body && req.body.dir;
   if (!dir || typeof dir !== 'string') return res.status(400).json({ code: 400, message: '缺少包目录 dir（绝对路径）' });
@@ -471,13 +471,13 @@ router.post('/dev-preview', auth.requireAuth, requireMarketAdmin, function(req, 
 });
 
 // 当前预览列表（客户端仅班管会话拉取，用于把预览应用并入桌面/路由）
-router.get('/dev-preview', auth.requireAuth, requireMarketAdmin, function(req, res) {
+router.get('/dev-preview', auth.requireAuth, auth.requireAdmin, function(req, res) {
   if (!_devPreviewGate(res)) return;
   res.json({ code: 200, data: { apps: marketService.listPreviews() } });
 });
 
 // 注销预览
-router.delete('/dev-preview/:name', auth.requireAuth, requireMarketAdmin, function(req, res) {
+router.delete('/dev-preview/:name', auth.requireAuth, auth.requireAdmin, function(req, res) {
   if (!_devPreviewGate(res)) return;
   try {
     var result = marketService.unmountPreviewApp(req.params.name);
