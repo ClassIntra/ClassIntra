@@ -688,6 +688,10 @@
               <h4><i class="fa-solid fa-network-wired"></i> 组网学元配置</h4>
               <p>主班班管可在自家管控中心同时管理组网内各班的充值与学元；从班班管的学元管理会被隐藏并封锁（其余班级管理不受影响）。命令通道与跨班支付共用 RELAY_SECRET 验签，配置即时生效、无需重启。</p>
             </div>
+              <div v-if="meshConfigError" class="xy-error">
+                组网配置加载失败：{{ meshConfigError }}
+                <button class="table-btn sm" @click="loadMeshConfig">重试</button>
+              </div>
               <div class="xy-form">
                 <select v-model="meshForm.role" class="search-input xy-input-sm" @change="changeMeshRole">
                   <option value="">不参与组网</option>
@@ -725,7 +729,11 @@
                   <b>组网命令审计（最近 {{ meshLogs.length }} 条）</b>
                   <button class="table-btn sm" @click="loadMeshLog">刷新</button>
                 </div>
-                <div v-if="!meshLogs.length" class="xy-empty">还没有组网命令记录</div>
+                <div v-if="meshLogError" class="xy-error">
+                  审计日志加载失败：{{ meshLogError }}
+                  <button class="table-btn sm" @click="loadMeshLog">重试</button>
+                </div>
+                <div v-else-if="!meshLogs.length" class="xy-empty">还没有组网命令记录</div>
                 <table v-else class="data-table">
                   <thead><tr><th>时间</th><th>命令</th><th>状态</th><th>操作者</th><th>备注</th></tr></thead>
                   <tbody>
@@ -2529,6 +2537,8 @@ export default {
       xyPeerStudents: [],
       meshForm: { role: '', peers: [], busy: false, secretReady: true },
       meshLogs: [],
+      meshConfigError: '',  // 拉不到 ≠ 没有：配置/日志失败必须显示错误态
+      meshLogError: '',
       // Broadcast
       broadcastContent: '',
       broadcastPriority: 'normal',
@@ -3942,15 +3952,23 @@ export default {
         if (self.meshForm.role === 'member' && !self.meshForm.peers.length) {
           self.meshForm.peers = [{ class: '', base: '', _msg: '', _ok: null }];
         }
+        self.meshConfigError = '';
         self.loadMeshLog();
-      }).catch(function() { /* 配置接口失败不打断页面 */ });
+      }).catch(function(err) {
+        self.meshConfigError = (err && err.message) || '配置加载失败';
+        self.$toast && self.$toast.error('组网配置加载失败，请重试');
+      });
     },
     // 组网命令审计（系统管理员）：命令名翻译成人话，方便对账排障
     loadMeshLog: function() {
       var self = this;
       api.get('/xueyuan/admin/mesh/log', { params: { limit: 20 } }).then(function(res) {
         self.meshLogs = ((res.data && res.data.data) || {}).list || [];
-      }).catch(function() { self.meshLogs = []; });
+        self.meshLogError = '';
+      }).catch(function(err) {
+        // 拉不到 ≠ 没有：保留旧数据并显示错误态，绝不把「加载失败」伪装成「无记录」
+        self.meshLogError = (err && err.message) || '审计日志加载失败';
+      });
     },
     meshCommandLabel: function(cmd) {
       var map = {
@@ -9803,6 +9821,14 @@ export default {
   text-align: center;
   font-size: var(--font-size-caption1);
   color: var(--text-tertiary);
+}
+/* 拉不到 ≠ 没有：加载失败必须可见、可重试，不能伪装成空态 */
+.xy-error {
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+  padding: 10px 12px; margin: 8px 0;
+  border: 1px solid rgba(255, 159, 10, .4); border-radius: 8px;
+  background: rgba(255, 159, 10, .08);
+  font-size: var(--font-size-caption1); color: var(--text-primary);
 }
 .xy-list { display: flex; flex-direction: column; }
 .xy-row {

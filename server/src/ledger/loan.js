@@ -48,6 +48,12 @@ var STEP_CENT = units.yuanToUnits(cfgNum('loanStepYuan', 1));           // 每�
 var MAX_LIMIT_CENT = units.yuanToUnits(cfgNum('loanMaxLimitYuan', 20));  // 额度封顶 20000
 var TERM_DAYS = Math.max(1, Math.round(cfgNum('loanTermDays', 7)));
 var INTEREST_PERCENT = Math.max(0, cfgNum('loanInterestPercent', 5));
+var INSTALLMENT_RATE = Math.max(0, cfgNum('loanInstallmentRatePercent', 6));
+var INVEST_RATE = Math.max(0, cfgNum('loanInvestRatePercent', 4));
+var ADVANCE_RATE = Math.max(0, cfgNum('loanAdvanceRatePercent', 0));
+// 银行流动性留存率（0–0.9）：bank 的 GRANT 至少要留这个比例不许放贷。
+// 参考现实存款准备金：银行不能把吸收的存款 100% 贷出去，否则一笔大额兑付就穿仓。
+var BANK_RESERVE_RATIO = Math.min(0.9, Math.max(0, cfgNum('loanBankReserveRatio', 0.1)));
 var GRACE_HOURS = Math.max(0, cfgNum('loanGraceHours', 24));
 var GRACE_MS = GRACE_HOURS * 3600000;
 var POOL_CAP_CENT = Math.max(0, units.yuanToUnits(cfgNum('loanPoolYuan', 100)));
@@ -105,19 +111,19 @@ var PRODUCTS = [
     id: 'installment', name: '分期贷', desc: '每 7 天一期，可选 2 或 4 期，还款压力更小',
     term_days: 28, periods: [2, 4], period_days: 7,
     min_cent: units.yuanToUnits(0.5), max_cent: MAX_LOAN_CENT,
-    base_rate: 6, invest: false
+    base_rate: INSTALLMENT_RATE, invest: false
   },
   {
     id: 'invest', name: '投资贷', desc: '借出即转入证券当本金，到期还本息',
     term_days: 7, periods: [1], period_days: 7,
     min_cent: MIN_LOAN_CENT, max_cent: MAX_LOAN_CENT,
-    base_rate: 4, invest: true
+    base_rate: INVEST_RATE, invest: true
   },
   {
     id: 'advance', name: '津贴预支', desc: '预支未来 3 天助学津贴，0 利息，每日津贴自动还',
     term_days: 7, periods: [1], period_days: 7,
     min_cent: MIN_LOAN_CENT, max_cent: units.yuanToUnits(2),   // 提额后：预支上限 600→2000 学元
-    base_rate: 0, invest: false, auto_repay: true
+    base_rate: ADVANCE_RATE, invest: false, auto_repay: true
   }
 ];
 var PRODUCT_BY_ID = {};
@@ -403,9 +409,14 @@ function bankGrantCent() {
 
 function poolInfo() {
   var used = outstandingTotalCent();
-  // 双重约束：配置的总额度上限，以及银行账上真实的钱。
+  var bankCent = bankGrantCent();
+  // 银行不能 100% 贷出去：留一部分 GRANT 当准备金，保证盈利兑付/奖池开奖永远取得出钱。
+  // 参考现实存款准备金制度；在外本金已经离开银行，不计入留存基数。
+  var reservedCent = Math.floor(bankCent * BANK_RESERVE_RATIO);
+  var lendableCent = Math.max(0, bankCent - reservedCent);
+  // 三重约束：配置的总额度上限、银行可贷资金（扣准备金）、留在外面的本金。
   // 后者让「利息回流 → 可贷额度变大」成为真实的经济反馈，而不是纸面数字。
-  var cap = Math.min(POOL_CAP_CENT, bankGrantCent() + used);
+  var cap = Math.min(POOL_CAP_CENT, lendableCent + used);
   return {
     cap_cent: cap,
     cap: fromCent(cap),
@@ -413,8 +424,11 @@ function poolInfo() {
     used: fromCent(used),
     available_cent: Math.max(0, cap - used),
     available: fromCent(Math.max(0, cap - used)),
-    bank_cent: bankGrantCent(),
-    bank: fromCent(bankGrantCent())
+    bank_cent: bankCent,
+    bank: fromCent(bankCent),
+    reserved_cent: reservedCent,
+    reserved: fromCent(reservedCent),
+    reserve_ratio: BANK_RESERVE_RATIO
   };
 }
 
@@ -1601,6 +1615,7 @@ module.exports = {
   STEP_CENT: STEP_CENT,
   TERM_DAYS: TERM_DAYS,
   INTEREST_PERCENT: INTEREST_PERCENT,
+  BANK_RESERVE_RATIO: BANK_RESERVE_RATIO,
   GRACE_HOURS: GRACE_HOURS,
   POOL_CAP_CENT: POOL_CAP_CENT,
   WRITE_OFF_COOLDOWN_DAYS: WRITE_OFF_COOLDOWN_DAYS,

@@ -41,6 +41,8 @@
 - 交易所（币市）与证券撮合的**手续费、没收、亏损**一律 `sink/feeSink: 'bank'`；卖出/盈利兑付用 `source:'auto'`——银行够就银行付，不够 clearing 兜底。
 - 贷款额度池 = `min(配置上限, 银行实有资金 + 在外本金)`：利息回流 → 可贷额度真实变大；坏账核销 → 额度真实缩水。`payoutSource`/`counterpartyId` 见 `ledger/trading.js`。
 - 贷款提额后的现行口径：单笔上限 20,000 学元；基础额度 1,000，每按时还款日 +1,000；等级封顶 C 2,000 / B 4,000 / A 8,000 / S 12,000 学元；津贴预支上限 2,000 学元。
+- **银行准备金（`loanBankReserveRatio`，默认 0.1）**：参考现实存款准备金制度，bank 的 GRANT 至少留 10% 不许放贷，保证盈利兑付与奖池开奖永远取得出钱。额度池因此收紧为 `min(配置上限, 银行×(1−准备金率) + 在外本金)`；`poolInfo()` 对外暴露 `reserved_cent` / `reserve_ratio`。专项门禁 `scripts-test-ledger-reserve.cjs`（17 项）。
+- 各产品基准利率全部配置化：`loanInterestPercent`(5) / `loanInstallmentRatePercent`(6) / `loanInvestRatePercent`(4) / `loanAdvanceRatePercent`(0)；等级调整 `rateAdj` 在 `TIERS` 里定义（A −1、S −2 个百分点）。
 
 ## 3. 学生 · 在哪操作
 
@@ -81,7 +83,7 @@
 ### 发版门禁（每次改学元）
 
 ```
-pnpm --filter classintra-server run test:ledger      # 22 脚本 / 1565 项断言（必须用系统 Node 运行）
+pnpm --filter classintra-server run test:ledger      # 23 脚本 / 1625 项断言（必须用系统 Node 运行）
 node server/scripts-test-wallet-contract.cjs         # 契约
 node server/scripts/ledger-unit-audit.cjs            # 单位口径
 node server/scripts/ledger-retire-check.cjs          # 旧账本无回潮

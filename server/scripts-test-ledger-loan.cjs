@@ -17,8 +17,10 @@ var path = require('path');
 var tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ci-ledger-loan-'));
 process.env.DB_PATH = path.join(tmpDir, 'loan.db');
 process.env.NODE_ENV = 'test';
+// 准备金在独立专项脚本验证；主脚本聚焦池满/提额语义，关闭留存避免干扰
 // 额度池压到 2000 学元，才能用少量用户测出「池满拒绝」。默认是 100000 学元。
 process.env.XUEYUAN_LOAN_POOL_YUAN = '2';
+process.env.XUEYUAN_LOAN_BANK_RESERVE_RATIO = '0';
 
 var pass = 0;
 var fail = 0;

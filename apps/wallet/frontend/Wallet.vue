@@ -1684,7 +1684,28 @@ export default {
 
     // 信用/贷款已迁到学元证券；钱包只做指路。
     goStockCredit: function () {
+      var self = this;
       var to = '/stock?tab=credit';
+      var me = (self.$store && self.$store.state.auth && self.$store.state.auth.user) || {};
+      // 管理员不受应用管控限制（与路由守卫口径一致），直接放行
+      var isAdmin = me.is_admin === 1 || me.is_admin === true ||
+        me.is_class_admin === true || me.role === 'officer';
+      if (isAdmin) return self._gotoStock(to);
+      // 先查启用态：应用被禁用时路由守卫只会静默弹回桌面，学生会觉得「点了没反应」
+      api.get('/market/installed').then(function (res) {
+        var list = (res.data && res.data.data) || [];
+        var app = null;
+        for (var i = 0; i < list.length; i++) {
+          if (list[i].name === 'stock') { app = list[i]; break; }
+        }
+        if (app && app.enabled !== false) return self._gotoStock(to);
+        self.toast('学元证券当前未启用，请到应用市场开启后再使用', 'info');
+      }).catch(function () {
+        // 拉不到 ≠ 没有：检查失败时仍尝试跳转，交给路由守卫给出确定结果
+        self._gotoStock(to);
+      });
+    },
+    _gotoStock: function (to) {
       if (this.$router) {
         this.$router.push(to).catch(function () { window.location.href = to; });
       } else {

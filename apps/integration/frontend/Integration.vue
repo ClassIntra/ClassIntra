@@ -182,7 +182,7 @@ export default {
     loadIntegrations: function() {
       var self = this;
       self.loadingList = true;
-      api.get('/api/integrations/tokens').then(function(res) {
+      api.get('/integrations/tokens').then(function(res) {
         if (res.data && res.data.code === 200) {
           self.integrations = res.data.data || [];
         }
@@ -205,7 +205,7 @@ export default {
         .filter(function(s) { return s.length > 0; });
 
       self.issuing = true;
-      api.post('/api/integrations/tokens', {
+      api.post('/integrations/tokens', {
         name: self.newIntegration.name,
         webhookUrl: self.newIntegration.webhookUrl,
         origins: origins,
@@ -232,7 +232,7 @@ export default {
         message: '确定要重新生成 "' + item.name + '" 的 Secret 吗？旧 Secret 将立即失效。'
       }).then(function(result) {
         if (!result) return;
-        api.post('/api/integrations/tokens/' + item.id + '/regenerate-secret').then(function(res) {
+        api.post('/integrations/tokens/' + item.id + '/regenerate-secret').then(function(res) {
           if (res.data && res.data.code === 200 && res.data.data) {
             self.$modal.alert({
               title: '新 Secret（请立即保存）',
@@ -251,7 +251,7 @@ export default {
         message: '确定要撤销 "' + item.name + '" 吗？此操作不可逆。'
       }).then(function(result) {
         if (!result) return;
-        api.delete('/api/integrations/tokens/' + item.id).then(function(res) {
+        api.delete('/integrations/tokens/' + item.id).then(function(res) {
           if (res.data && res.data.code === 200) {
             self.loadIntegrations();
           }

@@ -74,6 +74,13 @@ module.exports = {
     loanMaxLimitYuan: Number(process.env.XUEYUAN_LOAN_MAX_LIMIT_YUAN || 20),
     loanTermDays: Number(process.env.XUEYUAN_LOAN_TERM_DAYS || 7),
     loanInterestPercent: Number(process.env.XUEYUAN_LOAN_INTEREST_PERCENT || 5),
+    // 各产品基准利率（年化口径按产品自己的周期解释，百分号）。0 = 沿用一个周期的固定费率约定。
+    loanInstallmentRatePercent: Number(process.env.XUEYUAN_LOAN_INSTALLMENT_RATE_PERCENT || 6),
+    loanInvestRatePercent: Number(process.env.XUEYUAN_LOAN_INVEST_RATE_PERCENT || 4),
+    loanAdvanceRatePercent: Number(process.env.XUEYUAN_LOAN_ADVANCE_RATE_PERCENT || 0),
+    // 银行流动性留存率：bank 的 GRANT 至少要留这个比例不许放贷（类似存款准备金）。
+    // 0.1 = 留 10%，避免银行被一笔大额贷款提空后无法兑付盈利/奖池。0 = 关闭。
+    loanBankReserveRatio: Number(process.env.XUEYUAN_LOAN_BANK_RESERVE_RATIO || 0.1),
     // 按时还清的计分冷却：防止「小额借→立刻还」反复刷分。0 = 关闭冷却。
     loanScoreCooldownHours: Number(process.env.XUEYUAN_LOAN_SCORE_COOLDOWN_HOURS || 24),
     // 到期后的宽限小时数：宽限内不算逾期、不影响「按时还清」提额。
