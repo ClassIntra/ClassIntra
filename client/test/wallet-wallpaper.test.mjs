@@ -25,7 +25,7 @@ test('内置壁纸使用使用者提供的 10 张图，设置页与解析层共�
   const settings = read('apps/settings/frontend/Settings.vue');
   const store = read('client/src/store/modules/settings.js');
   assert.match(bg, /WALLPAPER_PRESETS/);
-  assert.match(bg, /'default': '\/resources\/public\/wallpaper\/jplenio-sunset-7449868_1920\.jpg'/);
+  assert.match(bg, /'default': '\/resources\/public\/wallpaper\/bessi-tree-736882_1920\.jpg'/);
   assert.match(settings, /WALLPAPER_PRESETS/);
   assert.match(store, /wallpaper: localStorage\.getItem\('wallpaper'\) \|\| 'default'/);
   const files = [

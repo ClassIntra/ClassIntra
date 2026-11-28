@@ -42,14 +42,14 @@ The source code of this project is released under the [MIT License](LICENSE) (Co
 
 | 文件 | 画面 |
 |---|---|
-| `jplenio-sunset-7449868_1920.jpg` | 晨雾日出湖（默认） |
+| `bessi-tree-736882_1920.jpg` | 月下孤树（默认） |
+| `jplenio-sunset-7449868_1920.jpg` | 晨雾日出湖 |
 | `htoh-ice-2381291_1920.jpg` | 蓝冰洞 |
 | `couleur-water-3710420_1920.jpg` | 水面波光 |
 | `smiling_vivian-spring-2322682_1920.jpg` | 春日樱花 |
 | `photo-graphe-sky-3294543_1920.jpg` | 云海 |
 | `ptnorbert-star-trails-2234343_1920.jpg` | 雪夜星轨 |
 | `roshan_bhatia-flowers-7382926_1920.jpg` | 红色花树 |
-| `bessi-tree-736882_1920.jpg` | 月下孤树 |
 | `florianhoellmueller-mountains-4950252_1920.jpg` | 秋山湖色 |
 | `elg21-fog-4436636.jpg` | 雾中山峦 |
 

@@ -30,7 +30,7 @@ export var WALLPAPER_MAP = {
   'arctic': 'radial-gradient(90% 70% at 82% 10%, rgba(255,255,255,0.8) 0%, rgba(255,255,255,0) 55%), linear-gradient(135deg, #90CAF9 0%, #BBDEFB 50%, #E3F2FD 100%)',
   // 内置壁纸：使用者提供的 10 张自然场景照片（素材授权由提供者确认，见 NOTICE.md）。
   // 蓝/青灰主调与蓝白玻璃 UI 同源，边缘留白保证桌面图标清晰。
-  'default': '/resources/public/wallpaper/jplenio-sunset-7449868_1920.jpg',
+  'default': '/resources/public/wallpaper/bessi-tree-736882_1920.jpg',
   'ice': '/resources/public/wallpaper/htoh-ice-2381291_1920.jpg',
   'water': '/resources/public/wallpaper/couleur-water-3710420_1920.jpg',
   'blossom': '/resources/public/wallpaper/smiling_vivian-spring-2322682_1920.jpg',
@@ -49,7 +49,7 @@ export var WALLPAPER_MAP = {
 
 /** 设置页「内置」壁纸列表（与 WALLPAPER_MAP 同源，避免两处漂移） */
 export var WALLPAPER_PRESETS = [
-  { id: 'default', name: '晨雾湖', gradient: WALLPAPER_MAP['default'] },
+  { id: 'default', name: '夜树', gradient: WALLPAPER_MAP['default'] },
   { id: 'ice', name: '蓝冰', gradient: WALLPAPER_MAP['ice'] },
   { id: 'water', name: '水波', gradient: WALLPAPER_MAP['water'] },
   { id: 'blossom', name: '春樱', gradient: WALLPAPER_MAP['blossom'] },
