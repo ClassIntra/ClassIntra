@@ -28,20 +28,37 @@ export var WALLPAPER_MAP = {
   'night': 'linear-gradient(135deg, #000000 0%, #1C1C1E 50%, #2C2C2E 100%)',
   'dawn': 'radial-gradient(90% 70% at 80% 10%, rgba(255,204,0,0.55) 0%, rgba(255,204,0,0) 55%), linear-gradient(135deg, #FF2D55 0%, #FF9500 55%, #FFCC00 100%)',
   'arctic': 'radial-gradient(90% 70% at 82% 10%, rgba(255,255,255,0.8) 0%, rgba(255,255,255,0) 55%), linear-gradient(135deg, #90CAF9 0%, #BBDEFB 50%, #E3F2FD 100%)',
-  // 内置自然场景壁纸：Unsplash 免费授权照片（无需强制署名，来源见 NOTICE.md）。
-  // 深蓝/青绿主调与蓝白玻璃 UI 同源，桌面图标仍保持清晰。
-  'aurora': '/resources/public/wallpaper/unsplash-aurora.jpg',
-  'seashore': '/resources/public/wallpaper/unsplash-ocean.jpg',
-  'forest': '/resources/public/wallpaper/unsplash-forest.jpg',
-  'dunes': '/resources/public/wallpaper/unsplash-dunes.jpg'
+  // 内置壁纸：使用者提供的 10 张自然场景照片（素材授权由提供者确认，见 NOTICE.md）。
+  // 蓝/青灰主调与蓝白玻璃 UI 同源，边缘留白保证桌面图标清晰。
+  'default': '/resources/public/wallpaper/jplenio-sunset-7449868_1920.jpg',
+  'ice': '/resources/public/wallpaper/htoh-ice-2381291_1920.jpg',
+  'water': '/resources/public/wallpaper/couleur-water-3710420_1920.jpg',
+  'blossom': '/resources/public/wallpaper/smiling_vivian-spring-2322682_1920.jpg',
+  'clouds': '/resources/public/wallpaper/photo-graphe-sky-3294543_1920.jpg',
+  'stars': '/resources/public/wallpaper/ptnorbert-star-trails-2234343_1920.jpg',
+  'flame': '/resources/public/wallpaper/roshan_bhatia-flowers-7382926_1920.jpg',
+  'nighttree': '/resources/public/wallpaper/bessi-tree-736882_1920.jpg',
+  'mountain': '/resources/public/wallpaper/florianhoellmueller-mountains-4950252_1920.jpg',
+  'fog': '/resources/public/wallpaper/elg21-fog-4436636.jpg',
+  // 旧版本保存的 aurora/seashore/forest/dunes 指向默认值，避免升级后回到渐变
+  'aurora': '/resources/public/wallpaper/jplenio-sunset-7449868_1920.jpg',
+  'seashore': '/resources/public/wallpaper/couleur-water-3710420_1920.jpg',
+  'forest': '/resources/public/wallpaper/jplenio-sunset-7449868_1920.jpg',
+  'dunes': '/resources/public/wallpaper/florianhoellmueller-mountains-4950252_1920.jpg'
 };
 
 /** 设置页「内置」壁纸列表（与 WALLPAPER_MAP 同源，避免两处漂移） */
 export var WALLPAPER_PRESETS = [
-  { id: 'aurora', name: '极光夜', gradient: WALLPAPER_MAP['aurora'] },
-  { id: 'seashore', name: '海面', gradient: WALLPAPER_MAP['seashore'] },
-  { id: 'forest', name: '晨雾林', gradient: WALLPAPER_MAP['forest'] },
-  { id: 'dunes', name: '沙丘', gradient: WALLPAPER_MAP['dunes'] }
+  { id: 'default', name: '晨雾湖', gradient: WALLPAPER_MAP['default'] },
+  { id: 'ice', name: '蓝冰', gradient: WALLPAPER_MAP['ice'] },
+  { id: 'water', name: '水波', gradient: WALLPAPER_MAP['water'] },
+  { id: 'blossom', name: '春樱', gradient: WALLPAPER_MAP['blossom'] },
+  { id: 'clouds', name: '云海', gradient: WALLPAPER_MAP['clouds'] },
+  { id: 'stars', name: '星轨', gradient: WALLPAPER_MAP['stars'] },
+  { id: 'flame', name: '火焰花', gradient: WALLPAPER_MAP['flame'] },
+  { id: 'nighttree', name: '夜树', gradient: WALLPAPER_MAP['nighttree'] },
+  { id: 'mountain', name: '秋山', gradient: WALLPAPER_MAP['mountain'] },
+  { id: 'fog', name: '雾山', gradient: WALLPAPER_MAP['fog'] }
 ];
 
 // 允许 URL 携带 ?v=mtime / #hash（壁纸列表给静态图加了版本参数）

@@ -4,7 +4,7 @@ import { getThemeEngine, getTheme } from '@/core/theme-engine';
 var state = {
   theme: localStorage.getItem('theme') || 'light',
   // 新用户默认使用原创极光夜景；老用户已保存的选择原样保留。
-  wallpaper: localStorage.getItem('wallpaper') || 'aurora',
+  wallpaper: localStorage.getItem('wallpaper') || 'default',
   // aiChat 通知已随 ai-chat 应用下线移除；旧 localStorage 里残留的 aiChat 键会被忽略
   notifications: (function() { try { var saved = localStorage.getItem('notifications'); return saved ? JSON.parse(saved) : { chat: true, broadcast: true, community: true, system: true }; } catch(e) { return { chat: true, broadcast: true, community: true, system: true }; } })(),
   // 桌面布局模式：'grid'（iPad 桌面图标 + Dock）| 'dock'（仅 Dock）
@@ -99,7 +99,7 @@ var mutations = {
 var actions = {
   loadSettings: function(context) {
     var theme = localStorage.getItem('theme') || 'light';
-    var wallpaper = localStorage.getItem('wallpaper') || 'aurora';
+    var wallpaper = localStorage.getItem('wallpaper') || 'default';
     var desktopLayout = localStorage.getItem('desktopLayout') || 'grid';
     context.commit('SET_THEME', theme);
     context.commit('SET_WALLPAPER', wallpaper);

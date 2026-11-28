@@ -36,18 +36,24 @@ The source code of this project is released under the [MIT License](LICENSE) (Co
 | Apple Design Skill（dickwu） | UI 审查方法参考；布局、导航、材质与无障碍原则，未复制代码或素材 | https://github.com/dickwu/apple-design-skill | 上游未提供独立 LICENSE；引用的 Apple HIG 仍由 Apple 保留权利 | **否**（仅设计方法参考） |
 | Apple HIG Materials / SF Symbols 设计约定 | 内容与控制层分工、系统符号语义和一致几何参考；`SystemSymbol` 路径由 ClassIntra 自绘，玻璃由 Web 近似实现 | https://developer.apple.com/design/human-interface-guidelines/materials · https://developer.apple.com/design/human-interface-guidelines/sf-symbols | Apple 文档权利归 Apple；自绘 SVG 与实现遵循本仓 MIT | **否**（未分发 Apple 字体、SF Symbols 文件或原生材质；自绘路径随仓分发） |
 
-### 内置桌面壁纸（Unsplash 免费授权）
+### 内置桌面壁纸（使用者提供）
 
-`Resources/public/wallpaper/` 下四张内置壁纸来自 Unsplash，按 [Unsplash License](https://unsplash.com/license) 可免费用于商业与非商业用途、无需强制署名；本项目自愿登记来源：
+`Resources/public/wallpaper/` 下 10 张内置壁纸由系统使用者提供，按其要求随仓库分发。文件名保留提供者下载时的原始名称，便于回溯：
 
-| 文件 | 画面 | 来源 |
-|---|---|---|
-| `unsplash-aurora.jpg` | 雪山极光与湖面倒影 | https://images.unsplash.com/photo-1488415032361-b7e238421f1b |
-| `unsplash-ocean.jpg` | 海边日落 | https://images.unsplash.com/photo-1507525428034-b723cf961d3e |
-| `unsplash-forest.jpg` | 森林与湖泊航拍 | https://images.unsplash.com/photo-1497436072909-60f360e1d4b1 |
-| `unsplash-dunes.jpg` | 纪念碑谷荒漠 | https://images.unsplash.com/photo-1509316785289-025f5b846b35 |
+| 文件 | 画面 |
+|---|---|
+| `jplenio-sunset-7449868_1920.jpg` | 晨雾日出湖（默认） |
+| `htoh-ice-2381291_1920.jpg` | 蓝冰洞 |
+| `couleur-water-3710420_1920.jpg` | 水面波光 |
+| `smiling_vivian-spring-2322682_1920.jpg` | 春日樱花 |
+| `photo-graphe-sky-3294543_1920.jpg` | 云海 |
+| `ptnorbert-star-trails-2234343_1920.jpg` | 雪夜星轨 |
+| `roshan_bhatia-flowers-7382926_1920.jpg` | 红色花树 |
+| `bessi-tree-736882_1920.jpg` | 月下孤树 |
+| `florianhoellmueller-mountains-4950252_1920.jpg` | 秋山湖色 |
+| `elg21-fog-4436636.jpg` | 雾中山峦 |
 
-用途：ClassIntra 内置桌面壁纸，随仓库分发。原程序化绘制版本已移除。
+**版权说明**：本项目无法核验这些图片的原始授权与许可条款；素材由提供者交付并确认可用于本项目。如需对外分发或商用，请提供者自行核实并补充许可信息。早前的程序化版本与 Unsplash 版本均已移除。
 
 各模块的详细出处（含界面参考、自研与第三方的边界说明）见对应应用 README，例如
 `market-apps/chess/README.md`、`market-apps/weiqi/README.md`。

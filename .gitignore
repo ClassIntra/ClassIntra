@@ -65,11 +65,17 @@ Resources/public/*
 !Resources/public/wallpaper/
 Resources/public/wallpaper/*
 !Resources/public/wallpaper/.gitkeep
-# 内置原创壁纸随仓库分发（无第三方版权素材），其余壁纸仍由部署方自行放置
-!Resources/public/wallpaper/unsplash-aurora.jpg
-!Resources/public/wallpaper/unsplash-ocean.jpg
-!Resources/public/wallpaper/unsplash-forest.jpg
-!Resources/public/wallpaper/unsplash-dunes.jpg
+# 内置壁纸随仓库分发（素材由使用者提供），其余壁纸仍由部署方自行放置
+!Resources/public/wallpaper/jplenio-sunset-7449868_1920.jpg
+!Resources/public/wallpaper/htoh-ice-2381291_1920.jpg
+!Resources/public/wallpaper/couleur-water-3710420_1920.jpg
+!Resources/public/wallpaper/smiling_vivian-spring-2322682_1920.jpg
+!Resources/public/wallpaper/photo-graphe-sky-3294543_1920.jpg
+!Resources/public/wallpaper/ptnorbert-star-trails-2234343_1920.jpg
+!Resources/public/wallpaper/roshan_bhatia-flowers-7382926_1920.jpg
+!Resources/public/wallpaper/bessi-tree-736882_1920.jpg
+!Resources/public/wallpaper/florianhoellmueller-mountains-4950252_1920.jpg
+!Resources/public/wallpaper/elg21-fog-4436636.jpg
 # 保留媒体目录结构（空文件夹，实际内容不提交）
 !Resources/cloud/
 !Resources/music/
