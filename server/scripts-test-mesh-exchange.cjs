@@ -182,6 +182,20 @@ async function main() {
   var infoInv = await call(SB, 'GET', '/api/stock/crypto/exchange-info', T);
   near('往返后统一余额回到 30000', infoInv.body.data.balance, 30000, 2);
 
+  console.log('=== 1.8 网络层：重复提交只成交一次 ===');
+  var infoD0 = await call(SB, 'GET', '/api/stock/crypto/exchange-info', T);
+  // 对齐到 6 秒去重窗口的开头，确保两次请求落在同一桶
+  await new Promise(function (r) { setTimeout(r, 6100 - (Date.now() % 6000)); });
+  var d1 = await call(SB, 'POST', '/api/stock/crypto/buy', T, { code: 'XYC', amount: 5 });
+  var d2 = await call(SB, 'POST', '/api/stock/crypto/buy', T, { code: 'XYC', amount: 5 });
+  eq('重复提交返回同一结果', JSON.stringify(d1.body.data), JSON.stringify(d2.body.data));
+  var infoD1 = await call(SB, 'GET', '/api/stock/crypto/exchange-info', T);
+  near('只扣一次钱', infoD0.body.data.balance - infoD1.body.data.balance, 5, 0.3);
+  ok('交易所信息带主班延迟', typeof infoD1.body.data.latency_ms === 'number', infoD1.body.data.latency_ms);
+  var nr1 = await call(SB, 'POST', '/api/stock/notify/read', T, { client_ref: 'test-nr-1' });
+  var nr2 = await call(SB, 'POST', '/api/stock/notify/read', T, { client_ref: 'test-nr-1' });
+  eq('带 client_ref 的重试返回同一结果', JSON.stringify(nr1.body.data), JSON.stringify(nr2.body.data));
+
   console.log('\n=== 2. 交易：从班代理 = 主班同一盘口 ===');
   var buy = await call(SB, 'POST', '/api/stock/crypto/buy', T, { code: 'XYC', amount: 10 });
   eq('从班买入 200', buy.status, 200);

@@ -110,6 +110,7 @@ var bankSnapAt = 0;
 var bankInflight = null;
 var syncStarted = false;
 var bankTimer = null;
+var rttStats = {};
 
 function localClassNo() {
   if (_localClass !== null && Date.now() - _localClassAt < 60000) return _localClass;
@@ -460,6 +461,10 @@ function sendCommand(peer, command, payload, opts) {
   var ref = String(o.ref || makeRef());
   var payloadJson = JSON.stringify(payload || {});
   var sig = rawSign(canonical(ts, ref, command, payloadJson));
+  var t0 = nowMs();
+  var mark = function (ok) {
+    rttStats[peer.class || peer.base] = { ms: nowMs() - t0, at: Date.now(), ok: !!ok };
+  };
   return postJson(peer.base, '/api/xueyuan/mesh/command', {
     command: command,
     payload: payload || {}
@@ -468,10 +473,23 @@ function sendCommand(peer, command, payload, opts) {
     'X-XY-Mesh-Ref': ref,
     'X-XY-Mesh-Sig': sig
   }).then(function (r) {
-    if (r.status === 200 && r.body && r.body.code === 200) return r.body.data;
+    if (r.status === 200 && r.body && r.body.code === 200) { mark(true); return r.body.data; }
+    mark(false);
     var msg = (r.body && r.body.message) || ('对端返回 ' + r.status);
     throw new Error('组网命令失败（' + peer.class + ' 班）: ' + msg);
+  }, function (e) {
+    mark(false);
+    throw e;
   });
+}
+
+// 网络层健康：给管理端/交易所卡片显示「主班延迟」，超时一眼可见。
+function meshHealth() {
+  var cfg = getConfig();
+  var p = cfg.peers[0] || null;
+  if (!p) return { role: cfg.role, peer: '', rtt_ms: null, ok: false, at: 0 };
+  var r = rttStats[p.class || p.base] || {};
+  return { role: cfg.role, peer: p.class, rtt_ms: r.ms || null, ok: !!r.ok, at: r.at || 0 };
 }
 
 // ---------------- 接收端（从班校验 + 执行） ----------------
@@ -912,5 +930,6 @@ module.exports = {
   forwardPolicy: forwardPolicy,
   fetchPolicyAudit: fetchPolicyAudit,
   ensureBankSync: ensureBankSync,
-  localClassNo: localClassNo
+  localClassNo: localClassNo,
+  meshHealth: meshHealth
 };

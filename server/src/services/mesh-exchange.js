@@ -19,6 +19,7 @@ var db = require('../utils/db');
 var ledger = require('../ledger/ledger');
 var units = require('../ledger/units');
 var http = require('http');
+var cryptoHash = require('crypto');
 
 var MAX_BRIDGE_CENT = 3000000;  // 单笔 3,000,000 单位 = 30,000 学元（月度练习金全额入金所需）
 var FLOW_LIMIT = 20;
@@ -43,6 +44,56 @@ function normalizeAmount(amountCent) {
   if (!isFinite(n) || Math.floor(n) !== n || n <= 0) throw new Error('金额必须是正整数');
   if (n > MAX_BRIDGE_CENT) throw new Error('单笔入金/出金不能超过 ' + fromCent(MAX_BRIDGE_CENT) + ' 学元');
   return n;
+}
+
+// ---------------- 网络层：幂等与延迟 ----------------
+// 一次下单要跨一跳主班；客户端超时重试/双击如果没幂等，会变成两笔。
+// 同一用户 + 同一路径 + 同一参数在 6 秒窗口内只执行一次，第二次回放结果。
+// 6 秒 > 主班 HTTP 超时 5 秒，覆盖「执行成功但回包丢了」的重试。
+var DEDUPE_WINDOW_MS = 6000;
+
+function ensureDedupe() {
+  db.exec('CREATE TABLE IF NOT EXISTS xy_mesh_dedupe (key TEXT PRIMARY KEY, result_json TEXT, created_at INTEGER)');
+  // 1% 概率顺手清掉 1 小时前的记录，避免表无限长
+  if (Math.random() < 0.01) {
+    try { db.prepare('DELETE FROM xy_mesh_dedupe WHERE created_at < ?').run(Date.now() - 3600000); } catch (e) { /* 忽略 */ }
+  }
+}
+
+function dedupeKey(scope, uid, sig) {
+  var h = cryptoHash.createHash('sha1').update(String(sig)).digest('hex');
+  return scope + ':' + uid + ':' + h + ':' + Math.floor(Date.now() / DEDUPE_WINDOW_MS);
+}
+
+function waitDedupe(key, tries) {
+  return new Promise(function (resolve) {
+    var n = 0;
+    (function poll() {
+      var row = db.prepare('SELECT result_json FROM xy_mesh_dedupe WHERE key = ?').get(key);
+      if (row && row.result_json) return resolve(JSON.parse(row.result_json));
+      if (++n >= (tries || 10)) return resolve(null);
+      setTimeout(poll, 200);
+    })();
+  });
+}
+
+function withDedupe(key, fn) {
+  ensureDedupe();
+  var ins = db.prepare('INSERT OR IGNORE INTO xy_mesh_dedupe (key, result_json, created_at) VALUES (?, NULL, ?)')
+    .run(key, Date.now());
+  if (ins.changes === 0) {
+    return waitDedupe(key, 10).then(function (r) {
+      if (r) return r;
+      throw new Error('同一请求正在处理中，请稍后刷新查看结果（不要重复提交）');
+    });
+  }
+  return Promise.resolve().then(fn).then(function (r) {
+    db.prepare('UPDATE xy_mesh_dedupe SET result_json = ? WHERE key = ?').run(JSON.stringify(r), key);
+    return r;
+  }, function (e) {
+    db.prepare('DELETE FROM xy_mesh_dedupe WHERE key = ?').run(key);
+    throw e;
+  });
 }
 
 function ensureFlows() {
@@ -225,8 +276,17 @@ function masterCall(payload) {
   var fn = p[fnName];
   if (typeof fn !== 'function') throw new Error('主班交易所能力缺失: ' + method);
   var args = Array.isArray(payload.args) ? payload.args : [];
-  // 第一个参数固定是镜像学号；调用方不能自己指定别人。
-  return fn.apply(p, [uid].concat(args));
+  var exec = function () {
+    // 第一个参数固定是镜像学号；调用方不能自己指定别人。
+    return fn.apply(p, [uid].concat(args));
+  };
+  // 会改持仓/余额的方法必须幂等：超时重试不能再成交一次。
+  var mutating = ['buy', 'sell', 'perp_open', 'perp_close', 'perp_margin',
+    'margin_open', 'margin_close', 'option_buy'];
+  if (mutating.indexOf(method) >= 0) {
+    return withDedupe(dedupeKey('exchange', uid, method + ' ' + JSON.stringify(args)), exec);
+  }
+  return exec();
 }
 
 // ---------------- A 股（同一市场）代理 ----------------
@@ -248,30 +308,38 @@ function masterStockProxy(payload) {
   });
   var bodyText = payload.body ? JSON.stringify(payload.body) : '';
   var port = Number(process.env.PORT) || 9001;
-  return new Promise(function (resolve, reject) {
-    var req = http.request({
-      host: '127.0.0.1', port: port, path: '/api/stock' + p, method: method,
-      headers: {
-        Authorization: 'Bearer ' + token,
-        'Content-Type': 'application/json',
-        'Content-Length': Buffer.byteLength(bodyText)
-      }
-    }, function (res) {
-      var chunks = [];
-      res.on('data', function (c) { chunks.push(c); });
-      res.on('end', function () {
-        var text = Buffer.concat(chunks).toString('utf8');
-        var parsed = null;
-        try { parsed = JSON.parse(text); } catch (e) { parsed = null; }
-        if (parsed && parsed.code === 200) return resolve(parsed.data);
-        reject(new Error((parsed && parsed.message) || ('主班证券接口返回 ' + res.statusCode)));
+  var run = function () {
+    return new Promise(function (resolve, reject) {
+      var req = http.request({
+        host: '127.0.0.1', port: port, path: '/api/stock' + p, method: method,
+        headers: {
+          Authorization: 'Bearer ' + token,
+          'Content-Type': 'application/json',
+          'Content-Length': Buffer.byteLength(bodyText)
+        }
+      }, function (res) {
+        var chunks = [];
+        res.on('data', function (c) { chunks.push(c); });
+        res.on('end', function () {
+          var text = Buffer.concat(chunks).toString('utf8');
+          var parsed = null;
+          try { parsed = JSON.parse(text); } catch (e) { parsed = null; }
+          if (parsed && parsed.code === 200) return resolve(parsed.data);
+          reject(new Error((parsed && parsed.message) || ('主班证券接口返回 ' + res.statusCode)));
+        });
       });
+      req.setTimeout(5000, function () { req.destroy(new Error('主班证券接口超时（5 秒）')); });
+      req.on('error', reject);
+      if (bodyText) req.write(bodyText);
+      req.end();
     });
-    req.on('timeout', function () { req.destroy(new Error('主班证券接口超时')); });
-    req.on('error', reject);
-    if (bodyText) req.write(bodyText);
-    req.end();
-  });
+  };
+  if (method !== 'POST') return run();
+  // 前端下单会带 client_ref：失败重试永远命中同一条，不受时间窗口限制。
+  var clientRef = payload.body && payload.body.client_ref;
+  var key = clientRef ? ('stock-ref:' + uid + ':' + clientRef)
+    : dedupeKey('stock', uid, method + ' ' + p + ' ' + bodyText);
+  return withDedupe(key, run);
 }
 
 // 一次性迁移：从班历史 A 股持仓搬到主班镜像账户。
@@ -468,6 +536,12 @@ function info(uid) {
     max_amount: fromCent(MAX_BRIDGE_CENT),
     flows: listFlows(uid, 10)
   };
+  try {
+    var mh = mesh().meshHealth();
+    base.latency_ms = mh.rtt_ms;
+    base.peer_class = mh.peer;
+    base.net_ok = mh.ok;
+  } catch (e) { /* 未组网 */ }
   if (!isMember()) {
     base.balance = null;
     infoCache[key] = { at: now(), data: base };
