@@ -59,6 +59,7 @@ import { syncOverlays, setOverlaysVisible, setActiveRoute } from '@/core/market-
 import { syncMarketWidgets } from '@/core/widget-aggregator';
 import { syncMarketThemes } from '@/core/theme-market';
 import appOpenTransition from '@/core/app-open-transition';
+import experimental from '@/core/experimental-features';
 import { createPageMotion } from '@/core/page-motion';
 import { initEdgeSwipeBack } from '@/core/edge-swipe-back';
 import { WALLPAPER_MAP, isVideoWallpaper, resolveStaticWallpaper } from '@/utils/wallpaper-bg';
@@ -638,6 +639,10 @@ export default {
         if (!data.enabled && self.isLocked && !self._offlineLocked) {
           self.unlockScreen();
         }
+      }
+      if (data.type === 'experimental_features_changed') {
+        // 管理员调整实验性功能，在线客户端即时同步（无需刷新页面）
+        experimental.hydrateFromServer(data.features);
       }
       if (data.type === 'announcements_changed') {
         // 公告实时变更通知：刷新桌面未读公告列表

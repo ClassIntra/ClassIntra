@@ -1996,6 +1996,34 @@
               </div>
             </div>
 
+            <h4 class="control-group-title" style="margin-top:24px"><i class="fa-solid fa-flask" style="margin-right:6px"></i>实验性功能</h4>
+            <p class="perm-desc">这些功能可能影响流畅度或视觉一致性，默认全部关闭。开启后对全班所有用户生效，在线用户无需刷新即可同步。</p>
+            <div v-if="experimentalLoading" class="admin-empty">加载中...</div>
+            <div v-else class="app-control-grid">
+              <div
+                v-for="f in experimentalFeatures"
+                :key="f.id"
+                class="app-control-card"
+                :class="{ disabled: !f.enabled }"
+              >
+                <div class="app-control-icon" style="background-color:var(--accent-weather)">
+                  <i class="fa-solid fa-flask"></i>
+                </div>
+                <div class="app-control-info">
+                  <div class="app-control-name">{{ f.name }}</div>
+                  <div class="app-control-status">
+                    <span v-if="f.enabled" class="status-enabled">已开启</span>
+                    <span v-else class="status-disabled">已关闭</span>
+                  </div>
+                  <div class="perm-desc" style="margin-top:4px">{{ f.description }}</div>
+                </div>
+                <label class="toggle-switch" @click.stop>
+                  <input type="checkbox" :checked="f.enabled" @change="toggleExperimentalFeature(f)">
+                  <span class="toggle-slider"></span>
+                </label>
+              </div>
+            </div>
+
             <h4 class="control-group-title" style="margin-top:24px">应用列表</h4>
             <div v-if="appControlApps.length === 0" class="admin-empty">暂无应用数据</div>
             <div v-else class="app-control-grid">
@@ -2775,7 +2803,10 @@ export default {
       // App Control
       appControlApps: [],
       appControlLoading: false,
-      lockScreenEnabled: true
+      lockScreenEnabled: true,
+      // 实验性功能（系统级开关，默认全部关闭）
+      experimentalFeatures: [],
+      experimentalLoading: false
     };
   },
   computed: {
@@ -6068,6 +6099,42 @@ export default {
         self.appControlLoading = false;
       });
       self.loadLockScreen();
+      self.loadExperimentalFeatures();
+    },
+    loadExperimentalFeatures: function() {
+      var self = this;
+      self.experimentalLoading = true;
+      api.get('/admin/experimental-features').then(function(res) {
+        var features = (res.data && res.data.data && res.data.data.features) || {};
+        self.experimentalFeatures = [
+          { id: 'appOpen', name: '应用打开动画', description: '从桌面图标展开进入应用（真机可能掉帧）', enabled: !!features.appOpen },
+          { id: 'appClose', name: '应用关闭动画', description: '返回桌面时收缩回图标位置', enabled: !!features.appClose },
+          { id: 'appSwitch', name: '应用切换动画', description: '应用之间前进/后退的侧滑过渡', enabled: !!features.appSwitch },
+          { id: 'packetSkin', name: '红包皮肤', description: '自定义红包封面，聊天与钱包装扮页', enabled: !!features.packetSkin },
+          { id: 'profileSkin', name: '个人资料皮肤', description: '自定义个人主页配色与形状', enabled: !!features.profileSkin }
+        ];
+      }).catch(function() {
+        // 加载失败时按全部关闭处理，不打扰管理员
+        self.experimentalFeatures = [];
+      }).finally(function() {
+        self.experimentalLoading = false;
+      });
+    },
+    toggleExperimentalFeature: function(item) {
+      var self = this;
+      var payload = {};
+      self.experimentalFeatures.forEach(function(f) { payload[f.id] = !!f.enabled; });
+      payload[item.id] = !item.enabled;
+      api.put('/admin/experimental-features', { features: payload }).then(function() {
+        item.enabled = !item.enabled;
+        self.$store.commit('toast/SHOW_TOAST', {
+          message: item.name + (item.enabled ? ' 已开启' : ' 已关闭'),
+          type: 'success'
+        });
+      }).catch(function(err) {
+        var msg = (err.response && err.response.data && err.response.data.message) || '操作失败';
+        self.$store.commit('toast/SHOW_TOAST', { message: msg, type: 'error' });
+      });
     },
     loadLockScreen: function() {
       var self = this;

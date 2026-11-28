@@ -1,14 +1,13 @@
-// 实验性功能开关（默认全部关闭）
+// 实验性功能开关（客户端视图）
 // ============================================================
-// 这些功能曾经默认可用，但会带来性能/一致性/兼容性风险：
-//   · 应用动画：整页 transform 在 Chrome 80 WebView 上每帧重绘整屏，掉帧明显
-//   · 红包 / 主页皮肤：与蓝白玻璃主视觉冲突，且第三方素材授权链较长
-// 现在统一收敛到这里，由使用者显式开启；部署方还可以用 window.__CI_EXPERIMENTAL__
-// 强制覆盖（例如校园机房统一关闭所有实验功能）。
+// 权威数据源在服务端 system_settings 表，由管理员在
+// 「管控中心 → 应用管控 → 实验性功能」配置。下发有两条路径：
+//   1. 服务端在 SPA HTML 里注入 window.__CI_EXPERIMENTAL__ —— 每次整页加载生效，
+//      包括未登录的登录页；内联脚本早于 ES module 求值，消费点读到即为最新值。
+//   2. 管理员改动后 WS 广播 experimental_features_changed，在线客户端即时同步。
+// 两条路径统一落到 _serverState；普通用户没有自选入口。默认全部关闭。
 //
 // 编码约定：var / function / 单引号（Chrome 80 基线）。
-
-var STORAGE_KEY = 'ci:experimental-features';
 
 var FEATURES = [
   { id: 'appOpen', name: '应用打开动画', description: '从桌面图标展开进入应用的容器变换动画（低端设备可能掉帧）' },
@@ -18,40 +17,28 @@ var FEATURES = [
   { id: 'profileSkin', name: '个人资料皮肤', description: '自定义个人主页配色与形状' }
 ];
 
-var _state = {};
+var _localOverride = {}; // 仅测试/部署方脚本用，普通用户 UI 不调用
 var _subs = [];
 
-function _readPersisted() {
-  try {
-    if (typeof localStorage === 'undefined') return {};
-    var raw = localStorage.getItem(STORAGE_KEY);
-    var obj = raw ? JSON.parse(raw) : null;
-    return obj && typeof obj === 'object' ? obj : {};
-  } catch (e) { return {}; }
-}
-
-// 部署方覆盖：在 index.html 或服务端注入的脚本里设置 window.__CI_EXPERIMENTAL__。
-// 优先级高于用户本地选择，便于机房/班级统一策略。
-function _readDeployer() {
-  try {
-    if (typeof window !== 'undefined' && window.__CI_EXPERIMENTAL__ &&
-        typeof window.__CI_EXPERIMENTAL__ === 'object') return window.__CI_EXPERIMENTAL__;
-  } catch (e) {}
-  return {};
-}
-
-function _reload() {
-  var persisted = _readPersisted();
-  var deployer = _readDeployer();
-  var next = {};
+function _normalize(features) {
+  var out = {};
   for (var i = 0; i < FEATURES.length; i++) {
     var id = FEATURES[i].id;
-    if (Object.prototype.hasOwnProperty.call(deployer, id)) next[id] = !!deployer[id];
-    else if (Object.prototype.hasOwnProperty.call(persisted, id)) next[id] = !!persisted[id];
-    else next[id] = false; // 默认关闭
+    out[id] = !!(features && typeof features === 'object' && features[id] === true);
   }
-  _state = next;
+  return out;
 }
+
+// 读取服务端在 HTML 中注入的初始值（见 server/src/app.js）
+function _readInjected() {
+  try {
+    if (typeof window !== 'undefined' && window.__CI_EXPERIMENTAL__ &&
+        typeof window.__CI_EXPERIMENTAL__ === 'object') return _normalize(window.__CI_EXPERIMENTAL__);
+  } catch (e) {}
+  return _normalize(null);
+}
+
+var _serverState = _readInjected();
 
 function _notify() {
   var snapshot = _subs.slice();
@@ -61,7 +48,8 @@ function _notify() {
 }
 
 function isEnabled(id) {
-  return !!_state[id];
+  if (Object.prototype.hasOwnProperty.call(_localOverride, id)) return !!_localOverride[id];
+  return !!_serverState[id];
 }
 
 function isKnown(id) {
@@ -71,34 +59,23 @@ function isKnown(id) {
   return false;
 }
 
+// 管理员改动后的实时同步（WS），也用于已登录页面从管控接口兜底刷新
+function hydrateFromServer(features) {
+  _serverState = _normalize(features);
+  _notify();
+}
+
+// 本地覆盖：仅供测试与部署方脚本使用
 function setEnabled(id, on) {
   if (!isKnown(id)) return false;
-  var persisted = _readPersisted();
-  persisted[id] = !!on;
-  try {
-    if (typeof localStorage !== 'undefined') localStorage.setItem(STORAGE_KEY, JSON.stringify(persisted));
-  } catch (e) { /* 隐私模式 / 配额满：本次会话仍生效 */ }
-  if (Object.prototype.hasOwnProperty.call(_readDeployer(), id)) {
-    // 部署方强制覆盖时，本地选择写入但不生效——界面会显示「由部署方管理」
-    _reload();
-    _notify();
-    return false;
-  }
-  _state[id] = !!on;
+  _localOverride[id] = !!on;
   _notify();
   return true;
 }
 
 function list() {
-  var deployer = _readDeployer();
   return FEATURES.map(function(f) {
-    return {
-      id: f.id,
-      name: f.name,
-      description: f.description,
-      enabled: !!_state[f.id],
-      managedByDeployer: Object.prototype.hasOwnProperty.call(deployer, f.id)
-    };
+    return { id: f.id, name: f.name, description: f.description, enabled: isEnabled(f.id) };
   });
 }
 
@@ -111,24 +88,26 @@ function subscribe(fn) {
   };
 }
 
-_reload();
+function reload() {
+  _notify();
+}
 
-export var EXPERIMENTAL_STORAGE_KEY = STORAGE_KEY;
 export {
   isEnabled,
   isKnown,
+  hydrateFromServer,
   setEnabled,
   list,
   subscribe,
-  _reload as reload
+  reload
 };
 
 export default {
-  STORAGE_KEY: STORAGE_KEY,
   isEnabled: isEnabled,
   isKnown: isKnown,
+  hydrateFromServer: hydrateFromServer,
   setEnabled: setEnabled,
   list: list,
   subscribe: subscribe,
-  reload: _reload
+  reload: reload
 };

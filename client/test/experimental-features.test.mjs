@@ -38,8 +38,15 @@ test('动画 / 红包皮肤 / 主页皮肤五个消费点均接入实验性开�
   assert.match(ps, /experimental\.isEnabled\('packetSkin'\)/);
   const skin = read('client/src/core/profile-skin.js');
   assert.match(skin, /experimental\.isEnabled\('profileSkin'\)/);
-  const settings = read('apps/settings/frontend/Settings.vue');
-  assert.match(settings, /experimentalFeatures/);
+  const admin = read('apps/admin/frontend/Admin.vue');
+  assert.match(admin, /experimentalFeatures/);
+  assert.match(admin, /toggleExperimentalFeature/);
+  assert.match(admin, /\/admin\/experimental-features/);
+  const serverRoute = read('server/src/routes/admin.js');
+  assert.match(serverRoute, /\/experimental-features/);
+  const appEntry = read('server/src/app.js');
+  assert.match(appEntry, /window\.__CI_EXPERIMENTAL__=/);
+  assert.doesNotMatch(read('apps/settings/frontend/Settings.vue'), /experimentalFeatures/);
   const wallet = read('apps/wallet/frontend/Wallet.vue');
   assert.match(wallet, /expPacketSkin/);
   assert.match(wallet, /expProfileSkin/);

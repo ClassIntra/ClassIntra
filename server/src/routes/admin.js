@@ -2713,6 +2713,31 @@ router.put('/lock-screen', auth.requirePermission('manage_app_control'), functio
   }
 });
 
+// GET /api/admin/experimental-features - 获取实验性功能开关（管理员配置）
+router.get('/experimental-features', auth.requirePermission('manage_app_control'), function(req, res) {
+  try {
+    res.json({ code: 200, data: { features: require('../core/experimental-features').readRaw(db) } });
+  } catch (e) {
+    console.error('[Admin] Get experimental features failed:', e.message);
+    res.status(500).json({ code: 500, message: '获取实验性功能设置失败' });
+  }
+});
+
+// PUT /api/admin/experimental-features - 更新实验性功能开关（全局生效）
+router.put('/experimental-features', auth.requirePermission('manage_app_control'), function(req, res) {
+  try {
+    var features = require('../core/experimental-features').save(db, req.body && req.body.features);
+    logAction(req.user.user_id, 'set_experimental_features', 'experimental_features', JSON.stringify(features));
+    // 广播给在线客户端，实时生效（无需刷新）
+    var chatServer = require('../ws/chat-server');
+    chatServer.broadcast({ type: 'experimental_features_changed', features: features });
+    res.json({ code: 200, message: '实验性功能设置已保存', data: { features: features } });
+  } catch (e) {
+    console.error('[Admin] Update experimental features failed:', e.message);
+    res.status(500).json({ code: 500, message: '保存实验性功能设置失败' });
+  }
+});
+
 // ===== 远程管理代理 =====
 // 班管通过中继通道管理本班在其他服务器上的数据
 

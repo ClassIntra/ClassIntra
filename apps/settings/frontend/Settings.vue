@@ -360,30 +360,6 @@
                 </div>
               </template>
             </div>
-            <div class="form-card experimental-card">
-              <div class="form-row">
-                <label class="form-label">
-                  <i class="fa-solid fa-flask form-row-icon"></i>实验性功能
-                </label>
-              </div>
-              <p class="experimental-note">以下功能默认关闭，可能存在性能或视觉一致性风险。动画开关即时生效；红包与主页皮肤需重新进入对应应用。</p>
-              <div class="experimental-list">
-                <div v-for="f in experimentalFeatures" :key="f.id" class="experimental-row">
-                  <div class="experimental-info">
-                    <span class="experimental-name">{{ f.name }}</span>
-                    <span class="experimental-desc">{{ f.description }}</span>
-                  </div>
-                  <button
-                    type="button"
-                    class="toggle-btn"
-                    :class="{ active: f.enabled }"
-                    :aria-pressed="f.enabled ? 'true' : 'false'"
-                    :disabled="f.managedByDeployer"
-                    @click="toggleExperimental(f.id, !f.enabled)"
-                  >{{ f.managedByDeployer ? '部署方管理' : (f.enabled ? '已开启' : '关闭') }}</button>
-                </div>
-              </div>
-            </div>
             <div class="form-card">
               <div class="form-row">
                 <label class="form-label">
@@ -512,7 +488,6 @@ import ModalDialog from '@/components/ModalDialog.vue';
 import LiquidGlassLens from '@/components/LiquidGlassLens.vue';
 import { opticalGlassStatic } from '@/utils/optical-glass';
 import { isVideoWallpaper, resolveStaticWallpaper, readVideoWallpaperPoster, WALLPAPER_PRESETS, wallpaperThumb } from '@/utils/wallpaper-bg';
-import experimental from '@/core/experimental-features';
 import { APP_REGISTRY } from '@/store/modules/desktop.js';
 import { getThemeEngine } from '@/core/theme-engine';
 
@@ -543,8 +518,6 @@ export default {
       wpTab: 'builtin',
       // 与 WALLPAPER_MAP 同源：原创程序化自然场景，不引入任何第三方版权素材
       builtinWallpapers: WALLPAPER_PRESETS,
-      // 实验性功能（默认全部关闭），订阅模块变化以保持界面同步
-      experimentalFeatures: experimental.list(),
       autoWallpaper: false,
       autoWallpaperTimer: null,
       // 设置页只剩身份基础信息；自定义资料在个人主页的编辑面板里
@@ -711,10 +684,6 @@ export default {
     }
     this.fetchVersionInfo();
     this.loadLevelInfo();
-    var self = this;
-    this._experimentalUnsub = experimental.subscribe(function(list) {
-      self.experimentalFeatures = list;
-    });
   },
   watch: {
     wallpaper: function() { this.glassPreviewVideoFailed = false; },
@@ -731,7 +700,6 @@ export default {
     }
   },
   beforeDestroy: function() {
-    if (this._experimentalUnsub) this._experimentalUnsub();
     this.releaseGlassPreviewVideo();
     if (this._glassPreviewObserver) this._glassPreviewObserver.disconnect();
     if (this._glassPreviewMedia && this._glassPreviewMedia.removeListener) this._glassPreviewMedia.removeListener(this.syncGlassPreviewEnvironment);
@@ -913,17 +881,6 @@ export default {
       index = Math.max(0, Math.min(4, Math.round(index)));
       var choice = this.glassChoices[index];
       if (choice.id !== this.glassTransparency) this.setGlassTransparency(choice.id);
-    },
-    toggleExperimental: function(id, on) {
-      experimental.setEnabled(id, on);
-      var item = null;
-      for (var i = 0; i < this.experimentalFeatures.length; i++) {
-        if (this.experimentalFeatures[i].id === id) item = this.experimentalFeatures[i];
-      }
-      this.$store.commit('toast/SHOW_TOAST', {
-        message: (item ? item.name : '功能') + (on ? ' 已开启' : ' 已关闭'),
-        type: 'success'
-      });
     },
     // 内置壁纸预览统一走缩略图：原先把路径塞进 background 简写，浏览器判为无效值，
     // 十张预览其实是空白；改用 backgroundImage + /thumbs/*.webp 后既能正常显示，
@@ -1822,53 +1779,6 @@ export default {
   color: var(--text-primary);
   font-weight: var(--font-weight-medium);
   box-shadow: var(--shadow-sm);
-}
-
-/* 实验性功能：默认关闭，视觉上刻意低调，不与常规设置争夺注意力 */
-.experimental-card .form-row {
-  margin-bottom: 6px;
-}
-.experimental-note {
-  margin: 0 0 12px;
-  font-size: 12px;
-  line-height: 1.5;
-  color: var(--text-secondary);
-}
-.experimental-list {
-  display: flex;
-  flex-direction: column;
-}
-.experimental-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  min-height: 52px;
-  padding: 8px 0;
-  border-top: 1px solid var(--separator-color);
-}
-.experimental-info {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-  min-width: 0;
-}
-.experimental-name {
-  font-size: 14px;
-  color: var(--text-primary);
-}
-.experimental-desc {
-  font-size: 12px;
-  line-height: 1.4;
-  color: var(--text-secondary);
-}
-.experimental-row .toggle-btn {
-  flex: none;
-  min-width: 88px;
-}
-.experimental-row .toggle-btn:disabled {
-  opacity: 0.55;
-  cursor: default;
 }
 
 /* 重置桌面布局按钮（iOS 风格，与 toggle-btn 视觉一致） */

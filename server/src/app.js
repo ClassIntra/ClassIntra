@@ -511,7 +511,14 @@ app.get('*', function(req, res) {
   if (html) {
     try {
       var wsPort = process.env.WS_PORT || '10001';
-      var injectScript = '<script>window.__WS_PORT__="' + wsPort + '";</script>';
+      // 实验性功能开关随 HTML 注入：登录页等未登录场景也能拿到管理员配置，
+      // 且内联脚本早于前端 ES module 求值，三个消费点读到的即是最新值。
+      var expFeatures = {};
+      try {
+        expFeatures = require('./core/experimental-features').readRaw(require('./utils/db'));
+      } catch (e) { /* 数据库异常：前端按默认全关闭处理 */ }
+      var expJson = JSON.stringify(expFeatures).replace(/</g, '\\u003c');
+      var injectScript = '<script>window.__WS_PORT__="' + wsPort + '";window.__CI_EXPERIMENTAL__=' + expJson + ';</script>';
       html = html.replace('<head>', '<head>' + injectScript);
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
       res.end(html);

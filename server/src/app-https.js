@@ -450,7 +450,12 @@ app.get('*', function(req, res) {
   if (html) {
     try {
       var wsPort = process.env.WS_PORT || '10001';
-      var injectScript = '<script>window.__WS_PORT__="' + wsPort + '";</script>';
+      var expFeatures = {};
+      try {
+        expFeatures = require('./core/experimental-features').readRaw(require('./utils/db'));
+      } catch (e) {}
+      var expJson = JSON.stringify(expFeatures).replace(/</g, '\\u003c');
+      var injectScript = '<script>window.__WS_PORT__="' + wsPort + '";window.__CI_EXPERIMENTAL__=' + expJson + ';</script>';
       html = html.replace('<head>', '<head>' + injectScript);
       res.setHeader('Content-Type', 'text/html; charset=utf-8');
       res.end(html);

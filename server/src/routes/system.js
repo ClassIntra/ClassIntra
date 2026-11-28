@@ -217,7 +217,9 @@ router.get('/app-control', function(req, res) {
       } catch (marketError) {}
       var lockRow = db.prepare("SELECT value FROM system_settings WHERE key = 'lock_screen'").get();
       var lockScreenEnabled = lockRow ? lockRow.value !== '0' : true;
-      res.json({ code: 200, data: { enabled_apps: enabledApps, lock_screen: lockScreenEnabled, edition: edition.getEdition() } });
+      // 实验性功能开关与 lock_screen 同通道下发，客户端启动时一次请求即可完成同步
+      var experimentalFeatures = require('../core/experimental-features').readRaw(db);
+      res.json({ code: 200, data: { enabled_apps: enabledApps, lock_screen: lockScreenEnabled, experimental_features: experimentalFeatures, edition: edition.getEdition() } });
     } catch (e) {
       // 数据库异常时按「本地实际存在的 manifest」推导全部启用（降级处理，不影响用户使用）
       // admin 仍由前端 Desktop.vue 的 visibleRoles 过滤，普通用户不可见
