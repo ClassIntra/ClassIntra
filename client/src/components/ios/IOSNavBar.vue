@@ -22,6 +22,8 @@
 </template>
 
 <script>
+import { canUseHistory } from '@/utils/nav-back';
+
 export default {
   name: 'IOSNavBar',
   props: {
@@ -32,7 +34,7 @@ export default {
   },
   methods: {
     goBack: function() {
-      if (window.history.length > 1) {
+      if (canUseHistory()) {
         this.$router.go(-1);
       } else {
         this.$router.push({ name: 'Desktop' });

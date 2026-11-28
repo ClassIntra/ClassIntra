@@ -18,6 +18,8 @@
 </template>
 
 <script>
+import { canUseHistory } from '@/utils/nav-back';
+
 export default {
   name: 'ErrorBoundary',
   data: function() {
@@ -52,7 +54,7 @@ export default {
     },
     goBack: function() {
       this.error = null;
-      if (window.history.length > 1) {
+      if (canUseHistory()) {
         this.$router.go(-1);
       } else {
         this.$router.push('/').catch(function() {});

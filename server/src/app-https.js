@@ -63,7 +63,10 @@ app.use(helmet({
   crossOriginEmbedderPolicy: false,
   crossOriginOpenerPolicy: false,
   crossOriginResourcePolicy: false,
-  originAgentCluster: false
+  originAgentCluster: false,
+  // 与 HTTP 入口(app.js)保持一致：阅读器/外部页面用全屏 iframe 直嵌本站时，
+  // helmet 默认的 X-Frame-Options: SAMEORIGIN 会让 HTTPS 版被浏览器拒之门外。
+  frameguard: false
 }));
 
 var corsOrigins = process.env.CORS_ORIGINS || '';

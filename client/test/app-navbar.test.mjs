@@ -12,7 +12,10 @@ const source = readFileSync(new URL('../src/components/AppNavBar.vue', import.me
 const descriptor = compiler.parse({ source, filename });
 const template = compiler.compileTemplate({ source: descriptor.template.content, filename });
 assert.deepEqual(template.errors, []);
-const options = Function(descriptor.script.content.replace('export default', 'return'))();
+// 组件现在 import 了 nav-back 工具；测试 harness 用 Function 求值脚本，
+// 这里剥掉 import 并注入等价 stub（嵌入态行为由 iframe-embed.test.mjs 单独覆盖）。
+const script = descriptor.script.content.replace(/^import[^\n]*\n/gm, '').replace('export default', 'return');
+const options = Function('canUseHistory', script)(function() { return window.history.length > 1; });
 const compiled = Function(template.code + '\nreturn { render, staticRenderFns };')();
 const styles = postcss.parse(descriptor.styles[0].content);
 

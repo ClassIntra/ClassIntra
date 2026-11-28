@@ -38,6 +38,8 @@
 </template>
 
 <script>
+import { canUseHistory } from '@/utils/nav-back';
+
 export default {
   name: 'AppNavBar',
   props: {
@@ -85,7 +87,8 @@ export default {
       // 宿主已接管返回语义时不要重复导航:push(Desktop) 与 go(-1) 会在同一帧里
       // 互相打架,最终落在谁身上不确定 —— 现象是「点了返回却又弹回原应用」。
       if (this.managedBack) return;
-      if (window.history.length > 1) {
+      // iframe 嵌入态下 history 首条常是 about:blank，go(-1) 会退回白框
+      if (canUseHistory()) {
         this.$router.go(-1);
       } else {
         this.$router.push({ name: 'Desktop' });

@@ -48,8 +48,10 @@
         :src="staticUrl"
         class="market-static-frame"
         :title="effectiveTitle"
-        frameborder="0"
-        allow="fullscreen"
+        allow="fullscreen; clipboard-write"
+        referrerpolicy="same-origin"
+        @load="onStaticFrameLoad"
+        @error="onStaticFrameError"
       ></iframe>
     </div>
   </AppShell>
@@ -150,6 +152,7 @@ export default {
     document.addEventListener('visibilitychange', this._onVisibilityChange);
   },
   beforeDestroy: function() {
+    if (this._staticLoadTimer) clearTimeout(this._staticLoadTimer);
     window.removeEventListener('message', this._onFrameMessage);
     document.removeEventListener('visibilitychange', this._onVisibilityChange);
     if (this._offNavbar) {
@@ -206,21 +209,20 @@ export default {
 
       // 静态站形态：iframe 渲染（不走 entry.js/生命周期装载，AppShell 照常提供导航）
       if (self.staticUrl) {
-        self.loading = false;
+        // 真实加载态：过去这里直接 loading=false，AppShell 的骨架屏和错误页
+        // 对静态站永远不出现，首帧前只有一块空白。现在等 iframe load，
+        // 8 秒还没加载完或遇到 error 就让 AppShell 显示错误页与重试入口。
         self.lifecycleState = 'active';
-        // 静态站同样遵守 layout.navbar 三选一（readLayout 已在入口处调用）
-        // 主题变化推送给 iframe（CI.onTheme 订阅方接收）
+        if (self._staticLoadTimer) clearTimeout(self._staticLoadTimer);
+        self._staticLoadTimer = setTimeout(function() {
+          if (self.loading) {
+            self.loading = false;
+            self.error = '静态站加载超时，请检查网络后重试。';
+          }
+        }, 8000);
         try {
           var engine = getThemeEngine();
-          self._offTheme = engine.subscribe(function() {
-            var frame = self._frameEl();
-            if (!frame) return;
-            try {
-              var id2 = engine.getCurrentTheme ? engine.getCurrentTheme() : '';
-              var t = engine.getTheme(id2);
-              frame.contentWindow.postMessage({ __ci: 1, event: 'theme-changed', data: { id: id2, tokens: (t && t.tokens) || null } }, '*');
-            } catch (e2) {}
-          });
+          self._offTheme = engine.subscribe(function() { self.pushThemeToFrame(); });
         } catch (e) {}
         // 可观测：静态站也算「用过这个应用」
         setActiveApp(appName);
@@ -292,6 +294,10 @@ export default {
 
     unmountApp: function() {
       this.mountToken++;
+      if (this._staticLoadTimer) {
+        clearTimeout(this._staticLoadTimer);
+        this._staticLoadTimer = null;
+      }
       var self = this;
       if (self._offTheme) {
         try { self._offTheme(); } catch (e) {}
@@ -319,6 +325,39 @@ export default {
     },
 
     // ===== 静态站 RPC 桥（协议见 client/public/ci-adapter.js）=====
+    // iframe 首帧到达后立刻推一次当前主题：只订阅 CI.onTheme 的第三方页面
+    // 在 load 前没有主题，首次渲染会闪一下默认色。
+    onStaticFrameLoad: function() {
+      if (this._staticLoadTimer) {
+        clearTimeout(this._staticLoadTimer);
+        this._staticLoadTimer = null;
+      }
+      this.loading = false;
+      this.lifecycleState = 'active';
+      this.pushThemeToFrame();
+    },
+    onStaticFrameError: function() {
+      if (this._staticLoadTimer) {
+        clearTimeout(this._staticLoadTimer);
+        this._staticLoadTimer = null;
+      }
+      this.loading = false;
+      this.error = '静态站加载失败，请重试。';
+    },
+    pushThemeToFrame: function() {
+      var frame = this._frameEl();
+      if (!frame) return;
+      try {
+        var engine = getThemeEngine();
+        var id = engine.getCurrentTheme ? engine.getCurrentTheme() : '';
+        var t = engine.getTheme(id);
+        frame.contentWindow.postMessage({
+          __ci: 1,
+          event: 'theme-changed',
+          data: { id: id, tokens: (t && t.tokens) || null }
+        }, '*');
+      } catch (e) {}
+    },
     _frameEl: function() {
       var el = this.$refs.container;
       return el ? el.querySelector('iframe.market-static-frame') : null;

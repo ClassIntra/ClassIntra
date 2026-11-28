@@ -1814,3 +1814,34 @@ input[type="radio"]:checked::after {
 .latex-hydrate-error {
   color: var(--color-danger, #ff3b30);
 }
+
+/* ============================================================
+   嵌入态（被外部页面 iframe 直嵌）紧凑布局
+   ============================================================
+   外部父页面给的视口常常只有几百像素高，整屏平板假设下的固定偏移
+   （灵动岛 top 12 + toast top 64 + 模态 100vh-220）会吃掉大半画面
+   甚至让模态归零。这里只在 html.ci-embedded 时收紧，独立访问零影响。 */
+html.ci-embedded {
+  /* 灵动岛贴近顶边，矮视口里少占 1/8 画面 */
+  .island-wrapper {
+    top: 4px;
+  }
+  /* toast 紧贴岛下沿，并限制宽度避免小 iframe 里横向溢出 */
+  .global-toast {
+    top: 48px;
+    max-width: calc(100vw - 24px);
+    padding: 8px 14px;
+    font-size: 13px;
+  }
+  /* 模态在矮视口仍保留可读高度 */
+  .modal-dialog,
+  .confirm-dialog,
+  .modal-card {
+    max-height: max(240px, calc(100vh - 80px));
+  }
+  /* iframe 内安全区通常不传递，避免底距被重复计算 */
+  .dock,
+  .desktop-page-indicator {
+    padding-bottom: 4px;
+  }
+}

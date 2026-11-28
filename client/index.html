@@ -4,6 +4,9 @@
   <meta charset="UTF-8">
   <!-- 允许低视力用户双指放大（上限 5 倍，避免误操作缩放到失控）；保留刘海屏安全区 -->
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover">
+  <!-- 嵌入态标记：被阅读器/外部页面用 iframe 直嵌时提早打标，样式层立即切紧凑布局。
+       比较引用不会触发跨域读取，失败时按独立页面处理。 -->
+  <script>try{if(window.self!==window.top){document.documentElement.classList.add('ci-embedded');}}catch(e){}</script>
   <meta name="description" content="ClassIntra 班级一体化学习与协作平台">
   <meta http-equiv="X-UA-Compatible" content="IE=edge">
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
