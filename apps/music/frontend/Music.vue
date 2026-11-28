@@ -600,7 +600,7 @@
             </div>
             <div v-if="playerTab === 'lyrics' && !hasLyrics" class="no-lyrics-hint">
               <i class="fa-solid fa-music"></i>
-              <span>暂无歌词</span>
+              <span>这首歌没有歌词，跟着旋律哼吧</span>
             </div>
 
             <div v-if="playerTab === 'options'" class="player-options-panel scrollbar-thin">

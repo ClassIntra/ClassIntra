@@ -86,7 +86,7 @@
       <div v-else class="file-list-area scrollbar-thin">
         <div v-if="files.length === 0" class="empty-state">
           <div class="empty-state-icon"><i class="fa-solid fa-folder-open"></i></div>
-          <span class="empty-state-text">此目录为空</span>
+          <span class="empty-state-text">这里还空着，上传点什么吧</span>
         </div>
         <div v-else class="file-grid">
           <transition-group name="res-list" tag="div" class="file-grid-inner">

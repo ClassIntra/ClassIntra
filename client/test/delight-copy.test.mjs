@@ -15,4 +15,14 @@ test('空状态文案有温度但不啰嗦，保持各应用原有语气', () =>
 
   const calc = read('apps/calculator/frontend/components/CalcTab.vue');
   assert.match(calc, /还没算过，按几下试试/);
+
+  const community = read('apps/community/frontend/Community.vue');
+  assert.match(community, /论坛还很安静，用左上角「发帖」写下第一条吧/);
+  assert.match(community, /换个词试试，也许它藏在别的分类里/);
+
+  const resource = read('apps/resource/frontend/Resource.vue');
+  assert.match(resource, /这里还空着，上传点什么吧/);
+
+  const music = read('apps/music/frontend/Music.vue');
+  assert.match(music, /这首歌没有歌词，跟着旋律哼吧/);
 });

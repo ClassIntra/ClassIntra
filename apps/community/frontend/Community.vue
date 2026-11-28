@@ -208,7 +208,7 @@
                 <i :class="sortMode === 'featured' ? 'fa-regular fa-star' : 'fa-regular fa-comments'"></i>
               </div>
               <p class="empty-title">{{ sortMode === 'featured' ? '暂无精选帖子' : (searchKeyword ? '没有找到相关帖子' : '暂无帖子') }}</p>
-              <p class="empty-desc">{{ sortMode === 'featured' ? '优质帖子将被管理员设为精选' : (searchKeyword ? '试试其他关键词吧' : '用左上角「发帖」发布第一条') }}</p>
+              <p class="empty-desc">{{ sortMode === 'featured' ? '优质帖子将被管理员设为精选' : (searchKeyword ? '换个词试试，也许它藏在别的分类里' : '论坛还很安静，用左上角「发帖」写下第一条吧') }}</p>
             </div>
             <div v-if="loading && displayPosts.length > 0" class="skeleton-list" aria-busy="true" aria-label="加载中">
               <div v-for="i in 2" :key="'sk-more' + i" class="skeleton-item">
