@@ -131,18 +131,37 @@ async function main() {
   // 练习金补足走应用主 overview（crypto overview 只开户不补足）
   var mainOv = await call(SB, 'GET', '/api/stock/overview', T);
   eq('证券主 overview 200', mainOv.status, 200);
+  // 每月练习金在本班补足后自动入金：本班留 0，统一市场账户 3 万
+  var info0 = await call(SB, 'GET', '/api/stock/crypto/exchange-info', T);
+  near('月度练习金自动入金 30000', info0.body.data.balance, 30000, 2);
   var w0 = await call(SB, 'GET', '/api/stock/wallet', T);
   var p0 = Number((w0.body.data && w0.body.data.account && w0.body.data.account.available_practice) || 0);
-  ok('从班学员有练习金（' + p0 + '）', p0 > 100, p0);
+  near('本班练习金已清空（全部在统一市场）', p0, 0, 0.01);
 
-  console.log('\n=== 1. 入金：本班注销 → 主班镜像发行 ===');
-  var dep = await call(SB, 'POST', '/api/stock/crypto/deposit', T, { amount: 100 });
-  eq('入金 200', dep.status, 200);
-  eq('入金完成', dep.body.data && dep.body.data.done, true);
-  var info1 = await call(SB, 'GET', '/api/stock/crypto/exchange-info', T);
-  near('交易所余额 = 100', info1.body.data.balance, 100, 0.01);
+  console.log('=== 1. 出金/入金桥往返 ===');
+  var wd0 = await call(SB, 'POST', '/api/stock/crypto/withdraw', T, { amount: 100 });
+  eq('出金 200', wd0.status, 200);
+  eq('出金完成', wd0.body.data && wd0.body.data.done, true);
   var w1 = await call(SB, 'GET', '/api/stock/wallet', T);
-  near('本班练习金减少 100', p0 - Number(w1.body.data.account.available_practice), 100, 0.01);
+  near('本班练习金回到 100', w1.body.data.account.available_practice, 100, 0.02);
+  var dep = await call(SB, 'POST', '/api/stock/crypto/deposit', T, { amount: 100 });
+  eq('再入金 200', dep.status, 200);
+  eq('再入金完成', dep.body.data && dep.body.data.done, true);
+  var info1 = await call(SB, 'GET', '/api/stock/crypto/exchange-info', T);
+  near('交易所余额回到 30000', info1.body.data.balance, 30000, 2);
+
+  console.log('=== 1.5 A 股也在同一个市场 ===');
+  var aov = await call(SB, 'GET', '/api/stock/overview', T);
+  eq('从班 A 股总览（代理主班）200', aov.status, 200);
+  near('A 股可用资金 = 交易所余额 30000', ((aov.body.data||{}).summary||{}).cash ? aov.body.data.summary.cash.available : -1, 30000, 3);
+  var apos = await call(SB, 'GET', '/api/stock/positions', T);
+  eq('从班持仓接口 200', apos.status, 200);
+  var ark = await call(SB, 'GET', '/api/stock/rank', T);
+  eq('从班排行接口 200', ark.status, 200);
+  var mdb = new (require(path.join(SERVER, 'node_modules/better-sqlite3')))(MASTER_DB, { readonly: true });
+  var topup = mdb.prepare("SELECT COUNT(*) c FROM xy_ledger_transactions WHERE ref LIKE 'stock:practice:%'").get().c;
+  mdb.close();
+  eq('镜像账户没有领月度练习金', topup, 0);
 
   console.log('\n=== 2. 交易：从班代理 = 主班同一盘口 ===');
   var buy = await call(SB, 'POST', '/api/stock/crypto/buy', T, { code: 'XYC', amount: 10 });
@@ -153,7 +172,7 @@ async function main() {
   eq('从班看到 1 个持仓', (ovS.body.data.my.spot || []).length, 1);
   eq('从班与主班是同一个价格', ovS.body.data.coins[0].price_e6, ovM.body.data.coins[0].price_e6);
   var info2 = await call(SB, 'GET', '/api/stock/crypto/exchange-info', T);
-  ok('余额随成交变化', info2.body.data.balance < 100, info2.body.data.balance);
+  ok('余额随成交变化', info2.body.data.balance < 30000, info2.body.data.balance);
 
   var mstats = await call(SB, 'GET', '/api/stock/crypto/margin', T);
   eq('从班杠杆面板（代理主班）200', mstats.status, 200);
@@ -177,7 +196,7 @@ async function main() {
   var info4 = await call(SB, 'GET', '/api/stock/crypto/exchange-info', T);
   near('主班镜像余额清零', info4.body.data.balance, 0, 0.01);
   var w2 = await call(SB, 'GET', '/api/stock/wallet', T);
-  ok('本班练习金回流', Number(w2.body.data.account.available_practice) > p0 - 1, w2.body.data.account.available_practice);
+  near('本班练习金回流到 3 万附近', w2.body.data.account.available_practice, 30000, 10);
 
   console.log('\n=== 4. 边界：余额不足不会多印钱 ===');
   var bad = await call(SB, 'POST', '/api/stock/crypto/withdraw', T, { amount: 5000 });

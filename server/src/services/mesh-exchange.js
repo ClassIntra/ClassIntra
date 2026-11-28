@@ -18,8 +18,9 @@
 var db = require('../utils/db');
 var ledger = require('../ledger/ledger');
 var units = require('../ledger/units');
+var http = require('http');
 
-var MAX_BRIDGE_CENT = 500000;   // 单笔 500,000 单位 = 5,000 学元 = ¥50（1 学元 = 100 单位）
+var MAX_BRIDGE_CENT = 3000000;  // 单笔 3,000,000 单位 = 30,000 学元（月度练习金全额入金所需）
 var FLOW_LIMIT = 20;
 var INFO_TTL = 15000;
 
@@ -215,6 +216,63 @@ function masterCall(payload) {
   var args = Array.isArray(payload.args) ? payload.args : [];
   // 第一个参数固定是镜像学号；调用方不能自己指定别人。
   return fn.apply(p, [uid].concat(args));
+}
+
+// ---------------- A 股（同一市场）代理 ----------------
+// 从班的 A 股持仓/委托/排行也要落在主班，否则学员会有「A 股一个账户、
+// 交易所另一个账户」。做法：主班用自己的私钥签发一个短期 JWT，再回环调用
+// 本机 /api/stock/*，完全复用现有路由与撮合，不复制业务逻辑。
+var STOCK_GET = /^\/(overview|orders|trades|positions|rank|ledger|report)(\?|$)/;
+var STOCK_POST = /^\/(order|order\/condition|order\/\d+\/cancel|orders\/cancel-all)(\?|$)/;
+
+function masterStockProxy(payload) {
+  var uid = String(payload.user_id || '');
+  if (!/^\d{6}$/.test(uid)) throw new Error('学号格式不正确');
+  var method = String(payload.method || 'GET').toUpperCase();
+  var p = String(payload.path || '');
+  var okPath = method === 'GET' ? STOCK_GET.test(p) : (method === 'POST' && STOCK_POST.test(p));
+  if (!okPath) throw new Error('不允许代理的证券路径: ' + method + ' ' + p);
+  var token = require('../utils/jwt').generateToken({
+    user_id: uid, is_admin: 0, is_class_admin: 0, role: 'user'
+  });
+  var bodyText = payload.body ? JSON.stringify(payload.body) : '';
+  var port = Number(process.env.PORT) || 9001;
+  return new Promise(function (resolve, reject) {
+    var req = http.request({
+      host: '127.0.0.1', port: port, path: '/api/stock' + p, method: method,
+      headers: {
+        Authorization: 'Bearer ' + token,
+        'Content-Type': 'application/json',
+        'Content-Length': Buffer.byteLength(bodyText)
+      }
+    }, function (res) {
+      var chunks = [];
+      res.on('data', function (c) { chunks.push(c); });
+      res.on('end', function () {
+        var text = Buffer.concat(chunks).toString('utf8');
+        var parsed = null;
+        try { parsed = JSON.parse(text); } catch (e) { parsed = null; }
+        if (parsed && parsed.code === 200) return resolve(parsed.data);
+        reject(new Error((parsed && parsed.message) || ('主班证券接口返回 ' + res.statusCode)));
+      });
+    });
+    req.on('timeout', function () { req.destroy(new Error('主班证券接口超时')); });
+    req.on('error', reject);
+    if (bodyText) req.write(bodyText);
+    req.end();
+  });
+}
+
+// 从班调用：把 A 股请求整体转给主班执行。
+function proxyStock(method, path, uid, body) {
+  var p = peer();
+  if (!p) return Promise.reject(new Error('本班未配置为组网从班，A 股由主班统一承载'));
+  return mesh().sendCommand(p, 'stock_proxy', {
+    method: String(method || 'GET').toUpperCase(),
+    path: String(path || ''),
+    user_id: String(uid),
+    body: body || null
+  });
 }
 
 // ---------------- 从班侧：入金 / 出金 / 代理 ----------------
@@ -418,6 +476,8 @@ module.exports = {
   info: info,
   invalidate: invalidate,
   proxy: proxy,
+  masterStockProxy: masterStockProxy,
+  proxyStock: proxyStock,
   listFlows: listFlows,
   MAX_BRIDGE_CENT: MAX_BRIDGE_CENT
 };

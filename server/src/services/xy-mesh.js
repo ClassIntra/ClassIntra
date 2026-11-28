@@ -100,7 +100,8 @@ function saveConfig(patch) {
 // 主班只是「承载方」，不是上级；审计记录 origin_class，谁改的一目了然。
 var MASTER_WRITE_COMMANDS = {
   bank_policy_apply: 1, bank_policy_reset: 1,
-  exchange_deposit: 1, exchange_withdraw: 1, exchange_call: 1
+  exchange_deposit: 1, exchange_withdraw: 1, exchange_call: 1,
+  stock_proxy: 1
 };
 var _localClass = null;
 var _localClassAt = 0;
@@ -616,6 +617,9 @@ function dispatch(command, payload) {
     case 'exchange_call':
       return require('./mesh-exchange').masterCall(payload);
 
+    case 'stock_proxy':
+      return require('./mesh-exchange').masterStockProxy(payload);
+
     case 'recharges':
       return { list: xy.listRecharges({ user: payload.user, limit: payload.limit || 30 }) };
 
@@ -837,15 +841,28 @@ function handleCommand(req) {
     throw new Error('该命令此前已失败（' + (seen.error || '未知') + '），请换新请求重试');
   }
   var operator = String((v.payload && v.payload.operator) || '');
-  try {
-    var data = dispatch(v.command, v.payload);
+
+  function logOk(data) {
     db.prepare('INSERT INTO xy_mesh_log (ref, command, payload_json, status, result_json, operator, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
       .run(v.ref, v.command, JSON.stringify(v.payload).slice(0, 4000), 'ok', JSON.stringify(data).slice(0, 8000), operator, nowMs());
     return { code: 200, message: 'ok', data: data };
-  } catch (err) {
+  }
+  function logErr(err) {
     db.prepare('INSERT INTO xy_mesh_log (ref, command, payload_json, status, error, operator, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .run(v.ref, v.command, JSON.stringify(v.payload).slice(0, 4000), 'err', String(err.message || err).slice(0, 500), operator, nowMs());
-    throw err;
+      .run(v.ref, v.command, JSON.stringify(v.payload).slice(0, 4000), 'err', String(err && err.message || err).slice(0, 500), operator, nowMs());
+    return err;
+  }
+
+  try {
+    var data = dispatch(v.command, v.payload);
+    // A 股代理等命令需要回环 HTTP，dispatch 返回 Promise：
+    // 必须等它完成再落审计与回包，否则 JSON.stringify(Promise) 会变成 "{}"。
+    if (data && typeof data.then === 'function') {
+      return data.then(function (d) { return logOk(d); }, function (err) { throw logErr(err); });
+    }
+    return logOk(data);
+  } catch (err) {
+    throw logErr(err);
   }
 }
 
