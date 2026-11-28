@@ -206,7 +206,7 @@
 
     <div v-else class="empty-state">
       <i class="fa-solid fa-calendar-xmark"></i>
-      <p>暂无课表数据</p>
+      <p>今天没有课，好好享受这段自由时间吧</p>
     </div>
 
     <!-- ========== 调课编辑弹窗 ========== -->

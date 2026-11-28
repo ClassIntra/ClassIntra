@@ -74,7 +74,7 @@
             <div class="history-list scrollbar-thin">
               <div v-if="history.length === 0" class="history-empty">
                 <i class="fa-solid fa-calculator"></i>
-                <p>暂无历史记录</p>
+                <p>还没算过，按几下试试？</p>
               </div>
               <div v-for="(item, idx) in history" :key="idx" class="history-item">
                 <div class="hi-top">

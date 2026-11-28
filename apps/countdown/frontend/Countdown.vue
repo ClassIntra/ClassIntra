@@ -31,7 +31,7 @@
       <div v-else-if="!events.length && !linkedCalendarEvents.length" class="state-block">
         <i class="fa-solid fa-hourglass-half state-icon empty-icon"></i>
         <p class="state-text">还没有倒数日</p>
-        <p class="state-sub">点击右上角 + 添加第一个倒数日</p>
+        <p class="state-sub">点右上角 ＋，给值得期待的日子起个名字</p>
         <button class="state-retry" @click="openEditor(null)">添加倒数日</button>
       </div>
 
@@ -422,7 +422,7 @@ export default {
     emptyFilterText: function() {
       var q = this.searchQuery.trim();
       if (q) return '没有匹配「' + q + '」的倒数日';
-      return '该分类下暂无倒数日';
+      return '这个分类还空着，等一个值得期待的日子';
     },
     // 搜索匹配：标题/备注包含关键词（空词全通过）
     _matchSearch: function() {
