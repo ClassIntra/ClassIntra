@@ -105,7 +105,14 @@ function ensureMirrorUser(uid, netName) {
   if (!/^\d{6}$/.test(id)) throw new Error('学号格式不正确');
   var row = db.prepare('SELECT user_id, password_hash FROM users WHERE user_id = ?').get(id);
   if (row && row.password_hash) {
-    throw new Error('主班已存在同学号真实账号，无法建立交易所镜像');
+    // 同号真实账号 = 同一个人（学号按班级前缀全局唯一）。跨班钱包/中继可能
+    // 已在主班建过真实账户，此时应合并使用，而不是拒绝整个统一市场。
+    // 只允许「组网对端班级」或「本班」的学号，防止伪造他班学号。
+    var allowed = mesh().getConfig().peers.map(function (p) { return p.class; });
+    if (allowed.indexOf(classOf(id)) < 0 && classOf(id) !== mesh().localClassNo()) {
+      throw new Error('学号不属于任何组网班级，拒绝镜像');
+    }
+    return ledger.openUser(id);
   }
   if (!row) {
     // 并发入金可能同时建镜像：INSERT OR IGNORE 后重新确认，避免唯一键竞态直接 500。
