@@ -35,6 +35,8 @@ test('群聊里输入 @ 自动弹选人，键盘上下/Enter 可选，鼠标悬�
   assert.match(chat, /@keydown\.up\.prevent="moveMentionSelection\(-1\)"/);
   assert.match(chat, /@keydown\.enter\.prevent="pickMentionAtActive"/);
   assert.match(chat, /:class="\{ 'is-active': index === mentionActiveIndex \}"/);
+  assert.match(chat, /class="mention-popover" role="listbox"/);
+  assert.doesNotMatch(chat, /class="modal-overlay" @click\.self="showMentionPicker = false"/);
   assert.match(chat, /mentionOptions: function\(\)/);
   assert.match(chat, /mentionSearch: function\(\)[\s\S]{0,120}mentionActiveIndex = 0/);
 });

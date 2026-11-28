@@ -325,10 +325,52 @@
               aria-label="输入消息"
               :placeholder="replyingTo ? '回复消息…' : '输入消息…'"
               rows="1"
-              @keydown.enter.exact="onEnterKey"
               @focus="showEmoji = false"
               @input="onInputChange"
+              @keydown.down.prevent="moveMentionSelection(1)"
+              @keydown.up.prevent="moveMentionSelection(-1)"
+              @keydown.enter.exact="onMentionEnter"
+              @keydown.esc.stop.prevent="showMentionPicker = false"
             ></textarea>
+            <!-- 微信/QQ 式：@ 候选贴在输入框上方，不遮挡正文、不用模态遮罩 -->
+            <transition name="composer-popover">
+              <div v-if="showMentionPicker" ref="mentionDialog" class="mention-popover" role="listbox" aria-label="@成员" @click.stop>
+                <div class="mention-popover-head">
+                  <input
+                    ref="mentionSearchInput"
+                    v-model="mentionSearch"
+                    class="mention-search"
+                    placeholder="搜索成员：真实姓名 / 学号 / 昵称"
+                    aria-label="搜索要提及的成员"
+                    @keydown.down.prevent="moveMentionSelection(1)"
+                    @keydown.up.prevent="moveMentionSelection(-1)"
+                    @keydown.enter.prevent="pickMentionAtActive"
+                    @keydown.esc.stop.prevent="showMentionPicker = false"
+                  />
+                </div>
+                <div ref="mentionList" class="mention-list scrollbar-thin">
+                  <button
+                    v-for="(opt, index) in mentionOptions"
+                    :key="opt.id"
+                    type="button"
+                    role="option"
+                    :aria-selected="index === mentionActiveIndex ? 'true' : 'false'"
+                    class="member-select-item member-select-item-clickable"
+                    :class="{ 'is-active': index === mentionActiveIndex }"
+                    @mouseenter="mentionActiveIndex = index"
+                    @click="insertMention(opt.id)"
+                  >
+                    <span v-if="opt.all" class="mention-all-avatar">全</span>
+                    <UserAvatar v-else :user-id="opt.id" :name="opt.name" :size="28" class="member-select-avatar" />
+                    <span class="member-select-text">
+                      <span class="member-select-name">{{ opt.name }}</span>
+                      <span class="member-select-meta">{{ opt.meta }}</span>
+                    </span>
+                  </button>
+                  <div v-if="mentionOptions.length === 0" class="empty-hint">没有匹配的成员</div>
+                </div>
+              </div>
+            </transition>
             <button v-if="isGroupChat(currentChat)" type="button" class="composer-tool mention-toggle" aria-label="@成员" title="@成员" @click="openMentionPicker"><span class="mention-glyph">@</span></button>
             <button type="button" class="composer-tool emoji-toggle" aria-label="选择表情" aria-haspopup="dialog" :aria-expanded="showEmoji ? 'true' : 'false'" @click="toggleEmoji"><SystemSymbol name="face-smile" :size="22" /></button>
             <EmojiPicker ref="emojiPicker" :visible="showEmoji" :anchor="emojiAnchor" @select="insertEmoji" @close="showEmoji = false" />
@@ -1153,47 +1195,6 @@
       </div>
     </transition>
 
-    <!-- @ 成员选择器 -->
-    <transition name="modal-fade">
-      <div v-if="showMentionPicker" class="modal-overlay" @click.self="showMentionPicker = false">
-        <div class="modal-card" ref="mentionDialog" role="dialog" aria-modal="true" aria-label="@成员" tabindex="-1">
-          <h3 class="modal-title">@ 成员</h3>
-          <input
-            ref="mentionSearchInput"
-            v-model="mentionSearch"
-            class="form-input member-select-search"
-            placeholder="搜索成员：真实姓名 / 学号 / 昵称"
-            aria-label="搜索要提及的成员"
-            @keydown.down.prevent="moveMentionSelection(1)"
-            @keydown.up.prevent="moveMentionSelection(-1)"
-            @keydown.enter.prevent="pickMentionAtActive"
-          />
-          <div ref="mentionList" class="member-select-list scrollbar-thin" style="max-height: 300px;">
-            <button
-              v-for="(opt, index) in mentionOptions"
-              :key="opt.id"
-              type="button"
-              class="member-select-item member-select-item-clickable"
-              :class="{ 'is-active': index === mentionActiveIndex }"
-              @mouseenter="mentionActiveIndex = index"
-              @click="insertMention(opt.id)"
-            >
-              <span v-if="opt.all" class="mention-all-avatar">全</span>
-              <UserAvatar v-else :user-id="opt.id" :name="opt.name" :size="28" class="member-select-avatar" />
-              <span class="member-select-text">
-                <span class="member-select-name">{{ opt.name }}</span>
-                <span class="member-select-meta">{{ opt.meta }}</span>
-              </span>
-            </button>
-            <div v-if="mentionOptions.length === 0" class="empty-hint">没有匹配的成员</div>
-          </div>
-          <p class="mention-hint">↑ ↓ 选择 · Enter 插入 · Esc 关闭</p>
-          <div class="modal-actions">
-            <button class="btn-cancel" @click="showMentionPicker = false">取消</button>
-          </div>
-        </div>
-      </div>
-    </transition>
 
     <!-- 通过邀请链接申请入群 -->
     <transition name="modal-fade">
@@ -2572,9 +2573,14 @@ export default {
       var chars = Array.from(str);
       return chars[0] || '?';
     },
-    onDocumentClick: function() {
+    onDocumentClick: function(e) {
       if (this.showContextMenu) {
         this.closeContextMenu();
+      }
+      // 点击候选面板与 @ 按钮以外的地方关闭面板（不做全屏遮罩）
+      if (this.showMentionPicker && e && e.target && e.target.closest &&
+          !e.target.closest('.mention-popover') && !e.target.closest('.mention-toggle')) {
+        this.showMentionPicker = false;
       }
     },
     connectWS: function() {
@@ -4954,6 +4960,11 @@ export default {
       var opt = this.mentionOptions[this.mentionActiveIndex];
       if (opt) this.insertMention(opt.id);
     },
+    // 候选列表打开时 Enter 选人；否则保持原来的发送行为
+    onMentionEnter: function() {
+      if (this.showMentionPicker) { this.pickMentionAtActive(); return; }
+      this.onEnterKey();
+    },
     insertMention: function(userId) {
       var self = this;
       var label = '@全体成员';
@@ -7040,6 +7051,36 @@ export default {
 }
 .composer-field { position: relative; display: flex; align-items: flex-end; flex: 1; min-width: 0; margin-left: 10px; border-radius: var(--radius-2xl); padding: 2px 4px 2px 0; }
 .composer-field > .chat-input, .composer-field > .emoji-toggle, .composer-field > .send-btn { position: relative; flex-shrink: 0; }
+
+/* @ 候选：贴输入框上方的小面板，不做全屏遮罩（微信/QQ 同款） */
+.mention-popover {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 10px);
+  width: min(360px, 88vw);
+  padding: 8px;
+  border: 0.5px solid var(--separator-color);
+  border-radius: var(--radius-lg);
+  background: var(--card-bg);
+  box-shadow: var(--shadow-lg);
+  z-index: 30;
+}
+.mention-popover-head { padding-bottom: 6px; }
+.mention-search {
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 10px;
+  border: 0.5px solid var(--separator-color);
+  border-radius: var(--radius-sm);
+  background: var(--bg-secondary);
+  color: var(--text-primary);
+  font-size: 16px;
+  font-family: inherit;
+  box-sizing: border-box;
+}
+.mention-list { max-height: 240px; overflow-y: auto; }
+.composer-popover-enter-active, .composer-popover-leave-active { transition: opacity var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard); }
+.composer-popover-enter-from, .composer-popover-leave-to { opacity: 0; transform: translateY(6px); }
 .plus-wrap { position: relative; display: flex; align-items: center; flex-shrink: 0; }
 .plus-toggle .system-symbol { transition: transform var(--duration-fast) var(--ease-standard); }
 .plus-toggle.active .system-symbol { transform: rotate(45deg); }
