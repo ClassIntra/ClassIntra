@@ -56,18 +56,6 @@
           </div>
         </div>
 
-        <!-- 快捷操作 -->
-        <div class="quick-row">
-          <button class="quick" @click="switchTab('withdraw')">
-            <span class="q-ico purple"><SystemSymbol name="arrow-up-right" :size="22" /></span>
-            <span class="q-txt">提现</span>
-          </button>
-          <button class="quick" @click="openRecharge">
-            <span class="q-ico teal"><SystemSymbol name="plus-circle" :size="22" /></span>
-            <span class="q-txt">充值</span>
-          </button>
-        </div>
-
         <button type="button" class="pay-set-row" @click="openPinSet">
           <span class="psr-ico"><i class="fa-solid fa-shield-halved"></i></span>
           <span class="psr-main">
@@ -121,12 +109,11 @@
             <i class="fa-solid fa-receipt"></i>
             <p>还没有学元流水</p>
             <p class="empty-sub">先领今天的津贴，再看一眼学元榜，这里就会开始记账</p>
-            <!-- 空态不能只是「没有」：给两个能立刻点的下一步 -->
+            <!-- 空态不能只是「没有」：给能立刻点的下一步 -->
             <div style="margin-top:14px; display:flex; flex-wrap:wrap; justify-content:center; align-items:center;">
               <button v-if="!daily.claimed" class="daily-btn" style="margin:4px;" @click="claimDaily">
                 领今日津贴 +{{ money(daily.amount) }}
               </button>
-              <button class="table-btn sm" style="margin:4px;" @click="openPacket">给同学发红包</button>
               <button class="table-btn sm" style="margin:4px;" @click="switchTab('rank')">看看学元榜</button>
             </div>
           </div>
@@ -2892,6 +2879,8 @@ export default {
 .daily-btn {
   display: flex;
   align-items: center;
+  justify-content: center;
+  flex: 1; /* 快捷行移除后，津贴作为余额卡内唯一主操作占满整行 */
   font-weight: 600;
   height: 44px;
   padding: 8px 16px;
@@ -4828,7 +4817,6 @@ export default {
 .wallet-page button:focus, .wallet-page [tabindex='0']:focus, .wallet-page input:focus { outline: 2px solid var(--primary-color); outline-offset: -2px; }
 .wallet-page input { font-family: inherit; }
 .wallet-page input::placeholder { color: var(--ci-secondary-text); opacity: 1; }
-.wallet-overview > .quick-row { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-gap: 4px; margin: 14px 0; padding: 4px; border-radius: var(--ci-radius-group); background: var(--card-bg); }
 .bal-foot > * { margin-top: 4px; margin-bottom: 4px; }
 .bal-week { margin-left: 12px; }
 .bal-withdraw > span:first-child { margin-right: 12px; }
@@ -4863,10 +4851,6 @@ export default {
 .wallet-overview, .wallet-workspace { min-width: 0; }
 .wallet-workspace > .seg { margin-top: 0; margin-bottom: 20px; }
 .wallet-workspace .ledger-list { border-color: transparent; box-shadow: none; }
-.wallet-overview .quick { height: 72px; background: transparent; border: none; border-radius: var(--ci-radius-row); }
-.wallet-overview .quick:hover { background: var(--ci-sidebar-selected); }
-.wallet-overview .q-ico { width: 28px; height: 28px; margin-bottom: 6px; background: transparent; font-size: 21px; }
-.wallet-overview .q-txt { font-size: 13px; }
 .wallet-overview .pay-set-row { width: 100%; margin-top: 0; text-align: left; }
 .wallet-workspace .sources { margin-top: 28px; border: none; background: transparent; box-shadow: none; }
 .wallet-workspace .bal-week { margin: 0 0 16px; }
@@ -4877,8 +4861,6 @@ export default {
   .bp-item { padding: 12px; }
   .bp-num { font-size: 20px; }
   .bp-item + .bp-item { margin-left: 8px; }
-  .wallet-overview > .quick-row { grid-gap: 4px; }
-  .q-txt { font-size: 15px; }
   .bal-week { font-size: 13px; margin: 8px 0 0; width: 100%; }
   .filter-sum { flex-basis: 100%; margin-left: 0; }
   .seg { border-radius: var(--ci-radius-group); }

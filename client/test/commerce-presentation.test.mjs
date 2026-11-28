@@ -41,7 +41,10 @@ test('钱包总览与账本独立分栏，支付仍是受控流程而非重复�
   assert.ok(overview, '资产卡与快捷操作应形成固定总览');
   assert.ok(workspace, '流水和功能区应拥有独立的阅读宽度');
   assert.ok(byClass(overview, 'bal-card'));
-  assert.ok(byClass(overview, 'quick-row'));
+  // 领津贴下方的提现/充值快捷行已移除：提现走余额卡内入口，充值走账本说明，
+  // 总览只保留津贴这一处主操作。
+  assert.ok(byClass(overview, 'bal-foot'));
+  assert.equal(byClass(overview, 'quick-row'), null);
   assert.ok(byClass(workspace, 'seg'));
   assert.ok(find(workspace, n => n.attrsMap?.['v-if'] === "tab === 'ledger'"));
   assert.ok(find(wallet.ast, n => n.tag === 'PayPage'));

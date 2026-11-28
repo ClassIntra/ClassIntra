@@ -43,8 +43,8 @@ var runtimePluginsDir = manifestLoader.pluginsDir; // 插件运行时目录（ro
 // ========== 安装限制 ==========
 // 安装上限（可用环境变量覆盖：大型项目部署按需放宽）
 var MAX_FILES = Number(process.env.MARKET_MAX_FILES) || 300;                 // 单应用最大文件数
-var MAX_FILE_BYTES = (Number(process.env.MARKET_MAX_FILE_MB) || 60) * 1024 * 1024;   // 单文件上限（60MB：容纳 48.4MB 的 NNUE 权重）
-var MAX_TOTAL_BYTES = (Number(process.env.MARKET_MAX_TOTAL_MB) || 80) * 1024 * 1024; // 单应用总大小上限
+var MAX_FILE_BYTES = (Number(process.env.MARKET_MAX_FILE_MB) || 110) * 1024 * 1024;  // 单文件上限（110MB：容纳围棋 98MB 的 KataGo 主模型）
+var MAX_TOTAL_BYTES = (Number(process.env.MARKET_MAX_TOTAL_MB) || 160) * 1024 * 1024; // 单应用总大小上限（引擎 + 模型自包含）
 // 文件扩展名白名单：Web 资源 + 多语言源码（独立端口服务可携带任意语言实现，
 // 宿主运行时由部署者预装——市场信任模型与插件后端一致）
 var ALLOWED_EXTS = [
@@ -59,11 +59,33 @@ var ALLOWED_EXTS = [
   // 2026-10 起随应用包分发，使 market 更新清目录后引擎能自动装回。
   // ⚠️ 放开此白名单意味着任何市场应用均可携带二进制，只在受信市场源下使用。
   '.exe', '.nnue',
+  // 棋类模型权重：围棋 KataGo 的 model.bin.gz 随包分发（象棋 NNUE 走 .nnue）
+  '.gz', '.bin', '.dll',
   // 多语言源码与工程文件（进程形态 backend.process 可为任意语言）
   '.py', '.rb', '.go', '.java', '.rs', '.php', '.sh', '.bat', '.ps1',
   '.toml', '.yaml', '.yml', '.xml', '.csv', '.ini', '.cfg', '.lock',
   '.c', '.h', '.cpp', '.cs', '.kt', '.sql', '.wasm', '.map'
 ];
+// 无扩展名文件：只放行常见的合规/工程文本（如 GPL 引擎的 AUTHORS、LICENSE、COPYING）。
+// 这些文件过去被白名单误拦，导致「象棋」整包装不上；放行仍限定文件名 + 下载后必须是
+// 纯文本（无 NUL 字节、不超过 512KB），避免借无扩展名夹带可执行文件。
+var ALLOWED_NOEXT_NAMES = ['AUTHORS', 'LICENSE', 'COPYING', 'NOTICE', 'README', 'CHANGELOG', 'Makefile', 'Dockerfile', 'MANIFEST', 'INSTALL'];
+var MAX_TEXT_FILE_BYTES = 512 * 1024;
+
+function isAllowedMarketFile(rel) {
+  var ext = path.extname(rel).toLowerCase();
+  if (ALLOWED_EXTS.indexOf(ext) !== -1) return true;
+  return ALLOWED_NOEXT_NAMES.indexOf(path.basename(rel)) !== -1;
+}
+
+function isSafeBundledText(buf) {
+  if (!buf || buf.length > MAX_TEXT_FILE_BYTES) return false;
+  for (var i = 0; i < buf.length; i++) {
+    if (buf[i] === 0) return false; // 含 NUL 视为二进制，拒绝
+  }
+  return true;
+}
+
 var CATALOG_CACHE_MS = 60000; // 目录缓存 60s
 
 // ========== 市场源 ==========
@@ -1241,12 +1263,12 @@ function installAppFromSource(appName, sourceId) {
         if (typeof rel !== 'string' || rel.indexOf(prefix) !== 0) {
           return Promise.reject(new Error('文件路径必须在 ' + prefix + ' 下: ' + rel));
         }
-        var ext = path.extname(rel).toLowerCase();
-        if (ALLOWED_EXTS.indexOf(ext) === -1) {
+        if (!isAllowedMarketFile(rel)) {
           return Promise.reject(new Error('不支持的文件类型: ' + rel));
         }
         return _fetchFile(source, rel).then(function(buf) {
           if (buf.length > MAX_FILE_BYTES) throw new Error('文件过大: ' + rel);
+          if (path.extname(rel) === '' && !isSafeBundledText(buf)) throw new Error('无扩展名文件必须是纯文本: ' + rel);
           total += buf.length;
           if (total > MAX_TOTAL_BYTES) throw new Error('应用总大小超过上限');
           downloads.push({ rel: rel, buf: buf });
@@ -1851,12 +1873,12 @@ function installPluginFromSource(pluginName, sourceId) {
         if (typeof rel !== 'string' || rel.indexOf(prefix) !== 0) {
           return Promise.reject(new Error('文件路径必须在 ' + prefix + ' 下: ' + rel));
         }
-        var ext = path.extname(rel).toLowerCase();
-        if (ALLOWED_EXTS.indexOf(ext) === -1) {
+        if (!isAllowedMarketFile(rel)) {
           return Promise.reject(new Error('不支持的文件类型: ' + rel));
         }
         return _fetchFile(source, rel).then(function(buf) {
           if (buf.length > MAX_FILE_BYTES) throw new Error('文件过大: ' + rel);
+          if (path.extname(rel) === '' && !isSafeBundledText(buf)) throw new Error('无扩展名文件必须是纯文本: ' + rel);
           total += buf.length;
           if (total > MAX_TOTAL_BYTES) throw new Error('插件总大小超过上限');
           downloads.push({ rel: rel, buf: buf });
@@ -2073,12 +2095,12 @@ function installThemeFromSource(themeId, sourceId) {
         if (typeof rel !== 'string' || rel.indexOf(prefix) !== 0) {
           return Promise.reject(new Error('文件路径必须在 ' + prefix + ' 下: ' + rel));
         }
-        var ext = path.extname(rel).toLowerCase();
-        if (ALLOWED_EXTS.indexOf(ext) === -1) {
+        if (!isAllowedMarketFile(rel)) {
           return Promise.reject(new Error('不支持的文件类型: ' + rel));
         }
         return _fetchFile(source, rel).then(function(buf) {
           if (buf.length > MAX_FILE_BYTES) throw new Error('文件过大: ' + rel);
+          if (path.extname(rel) === '' && !isSafeBundledText(buf)) throw new Error('无扩展名文件必须是纯文本: ' + rel);
           total += buf.length;
           if (total > MAX_TOTAL_BYTES) throw new Error('主题总大小超过上限');
           downloads.push({ rel: rel, buf: buf });
@@ -2341,8 +2363,7 @@ function servePreviewStatic(req, res) {
     res.status(400).json({ code: 400, message: '路径编码非法' });
     return true;
   }
-  var ext = path.extname(rel).toLowerCase();
-  if (!rel || ALLOWED_EXTS.indexOf(ext) === -1) {
+  if (!rel || !isAllowedMarketFile(rel)) {
     res.status(404).json({ code: 404, message: '资源类型不在白名单: ' + rel });
     return true;
   }
