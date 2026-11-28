@@ -468,11 +468,63 @@ textarea::-moz-placeholder {
   opacity: 1;
 }
 
-/* 焦点策略：鼠标/触摸点击不画轮廓，键盘 Tab 走查必须可见。
-   统一规格（2px 主题环 + 2px 偏移 + 输入辉光）见 styles/_no-focus-ring.scss，
-   它在 main.js 最后导入，覆盖各应用 scoped 样式与 ios27-lib 里的局部规则。 */
-*:focus:not(:focus-visible):not([data-ci-focus='keyboard']) {
+/* 全站取消焦点框：鼠标与键盘一致，不再绘制任何轮廓。
+   这里把旧的三层焦点环（全局 :focus-visible 环、按钮/链接专用环、
+   鼠标点击时清除环）统一改为 none；最终压制见 styles/_no-focus-ring.scss，
+   它在 main.js 最后导入，覆盖各应用 scoped 样式与 ios27-lib 里的焦点环。 */
+*:focus-visible:not([data-ci-focus]) {
   outline: none;
+  outline-offset: 0;
+}
+
+/* 鼠标点击时不显示焦点环（保留，语义不变） */
+*:focus:not(:focus-visible) {
+  outline: none;
+}
+
+button:focus-visible:not([data-ci-focus]),
+.btn-primary:focus-visible:not([data-ci-focus]),
+.btn-secondary:focus-visible:not([data-ci-focus]),
+.btn-danger:focus-visible:not([data-ci-focus]),
+a:focus-visible:not([data-ci-focus]) { outline: none; outline-offset: 0; }
+
+/* 搜索框的内层输入是无边框透明输入：不再吃全局的输入光晕与键盘焦点环。
+   浏览器对文本输入在鼠标/触摸点击时也会命中 :focus-visible，若沿用全局规则，
+   输入框内部会多出一圈蓝框（就在放大镜图标旁边）；焦点反馈交给外层搜索容器
+   （:focus-within）或光标本身。键盘用户仍可通过容器焦点态定位。
+   同时兼容 iOS27 SearchBar、IOSSearchBar、市场/云盘/全局搜索等常见结构。 */
+#app input[type='search']:focus,
+#app input[type='search']:focus-visible,
+#app input[class*='search']:focus,
+#app input[class*='search']:focus-visible,
+#app [class*='search'] input:focus,
+#app [class*='search'] input:focus-visible { outline: none; }
+
+/* 全站去蓝框：
+   - 键盘焦点轮廓改为元素自身文字色（链接固定用正文色），不再使用主题蓝；
+   - 输入类控件取消蓝色描边与光晕，只保留光标和控件自身背景/边框；
+   - 外层搜索/登录容器的蓝色 focus-within 光晕一并移除；
+   - 错误态（.input-error 的红色提示）不受影响。 */
+#app :focus {
+  outline-color: currentColor !important;
+}
+#app :focus-within {
+  outline-color: currentColor !important;
+}
+#app a:focus {
+  outline-color: var(--text-primary) !important;
+}
+#app input:focus,
+#app input:focus-visible,
+#app textarea:focus,
+#app textarea:focus-visible,
+#app select:focus,
+#app select:focus-visible { outline: none; }
+/* 复选/单选同样不画焦点框（键盘可见焦点已全站取消，见 _no-focus-ring.scss） */
+#app input[type='checkbox']:focus-visible,
+#app input[type='radio']:focus-visible {
+  outline: none;
+  outline-offset: 0;
 }
 
 
