@@ -13,17 +13,20 @@ export default {
   methods: {
     _recvCloudPickerResult: function() {
       try {
-        var raw = sessionStorage.getItem('__cloudPickerFile');
+        var raw = sessionStorage.getItem('__cloudPickerFiles') || sessionStorage.getItem('__cloudPickerFile');
         if (!raw) return;
 
         // 读取调用上下文（保存的 UI 状态）
         var ctxRaw = sessionStorage.getItem('__cloudPickerContext');
         var context = ctxRaw ? JSON.parse(ctxRaw) : {};
         sessionStorage.removeItem('__cloudPickerFile');
+        sessionStorage.removeItem('__cloudPickerFiles');
         sessionStorage.removeItem('__cloudPickerContext');
 
-        var file = JSON.parse(raw);
-        if (!file || !file.url) return;
+        var parsed = JSON.parse(raw);
+        var files = Array.isArray(parsed) ? parsed : (Array.isArray(parsed && parsed.files) ? parsed.files : [parsed]);
+        files = files.filter(function(f) { return f && f.url; });
+        if (!files.length) return;
 
         // 恢复调用方 UI 状态。
         // 注意：/cloud-picker 是独立路由 + App.vue 无 keep-alive，跳转时本组件被卸载，
@@ -53,7 +56,8 @@ export default {
         }
 
         if (typeof this.onCloudImageSelect === 'function') {
-          this.onCloudImageSelect(file);
+          // 多选时逐个交给调用方；聊天/社区的插入逻辑本身是追加语义。
+          files.forEach(this.onCloudImageSelect, this);
         }
       } catch (e) {
         // 忽略损坏的数据

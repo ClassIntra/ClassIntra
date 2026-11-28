@@ -203,10 +203,25 @@ export default {
     confirmSelection: function() {
       var self = this;
       if (self.selectedHashes.length === 0) return;
-      // 多选：返回第一个选中的文件（大多数场景只需一个文件）
-      var firstHash = self.selectedHashes[0];
-      var file = self.files.find(function(f) { return (f.hash || f.name) === firstHash; });
-      if (file) self.emitAndGoBack(file);
+      // 多选：把全部选中文件传回去，不再只取第一个
+      var files = self.selectedHashes.map(function(id) {
+        return self.files.find(function(f) { return (f.hash || f.name) === id; });
+      }).filter(Boolean).map(function(file) {
+        return {
+          hash: file.hash,
+          name: file.display_name || file.name,
+          display_name: file.display_name || file.name,
+          url: file.url,
+          size: file.size,
+          mime_type: file.mime_type
+        };
+      });
+      if (!files.length) return;
+      try {
+        sessionStorage.setItem('__cloudPickerFiles', JSON.stringify(files));
+      } catch (e) { /* 忽略存储配额错误 */ }
+      // 保留旧键的兼容值（第一个文件），供尚未更新的接收方使用
+      this.emitAndGoBack(files[0]);
     },
     emitAndGoBack: function(file) {
       // 通过 sessionStorage 传递结果

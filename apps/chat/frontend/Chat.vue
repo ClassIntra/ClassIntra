@@ -4984,6 +4984,8 @@ export default {
       var end = el ? el.selectionEnd : self.inputText.length;
       var before = self.inputText.substring(0, start);
       var after = self.inputText.substring(end);
+      // 输入 @ 触发选择器的那个 @ 已经在文本里，插入姓名前要替换掉，否则会变成「@@张三」
+      before = before.replace(/@\s*$/, '');
       if (before && !/\s$/.test(before)) before += ' ';
       self.inputText = before + label + ' ' + after;
       self.showMentionPicker = false;
