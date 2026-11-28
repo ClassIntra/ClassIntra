@@ -6206,15 +6206,14 @@ export default {
   flex-direction: column;
   flex-shrink: 0;
   min-height: 0;
-  width: 224px;
+  width: 320px; /* 与聊天侧栏同宽：搜索框能与返回球同排且输入区不被挤扁 */
   background: var(--ci-sidebar-bg);
   border-right: 1px solid var(--ci-divider);
 }
-/* 桌面端侧栏只有 224px：搜索框挤在 44px 返回球右侧时只剩 143px，
-   扣掉内距和放大镜图标，输入区仅 96px，「搜索功能」几乎塞满。
-   改为独占第二行、与下方 tabs 同宽（200px），输入区恢复到 153px。 */
+/* 与聊天页一致：侧栏加宽到 320px 后，搜索框与 44px 返回球同排（顶部 12px），
+   输入区仍有 ~230px，「搜索功能」不会挤成一行字都放不下。 */
 .admin-nav { min-height: 60px; padding: calc(12px + env(safe-area-inset-top, 0px)) 12px 4px calc(16px + env(safe-area-inset-left, 0px)); }
-.admin-nav-search { position: absolute; z-index: 21; top: calc(64px + env(safe-area-inset-top, 0px)); left: calc(12px + env(safe-area-inset-left, 0px)); right: 12px; display: flex; align-items: center; box-sizing: border-box; height: 44px; padding: 0 12px; border: 1px solid var(--ci-glass-border); border-radius: var(--radius-pill); background: var(--ci-glass-fill); }
+.admin-nav-search { position: absolute; z-index: 21; top: calc(12px + env(safe-area-inset-top, 0px)); left: calc(72px + env(safe-area-inset-left, 0px)); right: 12px; display: flex; align-items: center; box-sizing: border-box; height: 44px; padding: 0 12px; border: 1px solid var(--ci-glass-border); border-radius: var(--radius-pill); background: var(--ci-glass-fill); }
 .admin-nav-search i { margin-right: 7px; color: var(--ci-secondary-text); font-size: 14px; }
 .admin-nav-search input { flex: 1; width: 0; min-width: 0; height: 42px; padding: 0; border: 0; background: transparent; color: var(--text-primary); font: inherit; font-size: 14px; }
 .admin-nav-search input::placeholder { color: var(--ci-secondary-text); opacity: 1; }

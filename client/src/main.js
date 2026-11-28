@@ -290,6 +290,23 @@ boot.onStage('services', 'serviceRegistry', function() {
   serviceRegistry.register('perfPolicy', function() { return getPerfPolicy(); });
   // 暴露到 Vue 原型，供组件通过 this.$services.resolve('xxx') 访问
   Vue.prototype.$services = serviceRegistry;
+  // 统一 toast 门面：管理端等历史代码用 this.$toast.success/error/warn(...)，
+  // 此前没有注册，调用被 `self.$toast && ...` 静默吞掉，表现为「点了没反应」。
+  // 全部收敛到 store 的 toast 模块，与普通提示一致（可见、可关闭、4s 生命周期）。
+  Vue.prototype.$toast = {
+    success: function(message) {
+      store.commit('toast/SHOW_TOAST', { message: String(message), type: 'success' });
+    },
+    error: function(message) {
+      store.commit('toast/SHOW_TOAST', { message: String(message), type: 'error' });
+    },
+    warn: function(message) {
+      store.commit('toast/SHOW_TOAST', { message: String(message), type: 'warning' });
+    },
+    info: function(message) {
+      store.commit('toast/SHOW_TOAST', { message: String(message), type: 'info' });
+    }
+  };
   // 让 AppShell / 第三方可通过全局访问主题引擎（订阅主题变化）
   window.__getThemeEngine = function() { return getThemeEngine(); };
 
