@@ -472,6 +472,11 @@ router.post('/dev-preview', auth.requireAuth, auth.requireAdmin, function(req, r
 
 // 当前预览列表（客户端仅班管会话拉取，用于把预览应用并入桌面/路由）
 router.get('/dev-preview', auth.requireAuth, auth.requireAdmin, function(req, res) {
+  // 开发预览未开启时给空列表而不是 403：客户端每次进聊天都会拉一次预览应用，
+  // 403 会在控制台刷错误、也会让管理员误以为自己没权限。
+  if (!marketService.devPreviewEnabled()) {
+    return res.json({ code: 200, message: 'ok', data: { apps: [] } });
+  }
   if (!_devPreviewGate(res)) return;
   res.json({ code: 200, data: { apps: marketService.listPreviews() } });
 });

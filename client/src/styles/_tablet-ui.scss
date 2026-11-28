@@ -73,9 +73,11 @@ body { font-family: var(--font-family); }
 @supports selector(:focus-visible) {
   .ios27-btn:focus:not(:focus-visible) { outline: none; }
 }
-.ios27-segmented-item { min-height: 40px; font-size: 14px; letter-spacing: 0; }
+// 44px 是平板/触屏的最小可点区域；低于此值学生误触率明显上升。
+.ios27-segmented-item { min-height: 44px; font-size: 14px; letter-spacing: 0; }
 .ios27-searchbar-field { min-height: 44px; border-radius: var(--ci-radius-control); }
-.ios27-searchbar-input { min-width: 0; font-size: 15px; letter-spacing: 0; }
+// iOS Safari 在 input font-size < 16px 时聚焦会自动放大整页，键盘弹起后布局跳变。
+.ios27-searchbar-input { min-width: 0; font-size: 16px; letter-spacing: 0; }
 .ios27-searchbar-input::placeholder { color: var(--label-secondary); opacity: 1; }
 
 // 只有背景层折射，文字与图标保持原生 DOM 清晰度。影像失败时仍有 CSS 材质。
@@ -137,7 +139,7 @@ body { font-family: var(--font-family); }
 }
 .chat-page .sidebar-search .ios27-searchbar-icon { color: var(--ci-secondary-text); }
 .chat-page .sidebar-search .ios27-searchbar-icon svg { width: 15px; height: 15px; }
-.chat-page .sidebar-search .ios27-searchbar-input { font-size: 15px; }
+.chat-page .sidebar-search .ios27-searchbar-input { font-size: 16px; }
 .chat-page .sidebar-search .ios27-searchbar-input::placeholder { color: var(--ci-secondary-text); opacity: 1; }
 .chat-page .chat-input:focus { outline: 2px solid var(--primary-color); outline-offset: -2px; }
 .chat-page .chat-input { padding: 10px 12px; height: 44px; line-height: 24px; }
@@ -211,4 +213,13 @@ body * {
 @media (max-height: 450px) and (orientation: landscape) {
   .chat-sidebar-title { margin-top: 60px; margin-bottom: 6px; font-size: 24px; line-height: 30px; }
   .chat-page .chat-input-area { margin-bottom: 6px; }
+}
+
+// 全局表单字号底线：iOS Safari 只要输入框/下拉框字号小于 16px，聚焦时就会
+// 自动把整页放大，弹起键盘后布局跳变、按钮被顶出视口。用 ID 选择器提高优先级，
+// 覆盖各业务页各自写的 13~15px，仍不影响只读文本与装饰性数字。
+#app input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']),
+#app select,
+#app textarea {
+  font-size: 16px;
 }
