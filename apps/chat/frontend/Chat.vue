@@ -7064,7 +7064,7 @@ export default {
 .money-submit {
   width: 100%;
   height: 40px;
-  border-radius: 10px;
+  border-radius: calc(var(--radius-md) - 2px);
   background: var(--primary-color);
   color: #fff;
   font-size: var(--font-size-subheadline);
@@ -8150,7 +8150,7 @@ export default {
   align-items: center;
   margin-bottom: 14px;
   padding: 8px 12px;
-  border-radius: 10px;
+  border-radius: calc(var(--radius-md) - 2px);
   background: var(--card-bg);
   border: 1px solid var(--border-color);
   cursor: pointer;
@@ -8159,7 +8159,7 @@ export default {
 .pk-skin-swatch {
   width: 22px;
   height: 22px;
-  border-radius: 6px;
+  border-radius: calc(var(--radius-sm) - 2px);
   margin-right: 9px;
   background: linear-gradient(180deg, var(--pk-c1, #E15043), var(--pk-c2, #C43A2E));
   box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
@@ -8417,7 +8417,7 @@ export default {
   z-index: 1;
   width: 216px;
   padding: 26px 20px 34px;
-  border-radius: 14px 14px 10px 10px;
+  border-radius: calc(var(--radius-lg) - 2px) calc(var(--radius-lg) - 2px) calc(var(--radius-md) - 2px) calc(var(--radius-md) - 2px);
   background: linear-gradient(168deg, var(--pk-c1, #DE4638) 0%, var(--pk-c2, #C93A2F) 58%, var(--pk-deep, #B83228) 100%);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.16),
@@ -8546,7 +8546,7 @@ export default {
   position: absolute;
   left: 6px; right: 6px; bottom: 0;
   height: 86px;
-  border-radius: 10px 10px 14px 14px;
+  border-radius: calc(var(--radius-md) - 2px) calc(var(--radius-md) - 2px) calc(var(--radius-lg) - 2px) calc(var(--radius-lg) - 2px);
   background: linear-gradient(180deg, var(--pk-c2, #DE4638) 0%, var(--pk-deep, #B83228) 100%);
   box-shadow:
     inset 0 6px 12px rgba(60, 8, 4, 0.42),
@@ -8558,7 +8558,7 @@ export default {
   position: absolute;
   left: 12px; right: 12px; top: 9px;
   height: 26px;
-  border-radius: 7px;
+  border-radius: calc(var(--radius-sm) - 1px);
   background: linear-gradient(180deg, #FFEFC0 0%, #F0B23E 100%);
   box-shadow: inset 0 -2px 4px rgba(166, 106, 14, 0.35);
 }
@@ -8569,7 +8569,7 @@ export default {
   left: 0; right: 0; top: 0;
   height: 70px;
   transform-origin: 50% 100%;
-  border-radius: 12px 12px 6px 6px;
+  border-radius: var(--radius-md) var(--radius-md) calc(var(--radius-sm) - 2px) calc(var(--radius-sm) - 2px);
   background: linear-gradient(180deg, var(--pk-c1, #E4544A) 0%, var(--pk-c2, #CE3E33) 100%);
   box-shadow:
     inset 0 1px 0 rgba(255, 255, 255, 0.18),
@@ -8581,7 +8581,7 @@ export default {
   position: absolute;
   left: 0; right: 0; bottom: 0;
   height: 3px;
-  border-radius: 3px;
+  border-radius: calc(var(--radius-xs) - 1px);
   background: linear-gradient(90deg, rgba(166, 106, 14, 0.2), rgba(255, 216, 118, 0.85), rgba(166, 106, 14, 0.2));
 }
 @keyframes pack-lid-open {
@@ -8734,13 +8734,13 @@ export default {
   display: flex;
   margin-left: auto;
   padding: 2px;
-  border-radius: 9px;
+  border-radius: calc(var(--radius-sm) + 1px);
   /* 中性灰底：以前是 rgba(255,255,255,.06)，浅色主题下整个分段控件隐形 */
   background: rgba(127, 127, 127, 0.14);
 }
 .scope-seg button {
   padding: 5px 14px;
-  border-radius: 7px;
+  border-radius: calc(var(--radius-sm) - 1px);
   font-size: 12px;
   color: var(--text-secondary);
 }
@@ -8783,7 +8783,7 @@ export default {
 .pp-change {
   margin-left: auto;
   padding: 4px 10px;
-  border-radius: 10px;
+  border-radius: calc(var(--radius-md) - 2px);
   background: rgba(127, 127, 127, 0.14);
   color: var(--text-secondary);
   font-size: 11px;
@@ -8802,7 +8802,7 @@ export default {
 .cp-cross {
   margin-left: 6px;
   padding: 1px 6px;
-  border-radius: 5px;
+  border-radius: calc(var(--radius-xs) + 1px);
   background: rgba(228, 87, 79, 0.2);
   color: #FF8B80;
   font-size: 10px;
@@ -8902,7 +8902,7 @@ export default {
 }
 .ctx-reaction {
   min-width: 44px; min-height: 44px; border: none; background: transparent;
-  font-size: 20px; line-height: 1; cursor: pointer; border-radius: 10px;
+  font-size: 20px; line-height: 1; cursor: pointer; border-radius: calc(var(--radius-md) - 2px);
 }
 .ctx-reaction:active { background: rgba(127,127,127,.14); transform: scale(.92); }
 

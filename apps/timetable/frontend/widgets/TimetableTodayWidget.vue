@@ -232,7 +232,7 @@ export default {
 .tw-next { display: flex; flex-wrap: wrap; align-items: center; flex-shrink: 0; padding: 8px; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-row, 12px); background: var(--ci-sidebar-bg); }
 .tw-next.ongoing { border-color: var(--success-color); }
 .tw-next.upcoming { border-color: var(--ci-link-text); }
-.tw-next-subject { width: 36px; height: 36px; margin-right: 8px; border-radius: 10px; display: flex; align-items: center; justify-content: center; font-size: 17px; line-height: 24px; font-weight: 600; color: #fff; flex-shrink: 0; }
+.tw-next-subject { width: 36px; height: 36px; margin-right: 8px; border-radius: calc(var(--radius-md) - 2px); display: flex; align-items: center; justify-content: center; font-size: 17px; line-height: 24px; font-weight: 600; color: #fff; flex-shrink: 0; }
 .tw-next-info { flex: 1; min-width: 44px; display: flex; flex-direction: column; }
 .tw-next-name { font-size: 15px; line-height: 22px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .tw-next-time { color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; font-variant-numeric: tabular-nums; }

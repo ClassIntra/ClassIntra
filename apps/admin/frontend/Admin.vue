@@ -7713,7 +7713,7 @@ export default {
   color: var(--warning-color);
   background: rgba(var(--warning-rgb), 0.1);
   border: 1px solid rgba(var(--warning-rgb), 0.2);
-  border-radius: 6px;
+  border-radius: calc(var(--radius-sm) - 2px);
   line-height: 1.6;
 }
 
@@ -9360,7 +9360,7 @@ export default {
 .xy-revoked-tag {
   display: inline-block;
   padding: 1px 7px;
-  border-radius: 7px;
+  border-radius: calc(var(--radius-sm) - 1px);
   font-size: var(--font-size-caption2);
   background: rgba(228, 87, 79, 0.14);
   color: var(--danger-color);
@@ -9384,7 +9384,7 @@ export default {
 .xy-health-head > i { color: #D08A17; }
 .xy-health-badge {
   padding: 1px 7px;
-  border-radius: 7px;
+  border-radius: calc(var(--radius-sm) - 1px);
   font-size: var(--font-size-caption2);
   background: rgba(46, 158, 91, 0.14);
   color: var(--success-color);
@@ -9417,7 +9417,7 @@ export default {
 .xy-ledger {
   margin: 12px 0;
   padding: 12px 14px;
-  border-radius: 10px;
+  border-radius: calc(var(--radius-md) - 2px);
   border: 1px solid rgba(127, 127, 127, 0.25);
   background: rgba(127, 127, 127, 0.06);
 }
@@ -9425,7 +9425,7 @@ export default {
 .xy-ledger-head > i { color: #378ADD; }
 .xy-ledger-badge {
   padding: 1px 7px;
-  border-radius: 7px;
+  border-radius: calc(var(--radius-sm) - 1px);
   font-size: var(--font-size-caption2);
   background: rgba(46, 158, 91, 0.14);
   color: var(--success-color);
@@ -9555,7 +9555,7 @@ export default {
   background: rgba(120, 140, 170, 0.16);
 }
 .xy-shop-note { margin-left: auto; font-size: 11px; opacity: 0.6; }
-.xy-order-list { margin-top: 10px; border-radius: 10px; overflow: hidden; background: var(--card-bg, #fff); }
+.xy-order-list { margin-top: 10px; border-radius: calc(var(--radius-md) - 2px); overflow: hidden; background: var(--card-bg, #fff); }
 .xy-order {
   display: flex;
   align-items: center;
@@ -9569,7 +9569,7 @@ export default {
 .xo-actions { display: flex; gap: 6px; }
 .xo-btn {
   padding: 3px 10px;
-  border-radius: 7px;
+  border-radius: calc(var(--radius-sm) - 1px);
   border: 1px solid rgba(120, 140, 170, 0.4);
   background: transparent;
   font-size: 11px;
@@ -9646,7 +9646,7 @@ export default {
 .xy-card {
   margin-bottom: 16px;
   padding: 14px 16px;
-  border-radius: 14px;
+  border-radius: calc(var(--radius-lg) - 2px);
   background: var(--card-bg);
   border: 1px solid var(--border-color);
 }
@@ -9765,7 +9765,7 @@ export default {
 .xy-picked-count { font-size: var(--font-size-caption2); color: var(--text-tertiary); }
 .xy-picker-card { width: min(520px, 92vw); display: flex; flex-direction: column; }
 .xy-picker-search { margin-bottom: 10px; }
-.xy-picker-list { max-height: 46vh; overflow-y: auto; border: 1px solid var(--border-color); border-radius: 10px; }
+.xy-picker-list { max-height: 46vh; overflow-y: auto; border: 1px solid var(--border-color); border-radius: calc(var(--radius-md) - 2px); }
 .xy-picker-row {
   display: flex;
   align-items: center;

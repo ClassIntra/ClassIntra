@@ -143,7 +143,7 @@ export default {
 .page-dot--active .page-dot-mark {
   width: 18px;
   height: 6px;
-  border-radius: 3px;
+  border-radius: calc(var(--radius-xs) - 1px);
   background: var(--indicator-dot-active, #fff);
 }
 

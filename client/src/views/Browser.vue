@@ -2788,7 +2788,7 @@ export default {
   height: 36px;
   padding: 0;
   border: 1px solid rgba(255, 255, 255, 0.22);
-  border-radius: 10px;
+  border-radius: calc(var(--radius-md) - 2px);
   background: rgba(15, 17, 21, 0.42);
   -webkit-backdrop-filter: blur(8px);
   backdrop-filter: blur(8px);
@@ -2809,7 +2809,7 @@ export default {
   z-index: 5;
   pointer-events: none;
   padding: 7px 10px;
-  border-radius: 10px;
+  border-radius: calc(var(--radius-md) - 2px);
   border: 1px solid rgba(255, 255, 255, 0.16);
   background: rgba(15, 17, 21, 0.52);
   -webkit-backdrop-filter: blur(8px);
@@ -2917,7 +2917,7 @@ export default {
   align-items: center;
   padding: 6px 6px 6px 12px;
   border: 1px solid var(--border-color);
-  border-radius: 22px;
+  border-radius: calc(var(--radius-2xl) - 2px);
   background: var(--card-bg);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
 }
@@ -3034,7 +3034,7 @@ export default {
   align-items: center;
   justify-content: center;
   min-height: 44px;
-  border-radius: 10px;
+  border-radius: calc(var(--radius-md) - 2px);
   font-size: 15px;
 }
 .browser-segmented .segmented-control-item > * + * {

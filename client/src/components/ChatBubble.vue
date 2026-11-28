@@ -1045,7 +1045,7 @@ export default {
   /* iMessage 发出泡:iOS 27 蓝(库令牌)+ 白字 */
   background: var(--color-blue);
   color: #ffffff;
-  border-radius: 18px;
+  border-radius: calc(var(--radius-lg) + 2px);
   border-bottom-right-radius: 6px;
 }
 
@@ -1053,7 +1053,7 @@ export default {
   /* iMessage 收到泡:系统填充档(库令牌)+ label 字色 */
   background: var(--fill-secondary);
   color: var(--label-primary);
-  border-radius: 18px;
+  border-radius: calc(var(--radius-lg) + 2px);
   border-bottom-left-radius: 6px;
 }
 
@@ -2002,7 +2002,7 @@ export default {
   align-items: center;
   justify-content: center;
   margin-right: 9px;
-  border-radius: 10px;
+  border-radius: calc(var(--radius-md) - 2px);
   font-size: 14px;
 }
 .pay-card-ico--transfer { background: rgba(200, 115, 26, 0.16); color: #B4620F; }
@@ -2053,7 +2053,7 @@ export default {
   flex: 0 0 auto;
   margin-left: 8px;
   padding: 3px 9px;
-  border-radius: 10px;
+  border-radius: calc(var(--radius-md) - 2px);
   font-size: 10px;
   font-weight: 600;
 }

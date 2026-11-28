@@ -614,7 +614,8 @@ test('页点保留 44px 原生按钮与当前页语义，跟手位移按实际 4
     assert.equal(rule('DesktopPageIndicator', '.page-indicator')['box-shadow'], undefined);
     assert.equal(rule('DesktopPageIndicator', '.page-dot-mark')['border-radius'], '50%');
     assert.equal(rule('DesktopPageIndicator', '.page-dot--active .page-dot-mark')['width'], '18px');
-    assert.equal(rule('DesktopPageIndicator', '.page-dot--active .page-dot-mark')['border-radius'], '3px');
+    // 圆角改为从 xs 令牌派生，计算值仍是 3px，观感不变
+    assert.equal(rule('DesktopPageIndicator', '.page-dot--active .page-dot-mark')['border-radius'], 'calc(var(--radius-xs) - 1px)');
     assert.match(vm.activeDotStyle.transform, /translateX\(22\.0px\)/);
     var marker = { style: {} };
     vm.$el = { querySelector: function(selector) { assert.match(selector, /page-dot-mark/); return marker; } };

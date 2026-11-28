@@ -888,7 +888,7 @@ export default {
 .day-solar-term { color: var(--ci-link-text); }
 .day-events { margin-top: 3px; min-width: 0; }
 /* 有事件的日期自然增高并在月份面内滚动，编辑入口保持 44px 触控高度。 */
-.event-bar { width: 100%; min-width: 0; display: flex; align-items: center; padding: 5px 4px; text-align: left; border: 0; border-left: 3px solid var(--ci-secondary-text); border-radius: 6px; background: var(--bg-secondary, var(--bg-color)); color: var(--text-primary); }
+.event-bar { width: 100%; min-width: 0; display: flex; align-items: center; padding: 5px 4px; text-align: left; border: 0; border-left: 3px solid var(--ci-secondary-text); border-radius: calc(var(--radius-sm) - 2px); background: var(--bg-secondary, var(--bg-color)); color: var(--text-primary); }
 .event-bar + .event-bar { margin-top: 3px; }
 .eb-title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; line-height: 18px; }
 .eb-repeat { margin-right: 3px; flex-shrink: 0; font-size: 10px; color: var(--ci-secondary-text); }

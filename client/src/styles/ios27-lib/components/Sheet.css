@@ -80,7 +80,7 @@
   width: 36px;
   height: 5px;
   margin: var(--space-2) auto var(--space-1);
-  border-radius: 2.5px;
+  border-radius: calc(var(--radius-xs) * 0.625);
   background-color: var(--fill-primary);
 }
 

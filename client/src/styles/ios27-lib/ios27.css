@@ -120,7 +120,7 @@
   -webkit-backdrop-filter: blur(calc(6px * calc(0.5 + 0.8 * var(--ios27-glass-transparency, 0.5)))) saturate(1.8);
   background-color: rgba(var(--ios27-glass-la-rgb), calc(var(--ios27-glass-la-alpha) * calc(1.6 + -1.1 * var(--ios27-glass-transparency, 0.5))));
   background-image: linear-gradient(var(--ios27-glass-la-overlay), var(--ios27-glass-la-overlay));
-  border-radius: 34px;
+  border-radius: calc(var(--radius-3xl) + 6px);
   box-shadow:
     var(--ios27-glass-la-shadow),
     0 0 0 var(--ios27-glass-rim-spread, 0.5px) var(--ios27-glass-rim),
@@ -133,7 +133,7 @@
   -webkit-backdrop-filter: blur(calc(6px * calc(0.5 + 0.8 * var(--ios27-glass-transparency, 0.5)))) saturate(1.8);
   background-color: rgba(var(--ios27-glass-me-rgb), calc(var(--ios27-glass-me-alpha) * calc(1.6 + -1.1 * var(--ios27-glass-transparency, 0.5))));
   background-image: linear-gradient(var(--ios27-glass-me-overlay), var(--ios27-glass-me-overlay));
-  border-radius: 34px;
+  border-radius: calc(var(--radius-3xl) + 6px);
   box-shadow:
     var(--ios27-glass-me-shadow),
     0 0 0 var(--ios27-glass-rim-spread, 0.5px) var(--ios27-glass-rim),
@@ -146,7 +146,7 @@
   -webkit-backdrop-filter: blur(calc(3.6px * calc(0.5 + 0.8 * var(--ios27-glass-transparency, 0.5)))) saturate(1.8);
   background-color: rgba(var(--ios27-glass-sm-rgb), calc(var(--ios27-glass-sm-alpha) * calc(1.6 + -1.1 * var(--ios27-glass-transparency, 0.5))));
   background-image: linear-gradient(var(--ios27-glass-sm-overlay), var(--ios27-glass-sm-overlay));
-  border-radius: 100px;
+  border-radius: var(--radius-pill);
   box-shadow:
     var(--ios27-glass-sm-shadow),
     0 0 0 var(--ios27-glass-rim-spread, 0.5px) var(--ios27-glass-rim-sm),
@@ -156,7 +156,7 @@
 
 /* Active + Prominent small glass — white backing plus a LINEAR_BURN tint */
 .ios27-liquid-glass-sm.ios27-glass-prominent {
-  border-radius: 1000px;
+  border-radius: var(--radius-pill);
   background-color: rgba(255, 255, 255, 0.94);
   background-image: linear-gradient(rgba(0, 136, 255, 1), rgba(0, 136, 255, 1));
   background-blend-mode: color-burn;
@@ -167,7 +167,7 @@
   backdrop-filter: blur(calc(1.6px * calc(0.5 + 0.8 * var(--ios27-glass-transparency, 0.5)))) saturate(1.8);
   -webkit-backdrop-filter: blur(calc(1.6px * calc(0.5 + 0.8 * var(--ios27-glass-transparency, 0.5)))) saturate(1.8);
   background-color: var(--ios27-glass-clear-overlay);
-  border-radius: 23px;
+  border-radius: calc(var(--radius-2xl) - 1px);
   box-shadow: 0 8px 15px rgba(0, 0, 0, 0.02);
 }
 

@@ -22,6 +22,6 @@
    the last row's separator is hidden by overflow. */
 .ios27-list-section-content {
   background-color: var(--bg-grouped-secondary);
-  border-radius: 10px;
+  border-radius: calc(var(--radius-md) - 2px);
   overflow: hidden;
 }

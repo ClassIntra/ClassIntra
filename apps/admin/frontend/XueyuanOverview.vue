@@ -272,7 +272,7 @@ export default {
 }
 .xy-ov-metric em { font-size: 11px; font-style: normal; margin-left: 4px; color: var(--text-secondary, rgba(128,128,128,.9)); }
 .xy-ov-advice {
-  margin-top: 10px; padding: 9px 12px; border-radius: 7px;
+  margin-top: 10px; padding: 9px 12px; border-radius: calc(var(--radius-sm) - 1px);
   background: rgba(59,125,221,.09); font-size: 12px; line-height: 1.7;
   color: var(--text-primary, inherit);
 }
@@ -300,7 +300,7 @@ export default {
 }
 .xy-ov-alert {
   display: flex; align-items: center; margin-bottom: 10px;
-  padding: 9px 12px; border-radius: 7px; font-size: 12px;
+  padding: 9px 12px; border-radius: calc(var(--radius-sm) - 1px); font-size: 12px;
   background: rgba(217,138,32,.12); color: #d98a20;
 }
 .xy-ov-alert span { flex: 1; margin-left: 8px; }

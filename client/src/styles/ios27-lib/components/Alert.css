@@ -27,7 +27,7 @@
 .ios27-alert {
   width: 270px;
   max-width: 100%;
-  border-radius: 14px;
+  border-radius: calc(var(--radius-lg) - 2px);
   overflow: hidden;
   color: var(--label-primary);
   box-shadow: 0 10px 40px rgba(0, 0, 0, 0.2);

@@ -94,7 +94,7 @@
   font-size: var(--text-subheadline);
   line-height: var(--lh-subheadline);
   letter-spacing: var(--ls-subheadline);
-  border-radius: 10px;
+  border-radius: calc(var(--radius-md) - 2px);
 }
 
 .ios27-btn--medium {
@@ -111,7 +111,7 @@
   font-size: var(--text-body);
   line-height: var(--lh-body);
   letter-spacing: var(--ls-body);
-  border-radius: 14px;
+  border-radius: calc(var(--radius-lg) - 2px);
 }
 
 /* Keep host motion gates local; checked and dragged transforms are state. */

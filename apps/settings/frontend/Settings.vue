@@ -1809,7 +1809,7 @@ export default {
 .glass-setting-value {
   flex-shrink: 0;
   padding: 4px 10px;
-  border-radius: 9px;
+  border-radius: calc(var(--radius-sm) + 1px);
   background: var(--primary-lighter);
   color: var(--ci-link-text, #0057b8);
   font-size: 13px;
@@ -1903,7 +1903,7 @@ export default {
 .glass-range::-webkit-slider-runnable-track {
   height: 6px;
   border: 0;
-  border-radius: 3px;
+  border-radius: calc(var(--radius-xs) - 1px);
   background: linear-gradient(to right, var(--primary-color) 0%, var(--primary-color) var(--settings-glass-progress), var(--border-color) var(--settings-glass-progress), var(--border-color) 100%);
 }
 
@@ -1926,13 +1926,13 @@ export default {
 .glass-range::-moz-range-track {
   height: 6px;
   border: 0;
-  border-radius: 3px;
+  border-radius: calc(var(--radius-xs) - 1px);
   background: var(--border-color);
 }
 
 .glass-range::-moz-range-progress {
   height: 6px;
-  border-radius: 3px;
+  border-radius: calc(var(--radius-xs) - 1px);
   background: var(--ci-action-fill);
 }
 

@@ -920,7 +920,7 @@ button:focus, input:focus, [role='button']:focus { outline: 2px solid var(--ci-l
 .frow-act.brand { background: var(--primary-light); color: var(--ci-link-text); }
 .skeleton-pulse { animation: sk-pulse 1.4s ease infinite; }
 .lite-item.skeleton { pointer-events: none; }
-.sk-line { width: 80%; height: 14px; border-radius: 6px; background: var(--ci-divider); }
+.sk-line { width: 80%; height: 14px; border-radius: calc(var(--radius-sm) - 2px); background: var(--ci-divider); }
 .sk-line.short { width: 55%; height: 12px; margin-top: 10px; }
 .viewer { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 200; display: flex; flex-direction: column; background: rgba(0, 0, 0, .95); color: #fff; }
 .viewer-top { display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; min-height: 68px; padding: 12px 16px; }

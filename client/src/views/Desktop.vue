@@ -2492,7 +2492,7 @@ export default {
   max-width: calc(100% - 8px);
   max-height: calc(100% - 8px);
   overflow-y: auto;
-  border-radius: 14px;
+  border-radius: calc(var(--radius-lg) - 2px);
   background: var(--card-bg);
   box-shadow: 0 1px 6px rgba(0, 0, 0, 0.16);
   z-index: 10;

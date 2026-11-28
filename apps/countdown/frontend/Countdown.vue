@@ -815,7 +815,7 @@ export default {
 .pinned-card:active { transform: scale(.99); }
 .pc-header { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
 .pc-identity { display: flex; align-items: center; min-width: 0; }
-.pc-icon { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin-right: 10px; border-radius: 14px; background: var(--bg-secondary, var(--bg-color)); font-size: 26px; line-height: 32px; }
+.pc-icon { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin-right: 10px; border-radius: calc(var(--radius-lg) - 2px); background: var(--bg-secondary, var(--bg-color)); font-size: 26px; line-height: 32px; }
 .pc-category { color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; }
 .pc-header-right { display: flex; align-items: center; }
 .pc-repeat { margin-right: 4px; font-size: 13px; color: var(--ci-secondary-text); }

@@ -3029,7 +3029,7 @@ export default {
       var expired = isAppCardExpired(card, Date.now());
       var actionText = expired ? '已过期' : (meta.installed ? (card.actionLabel || '点击查看') : '应用未安装');
       return '<div class="ci-app-post-card" data-ci-card="' + token + '" style="display:flex;align-items:center;margin:10px 0;padding:12px 14px;border-radius:var(--radius-lg);border:1px solid var(--separator-color);background:var(--card-bg);' + (expired ? 'opacity:0.65;' : 'cursor:pointer;') + '">' +
-        '<span style="display:block;width:44px;height:44px;border-radius:10px;overflow:hidden;flex-shrink:0;margin-right:12px;box-shadow:0 1px 3px rgba(0,0,0,0.18);">' + icon + '</span>' +
+        '<span style="display:block;width:44px;height:44px;border-radius: calc(var(--radius-md) - 2px);overflow:hidden;flex-shrink:0;margin-right:12px;box-shadow:0 1px 3px rgba(0,0,0,0.18);">' + icon + '</span>' +
         '<span style="flex:1;min-width:0;">' +
           '<span style="display:block;font-size:12px;font-weight:600;color:' + color + ';letter-spacing:0.3px;">' + escapeHtml(label + (card.badge ? ' · ' + card.badge : '')) + '</span>' +
           '<span style="display:block;font-size:16px;font-weight:700;color:var(--text-primary);">' + escapeHtml(card.title) + '</span>' +
