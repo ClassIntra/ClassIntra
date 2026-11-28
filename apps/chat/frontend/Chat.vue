@@ -332,7 +332,7 @@
             <button v-if="isGroupChat(currentChat)" type="button" class="composer-tool mention-toggle" aria-label="@成员" title="@成员" @click="openMentionPicker"><span class="mention-glyph">@</span></button>
             <button type="button" class="composer-tool emoji-toggle" aria-label="选择表情" aria-haspopup="dialog" :aria-expanded="showEmoji ? 'true' : 'false'" @click="toggleEmoji"><SystemSymbol name="face-smile" :size="22" /></button>
             <EmojiPicker ref="emojiPicker" :visible="showEmoji" :anchor="emojiAnchor" @select="insertEmoji" @close="showEmoji = false" />
-            <button type="button" class="send-btn" aria-label="发送消息" title="发送消息" @click="sendMessage" :disabled="!inputText.trim()"><span class="send-glyph"><SystemSymbol name="arrow-up" :size="22" /></span></button>
+            <button type="button" class="send-btn" :class="{ 'send-btn--pulse': sendPulse }" aria-label="发送消息" title="发送消息" @click="sendMessage" :disabled="!inputText.trim()"><span class="send-glyph"><SystemSymbol name="arrow-up" :size="22" /></span></button>
             </div>
           </div>
         </div>
@@ -1402,6 +1402,8 @@ export default {
       // 竖屏/窄屏下会话列表以抽屉形式浮于主区之上，默认收起
       sidebarOpen: false,
       inputText: '',
+      // 发送后的微小回弹：让用户确信「这一下真的发出去了」
+      sendPulse: false,
       // 每个会话各存一份草稿：打了一半切去别的群，回来还在，也不会串台
       chatDrafts: {},
       // 聊天页开着不动时，「刚刚」也要变成「1 分钟前」，撤回按钮也要自己消失。
@@ -2458,6 +2460,7 @@ export default {
   },
   beforeDestroy: function() {
     releaseControlledDialogs(this);
+    if (this._sendPulseTimer) { clearTimeout(this._sendPulseTimer); this._sendPulseTimer = null; }
     if (this.typingTimer) {
       clearTimeout(this.typingTimer);
     }
@@ -4430,6 +4433,11 @@ export default {
       if (!isForward && !fromOption) delete self.chatDrafts[self.currentChat];
       if (self.replyingTo) self.replyingTo = null;
       self.$set(self.messageStatuses, msgId, decision === 'queue' ? 'queued' : 'sending');
+      // 发送键轻轻弹一下，比「转圈」更轻，也不会打断输入节奏
+      self.sendPulse = false;
+      self.$nextTick(function() { self.sendPulse = true; });
+      if (self._sendPulseTimer) clearTimeout(self._sendPulseTimer);
+      self._sendPulseTimer = setTimeout(function() { self.sendPulse = false; }, 420);
       if (decision === 'queue') {
         // 排队消息也要立刻上屏，否则学生仍以为被吞了；
         // ADD_MESSAGE 按 tempId 去重，派发时再 commit 一次不会重复气泡。
@@ -7145,6 +7153,16 @@ export default {
 .send-btn:disabled { opacity: 1; cursor: default; }
 .send-btn:disabled .send-glyph { color: var(--text-secondary); background: var(--ci-control-fill, rgba(120, 120, 128, .12)); }
 .send-btn:not(:disabled):active .send-glyph { transform: scale(.9); }
+/* 发送成功的一次轻弹：只动图标，不动输入框和布局，像把纸飞机轻轻推出去 */
+.send-btn--pulse .send-glyph {
+  animation: send-glyph-pop var(--duration-normal, 240ms) var(--ease-spring, ease-out);
+}
+@keyframes send-glyph-pop {
+  0% { transform: scale(.86); opacity: .7; }
+  55% { transform: scale(1.12); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) { .send-btn--pulse .send-glyph { animation: none; } }
 [data-no-motion='true'] .composer-popover-enter-active, [data-no-motion='true'] .composer-popover-leave-active { transition: none; transform: none; }
 @media (prefers-reduced-motion: reduce) { .composer-popover-enter-active, .composer-popover-leave-active, .send-glyph { transition: none; transform: none; } }
 

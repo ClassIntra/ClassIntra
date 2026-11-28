@@ -283,10 +283,16 @@
               <button class="song-row-fav" @click.stop="toggleFavorite(song)" :title="song.isFavorite ? '取消收藏' : '收藏'" :aria-label="song.isFavorite ? '取消收藏' : '收藏'">
                 <i
                   v-if="song.source === 'netease'"
-                  :class="song.isFavorite ? 'fa-solid fa-heart' : 'fa-regular fa-heart'"
+                  :key="song.isFavorite ? 'fav-on' : 'fav-off'"
+                  :class="[song.isFavorite ? 'fa-solid fa-heart' : 'fa-regular fa-heart', { 'fav-pop': song.isFavorite }]"
                   :style="song.isFavorite ? 'color: var(--danger-color)' : ''"
                 ></i>
-                <i v-else :class="song.isFavorite ? 'fa-solid fa-star' : 'fa-regular fa-star'" :style="song.isFavorite ? 'color: var(--primary-color)' : ''"></i>
+                <i
+                  v-else
+                  :key="song.isFavorite ? 'fav-on' : 'fav-off'"
+                  :class="[song.isFavorite ? 'fa-solid fa-star' : 'fa-regular fa-star', { 'fav-pop': song.isFavorite }]"
+                  :style="song.isFavorite ? 'color: var(--primary-color)' : ''"
+                ></i>
               </button>
               <button v-if="song.source !== 'netease'" class="song-row-more" @click.stop="openAddToPlaylist(song)" title="添加到歌单" aria-label="添加到歌单">
                 <i class="fa-solid fa-ellipsis"></i>
@@ -4140,6 +4146,17 @@ export default {
   transform: scale(0.94);
   opacity: 0.7;
 }
+
+/* 收藏成功的一次心跳：红心/星星轻弹一下，不靠弹窗打断听歌 */
+.song-row-fav i.fav-pop {
+  animation: fav-heart-pop var(--duration-normal, 240ms) var(--ease-spring, ease-out);
+}
+@keyframes fav-heart-pop {
+  0% { transform: scale(.6); }
+  55% { transform: scale(1.35); }
+  100% { transform: scale(1); }
+}
+@media (prefers-reduced-motion: reduce) { .song-row-fav i.fav-pop { animation: none; } }
 
 .song-row-more {
   display: flex;

@@ -18,13 +18,15 @@
       </ErrorBoundary>
     </transition>
     <transition name="toast-fade">
-      <div v-if="toast.show" class="global-toast" :class="[toast.type, { 'global-toast--link': !!toast.link }]" role="status" aria-live="polite" @click="goToastLink">
+      <div :key="toast.seq" v-if="toast.show" class="global-toast" :class="[toast.type, { 'global-toast--link': !!toast.link }]" role="status" aria-live="polite" @click="goToastLink">
         <i :class="toastIconClass" class="toast-icon" aria-hidden="true"></i>
         <span class="toast-text">{{ toast.message }}</span>
         <span v-if="toast.link" class="toast-link">{{ toast.link.label || '查看' }}<i class="fa-solid fa-chevron-right" aria-hidden="true"></i></span>
         <button v-else type="button" class="toast-close" aria-label="关闭提示" @click.stop="$store.commit('toast/HIDE_TOAST')">
           <i class="fa-solid fa-xmark" aria-hidden="true"></i>
         </button>
+        <!-- 会自己走完的细线：不用数字倒计时，也能预感到提示即将消失 -->
+        <span class="toast-progress" :style="{ '--toast-duration': (toast.duration || 3000) + 'ms' }" aria-hidden="true"></span>
       </div>
     </transition>
     <ModalDialog ref="modalDialog" />
@@ -1111,8 +1113,30 @@ export default {
   gap: 8px;
   z-index: var(--z-toast, 99997);
   box-shadow: var(--shadow-lg);
+  overflow: hidden;
   -webkit-backdrop-filter: var(--glass-blur-thin);
   backdrop-filter: var(--glass-blur-thin);
+}
+
+/* 提示条的生命周期可视化：一条极细的底边，随停留时间缓缓收拢。
+   :key=seq 保证连续 toast 重新起跑；减弱动态偏好下直接不画。 */
+.toast-progress {
+  position: absolute;
+  left: 0;
+  bottom: 0;
+  width: 100%;
+  height: 2px;
+  background: currentColor;
+  opacity: .35;
+  transform-origin: left center;
+  animation: toast-progress-shrink var(--toast-duration, 3000ms) linear forwards;
+}
+@keyframes toast-progress-shrink {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .toast-progress { animation: none; opacity: 0; }
 }
 .global-toast.success {
   background: rgba(var(--success-rgb), 0.95);
