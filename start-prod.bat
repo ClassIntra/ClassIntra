@@ -1,67 +1,63 @@
 @echo off
 chcp 65001 >nul 2>&1
-title ClassIntra Production Server
+title ClassIntra Production (PM2)
 
 echo ========================================
-echo   ClassIntra Production Server (Foreground)
+echo   ClassIntra 生产启动（PM2）
 echo ========================================
 echo.
 
 cd /d "%~dp0"
 
-echo [1/5] Stopping PM2 process if running...
-call pm2 stop classintra-server >nul 2>&1
-call pm2 delete classintra-server >nul 2>&1
+echo [1/4] 检查前端构建...
+if not exist client\dist\index.html (
+    echo   未找到 client\dist\index.html，请先执行 build.bat
+    pause
+    exit /b 1
+)
+echo   构建产物 OK
 
-echo [2/5] Checking port conflicts...
-for /f "tokens=5" %%a in ('netstat -ano ^| findstr ":9001 " ^| findstr "LISTENING"') do (
-    echo Port 9001 is in use by PID %%a, stopping...
-    taskkill /PID %%a /F >nul 2>&1
-)
-for /f "tokens=5" %%a in ('netstat -ano ^| findstr ":10001 " ^| findstr "LISTENING"') do (
-    echo Port 10001 is in use by PID %%a, stopping...
-    taskkill /PID %%a /F >nul 2>&1
-)
-for /f "tokens=5" %%a in ('netstat -ano ^| findstr ":10011 " ^| findstr "LISTENING"') do (
-    echo Port 10011 is in use by PID %%a, stopping...
-    taskkill /PID %%a /F >nul 2>&1
-)
-timeout /t 2 /nobreak >nul
-
-echo [3/5] Checking database...
+echo [2/4] 检查数据库...
 if not exist server\database mkdir server\database
 if not exist server\database\classintra.db (
-    echo Initializing database...
+    echo   数据库不存在，正在初始化...
     cd server
     node src/utils/init-db.js
     if errorlevel 1 (
-        echo Database init failed!
+        echo   数据库初始化失败
         pause
         exit /b 1
     )
     cd ..
-    echo Database initialized
-) else (
-    echo Database OK
 )
+echo   数据库 OK
 
-echo [4/5] Checking build...
-if not exist client\dist\index.html (
-    echo Frontend build not found! Please run build.bat first.
+echo [3/4] 启动 / 重载 PM2 进程...
+call pm2 startOrReload ecosystem.config.js --update-env
+if errorlevel 1 (
+    echo   PM2 启动失败
     pause
     exit /b 1
 )
-echo Build OK
+call pm2 save
 
-echo [5/5] Starting production server...
+echo [4/4] 健康检查...
+call node scripts\health-probe.mjs
+if errorlevel 1 (
+    echo   ⚠ 健康检查未通过，请查看 logs\health-probe.log
+) else (
+    echo   健康检查通过
+)
+
 echo.
 echo   HTTP:       http://localhost:9001
+echo   HTTPS:      https://localhost:9443
 echo   WebSocket:  ws://localhost:10001
 echo   Relay:      ws://localhost:10011
 echo.
-echo   Close this window to stop the server
-echo ========================================
+echo   常用命令：
+echo     pm2 list                查看进程
+echo     pm2 logs classintra-server  查看日志
+echo     node scripts\backup-db.mjs --with-config  备份
 echo.
-
-cd server
-node --max-old-space-size=768 src/app.js
+pause

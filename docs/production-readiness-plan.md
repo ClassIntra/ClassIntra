@@ -26,17 +26,22 @@
 
 ---
 
-## W2 — 下个运维窗口（建议 1 小时内完成）
+## W2 — 已完成（除需人工同步项）
 
-| # | 事项 | 现状 | 要做的事 | 验收标准 |
-|---|---|---|---|---|
-| 12 | `RELAY_SECRET` 换强随机串 | 当前 9 字符 | 生成 32 位随机值，同步两台服务器 + Cluss | 跨班登录/支付/中继冒烟通过 |
-| 13 | `detect-server` 纳入 PM2 | 未托管，崩了不拉起 | 在 `ecosystem.config.js` 增加进程，设 `DETECT_PORT=7998` | `pm2 list` 可见且 `online` |
-| 14 | pm2-logrotate 保留策略落地 | `retain` 只在文档里建议 | 执行 `pm2 set pm2-logrotate:retain 7` 并验证 | 日志目录稳定在 200MB 以下 |
-| 15 | 11-29 mesh 内容并入发布说明 | 仍在 `[Unreleased]` | 把统一市场/资金桥/银行政策写入 `CHANGELOG.md` 与 `docs/releases/2.0.0.md` | version.json changelog 一致 |
-| 16 | 端口登记表落仓 | 仅存在于全局技能且已过期 | 新增 `docs/ports.registry.json`，隧道写 10121、frpc 模板纳入版本控制 | 与 `ecosystem.config.js` 一致 |
-| 17 | 一键更新/回滚脚本 | 只有手写命令 | 脚本封装：构建 → VACUUM 备份 → pm2 reload → 失败回滚 | 演练一次成功回滚 |
-| 18 | `start-prod.bat` 与 PM2 冲突 | 前台直启 + 强杀端口 | 改为 `pm2 start ecosystem.config.js && pm2 save` | 不再出现双实例 |
+| # | 事项 | 状态 | 交付物 / 说明 |
+|---|---|---|---|
+| 12 | `RELAY_SECRET` 换强随机串 | 🟡 脚本已备，待执行 | `scripts/rotate-relay-secret.mjs --dry-run` 已验证；执行后**必须同步另一台服务器与 Cluss 再重启**，否则跨班功能全断 |
+| 13 | `detect-server` 纳入 PM2 | ✅ | `ecosystem.config.js` 增加可选进程，仅 `DETECT_ENABLED=1` 时纳入（避免证书缺失时重启循环）；`.env.example` 补开关 |
+| 14 | pm2-logrotate 保留策略 | ✅ 已本机执行 | `pm2 set pm2-logrotate:retain 7` / `max_size 10M` / `compress true` 已生效并验证 |
+| 15 | mesh 内容并入发布说明 | ✅ | `docs/releases/2.0.0.md` 补统一市场/资金桥/银行政策/杠杆期权；`version.json` changelog 已含相关提交 |
+| 16 | 端口登记表落仓 | ✅ | 新增 `docs/ports.registry.json`，隧道 10121、frpc 两条 local_port 说明、detect 7998 标注可选 |
+| 17 | 一键更新/回滚脚本 | ✅ | `scripts/deploy.mjs`：备份 → 构建 → `startOrReload --update-env` → 健康探针；失败打印回滚命令（不擅自改 git） |
+| 18 | `start-prod.bat` 与 PM2 冲突 | ✅ | 改为 PM2 启动 + 健康检查，不再前台直启/`taskkill` 强杀端口 |
+
+::: warning 第 12 项需你操作
+密钥轮换涉及两台服务器与 Cluss 的同步，脚本只改本机 `.env`。请在维护窗口执行，
+按 `scripts/rotate-relay-secret.mjs` 输出的清单逐项同步后再重启验证。
+:::
 
 ---
 
