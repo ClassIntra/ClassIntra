@@ -32,6 +32,7 @@ var https = require('https');
 var db = require('../utils/db');
 var appConfig = require('../utils/app-config');
 var constants = require('../utils/constants');
+var meshBank = require('./mesh-bank-cache');
 
 var APP_NAME = 'xueyuan-mesh';
 var NET_TIMEOUT = 8000;
@@ -82,7 +83,260 @@ function saveConfig(patch) {
     throw new Error('主班（master）至少要配置一个从班地址');
   }
   appConfig.saveValues(APP_NAME, { role: next.role, peers: next.peers });
+  ensureBankSync();
+  // 配置变化后立刻同步一次：从班拉新主班政策，主班刷新合并口径；解绑则清空缓存。
+  if (next.role === 'member' || next.role === 'master') tickBank();
+  else meshBank.clear();
+  try { require('../ledger/bank-policy').invalidate(); } catch (e) { /* 尚未加载则无需清 */ }
   return getConfig();
+}
+
+// ---------------- 组网银行（统一一家银行，主从平等共管） ----------------
+// 组网统一管理时，全网只有一个银行口径：
+//   · 政策：两个班班管都能改，改动写主班库并下发给所有成员，对全网生效；
+//   · 资金：主班把各从班的 bank 余额合并计算可贷额（分支行模型），
+//     从班按主班下发的配额放款，避免两个班在同一时刻各借走全部可贷额；
+//   · 交易：两个班的手续费/亏损/利息本来就回流各自 bank，合并后属于同一家银行。
+// 主班只是「承载方」，不是上级；审计记录 origin_class，谁改的一目了然。
+var MASTER_WRITE_COMMANDS = { bank_policy_apply: 1, bank_policy_reset: 1 };
+var _localClass = null;
+var _localClassAt = 0;
+var bankSnap = null;
+var bankSnapAt = 0;
+var bankInflight = null;
+var syncStarted = false;
+var bankTimer = null;
+
+function localClassNo() {
+  if (_localClass !== null && Date.now() - _localClassAt < 60000) return _localClass;
+  try {
+    var row = db.prepare([
+      "SELECT substr(owner_id, 3, 2) AS cc, COUNT(*) AS n",
+      "FROM xy_ledger_accounts WHERE kind = 'user' AND length(owner_id) = 6",
+      'GROUP BY cc ORDER BY n DESC LIMIT 1'
+    ].join('\n')).get();
+    _localClass = row && row.cc ? String(row.cc) : '';
+  } catch (e) { _localClass = ''; }
+  _localClassAt = Date.now();
+  return _localClass;
+}
+
+// 本班银行快照：只暴露聚合口径，不含任何学员身份。
+function bankState() {
+  var loan = require('../ledger/loan');
+  var bp = require('../ledger/bank-policy');
+  var info = loan.poolInfo();
+  var d = bp.describe();
+  var cfg = getConfig();
+  return {
+    class_no: localClassNo(),
+    role: cfg.role,
+    bank_cent: info.local_bank_cent != null ? info.local_bank_cent : info.bank_cent,
+    used_cent: info.used_cent,
+    reserved_cent: info.reserved_cent,
+    cap_cent: info.cap_cent,
+    available_cent: info.available_cent,
+    reserve_ratio: info.reserve_ratio,
+    policy: d.values,
+    values: d.values,
+    policy_updated_at: d.updated_at,
+    at: Date.now()
+  };
+}
+
+function zeroConsolidated() {
+  return { bank_cent: 0, used_cent: 0, reserved_cent: 0, cap_cent: 0, available_cent: 0, reserve_ratio: 0 };
+}
+
+// 主班：把本地 + 各从班的 bank_state 合并成一家银行。
+// 失败的对端标记 online:false 并给出原因，不阻塞其它班的数据。
+function getMeshBankSummary(opts) {
+  var o = opts || {};
+  var cfg = getConfig();
+  if (cfg.role !== 'master') {
+    return Promise.resolve(bankSummary());
+  }
+  if (!o.force && bankSnap && Date.now() - bankSnapAt < 20000) return Promise.resolve(bankSnap);
+  if (bankInflight) return bankInflight;
+
+  var local = bankState();
+  bankInflight = Promise.all(cfg.peers.map(function (p) {
+    return sendCommand(p, 'bank_state', {}).then(function (d) {
+      return {
+        class_no: p.class, online: true,
+        bank_cent: Number(d.bank_cent) || 0,
+        used_cent: Number(d.used_cent) || 0,
+        reserved_cent: Number(d.reserved_cent) || 0
+      };
+    }).catch(function (e) {
+      return { class_no: p.class, online: false, error: String(e.message || e), bank_cent: 0, used_cent: 0, reserved_cent: 0 };
+    });
+  })).then(function (members) {
+    var units = require('../ledger/units');
+    var bank = Number(local.bank_cent) || 0;
+    var used = Number(local.used_cent) || 0;
+    var reserved = Number(local.reserved_cent) || 0;
+    members.forEach(function (m) {
+      if (!m.online) return;
+      bank += m.bank_cent; used += m.used_cent; reserved += m.reserved_cent;
+    });
+    var online = members.filter(function (m) { return m.online; }).length;
+    var ratio = Number(local.policy && local.policy.loanBankReserveRatio);
+    if (!isFinite(ratio)) ratio = 0.1;
+    var declaredReserve = Math.floor(bank * ratio);
+    if (declaredReserve > reserved) reserved = declaredReserve;
+    var poolCap = units.yuanToUnits(Number(local.policy && local.policy.loanPoolYuan) || 0);
+    var cap = Math.min(poolCap, Math.max(0, bank - reserved) + used);
+    var available = Math.max(0, cap - used);
+    var quota = online > 0 ? Math.floor(available / (online + 1)) : null;
+    var snap = {
+      role: 'master',
+      master_class: local.class_no,
+      members: [{
+        class_no: local.class_no, online: true, local: true,
+        bank_cent: local.bank_cent, used_cent: local.used_cent, reserved_cent: local.reserved_cent
+      }].concat(members),
+      consolidated: {
+        bank_cent: bank, used_cent: used, reserved_cent: reserved,
+        cap_cent: cap, available_cent: available, reserve_ratio: ratio
+      },
+      quota_cent: quota,
+      peer_classes: cfg.peers.map(function (p) { return p.class; }),
+      fetched_at: Date.now()
+    };
+    bankSnap = snap;
+    bankSnapAt = Date.now();
+    meshBank.set({
+      role: 'master',
+      mesh_extra_bank_cent: Math.max(0, bank - (Number(local.bank_cent) || 0)),
+      quota_cent: null,
+      consolidated: snap.consolidated,
+      master_class: snap.master_class
+    });
+    return snap;
+  }).catch(function (e) {
+    console.warn('[xy-mesh] 合并银行口径失败:', e.message);
+    return bankSnap || { role: 'master', members: [], consolidated: zeroConsolidated(), quota_cent: null, fetched_at: Date.now() };
+  }).then(function (r) {
+    bankInflight = null;
+    return r;
+  });
+  return bankInflight;
+}
+
+// 把主班下发的 describe/快照写进本地 config + 进程缓存。
+function applyMasterBank(d) {
+  var cfg = getConfig();
+  var peer = cfg.peers[0] || {};
+  var mesh = (d && d.mesh) || {};
+  var mb = {
+    policy: (d && d.values) || {},
+    quota_cent: mesh.quota_cent == null ? null : Number(mesh.quota_cent),
+    consolidated: mesh.consolidated || (d && d.consolidated) || null,
+    members: mesh.members || (d && d.members) || [],
+    master_class: mesh.master_class || (d && d.class_no) || peer.class || '',
+    peer_classes: mesh.peer_classes || [peer.class || ''],
+    fetched_at: Date.now()
+  };
+  try { appConfig.saveValues(APP_NAME, { master_bank: JSON.stringify(mb) }); }
+  catch (e) { console.warn('[xy-mesh] 保存主班银行快照失败:', e.message); }
+  meshBank.set({
+    role: 'member',
+    quota_cent: mb.quota_cent,
+    consolidated: mb.consolidated,
+    master_class: mb.master_class
+  });
+  // 政策缓存 2 秒，同步/转发后必须立即失效，否则本班还会按旧政策放款。
+  try { require('../ledger/bank-policy').invalidate(); } catch (e) { /* bank-policy 未加载时无缓存可清 */ }
+  return mb;
+}
+
+// 从班：拉主班银行快照（政策 + 配额 + 合并口径）。
+function syncBankFromMaster() {
+  var cfg = getConfig();
+  if (cfg.role !== 'member' || !cfg.peers.length) {
+    if (cfg.role !== 'master') meshBank.clear();
+    return Promise.resolve(null);
+  }
+  return sendCommand(cfg.peers[0], 'bank_state', {}).then(function (d) {
+    return applyMasterBank(d);
+  });
+}
+
+// 从班班管改政策：转发给主班（唯一写入口），成功后立即把新政策写回本地。
+function forwardPolicy(kind, payload) {
+  var cfg = getConfig();
+  if (cfg.role !== 'member' || !cfg.peers.length) {
+    return Promise.reject(new Error('当前实例不是组网从班，无法转发银行政策'));
+  }
+  var cmd = kind === 'reset' ? 'bank_policy_reset' : 'bank_policy_apply';
+  return sendCommand(cfg.peers[0], cmd, payload || {}).then(function (d) {
+    applyMasterBank(d);
+    return d;
+  });
+}
+
+// 从班看审计：政策落在主班库，审计也得从主班取，否则从班永远看到空列表。
+function fetchPolicyAudit(limit) {
+  var cfg = getConfig();
+  if (cfg.role === 'member' && cfg.peers.length) {
+    return sendCommand(cfg.peers[0], 'bank_policy_audit', { limit: limit || 20 })
+      .then(function (d) { return (d && d.list) || []; });
+  }
+  return Promise.resolve(require('../ledger/bank-policy').auditList(limit));
+}
+
+// 同步读缓存：给管理端 GET 用，不阻塞页面。
+function bankSummary() {
+  ensureBankSync();
+  var cfg = getConfig();
+  if (cfg.role === 'member') {
+    var vals = appConfig.readValues(APP_NAME);
+    var mb = null;
+    try { mb = vals.master_bank ? JSON.parse(vals.master_bank) : null; } catch (e) { mb = null; }
+    if (!mb) return { role: 'member', syncing: true, master_class: (cfg.peers[0] || {}).class || '', members: [], consolidated: null };
+    return {
+      role: 'member',
+      master_class: mb.master_class || '',
+      members: mb.members || [],
+      consolidated: mb.consolidated || null,
+      quota_cent: mb.quota_cent == null ? null : Number(mb.quota_cent),
+      peer_classes: mb.peer_classes || [],
+      fetched_at: mb.fetched_at || 0,
+      syncing: false
+    };
+  }
+  if (cfg.role === 'master') {
+    if (!bankSnap || Date.now() - bankSnapAt > 20000) {
+      getMeshBankSummary({}).catch(function (e) { console.warn('[xy-mesh] 刷新合并银行失败:', e.message); });
+    }
+    if (!bankSnap) {
+      return { role: 'master', syncing: true, members: [], consolidated: null, peer_classes: cfg.peers.map(function (p) { return p.class; }) };
+    }
+    return Object.assign({}, bankSnap, { syncing: false });
+  }
+  return { role: '', syncing: false };
+}
+
+function tickBank() {
+  var cfg = getConfig();
+  if (cfg.role === 'member') {
+    syncBankFromMaster().catch(function (e) { console.warn('[xy-mesh] 同步主班银行失败:', e.message); });
+  } else if (cfg.role === 'master') {
+    getMeshBankSummary({}).catch(function (e) { console.warn('[xy-mesh] 合并银行失败:', e.message); });
+  } else {
+    meshBank.clear();
+  }
+}
+
+// 幂等启动：热重载不会叠加定时器；定时器 unref，不阻塞进程退出。
+function ensureBankSync() {
+  if (syncStarted) return;
+  syncStarted = true;
+  var t = setTimeout(tickBank, 2000);
+  if (t.unref) t.unref();
+  bankTimer = setInterval(tickBank, 60000);
+  if (bankTimer.unref) bankTimer.unref();
 }
 
 function secret() {
@@ -206,7 +460,7 @@ function verifyHeaders(req) {
 // 若连 ping 都要求 member，漏配的那台就永远无法被发现）。
 var READ_COMMANDS = {
   ping: 1, students: 1, overview: 1, health: 1, recharges: 1, withdrawals: 1,
-  goods_list: 1, orders_list: 1
+  goods_list: 1, orders_list: 1, bank_state: 1, bank_policy_audit: 1
 };
 
 // 写命令要求对端已把自己配置为从班。防「两端配置漂移」：
@@ -217,6 +471,14 @@ function assertMemberRole(command) {
   var role = getConfig().role;
   if (role !== 'member') {
     throw new Error('本班未配置为组网从班（member），无法执行主班写命令；请在本班管控中心「组网学元配置」选「学元从班」并填主班地址');
+  }
+}
+
+// 反向写命令（从班 → 主班）：只有主班才是银行的唯一落库方。
+// 从班班管与主班班管权限平等，但数据必须写在一处，否则两台各改各的必然漂移。
+function assertMasterRole(command) {
+  if (getConfig().role !== 'master') {
+    throw new Error('组网银行政策只能落在主班：本班不是组网主班，请把修改转发给主班');
   }
 }
 
@@ -262,6 +524,50 @@ function dispatch(command, payload) {
 
     case 'health':
       return xy.health({ days: payload.days || 30 });
+
+    // —— 组网银行：只读快照 / 平等共管写入 ——
+    // bank_state 供主班聚合与从班镜像；只含聚合口径，不含任何学员身份。
+    case 'bank_state': {
+      var st = bankState();
+      var cfgB = getConfig();
+      if (cfgB.role === 'master') {
+        st.members = bankSnap ? bankSnap.members : [];
+        st.consolidated = bankSnap ? bankSnap.consolidated : null;
+        st.quota_cent = bankSnap ? bankSnap.quota_cent : null;
+        st.mesh = {
+          role: 'master',
+          master_class: st.class_no,
+          peer_classes: cfgB.peers.map(function (p) { return p.class; }),
+          members: st.members,
+          consolidated: st.consolidated,
+          quota_cent: st.quota_cent,
+          synced_at: new Date().toISOString()
+        };
+      }
+      return st;
+    }
+
+    // 从班班管改政策 → 主班代为落库（主班是承载方，不是上级）。
+    case 'bank_policy_apply': {
+      var bpA = require('../ledger/bank-policy');
+      return bpA.update(payload.values || {}, {
+        operator: payload.operator,
+        reason: payload.reason,
+        origin_class: payload.origin_class || localClassNo()
+      });
+    }
+
+    case 'bank_policy_reset': {
+      var bpR = require('../ledger/bank-policy');
+      return bpR.reset(payload.keys || [], {
+        operator: payload.operator,
+        reason: payload.reason,
+        origin_class: payload.origin_class || localClassNo()
+      });
+    }
+
+    case 'bank_policy_audit':
+      return { list: require('../ledger/bank-policy').auditList(payload.limit) };
 
     case 'recharges':
       return { list: xy.listRecharges({ user: payload.user, limit: payload.limit || 30 }) };
@@ -476,7 +782,8 @@ function dispatch(command, payload) {
 function handleCommand(req) {
   ensureLog();
   var v = verifyHeaders(req);
-  assertMemberRole(v.command);
+  if (MASTER_WRITE_COMMANDS[v.command]) assertMasterRole(v.command);
+  else assertMemberRole(v.command);
   var seen = db.prepare('SELECT status, result_json, error FROM xy_mesh_log WHERE ref = ?').get(v.ref);
   if (seen) {
     if (seen.status === 'ok') return { code: 200, message: 'ok', data: JSON.parse(seen.result_json || 'null') };
@@ -529,5 +836,14 @@ module.exports = {
   testPeer: testPeer,
   blockTreasury: blockTreasury,
   listLog: listLog,
-  isSystemAdmin: constants.isSystemAdmin
+  isSystemAdmin: constants.isSystemAdmin,
+  // —— 组网银行（统一一家银行，主从平等共管）——
+  bankState: bankState,
+  bankSummary: bankSummary,
+  getMeshBankSummary: getMeshBankSummary,
+  syncBankFromMaster: syncBankFromMaster,
+  forwardPolicy: forwardPolicy,
+  fetchPolicyAudit: fetchPolicyAudit,
+  ensureBankSync: ensureBankSync,
+  localClassNo: localClassNo
 };

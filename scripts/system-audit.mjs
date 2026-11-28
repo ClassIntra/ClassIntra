@@ -83,13 +83,16 @@ add('资金完整性', 'test:ledger 覆盖 ≥22 个脚本', ledgerScripts.lengt
   ledgerScripts.length + ' 个');
 add('资金完整性', '加固验收脚本在门禁内', testLedger.indexOf('scripts-test-ledger-hardening.cjs') !== -1);
 add('资金完整性', '银行政策验收脚本在门禁内', testLedger.indexOf('scripts-test-bank-policy.cjs') !== -1);
-add('财政权限', '银行政策写端点全部走 requireTreasury', (function () {
+add('资金完整性', '组网银行验收脚本在门禁内', testLedger.indexOf('scripts-test-mesh-bank.cjs') !== -1);
+add('财政权限', '银行政策写端点走主从共管鉴权', (function () {
   const src = read('server/src/routes/ledger.js');
   return ["/admin/bank-policy'", "/admin/bank-policy/reset'"].every(function (p) {
     const i = src.indexOf(p);
-    return i >= 0 && src.slice(i, i + 120).indexOf('treasury.requireTreasury') !== -1;
+    return i >= 0 && src.slice(i, i + 120).indexOf('treasury.requireBankPolicyAdmin') !== -1;
   });
 })());
+add('财政权限', '组网共管不扩大印钞权（发行仍 requireTreasury）',
+  /router\.post\('\/issue',\s*treasury\.requireTreasury/.test(read('server/src/routes/ledger.js')));
 
 const migrations = (function () {
   try { return fs.readdirSync(path.join(ROOT, 'server/src/migrations')).filter(function (f) { return f.endsWith('.js'); }); }

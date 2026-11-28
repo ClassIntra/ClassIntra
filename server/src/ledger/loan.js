@@ -25,6 +25,7 @@ var ledger = require('./ledger');
 var units = require('./units');
 var invest = require('./invest');
 var policy = require('./bank-policy');
+var meshBank = require('../services/mesh-bank-cache');
 
 var USER_ID_RE = /^[A-Za-z0-9_.@:-]{1,64}$/;
 
@@ -466,7 +467,11 @@ function bankGrantCent() {
 
 function poolInfo() {
   var used = outstandingTotalCent();
-  var bankCent = bankGrantCent();
+  var localBankCent = bankGrantCent();
+  // 组网统一管理时，主班把各从班的银行余额也视为同一家银行的分支——
+  // 合并后才是「一个银行」的真实可贷资金；未组网/从班时为 0。
+  var meshExtra = meshBank.extraBankCent();
+  var bankCent = localBankCent + (meshExtra || 0);
   // 银行不能 100% 贷出去：留一部分 GRANT 当准备金，保证盈利兑付/奖池开奖永远取得出钱。
   // 参考现实存款准备金制度；在外本金已经离开银行，不计入留存基数。
   var reservedCent = Math.floor(bankCent * reserveRatio());
@@ -474,6 +479,10 @@ function poolInfo() {
   // 三重约束：配置的总额度上限、银行可贷资金（扣准备金）、留在外面的本金。
   // 后者让「利息回流 → 可贷额度变大」成为真实的经济反馈，而不是纸面数字。
   var cap = Math.min(poolCapCent(), lendableCent + used);
+  // 从班还要受主班下发的「本班新增放款配额」约束：合并资金池不等于可以无限借，
+  // 否则两个班会在同一时刻各借走全部可贷额，合并口径立刻失真。
+  var quota = meshBank.quotaCent();
+  if (quota != null) cap = Math.min(cap, used + quota);
   return {
     cap_cent: cap,
     cap: fromCent(cap),
@@ -483,6 +492,12 @@ function poolInfo() {
     available: fromCent(Math.max(0, cap - used)),
     bank_cent: bankCent,
     bank: fromCent(bankCent),
+    local_bank_cent: localBankCent,
+    local_bank: fromCent(localBankCent),
+    mesh_bank_cent: meshExtra || 0,
+    mesh_bank: fromCent(meshExtra || 0),
+    mesh_quota_cent: quota,
+    mesh_quota: quota == null ? null : fromCent(quota),
     reserved_cent: reservedCent,
     reserved: fromCent(reservedCent),
     reserve_ratio: reserveRatio()

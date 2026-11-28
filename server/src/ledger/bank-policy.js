@@ -16,9 +16,11 @@
 var db = require('../utils/db');
 var config = require('../config');
 var errors = require('./errors');
+var appConfig = require('../utils/app-config');
 
 var CFG = (config && config.xueyuan) || {};
 var CACHE_MS = 2000;
+var MESH_APP = 'xueyuan-mesh';
 
 var cache = null;
 var cacheAt = 0;
@@ -113,12 +115,48 @@ function readOverrides() {
 
 function refresh() {
   var vals = defaultValues();
-  var overrides = readOverrides();
-  Object.keys(overrides).forEach(function (k) { vals[k] = overrides[k].value; });
-  crossCheck(vals);
-  cache = { values: Object.freeze(vals), overrides: overrides, at: Date.now() };
+  var mesh = meshState();
+  var overrides = {};
+
+  // 组网统一管理：从班不维护自己的政策，直接镜像主班下发的值。
+  // 主班才是唯一权威；从班即使库里残留旧覆盖值也不采用（否则两台会漂移）。
+  if (mesh.role === 'member' && mesh.master_bank && mesh.master_bank.policy) {
+    var mb = mesh.master_bank;
+    var p = mb.policy;
+    FIELDS.forEach(function (f) {
+      var v = p[f.key];
+      if (f.type === 'bool') {
+        if (typeof v === 'boolean') vals[f.key] = v;
+      } else if (typeof v === 'number' && isFinite(v)) {
+        vals[f.key] = Math.min(f.max, Math.max(f.min, v));
+      }
+    });
+    crossCheck(vals);
+  } else {
+    overrides = readOverrides();
+    Object.keys(overrides).forEach(function (k) { vals[k] = overrides[k].value; });
+    crossCheck(vals);
+  }
+
+  cache = { values: Object.freeze(vals), overrides: overrides, mesh: mesh, at: Date.now() };
   cacheAt = cache.at;
   return cache;
+}
+
+function meshState() {
+  try {
+    var vals = appConfig.readValues(MESH_APP);
+    var role = String(vals.role || '').trim();
+    if (role !== 'master' && role !== 'member') role = '';
+    var mb = null;
+    if (vals.master_bank) {
+      try { mb = JSON.parse(vals.master_bank); } catch (e) { mb = null; }
+    }
+    return { role: role, master_bank: mb };
+  } catch (e) {
+    // 配置读取失败按未组网处理：宁可回到本班默认，也不让银行整体不可用。
+    return { role: '', master_bank: null };
+  }
 }
 
 function state() {
@@ -174,16 +212,16 @@ function normalize(key, raw) {
   return Math.round(n * Math.pow(10, digits)) / Math.pow(10, digits);
 }
 
-function audit(action, operator, reason, beforeObj, afterObj, at) {
+function audit(action, operator, reason, beforeObj, afterObj, at, originClass) {
   db.prepare([
     'INSERT INTO xy_bank_policy_audit',
-    '(action, operator, reason, before_json, after_json, created_at)',
-    'VALUES (?, ?, ?, ?, ?, ?)'
+    '(action, operator, reason, before_json, after_json, created_at, origin_class)',
+    'VALUES (?, ?, ?, ?, ?, ?, ?)'
   ].join(' ')).run(
     String(action), String(operator || ''), String(reason || '').slice(0, 160),
     beforeObj ? JSON.stringify(beforeObj) : null,
     afterObj ? JSON.stringify(afterObj) : null,
-    at
+    at, String(originClass || '')
   );
   // 审计只保留最近 500 条：政策调整是低频操作，500 条足够追溯一个学期，
   // 又不会让这张表随年份无限增长（删的是最早的行，不影响任何资金数据）。
@@ -207,11 +245,15 @@ function update(patch, opts) {
   if (!tablesReady()) {
     throw errors.of('BUSINESS_RULE', '银行政策表尚未初始化，请重启服务执行迁移 057');
   }
+  if (meshState().role === 'member') {
+    throw errors.of('BUSINESS_RULE', '组网统一管理下，银行政策由主班统一调整');
+  }
   var operator = String(o.operator == null ? '' : o.operator).trim();
   if (!operator) throw errors.of('BUSINESS_RULE', '修改银行政策必须记录操作人');
   var reason = String(o.reason == null ? '' : o.reason).trim();
   if (!reason) throw errors.of('BUSINESS_RULE', '修改银行政策必须填写原因');
   if (reason.length > 160) reason = reason.slice(0, 160);
+  var origin = String(o.origin_class == null ? '' : o.origin_class).trim().slice(0, 8);
 
   var changes = {};
   Object.keys(patch).forEach(function (k) {
@@ -246,7 +288,7 @@ function update(patch, opts) {
     Object.keys(changes).forEach(function (k) {
       stmt.run(k, JSON.stringify(changes[k]), at, operator);
     });
-    audit('update', operator, reason, before, after, at);
+    audit('update', operator, reason, before, after, at, origin);
   });
   run();
   invalidate();
@@ -257,10 +299,14 @@ function update(patch, opts) {
 function reset(keys, opts) {
   var o = opts || {};
   if (!tablesReady()) throw errors.of('BUSINESS_RULE', '银行政策表尚未初始化，请重启服务执行迁移 057');
+  if (meshState().role === 'member') {
+    throw errors.of('BUSINESS_RULE', '组网统一管理下，银行政策由主班统一调整');
+  }
   var operator = String(o.operator == null ? '' : o.operator).trim();
   if (!operator) throw errors.of('BUSINESS_RULE', '恢复默认必须记录操作人');
   var reason = String(o.reason == null ? '' : o.reason).trim() || '恢复银行政策默认值';
   if (reason.length > 160) reason = reason.slice(0, 160);
+  var origin = String(o.origin_class == null ? '' : o.origin_class).trim().slice(0, 8);
 
   var current = readOverrides();
   var targets = [];
@@ -287,7 +333,7 @@ function reset(keys, opts) {
       del.run(k);
     });
     crossCheck(defaultValues());
-    audit('reset', operator, reason, before, after, at);
+    audit('reset', operator, reason, before, after, at, origin);
   });
   run();
   invalidate();
@@ -296,6 +342,11 @@ function reset(keys, opts) {
 
 function describe() {
   var st = state();
+  var mesh = st.mesh || meshState();
+  var mb = mesh.master_bank || null;
+  var isMember = mesh.role === 'member';
+  var syncedAt = isMember && mb && mb.fetched_at ? Number(mb.fetched_at) : 0;
+  var stale = isMember ? (!syncedAt || Date.now() - syncedAt > 5 * 60 * 1000) : false;
   var fields = FIELDS.map(function (f) {
     var ov = st.overrides[f.key];
     return {
@@ -308,16 +359,29 @@ function describe() {
       description: f.desc,
       value: st.values[f.key],
       default_value: f.def,
-      source: ov ? 'custom' : 'default',
-      updated_at: ov ? ov.updated_at : null,
-      updated_by: ov ? ov.updated_by : ''
+      source: isMember ? 'mesh' : (ov ? 'custom' : 'default'),
+      updated_at: isMember ? (syncedAt ? new Date(syncedAt).toISOString() : null) : (ov ? ov.updated_at : null),
+      updated_by: isMember ? ('主班 ' + ((mb && mb.master_class) || '') + ' 班下发') : (ov ? ov.updated_by : '')
     };
   });
   return {
     values: Object.assign({}, st.values),
     fields: fields,
     table_ready: tablesReady(),
-    updated_at: st.at ? new Date(st.at).toISOString() : null
+    updated_at: st.at ? new Date(st.at).toISOString() : null,
+    mesh: {
+      role: mesh.role || '',
+      master_class: (mb && mb.master_class) || '',
+      synced_at: syncedAt ? new Date(syncedAt).toISOString() : null,
+      stale: stale,
+      quota_cent: (isMember && mb && isFinite(Number(mb.quota_cent))) ? Math.floor(Number(mb.quota_cent)) : null,
+      consolidated: (mb && mb.consolidated) || null,
+      members: (mb && mb.members) || [],
+      // 组网统一管理 = 主从平等共管：两个班的班管都能改，改动对全网生效。
+      co_managed: isMember,
+      can_edit: true,
+      peer_classes: (mb && mb.peer_classes) || []
+    }
   };
 }
 
@@ -325,7 +389,7 @@ function auditList(limit) {
   if (!tableExists('xy_bank_policy_audit')) return [];
   var n = Math.min(Math.max(parseInt(limit, 10) || 20, 1), 100);
   return db.prepare([
-    'SELECT id, action, operator, reason, before_json, after_json, created_at',
+    'SELECT id, action, operator, reason, before_json, after_json, created_at, origin_class',
     'FROM xy_bank_policy_audit ORDER BY id DESC LIMIT ?'
   ].join(' ')).all(n).map(function (r) {
     function parse(s) {
@@ -338,7 +402,8 @@ function auditList(limit) {
       reason: r.reason,
       before: parse(r.before_json),
       after: parse(r.after_json),
-      created_at: r.created_at
+      created_at: r.created_at,
+      origin_class: r.origin_class || ''
     };
   });
 }

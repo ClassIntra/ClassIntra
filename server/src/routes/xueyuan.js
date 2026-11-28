@@ -49,6 +49,8 @@ function fail(res, err) {
 // 语义不变：只认班管/系统管理员（不接受普通班干），member 角色下封锁，
 // 系统管理员豁免；从班班管的其他班级管理不受影响。
 var requireTreasury = require('../middleware/treasury').requireTreasury;
+// 组网银行需要后台定时同步主班政策/合并口径；应用启动即挂上（幂等、unref）。
+xyMesh.ensureBankSync();
 
 // ---------------- 组网命令通道（xy-mesh） ----------------
 // 唯一不吃 JWT 的入口：只认 HMAC(RELAY_SECRET) 签名（与跨班支付同一把钥匙）。

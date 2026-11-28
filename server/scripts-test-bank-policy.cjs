@@ -20,6 +20,7 @@ var db = require('./src/utils/db');
 db.exec(fs.readFileSync(path.join(__dirname, 'src', 'ledger', 'schema.sql'), 'utf8'));
 db.prepare("CREATE TABLE IF NOT EXISTS users (user_id TEXT PRIMARY KEY, net_name TEXT, real_name TEXT, password_hash TEXT)").run();
 require('./src/migrations/057_bank_policy').up(db);
+require('./src/migrations/058_bank_policy_origin').up(db);
 
 var svc = require('./src/ledger/service');
 var ledger = require('./src/ledger/ledger');
@@ -127,9 +128,11 @@ eq('池口径回到默认', loan.poolInfo().reserve_ratio, 0.1);
 console.log('\n=== 5. 端点财政权守卫 ===');
 var routesSrc = fs.readFileSync(path.join(__dirname, 'src', 'routes', 'ledger.js'), 'utf8');
 ['/admin/bank-policy', '/admin/bank-policy/reset', '/admin/bank-policy/audit'].forEach(function (p) {
-  var re = new RegExp("router\\.(get|post)\\('" + p.replace(/\//g, '\\/') + "',\\s*treasury\\.requireTreasury");
-  ok(p + ' 挂 requireTreasury', re.test(routesSrc));
+  var re = new RegExp("router\\.(get|post)\\('" + p.replace(/\//g, '\\/') + "',\\s*treasury\\.requireBankPolicyAdmin");
+  ok(p + ' 挂 requireBankPolicyAdmin（主从共管）', re.test(routesSrc));
 });
+ok('发行端点仍挂 requireTreasury（不因共管扩大印钞权）',
+  /router\.post\('\/issue',\s*treasury\.requireTreasury/.test(routesSrc));
 
 console.log('\n=== 6. 账本守恒 ===');
 var chk = require('./src/ledger/invariants').check({});
