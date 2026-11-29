@@ -14,6 +14,8 @@ var auth = require('../middleware/auth');
 var svc = require('../ledger/service');
 var ledger = require('../ledger/ledger');
 var loan = require('../ledger/loan');
+var bankPolicy = require('../ledger/bank-policy');
+var xyMesh = require('../services/xy-mesh');
 var units = require('../ledger/units');
 var errors = require('../ledger/errors');
 var treasury = require('../middleware/treasury');
@@ -497,6 +499,68 @@ router.post('/admin/credit/:userId/blacklist', treasury.requireTreasury, wrap(fu
   });
   return ok(res, r, b.until ? '已暂停借款' : '已解除借款限制');
 }));
+
+// ---------- 系统银行政策（班管，第三方应用内可调） ----------
+// 组网统一管理时主从平等共管：两个班的班管都能改同一套政策，改动对全网生效。
+// 鉴权用 requireBankPolicyAdmin（member 角色下不封锁本班班管）——它只放开
+// 「调政策」，发行/充值/核销等印钱端点仍然只走 requireTreasury。
+router.get('/admin/bank-policy', treasury.requireBankPolicyAdmin, wrap(function (req, res) {
+  var data = bankPolicy.describe();
+  data.pool = loan.poolInfo();
+  data.stats = loan.stats();
+  data.mesh_bank = xyMesh.bankSummary();
+  return ok(res, data);
+}));
+
+// 组网从班改政策：转发给主班落库（唯一写入口），成功后把新政策写回本地。
+// 主班/单机则直接写本地库。两条路径返回同构，前端无感。
+function bankPolicyWrite(req, res, kind) {
+  var b = req.body || {};
+  var operator = String(req.user.user_id);
+  var origin = xyMesh.localClassNo();
+  var patch = {};
+  if (b.values && typeof b.values === 'object') {
+    Object.keys(b.values).forEach(function (k) { patch[k] = b.values[k]; });
+  } else {
+    Object.keys(b).forEach(function (k) {
+      if (k !== 'reason' && k !== 'ref' && k !== 'keys') patch[k] = b[k];
+    });
+  }
+  var mesh = xyMesh.getConfig();
+  if (mesh.role === 'member') {
+    var payload = kind === 'reset'
+      ? { keys: Array.isArray(b.keys) ? b.keys : [], reason: b.reason, operator: operator, origin_class: origin }
+      : { values: patch, reason: b.reason, operator: operator, origin_class: origin };
+    xyMesh.forwardPolicy(kind, payload).then(function (d) {
+      d.pool = loan.poolInfo();
+      d.mesh_bank = xyMesh.bankSummary();
+      return ok(res, d, kind === 'reset' ? '已恢复默认值，两个班同时生效' : '银行政策已更新，两个班同时生效');
+    }).catch(function (e) { fail(res, e); });
+    return;
+  }
+  try {
+    var data = kind === 'reset'
+      ? bankPolicy.reset(Array.isArray(b.keys) ? b.keys : [], { operator: operator, reason: b.reason, origin_class: origin })
+      : bankPolicy.update(patch, { operator: operator, reason: b.reason, origin_class: origin });
+    data.pool = loan.poolInfo();
+    data.mesh_bank = xyMesh.bankSummary();
+    return ok(res, data, kind === 'reset' ? '已恢复默认值' : '银行政策已更新，立即生效');
+  } catch (e) { return fail(res, e); }
+}
+
+router.post('/admin/bank-policy', treasury.requireBankPolicyAdmin, function (req, res) {
+  return bankPolicyWrite(req, res, 'apply');
+});
+
+router.post('/admin/bank-policy/reset', treasury.requireBankPolicyAdmin, function (req, res) {
+  return bankPolicyWrite(req, res, 'reset');
+});
+
+router.get('/admin/bank-policy/audit', treasury.requireBankPolicyAdmin, function (req, res) {
+  xyMesh.fetchPolicyAudit(req.query.limit).then(function (list) {
+    return ok(res, { list: list });
+  }).catch(function (e) { fail(res, e); });
+});
 
 // ---------- 健康度（班管） ----------
 router.get('/admin/health', treasury.requireTreasury, wrap(function (req, res) {

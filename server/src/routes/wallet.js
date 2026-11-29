@@ -44,6 +44,11 @@ var ledger = require('../ledger/ledger');
 var loan = require('../ledger/loan');
 var constants = require('../utils/constants');
 var payGuard = require('../services/pay-guard');
+var walletNotify = require('../services/wallet-notify');
+var cosmetic = require('../services/cosmetic');
+var transferOrder = require('../services/transfer-order');
+var crossPay = require('../services/cross-pay');
+var investLedger = require('../ledger/invest');
 
 var DAILY_CENT = xy.LIMITS.DAILY_CENT;
 var DAILY_BONUS_CENT = xy.LIMITS.DAILY_BONUS_CENT;
@@ -53,7 +58,7 @@ var OFFSET = 8 * 3600 * 1000;   // 全平台按东八区记账
 // 业务错误 400 / 未预期 500，前端据此区分「余额不足」与「服务器挂了」
 function fail(res, err) {
   var msg = err && err.message ? err.message : '操作失败';
-  var known = /余额不足|可用学元不足|超过上限|不能超过|非法|不存在|已被冻结|至少|不能为空|尚未开通|已关闭|未知的业务类型|不平衡|重复出现|不能给自己|必须|请填写|请选择|一次最多|无法|不能|已领|过期|不够|红包|学号|支付密码|输错|锁定|未设置|额度|收款码|地址|请输入|红包码|口令|跨班|班级|连通|离线|格式|不对|发给你的|还没选|至少选|贷款|借款|还款|逾期|应还|核销|额度池|分期|暂停|产品|期数/.test(msg);
+  var known = /余额不足|可用学元不足|学元不足|超过上限|单笔|不能超过|非法|不存在|已被冻结|至少|不能为空|尚未开通|已关闭|未知的业务类型|不平衡|重复出现|不能给自己|必须|请填写|请选择|一次最多|无法|不能|已领|过期|不够|红包|学号|支付密码|输错|锁定|未设置|额度|收款|地址|请输入|红包码|口令|跨班|班级|连通|离线|格式|不对|不是给你的|发给你的|还没选|至少选|贷款|借款|还款|逾期|应还|核销|额度池|分期|暂停|产品|期数/.test(msg);
   if (!known) console.error('[wallet] 未预期错误:', err);
   var body = { code: known ? 400 : 500, message: msg };
   // 支付密码/额度这类「可恢复的业务拒绝」要带结构化信息：
@@ -164,9 +169,36 @@ router.post('/cross/packet/probe', function (req, res) {
 router.post('/cross/packet/claim', function (req, res) {
   try {
     var r = packetCross.receiveClaim(req.body || {});
+    // 外班同学领了本班红包：发送方在本班，这里就是唯一能通知到 TA 的地方。
+    // 领取人昵称来自对端信封的 claimer_name（领取方自己填的），
+    // 比在本班镜像表里瞎猜准得多；确实没有时才显示「外班同学」。
+    if (r.code === 200 && r.data && !r.data.duplicate) {
+      var claimer = String((req.body || {}).claimer || '');
+      var claimerName = String((req.body || {}).claimer_name || '').trim();
+      if (!claimerName || /^\d{4,12}$/.test(claimerName)) {
+        claimerName = '';
+        var localName = walletNotify.userNameOf(claimer);
+        if (localName && localName !== claimer && !/^\d{4,12}$/.test(localName)) claimerName = localName;
+      }
+      if (!claimerName) claimerName = '外班同学 ' + claimer.slice(-4);
+      walletNotify.packetClaimed(r.data.sender, {
+        id: r.data.packet_id, note: r.data.note
+      }, r.data.amount_cent, claimer, claimerName);
+    }
     res.status(r.code === 200 ? 200 : r.code).json({ code: r.code, message: r.message, data: r.data });
   } catch (e) {
     res.status(500).json({ code: 500, message: '跨班领取失败：' + e.message });
+  }
+});
+
+// 跨班红包领取记录（对端班级调用，无登录态）：谁领了、各领多少。
+// 权限由 packetCross.receiveClaims 内部控制（只有发送者/已领取人可看）。
+router.post('/cross/packet/claims', function (req, res) {
+  try {
+    var r = packetCross.receiveClaims(req.body || {});
+    res.status(r.code === 200 ? 200 : r.code).json({ code: r.code, message: r.message, data: r.data });
+  } catch (e) {
+    res.status(500).json({ code: 500, message: '跨班领取记录查询失败：' + e.message });
   }
 });
 
@@ -483,6 +515,9 @@ router.get('/', function (req, res) {
     var month = flowBetween(uid, startOfMonth(now), now + 1);
     var recent = xy.history(uid, { limit: 5 });
     var packets = yuanbao.list(uid);
+    // 待收款角标：钱包首屏一个数字就能告诉学生「有人给你转钱了」
+    var transfers = { incoming: 0, incoming_amount: 0, outgoing: 0, outgoing_amount: 0 };
+    try { transfers = transferOrder.counts(uid); } catch (e) { /* 老库未迁移也不影响首屏 */ }
 
     res.json({
       code: 200,
@@ -497,6 +532,7 @@ router.get('/', function (req, res) {
           available: packets.available.length,
           mine_open: packets.mine.filter(function (p) { return p.status === 'open'; }).length
         },
+        transfers: transfers,
         pay_pin: payPin.state(uid),
         sources: sourceList(),
         // 可提现额度：只有「累计线下充值 - 累计已提现」以内的充值学元能提，
@@ -512,6 +548,8 @@ router.get('/', function (req, res) {
             xy.LIMITS.RECHARGE_QUOTA_CENT - xy.rechargedInSemesterCent(uid))),
           withdraw: xy.fromCent(xy.LIMITS.MAX_WITHDRAW_CENT),
           withdraw_min: xy.fromCent(xy.LIMITS.MIN_WITHDRAW_CENT),
+          // 投资进出单笔上限：让钱包页在填之前就告诉学生，而不是提交后才报错
+          invest: xy.fromCent(investLedger.MAX_MOVE_CENT),
           packet_total: xy.fromCent(yuanbao.MAX_TOTAL_CENT),
           packet_count: yuanbao.MAX_COUNT,
           cross: xy.fromCent(crossPay.MAX_CROSS_CENT),
@@ -532,6 +570,7 @@ router.get('/ledger', function (req, res) {
     var limit = Math.min(Math.max(parseInt(req.query.limit, 10) || 20, 1), 100);
     var beforeId = parseInt(req.query.beforeId, 10) || 0;
     var dir = String(req.query.direction || '');
+    var kind = String(req.query.kind || '');
 
     // 流水统一走 service 层：它已经把新账本的 (account, asset, direction)
     // 翻译回旧的 delta/pool 形状，这里不再自己拼 SQL —— 双份口径迟早会分叉。
@@ -542,6 +581,21 @@ router.get('/ledger', function (req, res) {
       list = list.filter(function (r) { return r.delta_cent > 0; });
     } else if (dir === 'out') {
       list = list.filter(function (r) { return r.delta_cent < 0; });
+    }
+
+    // 类型筛选（学生找「我的红包流水」是高频动作）：红包的领取/发出在账本里
+    // 都记为 transfer + memo 以「红包 · 」开头，按这个口径单独归组。
+    if (kind === 'redpacket') {
+      list = list.filter(function (r) { return (r.memo || '').indexOf('红包') === 0; });
+    } else if (kind === 'transfer') {
+      list = list.filter(function (r) {
+        // 待收款转账在发出时只有冻结分录（kind=hold），不看 memo 就会被「转账」筛选漏掉；
+        // 收款后发送方没有新分录，所以这笔钱在整个生命周期里都靠这条规则露头。
+        if (r.kind === 'hold' && (r.memo || '').indexOf('转账给') === 0) return true;
+        return r.kind === 'transfer' && (r.memo || '').indexOf('红包') !== 0;
+      });
+    } else if (kind === 'daily') {
+      list = list.filter(function (r) { return r.kind === 'daily' || r.kind === 'welcome'; });
     }
 
     res.json({
@@ -605,7 +659,7 @@ router.get('/search', function (req, res) {
       'SELECT user_id, net_name, real_name, password_hash FROM users',
       // 只有「停用」才排除。历史脏值（admin_promoted 等）不该让一个正常同学搜不到，
       // 见 migrations/031。
-      "WHERE status <> 'disabled' AND user_id <> ? AND (user_id LIKE ? OR net_name LIKE ? OR real_name LIKE ?)",
+      "WHERE IFNULL(status, '') <> 'disabled' AND user_id <> ? AND (user_id LIKE ? OR net_name LIKE ? OR real_name LIKE ?)",
       'ORDER BY user_id LIMIT 8'
     ].join('\n')).all(uid, like, like, like);
 
@@ -646,7 +700,7 @@ router.get('/people', function (req, res) {
     var stmt = db.prepare([
       'SELECT user_id, net_name, real_name, password_hash FROM users',
       // 同上：只排除停用账号，别把历史脏值状态的同学藏起来
-      "WHERE status <> 'disabled' AND user_id <> ?" + cond,
+      "WHERE IFNULL(status, '') <> 'disabled' AND user_id <> ?" + cond,
       'ORDER BY (password_hash IS NULL OR password_hash = \'\') ASC, user_id LIMIT ?'
     ].join('\n'));
     var rows = stmt.all.apply(stmt, params.concat([limit]));
@@ -674,6 +728,24 @@ router.post('/transfer', function (req, res) {
   var body0 = req.body || {};
   var toUser = String(body0.to || '').trim();
 
+  // 金额只在这里解析一次：格式（正数 / 最多两位小数 / 安全整数）先过闸，
+  // 再去谈额度与余额。否则天文数字会先撞「今日额度不足」，
+  // 用户看到的是一句与真正原因无关的话。
+  var amountCent;
+  try {
+    amountCent = xy.requireAmountCent({ amount: body0.amount }, '转账金额');
+  } catch (err) {
+    return fail(res, err);
+  }
+
+  // 单笔上限先于支付密码与日额度：填了 60 万学元的人该听到「单笔最多」，
+  // 而不是「今天额度不够」——后者会让人以为明天再来就能转出去。
+  var isCross = !!(toUser && !packetCross.isLocalUser(toUser));
+  var maxCent = isCross ? crossPay.MAX_CROSS_CENT : xy.LIMITS.MAX_TRANSFER_CENT;
+  if (maxCent > 0 && amountCent > maxCent) {
+    return fail(res, new Error((isCross ? '跨班单笔不能' : '单笔转账不能') + '超过 ' + xy.fromCent(maxCent) + ' 学元'));
+  }
+
   // 停用账号先拦掉：它不满足 isLocalUser，会被当成「外班镜像用户」去走跨班通道，
   // 最后报「没找到这位同学所在的班级」——对用户来说等于没说。
   if (toUser) {
@@ -685,17 +757,20 @@ router.post('/transfer', function (req, res) {
 
   // 外班同学（镜像用户）：钱必须走「本班回收 → 对班入账」的跨班通道，
   // 绝不能直接 transfer 进镜像账户（那个人永远不会在本班登录，钱就锁死了）。
-  if (toUser && !packetCross.isLocalUser(toUser)) {
+  if (isCross) {
     try {
-      payGuard.guardPay(String(req.user.user_id), body0.pin, xy.toCent(body0.amount));
+      payGuard.guardPay(String(req.user.user_id), body0.pin, amountCent);
     } catch (err) {
       return fail(res, err);
     }
+    // 跨班收款单：request_id 带 collect:<单号>:<付款人>，随签名 payload 传到收款班自动核销
+    var crossLink = /^(collect:\d+:[A-Za-z0-9_.@:-]{1,64})$/.exec(String(body0.request_id || ''));
     return packetCross.payByUser({
       userId: String(req.user.user_id),
       to: toUser,
-      amountCent: xy.toCent(body0.amount),
+      amountCent: amountCent,
       memo: String(body0.memo || '').slice(0, 40),
+      link: crossLink ? crossLink[1] : '',
       pool: body0.pool
     }).then(function (tx) {
       res.json({
@@ -706,7 +781,7 @@ router.post('/transfer', function (req, res) {
           cross: true,
           to: toUser,
           to_name: '',
-          amount: xy.fromCent(xy.toCent(body0.amount)),
+          amount: xy.fromCent(amountCent),
           status: tx.status,
           tx: tx,
           account: xy.viewAccount(String(req.user.user_id))
@@ -719,7 +794,6 @@ router.post('/transfer', function (req, res) {
     var body = req.body || {};
     var uid = String(req.user.user_id);
     var to = String(body.to || '').trim();
-    var amountCent = xy.toCent(body.amount);
     var memo = String(body.memo || body.note || '').slice(0, 60);
 
     if (!/^\d{4,12}$/.test(to)) throw new Error('学号格式不对');
@@ -728,47 +802,96 @@ router.post('/transfer', function (req, res) {
     // 支付密码 + 当日额度（微信式：先验证再动钱）
     payGuard.guardPay(uid, body.pin, amountCent);
 
-    var peer = db.prepare('SELECT net_name, real_name, status FROM users WHERE user_id = ?').get(to);
-    if (!peer) throw new Error('没找到这个学号');
-    // 只拦「停用」；历史脏值状态不是封禁，不能让正常同学收不了钱（见 migrations/031）
-    if (peer.status === 'disabled') throw new Error('这个学号已被停用，暂时收不了钱');
-
-    // 收款方没打开过钱包也要能收钱：这里替他懒开户（一次性赠金由服务层幂等保证）。
-    // 否则会出现「转账失败：对方尚未开通学元账户」——对付款方来说毫无道理。
-    try { xy.ensureAccount(to); } catch (e) { /* 交给下面的 transfer 报具体原因 */ }
-
     var requestId = String(body.request_id || '').slice(0, 60);
     var ref = requestId ? ('wallet-transfer:' + uid + ':' + requestId) : undefined;
 
-    var r = xy.transfer({
+    // 2026-11-27：本班转账改为「待收款」—— 冻结后等对方点确认，24 小时未收自动退回。
+    // 资金仍在 escrow:hold:<付款人>，对方收款前不会出现在任何人余额里。
+    var r = transferOrder.create({
       from: uid,
       to: to,
       amountCent: amountCent,
-      pool: body.pool,        // auto（默认，充值优先赠送补）/ cash（只转充值）/ grant（只转赠送）
-      ref: ref,
-      app: 'wallet',
-      memo: memo || '同学转账'
+      pool: body.pool || 'grant',   // 默认赠送学元（负责人指定：学生的赠金优先花掉）
+      memo: memo,
+      ref: ref
     });
 
-    var splitNote = '';
-    if (r && r.split) {
-      var sc = Number(r.split.cash) || 0;
-      var sg = Number(r.split.grant) || 0;
-      if (sc > 0 && sg > 0) splitNote = '（充值 ' + sc + ' + 赠送 ' + sg + ' 学元）';
-      else if (sg > 0) splitNote = '（赠送学元）';
-    }
-
+    var order = r.order || {};
     res.json({
       code: 200,
-      message: (r && r.duplicate ? '这笔转账已经处理过了' : '转账成功') + splitNote,
+      message: r.duplicate ? '这笔转账已经发出过了，等对方收款'
+        : '转账已发出，等对方点收款',
       data: {
-        duplicate: !!(r && r.duplicate),
-        to: to,
-        to_name: peer.net_name || peer.real_name || to,
-        amount: xy.fromCent(amountCent),
-        split: (r && r.split) || null,
+        pending: true,
+        duplicate: !!r.duplicate,
+        id: order.id,
+        status: order.status,
+        to: order.to,
+        to_name: order.to_name,
+        amount: order.amount,
+        memo: order.memo,
+        expire_at: order.expire_at,
+        expire_in: order.expire_in,
+        // 拆池信息保留：前端要显示「送出的是充值还是赠送学元」
+        split: { cash: order.cash, grant: order.grant },
         account: xy.viewAccount(uid)
       }
+    });
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+// ---------------- 待收款转账（本班） ----------------
+// 列表：待我收款 / 我发出的（含已收、已退），钱包页与聊天气泡共用。
+router.get('/transfer/list', function (req, res) {
+  try {
+    res.json({ code: 200, message: 'ok', data: transferOrder.list(String(req.user.user_id)) });
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+// 单笔详情：聊天气泡点开时按 id 拉最新状态（消息文本是不可变的，状态要现查）
+router.get('/transfer/:id', function (req, res) {
+  try {
+    var row = transferOrder.get(parseInt(req.params.id, 10), String(req.user.user_id));
+    res.json({ code: 200, message: 'ok', data: transferOrder.view(row, String(req.user.user_id)) });
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+// 收款：不需要支付密码（收钱不是花钱），但只有收款人本人能点。
+router.post('/transfer/:id/claim', function (req, res) {
+  try {
+    var uid = String(req.user.user_id);
+    var r = transferOrder.claim(uid, parseInt(req.params.id, 10));
+    res.json({
+      code: 200,
+      message: r.duplicate ? '这笔转账你已经收过了'
+        : ('已收款 ' + Number(r.amount || 0).toFixed(2) + ' 学元'),
+      data: {
+        duplicate: !!r.duplicate,
+        amount: r.amount,
+        order: r.order,
+        account: xy.viewAccount(uid)
+      }
+    });
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+// 撤回：只有付款人、只有还没被收走的单能撤，钱原路解冻退回。
+router.post('/transfer/:id/cancel', function (req, res) {
+  try {
+    var uid = String(req.user.user_id);
+    var r = transferOrder.cancel(uid, parseInt(req.params.id, 10));
+    res.json({
+      code: 200,
+      message: r.duplicate ? '这笔转账已经处理过了' : '已撤回，学元退回可用余额',
+      data: { duplicate: !!r.duplicate, order: r.order, account: xy.viewAccount(uid) }
     });
   } catch (err) {
     fail(res, err);
@@ -798,11 +921,9 @@ router.post('/packet', function (req, res) {
   try {
     var body = req.body || {};
     var uid = String(req.user.user_id);
-    var totalCent = xy.toCent(body.total || body.amount);
+    var totalCent = xy.requireAmountCent({ amount: body.total !== undefined ? body.total : body.amount }, '红包总金额');
     var count = parseInt(body.count, 10) || 0;
     var note = String(body.note || '').slice(0, 40);
-
-    if (!(totalCent > 0)) throw new Error('总金额至少 0.01 学元');
     payGuard.guardPay(uid, body.pin, totalCent);
 
     var scope = body.scope === 'cross' ? 'cross' : 'local';
@@ -835,6 +956,43 @@ router.post('/packet', function (req, res) {
   }
 });
 
+// ---------------- 个性化装扮（红包皮肤 / 主页皮肤） ----------------
+// GET  /cosmetics          目录 + 我的持有 + 我的装备（装扮页一次拉全）
+// POST /cosmetics/buy     购买（支付密码 → 账本 user→seller('cosmetic')）
+// POST /cosmetics/equip    装备 / 卸下（code 空 = 恢复默认）
+router.get('/cosmetics', function (req, res) {
+  try {
+    res.json({ code: 200, message: 'ok', data: cosmetic.catalog(req.user.user_id) });
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+router.post('/cosmetics/buy', function (req, res) {
+  try {
+    var b = req.body || {};
+    var r = cosmetic.buy(req.user.user_id, String(b.kind || ''), String(b.code || ''), b.pin);
+    res.json({
+      code: 200,
+      message: '已入手「' + (r.price_cent > 0 ? '付费' : '免费') + '」装扮',
+      data: r,
+      account: xy.viewAccount(String(req.user.user_id))
+    });
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
+router.post('/cosmetics/equip', function (req, res) {
+  try {
+    var b = req.body || {};
+    var r = cosmetic.equip(req.user.user_id, String(b.kind || ''), String(b.code || ''));
+    res.json({ code: 200, message: r.equipped ? '装扮已上身' : '已恢复默认', data: r });
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
 // 凭 红包码 / 口令 / pid 领取（本班 / 外班都走这里）
 router.post('/packet/claim-code', function (req, res) {
   var uid = String(req.user.user_id);
@@ -844,7 +1002,8 @@ router.post('/packet/claim-code', function (req, res) {
     code: b.code,
     phrase: b.phrase,
     packetId: b.packet_id,
-    baseHint: b.base || ''
+    baseHint: b.base || '',
+    serverId: b.server_id || ''
   }).then(function (r) {
     if (r && r.pending) {
       return res.json({
@@ -875,8 +1034,26 @@ router.get('/packet/info', function (req, res) {
   // 查找逻辑统一放进 packet-cross，路由只负责取参。
   // 以前这里有一段「只有 code 就立即返回不存在」的短路，直接把
   // 跨班拼手气红包（恰好只有 6 位码、没有口令）挡在门外，学生永远领不到。
-  packetCross.lookup(phrase || code, uid, req.query.base || '').then(function (p) {
+  packetCross.lookup(phrase || code, uid, req.query.base || '', req.query.server_id || '').then(function (p) {
     res.json({ code: 200, message: 'ok', data: p });
+  }).catch(function (err) {
+    fail(res, err);
+  });
+});
+
+// 跨班红包领取记录（领取方查看「谁领了」）：红包 id 在对方班级，
+// 本地 /packet/:id/claims 永远查不到，必须回源到签发班。
+router.get('/packet/claims-cross', function (req, res) {
+  var uid = String(req.user.user_id);
+  packetCross.claimsRemote({
+    userId: uid,
+    code: req.query.code,
+    phrase: req.query.phrase,
+    packetId: req.query.packet_id ? parseInt(req.query.packet_id, 10) : 0,
+    baseHint: req.query.base || '',
+    serverId: req.query.server_id || ''
+  }).then(function (d) {
+    res.json({ code: 200, message: 'ok', data: d });
   }).catch(function (err) {
     fail(res, err);
   });
@@ -900,6 +1077,12 @@ router.post('/packet/:id/claim', function (req, res) {
     var id = parseInt(req.params.id, 10);
     if (!(id > 0)) throw new Error('红包不存在');
     var r = yuanbao.claim(id, uid, 'wallet', { phrase: (req.body || {}).phrase });
+    // 发红包的人有权利知道钱被谁领走了（跨班领取在 /cross/packet/claim 里通知）
+    if (!r.duplicate) {
+      walletNotify.packetClaimed(r.sender, {
+        id: id, note: r.note, remaining_count: r.remaining_count
+      }, r.amount_cent, uid);
+    }
     res.json({
       code: 200,
       message: r.duplicate ? '你已经领过这个红包' : ('抢到 ' + r.amount.toFixed(2) + ' 学元'),
@@ -912,16 +1095,20 @@ router.post('/packet/:id/claim', function (req, res) {
 });
 
 // ---------------- 榜单 ----------------
-// ---------------- 群收款（AA） ----------------
+// ---------------- 收款 / 群收款（原 AA） ----------------
 // 钱的走法是 N 笔同学转账（见 services/collect.js），不另造资金流，
 // 所以支付密码、当日额度、幂等这些约束自动生效。
+// 路径保留 /collect 是为了兼容旧客户端与既有消息卡片；界面文案统一叫「收款」。
 
 router.get('/collect/list', function (req, res) {
   try {
     res.json({
       code: 200,
       message: 'ok',
-      data: collect.list(String(req.user.user_id), { limit: req.query.limit })
+      data: collect.list(String(req.user.user_id), {
+        limit: req.query.limit,
+        groupId: req.query.groupId
+      })
     });
   } catch (err) {
     fail(res, err);
@@ -931,20 +1118,30 @@ router.get('/collect/list', function (req, res) {
 router.post('/collect', function (req, res) {
   try {
     var body = req.body || {};
-    // 前端输入单位是「学元」（与钱包其余金额输入框一致）。
-    // 老客户端仍可能传人民币元 perYuan，保留兼容；两者都给时以 per 为准。
-    var perCent = body.per !== undefined && body.per !== null && body.per !== ''
-      ? xy.toCent(body.per)
-      : (body.perYuan !== undefined && body.perYuan !== null && body.perYuan !== ''
-        ? xy.yuanToCent(body.perYuan) : null);
-    if (perCent === null || !(perCent > 0) || Math.floor(perCent) !== perCent) {
-      throw new Error('每人金额不合法：请填写大于 0 的学元数额');
+    // 前端输入单位是「学元」；老客户端的 perYuan（人民币元）保留兼容。
+    // 群收款均摊模式收的是「总额」，每人固定模式收的是「每人金额」。
+    var mode = body.mode === 'split' ? 'split' : 'fixed';
+    var perCent = null;
+    var totalCent = null;
+    if (mode === 'split') {
+      totalCent = xy.requireAmountCent(
+        body.total !== undefined && body.total !== null && body.total !== ''
+          ? { amount: body.total }
+          : { yuan: body.totalYuan }, '收款总额');
+    } else {
+      perCent = xy.requireAmountCent(
+        body.per !== undefined && body.per !== null && body.per !== ''
+          ? { amount: body.per }
+          : { yuan: body.perYuan }, '每人金额');
     }
     var r = collect.create({
       creator: String(req.user.user_id),
       title: body.title,
+      mode: mode,
+      groupId: body.groupId,
       members: body.members,
       perCent: perCent,
+      totalCent: totalCent,
       expiresHours: body.expiresHours,
       requestId: body.requestId
     });
@@ -974,13 +1171,14 @@ router.post('/collect/:id/pay', function (req, res) {
   try {
     var uid = String(req.user.user_id);
     var body = req.body || {};
-    // 先把单子读出来拿金额，再走风控 —— 顺序反了就是「先扣钱后验密码」
+    // 先把单子读出来拿「我这一份」的金额（均摊模式每人可能不同），再走风控
     var d = collect.detail(req.params.id, uid);
-    payGuard.guardPay(uid, body.pin, d.per_cent);
+    var myCent = d.my_amount_cent || d.per_cent;
+    payGuard.guardPay(uid, body.pin, myCent);
     var r = collect.pay(req.params.id, uid, { pool: body.pool });
     res.json({
       code: 200,
-      message: r.duplicate ? '你已经付过这一份了' : ('已付 ' + d.per + ' 学元'),
+      message: r.duplicate ? '你已经付过这一份了' : ('已付 ' + xy.fromCent(myCent) + ' 学元'),
       data: r.collect
     });
   } catch (err) {

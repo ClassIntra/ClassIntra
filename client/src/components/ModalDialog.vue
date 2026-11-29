@@ -1,7 +1,7 @@
 <template>
   <transition name="modal-fade">
     <div v-if="visible" class="modal-overlay" @click.self="handleOverlayClick">
-      <div class="modal-container" :class="modalClass">
+      <div ref="dialog" class="modal-container" :class="modalClass" role="dialog" aria-modal="true" :aria-label="title || '提示'" tabindex="-1">
         <div v-if="title" class="modal-header">
           <h3 class="modal-title">{{ title }}</h3>
         </div>
@@ -14,6 +14,7 @@
               ref="promptInput"
               v-model="inputValue"
               class="modal-input"
+              :aria-label="placeholder || title || '请输入'"
               :placeholder="placeholder"
               @keydown.enter="handleConfirm"
             />
@@ -70,17 +71,45 @@ export default {
   },
   watch: {
     visible: function(val) {
-      if (val && this.type === 'prompt') {
-        var self = this;
-        this.$nextTick(function() {
-          if (self.$refs.promptInput) {
-            self.$refs.promptInput.focus();
-          }
+      var self = this;
+      if (val) {
+        self._returnFocus = document.activeElement;
+        self.$nextTick(function() {
+          if (!self.visible) return;
+          var target = self.type === 'prompt' ? self.$refs.promptInput : self.$refs.dialog;
+          if (target) target.focus({ preventScroll: true });
+          document.addEventListener('keydown', self.onDialogKeydown, true);
         });
+      } else {
+        document.removeEventListener('keydown', self.onDialogKeydown, true);
+        if (self._returnFocus && document.documentElement.contains(self._returnFocus)) self._returnFocus.focus({ preventScroll: true });
+        self._returnFocus = null;
       }
     }
   },
+  beforeDestroy: function() {
+    document.removeEventListener('keydown', this.onDialogKeydown, true);
+  },
   methods: {
+    onDialogKeydown: function(event) {
+      var dialog = this.$refs.dialog;
+      if (!this.visible || !dialog) return;
+      var dialogs = document.querySelectorAll('.modal-container[role="dialog"]');
+      if (dialogs.length && dialogs[dialogs.length - 1] !== dialog) return;
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        if (this.type === 'alert') this.handleConfirm();
+        else this.handleCancel();
+      } else if (event.key === 'Tab') {
+        var controls = Array.prototype.filter.call(dialog.querySelectorAll('button:not([disabled]), input:not([disabled]), a[href], [tabindex="0"]'), function(el) { return el.offsetParent !== null; });
+        var first = controls[0];
+        var last = controls[controls.length - 1];
+        if (!first) { event.preventDefault(); dialog.focus({ preventScroll: true }); return; }
+        if (event.shiftKey && (document.activeElement === first || document.activeElement === dialog)) { event.preventDefault(); last.focus({ preventScroll: true }); }
+        else if (!event.shiftKey && (document.activeElement === last || !dialog.contains(document.activeElement))) { event.preventDefault(); first.focus({ preventScroll: true }); }
+      }
+    },
     alert: function(options) {
       var self = this;
       var opts = typeof options === 'string' ? { message: options } : (options || {});
@@ -181,27 +210,27 @@ export default {
   left: 0;
   right: 0;
   bottom: 0;
-  background: rgba(0, 0, 0, 0.45);
+  background: rgba(0, 0, 0, 0.34);
   display: flex;
   align-items: center;
   justify-content: center;
   z-index: var(--z-modal, 10001);
-  backdrop-filter: var(--glass-blur-regular);
-  -webkit-backdrop-filter: var(--glass-blur-regular);
 }
 
 .modal-container {
-  background: var(--surface-elevated);
-  backdrop-filter: var(--glass-blur-thick);
-  -webkit-backdrop-filter: var(--glass-blur-thick);
-  border-radius: var(--radius-2xl);
+  outline: none;
+  background: var(--ci-glass-fill);
+  backdrop-filter: blur(18px) saturate(1.2);
+  -webkit-backdrop-filter: blur(18px) saturate(1.2);
+  border-radius: var(--radius-3xl);
   box-shadow: var(--shadow-xl), 0 0 0 0.5px var(--glass-border);
-  min-width: 320px;
+  min-width: 0;
   max-width: 440px;
-  width: 90%;
+  width: calc(100% - 32px);
+  max-height: calc(100% - 32px);
+  display: flex;
+  flex-direction: column;
   overflow: hidden;
-  /* 弹窗入场：snappy（利落），不用 bouncy 以免玩具感 */
-  animation: modal-enter 0.4s var(--motion-spring-snappy);
 }
 
 /* 宽版：阅读型内容（完整公告）需要更长行宽，窄屏仍受 width:90% 约束 */
@@ -209,36 +238,29 @@ export default {
   max-width: 680px;
 }
 
-@keyframes modal-enter {
-  0% {
-    opacity: 0;
-    transform: scale(0.85) translateY(16px);
-  }
-  50% {
-    opacity: 1;
-    transform: scale(1.03) translateY(-2px);
-  }
-  75% {
-    transform: scale(0.99) translateY(1px);
-  }
-  100% {
-    opacity: 1;
-    transform: scale(1) translateY(0);
-  }
-}
+.modal-fade-enter-active, .modal-fade-leave-active { transition: background-color var(--duration-normal) var(--ease-standard); }
+.modal-fade-enter-active .modal-container { transition: transform var(--duration-normal) var(--ease-emphasized); }
+.modal-fade-leave-active .modal-container { transition: transform var(--duration-fast) var(--ease-accelerate); }
+.modal-fade-enter, .modal-fade-leave-to { opacity: 1; transform: none; background-color: rgba(0, 0, 0, 0); }
+.modal-fade-enter .modal-container { transform: translateY(8px) scale(0.97); }
+.modal-fade-leave-to .modal-container { transform: translateY(4px) scale(0.98); }
+[data-no-motion='true'] .modal-container, [data-perf='low'] .modal-container { transform: none; transition: none; }
+@media (prefers-reduced-motion: reduce) { .modal-container, .modal-fade-enter .modal-container, .modal-fade-leave-to .modal-container { transform: none; transition: none; } }
+.modal-header, .modal-footer { flex-shrink: 0; }
 
 .modal-header {
   padding: 20px 24px 0;
 }
 
 .modal-title {
-  font-size: var(--font-size-md);
+  font-size: 20px;
   font-weight: var(--font-weight-semibold);
   color: var(--text-primary);
   margin: 0;
 }
 
 .modal-body {
+  min-height: 0;
   padding: 16px 24px;
   /* 长内容（完整公告等）可滚动：短内容高度自适应不受影响，长内容不撑破容器 */
   max-height: calc(100vh - 220px);
@@ -248,7 +270,7 @@ export default {
 }
 
 .modal-message {
-  font-size: var(--font-size-base);
+  font-size: 15px;
   color: var(--text-secondary);
   line-height: var(--line-height-relaxed);
   margin: 0;
@@ -262,6 +284,7 @@ export default {
 }
 
 .modal-input {
+  min-height: 44px;
   width: 100%;
   padding: 10px 14px;
   border: 0.5px solid var(--border-color);
@@ -273,11 +296,7 @@ export default {
   box-sizing: border-box;
 }
 
-.modal-input:focus {
-  border-color: var(--primary-color);
-  box-shadow: 0 0 0 3px var(--primary-light);
-  outline: none;
-}
+.modal-input:focus { outline: none; }
 
 .modal-footer {
   display: flex;
@@ -287,9 +306,11 @@ export default {
 }
 
 .modal-btn {
-  padding: 9px 22px;
-  border-radius: var(--radius-md);
-  font-size: var(--font-size-sm);
+  min-height: 48px;
+  flex: 1;
+  padding: 10px 18px;
+  border-radius: var(--radius-pill);
+  font-size: 16px;
   font-weight: var(--font-weight-medium);
   cursor: pointer;
   border: none;
@@ -304,8 +325,8 @@ export default {
 }
 
 .modal-btn-cancel {
-  background: var(--primary-light);
-  color: var(--primary-color);
+  background: var(--ci-sidebar-selected);
+  color: var(--text-primary);
 }
 
 .modal-btn-cancel:hover {
@@ -321,19 +342,19 @@ export default {
 }
 
 .modal-btn-alert {
-  background: var(--primary-color);
+  background: var(--ci-action-fill);
 }
 
 .modal-btn-alert:hover {
-  background: var(--primary-hover);
+  background: var(--ci-action-fill);
 }
 
 .modal-btn-confirm.modal-btn-confirm {
-  background: var(--primary-color);
+  background: var(--ci-action-fill);
 }
 
 .modal-btn-confirm.modal-btn-confirm:hover {
-  background: var(--primary-hover);
+  background: var(--ci-action-fill);
 }
 
 .modal-btn-danger {

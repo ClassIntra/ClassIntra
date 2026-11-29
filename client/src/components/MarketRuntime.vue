@@ -48,8 +48,10 @@
         :src="staticUrl"
         class="market-static-frame"
         :title="effectiveTitle"
-        frameborder="0"
-        allow="fullscreen"
+        allow="fullscreen; clipboard-write"
+        referrerpolicy="same-origin"
+        @load="onStaticFrameLoad"
+        @error="onStaticFrameError"
       ></iframe>
     </div>
   </AppShell>
@@ -78,8 +80,8 @@ export default {
       mountToken: 0,
       // 应用 manifest 提供的标题（用于导航栏）
       appTitle: '',
-      // 应用是否隐藏系统导航栏（默认显示，保障「出得去」）
-      hideNavbar: false,
+      // 导航栏方案：provided（宿主提供，缺省）/ custom（应用自绘，宿主隐藏）/ none（不显示）
+      navbarMode: 'provided',
       // 应用经 hostNavbar 注入的标题覆盖与右侧动作（见 app-navbar-store.js）
       navbarTitle: '',
       navbarActions: [],
@@ -99,7 +101,8 @@ export default {
       return this.navbarTitle || this.appTitle || this.appName;
     },
     showNavbar: function() {
-      return !this.hideNavbar;
+      // 只有 provided 显示宿主栏；custom / none 都由应用自己负责返回入口
+      return this.navbarMode === 'provided';
     },
     // 静态站形态的 iframe 地址（manifest frontend.static 透传为 frontendStatic）
     // 预览应用走服务端 /market-static-dev/ 前缀（_staticBase 透传），按 _previewAt 击穿缓存
@@ -126,7 +129,7 @@ export default {
       self.$nextTick(function() {
         if (self._isDestroyed) return;
         var host = self.$refs.navHostSlot;
-        if (!host) return;   // 宿主导航栏被隐藏（navbar:'custom'）→ 无处挂载
+        if (!host) return;   // 宿主导航栏被隐藏（navbar 为 custom/none）→ 无处挂载
         host.innerHTML = '';
         snapshot.actions.forEach(function(a) {
           if (a.element) host.appendChild(a.element);
@@ -149,6 +152,7 @@ export default {
     document.addEventListener('visibilitychange', this._onVisibilityChange);
   },
   beforeDestroy: function() {
+    if (this._staticLoadTimer) clearTimeout(this._staticLoadTimer);
     window.removeEventListener('message', this._onFrameMessage);
     document.removeEventListener('visibilitychange', this._onVisibilityChange);
     if (this._offNavbar) {
@@ -174,9 +178,22 @@ export default {
       var manifest = (def && def.manifest) || marketRegistry.getInstalled(self.appName) || {};
       // 标题：优先 manifest.label / name
       self.appTitle = manifest.label || manifest.title || manifest.name || self.appName;
-      // 导航栏：manifest.layout.navbar === 'custom' 时隐藏系统导航栏
+      // 导航栏三选一：provided（缺省）/ custom / none。
+      // 只有 provided 显示宿主栏；其余两种都由应用自行提供返回入口。
+      // 'default' 是历史别名；未知值回退 provided，保证用户始终出得去。
       var layout = manifest.layout || {};
-      self.hideNavbar = layout.navbar === 'custom';
+      var raw = layout.navbar;
+      var mode = 'provided';
+      if (raw === 'custom') {
+        mode = 'custom';
+      } else if (raw === 'none') {
+        mode = 'none';
+      } else if (raw !== undefined && raw !== 'default' && raw !== 'provided') {
+        console.warn('[market:' + self.appName + '] 未知 layout.navbar 值 "' + raw + '"，已回退为 provided');
+      }
+      self.navbarMode = mode;
+      // 同步给 SDK：custom/none 下 hostNavbar 注入无效，set* 会返回 false
+      navbarStore.setMode(self.appName, mode);
     },
 
     mountApp: function() {
@@ -184,30 +201,28 @@ export default {
       var token = ++self.mountToken;
       var appName = self.appName;
       if (!self.$refs.container) return;
+      // 先用已安装信息定导航栏模式：custom/none 的应用不要在加载态闪一条宿主栏
+      //（ensureLoaded 之后还会用 definition.manifest 再校准一次）
+      self.readLayout();
       self.error = '';
       self.loading = true;
 
       // 静态站形态：iframe 渲染（不走 entry.js/生命周期装载，AppShell 照常提供导航）
       if (self.staticUrl) {
-        self.loading = false;
+        // 真实加载态：过去这里直接 loading=false，AppShell 的骨架屏和错误页
+        // 对静态站永远不出现，首帧前只有一块空白。现在等 iframe load，
+        // 8 秒还没加载完或遇到 error 就让 AppShell 显示错误页与重试入口。
         self.lifecycleState = 'active';
-        self.appTitle = appName;
-        try {
-          var installed = marketRegistry.getInstalled(appName) || {};
-          self.appTitle = installed.label || appName;
-        } catch (e) {}
-        // 主题变化推送给 iframe（CI.onTheme 订阅方接收）
+        if (self._staticLoadTimer) clearTimeout(self._staticLoadTimer);
+        self._staticLoadTimer = setTimeout(function() {
+          if (self.loading) {
+            self.loading = false;
+            self.error = '静态站加载超时，请检查网络后重试。';
+          }
+        }, 8000);
         try {
           var engine = getThemeEngine();
-          self._offTheme = engine.subscribe(function() {
-            var frame = self._frameEl();
-            if (!frame) return;
-            try {
-              var id2 = engine.getCurrentTheme ? engine.getCurrentTheme() : '';
-              var t = engine.getTheme(id2);
-              frame.contentWindow.postMessage({ __ci: 1, event: 'theme-changed', data: { id: id2, tokens: (t && t.tokens) || null } }, '*');
-            } catch (e2) {}
-          });
+          self._offTheme = engine.subscribe(function() { self.pushThemeToFrame(); });
         } catch (e) {}
         // 可观测：静态站也算「用过这个应用」
         setActiveApp(appName);
@@ -279,6 +294,10 @@ export default {
 
     unmountApp: function() {
       this.mountToken++;
+      if (this._staticLoadTimer) {
+        clearTimeout(this._staticLoadTimer);
+        this._staticLoadTimer = null;
+      }
       var self = this;
       if (self._offTheme) {
         try { self._offTheme(); } catch (e) {}
@@ -295,6 +314,9 @@ export default {
       navbarStore.clear(this.appName);
       this.navbarActions = [];
       this.navbarTitle = '';
+      // 下一个应用在 readLayout 之前先回落到「宿主提供导航栏」，
+      // 避免继承上一个应用的 none/custom 导致加载态没有返回入口
+      this.navbarMode = 'provided';
       // 清理注入的令牌
       try {
         if (this.$refs.container) getTokenInjector().clean(this.$refs.container);
@@ -303,6 +325,39 @@ export default {
     },
 
     // ===== 静态站 RPC 桥（协议见 client/public/ci-adapter.js）=====
+    // iframe 首帧到达后立刻推一次当前主题：只订阅 CI.onTheme 的第三方页面
+    // 在 load 前没有主题，首次渲染会闪一下默认色。
+    onStaticFrameLoad: function() {
+      if (this._staticLoadTimer) {
+        clearTimeout(this._staticLoadTimer);
+        this._staticLoadTimer = null;
+      }
+      this.loading = false;
+      this.lifecycleState = 'active';
+      this.pushThemeToFrame();
+    },
+    onStaticFrameError: function() {
+      if (this._staticLoadTimer) {
+        clearTimeout(this._staticLoadTimer);
+        this._staticLoadTimer = null;
+      }
+      this.loading = false;
+      this.error = '静态站加载失败，请重试。';
+    },
+    pushThemeToFrame: function() {
+      var frame = this._frameEl();
+      if (!frame) return;
+      try {
+        var engine = getThemeEngine();
+        var id = engine.getCurrentTheme ? engine.getCurrentTheme() : '';
+        var t = engine.getTheme(id);
+        frame.contentWindow.postMessage({
+          __ci: 1,
+          event: 'theme-changed',
+          data: { id: id, tokens: (t && t.tokens) || null }
+        }, '*');
+      } catch (e) {}
+    },
     _frameEl: function() {
       var el = this.$refs.container;
       return el ? el.querySelector('iframe.market-static-frame') : null;
@@ -345,6 +400,20 @@ export default {
         case 'toast': {
           var p = d.params || {};
           self.$store.commit('toast/SHOW_TOAST', { message: String(p.message || ''), type: p.type || 'info' });
+          reply(true, true);
+          return;
+        }
+        case 'key': {
+          // 第三方 iframe 焦点内的按键不会冒泡到宿主 window，
+          // 由 ci-adapter 转发到这里后再合成到宿主，保持 Esc/全局快捷键一致。
+          var code = String((d.params || {}).code || '');
+          if (code) {
+            try {
+              window.dispatchEvent(new KeyboardEvent('keydown', {
+                key: code, code: code, bubbles: true, cancelable: true
+              }));
+            } catch (err) {}
+          }
           reply(true, true);
           return;
         }

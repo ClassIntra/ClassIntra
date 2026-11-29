@@ -1,7 +1,7 @@
 <template>
   <transition name="modal-fade">
     <div v-if="visible" class="confirm-overlay" @click.self="cancel">
-      <div class="confirm-box">
+      <div ref="dialog" class="confirm-box" :class="{ 'confirm-long': (message || '').length > 120 || !!html }" role="dialog" aria-modal="true" :aria-label="title" tabindex="-1">
         <div v-if="icon" class="confirm-icon" :style="{ color: iconColor }">
           <i :class="icon"></i>
         </div>
@@ -20,6 +20,7 @@
 </template>
 
 <script>
+import { focusDialog } from '@/utils/dialog-focus';
 export default {
   name: 'ConfirmDialog',
   props: {
@@ -35,7 +36,21 @@ export default {
     cancelText: { type: String, default: '取消' },
     confirmClass: { type: String, default: 'btn-danger' }
   },
+  watch: {
+    visible: function(value) {
+      if (this._releaseFocus) { this._releaseFocus(); this._releaseFocus = null; }
+      if (value) this.bindFocus();
+    }
+  },
+  mounted: function() { if (this.visible) this.bindFocus(); },
+  beforeDestroy: function() { if (this._releaseFocus) this._releaseFocus(); },
   methods: {
+    bindFocus: function() {
+      var self = this;
+      self.$nextTick(function() {
+        if (self.visible && !self._isDestroyed) self._releaseFocus = focusDialog(self.$refs.dialog, self.cancel);
+      });
+    },
     confirm: function() { this.$emit('confirm'); },
     cancel: function() { this.$emit('cancel'); }
   }
@@ -45,33 +60,45 @@ export default {
 <style scoped>
 .confirm-overlay {
   position: fixed; top: 0; left: 0; right: 0; bottom: 0;
-  background: rgba(0,0,0,0.45); backdrop-filter: var(--glass-blur-regular); -webkit-backdrop-filter: var(--glass-blur-regular);
+  background: rgba(0,0,0,0.34);
   display: flex; align-items: center; justify-content: center; z-index: var(--z-modal, 10001);
 }
 .confirm-box {
-  width: 270px;
-  background: var(--surface-elevated);
-  backdrop-filter: var(--glass-blur-thick);
-  -webkit-backdrop-filter: var(--glass-blur-thick);
-  border-radius: var(--radius-2xl);
+  display: flex;
+  flex-direction: column;
+  box-sizing: border-box;
+  outline: none;
+  width: 320px;
+  max-width: calc(100vw - 32px);
+  max-height: calc(100vh - 32px);
+  background: var(--ci-glass-fill);
+  backdrop-filter: blur(18px);
+  -webkit-backdrop-filter: blur(18px);
+  border-radius: var(--ci-radius-panel);
   padding: 20px; text-align: center;
   box-shadow: var(--shadow-xl), 0 0 0 0.5px var(--glass-border);
   overflow: hidden;
 }
 .confirm-icon { font-size: 36px; margin-bottom: 14px; }
-.confirm-title { font-size: var(--font-size-callout); font-weight: var(--font-weight-semibold); color: var(--text-primary); margin: 0 0 4px 0; }
-.confirm-message { font-size: var(--font-size-footnote); color: var(--text-secondary); margin: 0 0 20px 0; line-height: var(--line-height-normal); }
-.confirm-actions { display: flex; flex-direction: column; gap: 0; margin: 0 -20px -20px; }
+.confirm-title { font-size: 20px; font-weight: var(--font-weight-semibold); color: var(--text-primary); margin: 0 0 8px; }
+.confirm-message { font-size: 15px; color: var(--ci-secondary-text); margin: 0 0 20px; line-height: 24px; overflow-wrap: break-word; }
+.confirm-actions { display: flex; margin: 16px 0 0; }
+.confirm-icon, .confirm-title, .confirm-actions { flex-shrink: 0; }
+.confirm-message, .confirm-html { min-height: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; overscroll-behavior: contain; }
+.confirm-html { font-size: 15px; line-height: 24px; color: var(--ci-secondary-text); text-align: left; overflow-wrap: break-word; }
+.confirm-long .confirm-message { text-align: left; }
+.confirm-actions > button { flex: 1; min-width: 0; min-height: 48px; border-radius: var(--radius-pill); border: 0; font-size: 15px; }
+.confirm-actions > button + button { margin-left: 8px; }
 .btn-secondary {
   display: flex; align-items: center; justify-content: center;
   padding: 0 20px; border-radius: 0; border: none;
   border-top: 0.5px solid var(--separator-color);
-  background: transparent; color: var(--primary-color); font-size: var(--font-size-callout);
+  background: var(--ci-sidebar-selected); color: var(--text-primary); font-size: var(--font-size-callout);
   cursor: pointer; transition: background var(--transition-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-emphasized);
   min-height: 44px; font-weight: var(--font-weight-regular);
 }
-.btn-secondary:hover { background: var(--primary-lighter); }
-.btn-secondary:active { transform: scale(0.94); opacity: 0.7; }
+.btn-secondary:hover { background: var(--ci-sidebar-selected); }
+.btn-secondary:active { transform: scale(0.97); opacity: 0.7; }
 .btn-confirm {
   display: flex; align-items: center; justify-content: center;
   padding: 0 20px; border-radius: 0; border: none;
@@ -80,13 +107,18 @@ export default {
   transition: background var(--transition-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-emphasized);
   min-height: 44px;
 }
-.btn-confirm:active { transform: scale(0.94); opacity: 0.7; }
-.btn-danger { background: transparent; color: var(--danger-color); }
-.btn-danger:hover { background: rgba(var(--danger-rgb), 0.08); }
-.btn-primary-confirm { background: transparent; color: var(--primary-color); }
-.btn-primary-confirm:hover { background: var(--primary-lighter); }
-.modal-fade-enter-active { transition: opacity var(--duration-normal) var(--ease-emphasized), transform var(--duration-normal) var(--motion-spring-snappy); }
-.modal-fade-leave-active { transition: opacity var(--duration-fast) var(--ease-accelerate), transform var(--duration-fast) var(--ease-accelerate); }
-.modal-fade-enter { opacity: 0; transform: scale(0.92) translateY(8px); }
-.modal-fade-leave-to { opacity: 0; transform: scale(0.97) translateY(-4px); }
+.btn-confirm:active { transform: scale(0.97); opacity: 0.7; }
+.btn-danger { background: var(--ci-destructive-fill); color: #fff; }
+.btn-danger:hover { background: var(--ci-destructive-pressed); }
+.btn-primary-confirm { background: var(--ci-action-fill); color: #fff; }
+.btn-primary-confirm:hover { background: var(--ci-action-fill); }
+/* 遮罩只改变自身底色；面板保持玻璃采样，不淡化/缩放整屏祖先。 */
+.modal-fade-enter-active, .modal-fade-leave-active { transition: background-color var(--duration-normal) var(--ease-standard); }
+.modal-fade-enter-active .confirm-box { transition: transform var(--duration-normal) var(--ease-emphasized); }
+.modal-fade-leave-active .confirm-box { transition: transform var(--duration-fast) var(--ease-accelerate); }
+.modal-fade-enter, .modal-fade-leave-to { opacity: 1; transform: none; background-color: rgba(0, 0, 0, 0); }
+.modal-fade-enter .confirm-box { transform: translateY(8px) scale(0.97); }
+.modal-fade-leave-to .confirm-box { transform: translateY(4px) scale(0.98); }
+[data-no-motion='true'] .confirm-box, [data-perf='low'] .confirm-box { transform: none; transition: none; }
+@media (prefers-reduced-motion: reduce) { .confirm-box, .modal-fade-enter .confirm-box, .modal-fade-leave-to .confirm-box { transform: none; transition: none; } }
 </style>

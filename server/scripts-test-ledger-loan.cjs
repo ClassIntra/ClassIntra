@@ -17,8 +17,10 @@ var path = require('path');
 var tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ci-ledger-loan-'));
 process.env.DB_PATH = path.join(tmpDir, 'loan.db');
 process.env.NODE_ENV = 'test';
+// 准备金在独立专项脚本验证；主脚本聚焦池满/提额语义，关闭留存避免干扰
 // 额度池压到 2000 学元，才能用少量用户测出「池满拒绝」。默认是 100000 学元。
 process.env.XUEYUAN_LOAN_POOL_YUAN = '2';
+process.env.XUEYUAN_LOAN_BANK_RESERVE_RATIO = '0';
 
 var pass = 0;
 var fail = 0;
@@ -76,6 +78,11 @@ function clearingGrant() {
   var c = ledger.systemAccount('clearing');
   return ledger.balanceOf(c.id, 'GRANT');
 }
+// 2026-11-28 起贷款资金改走系统银行：放款 bank → user，还款 user → bank。
+// clearing 只在「银行初始资本金」那一次拨付里有动作，之后一分不动。
+function bankGrant() {
+  return ledger.balanceOf(ledger.bankId(), 'GRANT');
+}
 function makeOverdue(loanId) {
   // 2 天前到期：超过默认 24 小时宽限，确定处于逾期态。
   // v2 的逾期判断看分期账单，所以贷款与未结清分期都要拨回去。
@@ -94,8 +101,8 @@ xy.mint({ to: D, amountCent: 100000, pool: xy.POOL.GRANT, kind: 'grant', ref: 'g
 eq('A 赠金 1000 学元', grant(A), 100000);
 eq('A 真金 20000 单位（只用于隔离断言）', cash(A), 20000);
 eq('贷款最小额 100 学元', loan.MIN_LOAN_CENT, 10000);
-eq('贷款最大额 2000 学元', loan.MAX_LOAN_CENT, 200000);
-eq('基础额度 500 学元', loan.BASE_LIMIT_CENT, 50000);
+eq('贷款最大额 20000 学元', loan.MAX_LOAN_CENT, 2000000);
+eq('基础额度 1000 学元', loan.BASE_LIMIT_CENT, 100000);
 eq('利息 5%', loan.INTEREST_PERCENT, 5);
 eq('期限 7 天', loan.TERM_DAYS, 7);
 eq('宽限 24 小时', loan.GRACE_HOURS, 24);
@@ -104,9 +111,9 @@ eq('核销冷静期 7 天', loan.WRITE_OFF_COOLDOWN_DAYS, 7);
 
 console.log('\n=== 1. 初始额度 ===');
 var s0 = loan.summary(A);
-eq('额度 500 学元', s0.credit.limit, 500);
+eq('额度 1000 学元', s0.credit.limit, 1000);
 eq('已用 0', s0.credit.used, 0);
-eq('可借 500 学元', s0.credit.available, 500);
+eq('可借 1000 学元', s0.credit.available, 1000);
 eq('可以借', s0.can_borrow, true);
 eq('当前没有借款', s0.active, null);
 eq('历史为空', s0.loans.length, 0);
@@ -118,6 +125,7 @@ eq('额度池可用 2000', s0.pool.available, 2000);
 
 console.log('\n=== 2. 放款：只加 GRANT，不动 CASH ===');
 var clearing0 = clearingGrant();
+var bank0 = bankGrant();
 var res1 = loan.apply(A, 50000, { ref: 'loan:A:1' });
 eq('申请成功', res1.duplicate, false);
 eq('本金 500 学元', res1.loan.principal, 500);
@@ -127,7 +135,8 @@ eq('余额增加 500 学元', grant(A), 150000);
 eq('真金一分没动', cash(A), 20000);
 eq('到期日在 7 天后', Math.round((Date.parse(res1.loan.due_at) - Date.parse(res1.loan.opened_at)) / 86400000), 7);
 eq('状态 active', res1.loan.status, 'active');
-eq('clearing 多发行 500 学元', clearingGrant(), clearing0 - 50000);
+eq('放款不再由发行方增发，clearing 一分未动', clearingGrant(), clearing0);
+eq('银行真金出账 500 学元（这才是「借出去的钱」）', bankGrant(), bank0 - 50000);
 var outTx = db.prepare('SELECT * FROM xy_ledger_transactions WHERE ref = ?').get('loan:loan:A:1:out');
 ok('放款流水已落库', !!outTx);
 eq('放款 kind=loan_out', outTx.kind, 'loan_out');
@@ -136,7 +145,7 @@ eq('离到期还早，首页不提醒', loan.alert(A), null);
 
 var s1 = loan.summary(A);
 eq('已用额度 500', s1.credit.used, 500);
-eq('可借归零', s1.credit.available, 0);
+eq('可借剩 500 学元', s1.credit.available, 500);
 eq('不能再借', s1.can_borrow, false);
 eq('不能借原因', s1.reason, '已有一笔贷款未还清');
 eq('当前借款可见', s1.active.id, res1.loan.id);
@@ -158,7 +167,7 @@ throws('别人的申请号不能复用', function () {
 
 console.log('\n=== 4. 金额边界 ===');
 throws('低于最小额被拒', function () { loan.apply(B, 1, { ref: 'loan:B:small' }); }, /不能少于/);
-throws('高于最大额被拒', function () { loan.apply(B, 200001, { ref: 'loan:B:big' }); }, /不能超过/);
+throws('高于最大额被拒', function () { loan.apply(B, 2000001, { ref: 'loan:B:big' }); }, /不能超过/);
 throws('非整数单位被拒', function () { loan.apply(B, 10000.5, { ref: 'loan:B:frac' }); }, /不合法/);
 throws('0 元被拒', function () { loan.apply(B, 0, { ref: 'loan:B:zero' }); }, /不合法/);
 eq('失败后 B 余额未变', grant(B), 100000);
@@ -174,7 +183,8 @@ eq('剩余本金 500', repay1.loan.remaining_principal, 500);
 eq('仍在还款中', repay1.loan.status, 'active');
 eq('还利息后余额 1475 学元（1000 自有 + 475 借来的）', grant(A), 147500);
 eq('真金仍未动', cash(A), 20000);
-eq('clearing 只多出 25 学元利息', clearingGrant(), clearing0 - 50000 + 2500);
+eq('利息回到银行，clearing 依旧分文未动', clearingGrant(), clearing0);
+eq('银行收下 25 学元利息（利息不再是死钱）', bankGrant(), bank0 - 50000 + 2500);
 
 var repayDup = loan.repay(A, 2500, { ref: 'loanrepay:A:1' });
 eq('还款 ref 幂等', repayDup.duplicate, true);
@@ -212,7 +222,7 @@ eq('不是按时还清', fullLate.loan.on_time, false);
 ok('关闭时间已写', !!fullLate.loan.closed_at);
 eq('逾期还清后余额 975 学元', grant(A), 97500);
 var sAfterLate = loan.summary(A);
-eq('逾期还清不提额（仍 500）', sAfterLate.credit.limit, 500);
+eq('逾期还清不提额（仍 1000）', sAfterLate.credit.limit, 1000);
 eq('按时还清 0 笔', sAfterLate.credit.on_time_count, 0);
 eq('逾期还清 1 笔', sAfterLate.credit.late_count, 1);
 eq('可以再借', sAfterLate.can_borrow, true);
@@ -234,7 +244,7 @@ eq('按时还清', fullOn.loan.on_time, true);
 eq('按时还清不标 late', fullOn.loan.late, false);
 eq('按时还清后余额 950 学元（利息成本 50）', grant(A), 95000);
 var sAfterOn = loan.summary(A);
-eq('按时还清后额度升到 1000', sAfterOn.credit.limit, 1000);
+eq('按时还清后额度升到 2000（基础 1000 + 一个按时还款日 1000）', sAfterOn.credit.limit, 2000);
 eq('按时还清 1 笔', sAfterOn.credit.on_time_count, 1);
 eq('逾期还清仍 1 笔', sAfterOn.credit.late_count, 1);
 
@@ -252,15 +262,22 @@ function borrowAndRepay(uid, amount, tag) {
   return r;
 }
 borrowAndRepay(C, 50000, '1');
-eq('C 还清 1 笔后额度 1000', loan.summary(C).credit.limit, 1000);
+eq('C 还清 1 笔后额度 2000', loan.summary(C).credit.limit, 2000);
 borrowAndRepay(C, 100000, '2');
-eq('C 还清 2 笔后额度 1500', loan.summary(C).credit.limit, 1500);
+eq('C 还清 2 笔后额度 3000', loan.summary(C).credit.limit, 3000);
 borrowAndRepay(C, 150000, '3');
-eq('C 还清 3 笔后额度 2000', loan.summary(C).credit.limit, 2000);
+eq('C 还清 3 笔后额度 4000', loan.summary(C).credit.limit, 4000);
 borrowAndRepay(C, 200000, '4');
-eq('C 还清 4 笔后额度仍封顶 2000', loan.summary(C).credit.limit, 2000);
+eq('C 还清 4 笔后额度 5000', loan.summary(C).credit.limit, 5000);
+// 额度是「成长值」与「等级封顶」取小：分数涨上去等级才会放开更大的天花板。
+// 测试环境的额度池只有 2000 学元，借不到 4000 以上，所以封顶值直接核对规则表。
+eq('C 级封顶 2000 学元', loan.TIERS[0].cap, 200000);
+eq('B 级封顶 4000 学元', loan.TIERS[1].cap, 400000);
+eq('A 级封顶 8000 学元', loan.TIERS[2].cap, 800000);
+eq('S 级封顶 12000 学元', loan.TIERS[3].cap, 1200000);
 throws('超过当前额度被拒', function () {
-  loan.apply(C, 200001, { ref: 'ladder:cap' });
+  // B 的额度是基础 1000 学元；借 1000.01 学元要卡在「超过可借额度」上。
+  loan.apply(B, 100001, { ref: 'limit:cap' });
 }, /不能超过|超过可借额度/);
 
 console.log('\n=== 9. 全班额度池 ===');
@@ -323,13 +340,20 @@ eq('核销 1 笔', stAfterWrite.written_off, 1);
 eq('核销本金 500 记入坏账', stAfterWrite.written_off_principal, 500);
 eq('未还本金归零', stAfterWrite.principal_outstanding, 0);
 eq('额度池释放', stAfterWrite.pool_used, 0);
-eq('额度池恢复 2000', stAfterWrite.pool_available, 2000);
+// 2026-11-28 起额度池不再等于「配置值」，而是 min(配置上限, 银行实有资金 + 在外本金)。
+// 核销是银行真金白银的坏账：本金收不回来，银行的可用额度就会跟着缩水 —— 这是对的，
+// 以前这笔钱从 clearing 凭空核销，学生赖账不痛不痒。利息回流会慢慢把额度补回来。
+eq('可用额度回到池子上限（占用已清零）', stAfterWrite.pool_available, stAfterWrite.pool_cap);
+ok('坏账由银行真金承担，池子上限已低于配置的 2000 学元',
+  stAfterWrite.pool_cap > 0 && stAfterWrite.pool_cap < 2000, stAfterWrite.pool_cap);
+ok('银行没被一笔坏账打穿', loan.poolInfo().bank_cent > 0, loan.poolInfo().bank_cent);
+eq('银行余额 = 池子上限（无在外本金时两者相等）', loan.poolInfo().bank_cent, stAfterWrite.pool_cap_cent);
 
 var sD = loan.summary(D);
 eq('D 当前借款清空', sD.active, null);
 eq('D 处于核销冷静期，不能借', sD.can_borrow, false);
 ok('D 看到核销原因', /核销/.test(sD.reason), sD.reason);
-eq('D 的额度仍为基础 500', sD.credit.limit, 500);
+eq('D 的额度仍为基础 1000', sD.credit.limit, 1000);
 throws('核销冷静期内再借被拒', function () {
   loan.apply(D, 10000, { ref: 'loan:D:after-writeoff' });
 }, /核销/);

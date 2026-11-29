@@ -1,0 +1,225 @@
+// ClassIntra Web 平板规范：复用 ios27-lib 的语义令牌；中文排版与宿主几何统一在此。
+:root {
+  --ci-chrome-top: 12px;
+  /* 应用内宿主导航（浮动返回玻璃球）的净空带：12px 顶距 + 44px 触控高。
+     应用根容器用它做 padding-top，背景仍可全幅铺到屏幕顶（内容让位、壁纸不让位）。
+     与 AppNavBar 的 padding 同一口径，改一处两边同步。 */
+  --ci-app-chrome-h: calc(56px + env(safe-area-inset-top, 0px));
+  --ci-radius-row: 12px;
+  --ci-radius-group: 20px;
+  --ci-radius-panel: 28px;
+  --ci-radius-dock: 34px;
+  --ci-radius-control: 999px;
+  --ci-sidebar-bg: rgba(244, 245, 249, .72);
+  --ci-sidebar-selected: rgba(118, 118, 128, .12);
+  --ci-divider: rgba(23, 28, 44, 0.09);
+  --ci-secondary-text: #62646e;
+  --ci-link-text: #0057b8;
+  // 实心按钮与链接分开：深色主题的亮蓝适合文字，但不适合承载小号白字。
+  --ci-action-fill: #0067d8;
+  // 与 glassAppearance() 同一线性曲线。
+  // 2026-11-24 静态材质：Clear 档保持「清透」本色（20% @通透度 0.5，贴近滑动时看到的那一版）；
+  // Regular 档因为没有模糊搅匀背景，着色抬到 81% 才能压住正文、保证可读。
+  --ci-glass-tint: calc(.34 - .28 * var(--ios27-glass-transparency, .5));
+  --ci-glass-fill: rgba(255, 255, 255, var(--ci-glass-tint));
+  --ci-panel-tint: calc(.86 - .10 * var(--ios27-glass-transparency, .5));
+  --ci-panel-fill: rgba(255, 255, 255, var(--ci-panel-tint));
+  --ci-panel-secondary: #50525c;
+  --ci-panel-link: #004a9d;
+  --ci-panel-blur: 20px;
+  --ci-glass-border: rgba(255, 255, 255, .46);
+  --ci-glass-blur: calc(10px - 7px * var(--ios27-glass-transparency, .5));
+  --ci-glass-shadow: 0 3px 16px rgba(22, 26, 40, .10), inset 0 .5px 0 rgba(255, 255, 255, .75), inset 0 -.5px 0 rgba(255, 255, 255, .12);
+  --font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei UI', 'Noto Sans CJK SC', system-ui, sans-serif;
+}
+
+[data-theme='dark'] {
+  --ci-sidebar-bg: rgba(29, 29, 32, .74);
+  --ci-sidebar-selected: rgba(118, 118, 128, .28);
+  --ci-divider: rgba(255, 255, 255, 0.10);
+  --ci-secondary-text: #b2b4bf;
+  --ci-link-text: #8cc0ff;
+  --ci-glass-fill: rgba(24, 24, 24, var(--ci-glass-tint));
+  --ci-panel-fill: rgba(24, 24, 27, var(--ci-panel-tint));
+  --ci-panel-secondary: #d7d8df;
+  --ci-panel-link: #97c7ff;
+  --ci-glass-border: rgba(255, 255, 255, .22);
+  --ci-glass-shadow: 0 3px 16px rgba(0, 0, 0, .22), inset 0 .5px 0 rgba(255, 255, 255, .24), inset 0 -.5px 0 rgba(255, 255, 255, .06);
+}
+
+body { font-family: var(--font-family); }
+.text-body, .text-subheadline, .text-headline, .text-callout, .text-footnote,
+.text-title1, .text-title2, .text-title3, .text-large-title,
+.chat-page, .settings-page, .anb-root, .desktop {
+  letter-spacing: 0;
+}
+
+.ios27-liquid-glass-la, .ios27-liquid-glass-me, .ios27-liquid-glass-sm,
+.ios27-btn--liquid-glass {
+  background: var(--ci-glass-fill);
+  border: 1px solid var(--ci-glass-border);
+  box-shadow: var(--ci-glass-shadow);
+  -webkit-backdrop-filter: blur(var(--ci-glass-blur)) saturate(1.25);
+  backdrop-filter: blur(var(--ci-glass-blur)) saturate(1.25);
+}
+
+/* 浮层控件统一带真实安全区：刘海/圆角设备上再多让 env()，普通屏仍为 12/16 */
+.ios27-float-tl { top: calc(var(--ci-chrome-top) + env(safe-area-inset-top, 0px)); left: calc(16px + env(safe-area-inset-left, 0px)); }
+.ios27-float-tr { top: calc(var(--ci-chrome-top) + env(safe-area-inset-top, 0px)); right: calc(16px + env(safe-area-inset-right, 0px)); }
+.ios27-float-tr-2 { top: calc(var(--ci-chrome-top) + env(safe-area-inset-top, 0px)); right: calc(72px + env(safe-area-inset-right, 0px)); }
+.ios27-btn { min-height: 44px; }
+.ios27-btn--small { min-height: 32px; }
+.ios27-btn:focus { outline: 2px solid var(--ios27-focus-ring-color); outline-offset: 2px; }
+@supports selector(:focus-visible) {
+  .ios27-btn:focus:not(:focus-visible) { outline: none; }
+}
+// 44px 是平板/触屏的最小可点区域；低于此值学生误触率明显上升。
+.ios27-segmented-item { min-height: 44px; font-size: 14px; letter-spacing: 0; }
+.ios27-searchbar-field { min-height: 44px; border-radius: var(--ci-radius-control); }
+// iOS Safari 在 input font-size < 16px 时聚焦会自动放大整页，键盘弹起后布局跳变。
+.ios27-searchbar-input { min-width: 0; font-size: 16px; letter-spacing: 0; }
+.ios27-searchbar-input::placeholder { color: var(--label-secondary); opacity: 1; }
+
+// 只有背景层折射，文字与图标保持原生 DOM 清晰度。影像失败时仍有 CSS 材质。
+.dock-bar[data-lens-ready='true'], .settings-glass-pill[data-lens-ready='true'] {
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+#app .dock-bar[data-lens-ready='true'] {
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.dock-bar[data-lens-ready='true']::after, .settings-glass-pill::after {
+  content: '';
+  position: absolute;
+  top: 0; right: 0; bottom: 0; left: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  box-shadow: inset 0 1px 1px rgba(255,255,255,.90), inset 1px 0 1px rgba(255,255,255,.45), inset 0 -1px 1px rgba(18,29,34,.24);
+}
+
+.chat-page .input-wrapper { align-items: flex-end; }
+.chat-page .chat-main { background: var(--bg-primary); }
+.chat-page .chat-main::before {
+  content: '';
+  position: absolute;
+  top: 0; right: 0; left: 0;
+  height: 76px;
+  z-index: 20;
+  pointer-events: none;
+  background: linear-gradient(var(--bg-primary) 0%, transparent 100%);
+}
+.chat-page .emoji-toggle, .chat-page .plus-toggle {
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.chat-page .chat-item-time { color: var(--ci-secondary-text); font-size: 12px; }
+.chat-page .chat-item-preview, .chat-page .bubble-sender,
+.chat-page .sidebar-section-header, .settings-page .glass-setting-hint,
+.settings-page .form-help, .settings-page .sub-title { color: var(--ci-secondary-text); }
+.chat-page .chat-item-info { padding-top: 6px; padding-bottom: 6px; }
+.chat-page .search-clear { min-width: 44px; min-height: 44px; }
+/* 聊天侧栏搜索框与其它应用导航带搜索框统一为玻璃胶囊：半透明底 + 细边框 + 背景模糊，
+   不再使用 iOS 库默认的实心灰底（--fill-secondary），仍为 44px 且与返回键同排。 */
+.chat-page .sidebar-search .ios27-searchbar-field {
+  width: 100%;
+  min-height: 44px;
+  padding: 0 4px 0 12px;
+  border: 1px solid var(--ci-glass-border);
+  border-radius: var(--ci-radius-control);
+  background: var(--ci-glass-fill);
+  box-shadow: var(--ci-glass-shadow);
+  -webkit-backdrop-filter: blur(var(--ci-glass-blur)) saturate(1.25);
+  backdrop-filter: blur(var(--ci-glass-blur)) saturate(1.25);
+}
+.chat-page .sidebar-search .ios27-searchbar-icon { color: var(--ci-secondary-text); }
+.chat-page .sidebar-search .ios27-searchbar-icon svg { width: 15px; height: 15px; }
+.chat-page .sidebar-search .ios27-searchbar-input { font-size: 16px; }
+.chat-page .sidebar-search .ios27-searchbar-input::placeholder { color: var(--ci-secondary-text); opacity: 1; }
+.chat-page .chat-input:focus { outline: 2px solid var(--primary-color); outline-offset: -2px; }
+.chat-page .chat-input { padding: 10px 12px; height: 44px; line-height: 24px; }
+.chat-page .send-btn { font-size: 15px; padding: 8px 17px; }
+.chat-page .chat-bubble .bubble-content { font-size: 16px; line-height: 1.6; }
+.chat-page .chat-bubble .bubble-sender { font-size: 13px; line-height: 18px; }
+
+.anb-root .anb-actions-float { max-width: 44%; }
+.anb-root .anb-title { font-size: 16px; line-height: 24px; }
+
+// 合成动画运行时暂停后台折射，不改变控件的实际尺寸。
+[data-page-moving='true'] .ci-glass-lens { display: none !important; }
+[data-page-moving='true'] .error-boundary-wrap { will-change: transform, opacity; }
+[data-page-moving='true'] .desktop-enter { animation: none; }
+
+// ============================================================
+// 静态材质（2026-11-24）：全站不再使用 backdrop-filter。
+//
+// 起因：静止态用真折射/真模糊、滚动态降级为纯色，两套材质来回切换——观感不一致，
+// 而且 WV80 上任何 backdrop-filter 都要每帧重新采样。与其做「两套并让它看起来像一套」，
+// 不如只留一套：静止、滚动、滑页、切页共用同一个渲染路径，物理上不存在差异。
+//
+// 材质由三层组成（全部静态、零每帧成本）：
+//   ① 半透明着色：Regular 81% / Clear 51%（跟着设置里的通透度滑块线性走）；
+//   ② 全局 Acrylic 噪点（body::before，feTurbulence 平铺）从透明缝隙透出，给材质「牙齿」；
+//   ③ surface 的内高光 + 外投影 + 描边（.ci-optical-surface / .ci-glass-* 令牌）。
+// ============================================================
+body * {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+}
+
+// 明确降级时连自绘采样层一并隐藏，避免不透明档仍透出图像。
+[data-glass='flat'] .ci-glass-lens,
+[data-perf='low'] .ci-glass-lens,
+[data-glass-transparency='fully-tinted'] .ci-glass-lens { display: none !important; }
+
+[data-glass='flat'], [data-perf='low'],
+[data-glass-transparency='fully-tinted'] {
+  --ci-glass-tint: 1;
+  --ci-panel-tint: 1;
+  .ios27-liquid-glass-la, .ios27-liquid-glass-me, .ios27-liquid-glass-sm,
+  .dock-bar[data-lens-ready], .settings-glass-pill, .chat-input-area,
+  .anb-actions-float {
+    background: var(--bg-secondary);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  :root { --ci-glass-tint: 1; --ci-panel-tint: 1; }
+  .ci-glass-lens { display: none !important; }
+  .ios27-liquid-glass-la, .ios27-liquid-glass-me, .ios27-liquid-glass-sm,
+  .dock-bar[data-lens-ready], .settings-glass-pill, .chat-input-area, .anb-actions-float {
+    background: var(--bg-secondary);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
+@media (prefers-contrast: more) {
+  .ci-glass-lens { display: none !important; }
+  #app .dock-bar[data-lens-ready='true'], .settings-glass-pill[data-lens-ready='true'] {
+    background: var(--bg-secondary);
+  }
+  .ios27-liquid-glass-la, .ios27-liquid-glass-me, .ios27-liquid-glass-sm {
+    background: var(--bg-secondary);
+    border-color: var(--label-primary);
+  }
+}
+@media (max-height: 450px) and (orientation: landscape) {
+  .chat-sidebar-title { margin-top: 60px; margin-bottom: 6px; font-size: 24px; line-height: 30px; }
+  .chat-page .chat-input-area { margin-bottom: 6px; }
+}
+
+// 全局表单字号底线：iOS Safari 只要输入框/下拉框字号小于 16px，聚焦时就会
+// 自动把整页放大，弹起键盘后布局跳变、按钮被顶出视口。用 ID 选择器提高优先级，
+// 覆盖各业务页各自写的 13~15px，仍不影响只读文本与装饰性数字。
+#app input:not([type='checkbox']):not([type='radio']):not([type='range']):not([type='file']),
+#app select,
+#app textarea {
+  font-size: 16px;
+}

@@ -1,5 +1,5 @@
 <template>
-  <div class="weather-animation" :class="{ 'anim-fade': fading, 'anim-paused': paused }" ref="animRoot">
+  <div class="weather-animation" :class="{ 'anim-fade': fading, 'anim-paused': animationPaused }" ref="animRoot">
     <canvas ref="canvas" class="anim-canvas" v-show="showParticles"></canvas>
     <div class="milky-way" v-if="isNight && (category === 'sunny' || category === 'cloudy')"></div>
     <div class="stars-layer" v-if="isNight && (category === 'sunny' || category === 'cloudy')" ref="starsLayer">
@@ -193,6 +193,8 @@ export default {
       boltActive: false,
       boltPaths: [],
       fading: false,
+      motionPaused: false,
+      transitionTimer: null,
       particleEngine: null,
       lightningCtrl: null,
       cloudAnimations: [],
@@ -216,6 +218,7 @@ export default {
     };
   },
   computed: {
+    animationPaused: function() { return this.paused || this.motionPaused; },
     showParticles: function() {
       return this.category === 'rain' || this.category === 'thunder' || this.category === 'snow';
     },
@@ -224,10 +227,8 @@ export default {
     }
   },
   watch: {
-    paused: function(val) {
-      if (this.particleEngine) {
-        ParticleEngine.setPaused(this.particleEngine, val);
-      }
+    animationPaused: function() {
+      this.syncAnimationPause();
     },
     category: function(newVal, oldVal) {
       if (newVal !== oldVal) {
@@ -237,64 +238,150 @@ export default {
     weatherCode: function() {
       this.updateParticleIntensity();
     },
-    isNight: function(newVal) {
-      if (newVal && (this.category === 'sunny' || this.category === 'cloudy')) {
-        this.stars = generateStars();
-        var self = this;
-        this.$nextTick(function() {
-          self.applyStarAnimations();
-          self.applyMoonAnimation();
-          self.startShootingStars();
-        });
-      } else {
-        this.cancelStarAnimations();
-        this.cancelShootingStarAnimations();
-        this.stopShootingStars();
-        this.stars = [];
-        this.shootingStars = [];
-        this.cancelMoonAnimation();
-      }
+    isNight: function() {
+      // 同一种天气跨昼夜也要换整套素材，旧回调不能再写入新场景。
+      this.transitionTo(this.category);
     }
   },
   mounted: function() {
     var self = this;
+    self._weatherDisposed = false;
+    self._weatherEpoch = 0;
     self.currentCategory = self.category;
-    self.$nextTick(function() {
+    self.bindWeatherPreferences();
+    self.deferWeatherUpdate(function() {
       self.startAnimation(self.category);
     });
     self.resizeHandler = function() {
-      if (self.resizeTimer) clearTimeout(self.resizeTimer);
+      if (!self.weatherAlive()) return;
+      if (self.resizeTimer !== null) clearTimeout(self.resizeTimer);
+      var epoch = self._weatherEpoch;
       self.resizeTimer = setTimeout(function() {
+        if (!self.weatherAlive() || epoch !== self._weatherEpoch) return;
+        self.resizeTimer = null;
         if (self.particleEngine) {
           ParticleEngine.resize(self.particleEngine);
+          if (self.animationPaused) ParticleEngine.draw(self.particleEngine);
         }
       }, 200);
     };
     window.addEventListener('resize', self.resizeHandler);
   },
   beforeDestroy: function() {
+    this._weatherDisposed = true;
     this.stopAnimation();
-    this.cancelAllAnimations();
-    if (this.resizeHandler) {
-      window.removeEventListener('resize', this.resizeHandler);
+    if (this.resizeHandler) window.removeEventListener('resize', this.resizeHandler);
+    if (this._weatherMotionQuery && this._weatherMotionHandler) {
+      if (this._weatherMotionQuery.removeListener) this._weatherMotionQuery.removeListener(this._weatherMotionHandler);
+      else if (this._weatherMotionQuery.removeEventListener) this._weatherMotionQuery.removeEventListener('change', this._weatherMotionHandler);
     }
-    this.clearTimers();
+    if (this._weatherMotionObserver) this._weatherMotionObserver.disconnect();
+    if (this._weatherMotionHandler) document.removeEventListener('visibilitychange', this._weatherMotionHandler);
+    this.resizeHandler = null;
+    this._weatherMotionQuery = null;
+    this._weatherMotionObserver = null;
+    this._weatherMotionHandler = null;
   },
   methods: {
-    transitionTo: function(newCategory) {
+    weatherAlive: function() {
+      return !this._weatherDisposed && !this._isDestroyed && !this._isBeingDestroyed;
+    },
+    deferWeatherUpdate: function(handler) {
       var self = this;
-      self.fading = true;
-      setTimeout(function() {
+      var epoch = self._weatherEpoch;
+      self.$nextTick(function() {
+        if (self.weatherAlive() && epoch === self._weatherEpoch) handler.call(self);
+      });
+    },
+    bindWeatherPreferences: function() {
+      var self = this;
+      self._weatherMotionHandler = function() { self.refreshWeatherMotion(); };
+      if (window.matchMedia) {
+        self._weatherMotionQuery = window.matchMedia('(prefers-reduced-motion: reduce)');
+        if (self._weatherMotionQuery.addListener) self._weatherMotionQuery.addListener(self._weatherMotionHandler);
+        else if (self._weatherMotionQuery.addEventListener) self._weatherMotionQuery.addEventListener('change', self._weatherMotionHandler);
+      }
+      if (window.MutationObserver) {
+        self._weatherMotionObserver = new window.MutationObserver(self._weatherMotionHandler);
+        self._weatherMotionObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-no-motion', 'data-perf'] });
+      }
+      document.addEventListener('visibilitychange', self._weatherMotionHandler);
+      self.refreshWeatherMotion();
+    },
+    refreshWeatherMotion: function() {
+      if (!this.weatherAlive()) return;
+      var root = document.documentElement;
+      this.motionPaused = !!document.hidden || !!(this._weatherMotionQuery && this._weatherMotionQuery.matches) ||
+        root.getAttribute('data-no-motion') === 'true' || root.getAttribute('data-perf') === 'low';
+      this.syncAnimationPause();
+    },
+    weatherAnimations: function() {
+      return this.cloudAnimations.concat(this.fogAnimations, this.fogParticleAnimations, this.starAnimations,
+        this.shootingStarAnimations, [this.sunnyAnimation, this.sunnyRaysAnimation, this.shimmerAnimation,
+          this.lensFlareAnimation, this.moonAnimation, this.boltAnimation, this.shakeAnimation]).filter(function(animation) { return !!animation; });
+    },
+    createWeatherAnimation: function(el, frames, settings) {
+      if (!this.weatherAlive() || !el || typeof el.animate !== 'function') return null;
+      var animation = el.animate(frames, settings);
+      if (animation && this.animationPaused) animation.pause();
+      return animation;
+    },
+    syncAnimationPause: function() {
+      if (!this.weatherAlive()) return;
+      var paused = this.animationPaused;
+      if (paused && this.transitionTimer !== null) {
+        // 暂停时不等待淡出，也不把静态素材留在不可见的旧场景。
+        this.transitionTo(this._pendingWeatherCategory || this.category);
+        return;
+      }
+      if (this.particleEngine) ParticleEngine.setPaused(this.particleEngine, paused);
+      if (this.lightningCtrl) LightningCtrl.setPaused(this.lightningCtrl, paused);
+      this.weatherAnimations().forEach(function(animation) {
+        if (animation.playState === 'idle' || animation.playState === 'finished') return;
+        if (paused) animation.pause();
+        else if (animation.playState === 'paused') animation.play();
+      });
+      if (paused) {
+        this.stopShootingStars();
+        // 不在停止滚动或恢复动态时补播旧闪电。
+        if (this.flashTimer !== null) clearTimeout(this.flashTimer);
+        if (this.boltTimer !== null) clearTimeout(this.boltTimer);
+        this.flashTimer = null;
+        this.boltTimer = null;
+        this.flashActive = false;
+        this.boltActive = false;
+        this.boltPaths = [];
+        this.cancelBoltAnimation();
+        if (this.shakeAnimation) { this.shakeAnimation.cancel(); this.shakeAnimation = null; }
+        this.fading = false;
+      } else if (this.isNight && this.shootingStarTimer === null && (this.currentCategory === 'sunny' || this.currentCategory === 'cloudy')) {
+        this.startShootingStars();
+      }
+    },
+    transitionTo: function(newCategory) {
+      if (!this.weatherAlive()) return;
+      var self = this;
+      self._weatherEpoch = (self._weatherEpoch || 0) + 1;
+      var epoch = self._weatherEpoch;
+      if (self.transitionTimer !== null) clearTimeout(self.transitionTimer);
+      self.transitionTimer = null;
+      self._pendingWeatherCategory = newCategory;
+      self.fading = !self.animationPaused;
+      var apply = function() {
+        if (!self.weatherAlive() || epoch !== self._weatherEpoch) return;
+        self.transitionTimer = null;
+        self._pendingWeatherCategory = '';
         self.stopAnimation();
         self.currentCategory = newCategory;
         self.startAnimation(newCategory);
-        self.$nextTick(function() {
-          self.fading = false;
-        });
-      }, 800);
+        self.deferWeatherUpdate(function() { self.fading = false; });
+      };
+      if (self.animationPaused) apply();
+      else self.transitionTimer = setTimeout(apply, 800);
     },
 
     startAnimation: function(category) {
+      if (!this.weatherAlive()) return;
       if (category === 'rain' || category === 'thunder') {
         this.startParticles(ParticleEngine.RAIN, getRainIntensity(this.weatherCode));
       } else if (category === 'snow') {
@@ -303,7 +390,7 @@ export default {
       if (CLOUD_CONFIGS[category]) {
         this.clouds = generateClouds(category);
         var self = this;
-        this.$nextTick(function() {
+        this.deferWeatherUpdate(function() {
           self.applyCloudAnimations();
         });
       } else {
@@ -315,14 +402,14 @@ export default {
       if (category === 'fog') {
         this.fogParticleList = generateFogParticles();
         var fogSelf = this;
-        this.$nextTick(function() {
+        this.deferWeatherUpdate(function() {
           fogSelf.applyFogAnimations();
           fogSelf.applyFogParticleAnimations();
         });
       }
       if (category === 'sunny' && !this.isNight) {
         var sunnySelf = this;
-        this.$nextTick(function() {
+        this.deferWeatherUpdate(function() {
           sunnySelf.applySunnyAnimation();
           sunnySelf.applySunnyRaysAnimation();
           sunnySelf.applyShimmerAnimation();
@@ -332,7 +419,7 @@ export default {
       if (this.isNight && (category === 'sunny' || category === 'cloudy')) {
         this.stars = generateStars();
         var starsSelf = this;
-        this.$nextTick(function() {
+        this.deferWeatherUpdate(function() {
           starsSelf.applyStarAnimations();
           starsSelf.applyMoonAnimation();
           starsSelf.startShootingStars();
@@ -341,6 +428,8 @@ export default {
     },
 
     stopAnimation: function() {
+      this._weatherEpoch = (this._weatherEpoch || 0) + 1;
+      this.clearTimers();
       this.stopParticles();
       this.stopLightning();
       this.cancelAllAnimations();
@@ -355,9 +444,12 @@ export default {
     },
 
     startParticles: function(type, intensity) {
+      if (!this.weatherAlive()) return;
+      this.stopParticles();
       var canvas = this.$refs.canvas;
       if (!canvas) return;
       this.particleEngine = ParticleEngine.create(canvas, type, intensity);
+      ParticleEngine.setPaused(this.particleEngine, this.animationPaused);
       ParticleEngine.start(this.particleEngine);
     },
 
@@ -382,14 +474,18 @@ export default {
     },
 
     startLightning: function() {
+      if (!this.weatherAlive()) return;
       var self = this;
+      self.stopLightning();
+      var epoch = self._weatherEpoch;
       self.lightningCtrl = LightningCtrl.create({
         minInterval: 3000,
         maxInterval: 8000,
         doubleStrike: 0.3,
-        onFlash: function() { self.triggerFlash(); },
-        onBolt: function(bolt) { self.triggerBolt(bolt); }
+        onFlash: function() { if (self.weatherAlive() && epoch === self._weatherEpoch) self.triggerFlash(); },
+        onBolt: function(bolt) { if (self.weatherAlive() && epoch === self._weatherEpoch) self.triggerBolt(bolt); }
       });
+      LightningCtrl.setPaused(self.lightningCtrl, self.animationPaused);
       LightningCtrl.start(self.lightningCtrl);
     },
 
@@ -401,22 +497,27 @@ export default {
     },
 
     triggerFlash: function() {
+      if (!this.weatherAlive() || this.animationPaused) return;
       var self = this;
+      var epoch = self._weatherEpoch;
       self.flashActive = true;
       self.triggerShake();
       if (self.flashTimer) clearTimeout(self.flashTimer);
       self.flashTimer = setTimeout(function() {
+        if (!self.weatherAlive() || epoch !== self._weatherEpoch) return;
+        self.flashTimer = null;
         self.flashActive = false;
       }, 200);
     },
 
     triggerShake: function() {
+      if (!this.weatherAlive() || this.animationPaused) return;
       var el = this.$refs.animRoot;
       if (!el) return;
       if (this.shakeAnimation) {
         this.shakeAnimation.cancel();
       }
-      this.shakeAnimation = el.animate([
+      this.shakeAnimation = this.createWeatherAnimation(el, [
         { transform: 'translate(0, 0)' },
         { transform: 'translate(-2px, 1px)' },
         { transform: 'translate(3px, -1px)' },
@@ -431,16 +532,20 @@ export default {
     },
 
     triggerBolt: function(bolt) {
+      if (!this.weatherAlive() || this.animationPaused) return;
       var self = this;
+      var epoch = self._weatherEpoch;
       var paths = LightningCtrl.boltToPaths(bolt);
       self.boltPaths = paths;
       self.boltActive = true;
       if (self.boltTimer) clearTimeout(self.boltTimer);
       self.boltTimer = setTimeout(function() {
+        if (!self.weatherAlive() || epoch !== self._weatherEpoch) return;
+        self.boltTimer = null;
         self.boltActive = false;
         self.boltPaths = [];
       }, 300);
-      self.$nextTick(function() {
+      self.deferWeatherUpdate(function() {
         self.applyBoltAnimation();
       });
     },
@@ -522,7 +627,7 @@ export default {
         if (i >= self.clouds.length) return;
         var cloud = self.clouds[i];
         var bob = cloud.isBg ? 2 : 4;
-        var anim = el.animate(
+        var anim = self.createWeatherAnimation(el,
           [
             { transform: 'translateX(-150%) translateY(0px)' },
             { transform: 'translateX(15%) translateY(-' + bob + 'px)' },
@@ -538,7 +643,7 @@ export default {
             delay: -(cloud.speed * cloud.offset * 1000)
           }
         );
-        self.cloudAnimations.push(anim);
+        if (anim) self.cloudAnimations.push(anim);
       });
     },
 
@@ -558,7 +663,7 @@ export default {
       fogEls.forEach(function(el, i) {
         if (i >= FOG_CONFIGS.length) return;
         var cfg = FOG_CONFIGS[i];
-        var anim = el.animate(
+        var anim = self.createWeatherAnimation(el,
           [
             { transform: cfg.from },
             { transform: cfg.to }
@@ -570,7 +675,7 @@ export default {
             direction: 'alternate'
           }
         );
-        self.fogAnimations.push(anim);
+        if (anim) self.fogAnimations.push(anim);
       });
     },
 
@@ -592,7 +697,7 @@ export default {
         var fp = self.fogParticleList[i];
         var moveX = fp.direction * (20 + Math.random() * 30);
         var moveY = (Math.random() - 0.5) * 10;
-        var anim = el.animate(
+        var anim = self.createWeatherAnimation(el,
           [
             { transform: 'translate(0, 0) scale(1)', opacity: fp.opacity * 0.5 },
             { transform: 'translate(' + (moveX * 0.3) + 'px, ' + (moveY * 0.3) + 'px) scale(1.1)', opacity: fp.opacity, offset: 0.3 },
@@ -607,7 +712,7 @@ export default {
             delay: fp.delay
           }
         );
-        self.fogParticleAnimations.push(anim);
+        if (anim) self.fogParticleAnimations.push(anim);
       });
     },
 
@@ -628,7 +733,7 @@ export default {
         if (i >= self.stars.length) return;
         var star = self.stars[i];
         var minOp = Math.max(0.06, star.opacity * 0.15);
-        var anim = el.animate(
+        var anim = self.createWeatherAnimation(el,
           [
             { opacity: star.opacity },
             { opacity: minOp },
@@ -641,7 +746,7 @@ export default {
             delay: star.twinkleDelay
           }
         );
-        self.starAnimations.push(anim);
+        if (anim) self.starAnimations.push(anim);
       });
     },
 
@@ -657,7 +762,7 @@ export default {
       self.cancelMoonAnimation();
       var el = self.$refs.moonEl;
       if (!el) return;
-      self.moonAnimation = el.animate(
+      self.moonAnimation = self.createWeatherAnimation(el,
         [
           { opacity: 0.85, transform: 'translateY(0px)' },
           { opacity: 1, transform: 'translateY(-3px)' },
@@ -681,10 +786,14 @@ export default {
     startShootingStars: function() {
       var self = this;
       self.stopShootingStars();
+      if (!self.weatherAlive() || self.animationPaused || !self.isNight || (self.currentCategory !== 'sunny' && self.currentCategory !== 'cloudy')) return;
+      var epoch = self._weatherEpoch;
       function schedule() {
+        if (!self.weatherAlive() || self.animationPaused || epoch !== self._weatherEpoch) return;
         var delay = 6000 + Math.random() * 18000;
         self.shootingStarTimer = setTimeout(function() {
-          if (!self.isNight) return;
+          if (!self.weatherAlive() || self.animationPaused || epoch !== self._weatherEpoch || !self.isNight) return;
+          self.shootingStarTimer = null;
           self.triggerShootingStar();
           schedule();
         }, delay);
@@ -700,6 +809,7 @@ export default {
     },
 
     triggerShootingStar: function() {
+      if (!this.weatherAlive() || this.animationPaused) return;
       var id = 'shoot-' + Date.now() + '-' + Math.floor(Math.random() * 1000);
       var star = {
         id: id,
@@ -711,7 +821,7 @@ export default {
       };
       this.shootingStars.push(star);
       var self = this;
-      this.$nextTick(function() {
+      this.deferWeatherUpdate(function() {
         self.animateShootingStar(star);
       });
     },
@@ -726,7 +836,7 @@ export default {
       var rad = star.angle * Math.PI / 180;
       var dx = Math.cos(rad) * distance;
       var dy = Math.sin(rad) * distance;
-      var anim = el.animate([
+      var anim = self.createWeatherAnimation(el, [
         { transform: 'translate(0, 0) scaleX(0)', opacity: 0 },
         { transform: 'translate(' + (dx * 0.06) + 'px, ' + (dy * 0.06) + 'px) scaleX(1)', opacity: 1, offset: 0.06 },
         { transform: 'translate(' + (dx * 0.4) + 'px, ' + (dy * 0.4) + 'px) scaleX(1)', opacity: 0.95, offset: 0.35 },
@@ -737,8 +847,11 @@ export default {
         easing: 'ease-out',
         fill: 'forwards'
       });
+      if (!anim) return;
       self.shootingStarAnimations.push(anim);
+      var epoch = self._weatherEpoch;
       anim.onfinish = function() {
+        if (!self.weatherAlive() || epoch !== self._weatherEpoch) return;
         var idx = self.shootingStars.findIndex(function(s) { return s.id === star.id; });
         if (idx !== -1) self.shootingStars.splice(idx, 1);
         var aidx = self.shootingStarAnimations.indexOf(anim);
@@ -748,6 +861,7 @@ export default {
 
     cancelShootingStarAnimations: function() {
       for (var i = 0; i < this.shootingStarAnimations.length; i++) {
+        this.shootingStarAnimations[i].onfinish = null;
         this.shootingStarAnimations[i].cancel();
       }
       this.shootingStarAnimations = [];
@@ -758,7 +872,7 @@ export default {
       self.cancelSunnyAnimation();
       var el = self.$refs.sunnyGlow;
       if (!el) return;
-      self.sunnyAnimation = el.animate(
+      self.sunnyAnimation = self.createWeatherAnimation(el,
         [
           { opacity: 0.7, transform: 'scale(1)' },
           { opacity: 1, transform: 'scale(1.1)' },
@@ -784,7 +898,7 @@ export default {
       self.cancelSunnyRaysAnimation();
       var el = self.$refs.sunnyRays;
       if (!el) return;
-      self.sunnyRaysAnimation = el.animate(
+      self.sunnyRaysAnimation = self.createWeatherAnimation(el,
         [
           { transform: 'rotate(0deg)', opacity: 0.4 },
           { transform: 'rotate(360deg)', opacity: 0.4 }
@@ -809,7 +923,7 @@ export default {
       self.cancelShimmerAnimation();
       var el = self.$refs.heatShimmer;
       if (!el) return;
-      self.shimmerAnimation = el.animate([
+      self.shimmerAnimation = self.createWeatherAnimation(el, [
         { transform: 'scaleY(1) translateY(0)', opacity: 0.6 },
         { transform: 'scaleY(1.02) translateY(-1px)', opacity: 0.85 },
         { transform: 'scaleY(0.98) translateY(1px)', opacity: 0.5 },
@@ -834,7 +948,7 @@ export default {
       self.cancelLensFlareAnimation();
       var el = self.$refs.lensFlare;
       if (!el) return;
-      self.lensFlareAnimation = el.animate([
+      self.lensFlareAnimation = self.createWeatherAnimation(el, [
         { opacity: 0.3, transform: 'scale(1) translate(0, 0)' },
         { opacity: 0.6, transform: 'scale(1.05) translate(2px, -1px)' },
         { opacity: 0.35, transform: 'scale(0.98) translate(-1px, 1px)' },
@@ -859,7 +973,7 @@ export default {
       self.cancelBoltAnimation();
       var el = self.$refs.lightningSvg;
       if (!el) return;
-      self.boltAnimation = el.animate(
+      self.boltAnimation = self.createWeatherAnimation(el,
         [
           { opacity: 1, offset: 0 },
           { opacity: 0.5, offset: 0.06 },
@@ -902,6 +1016,8 @@ export default {
     },
 
     clearTimers: function() {
+      if (this.transitionTimer !== null) clearTimeout(this.transitionTimer);
+      this.transitionTimer = null;
       if (this.flashTimer) clearTimeout(this.flashTimer);
       if (this.boltTimer) clearTimeout(this.boltTimer);
       if (this.resizeTimer) clearTimeout(this.resizeTimer);
@@ -932,9 +1048,14 @@ export default {
   opacity: 0;
 }
 /* 滚动减载：冻结全部装饰动画（canvas 由引擎软暂停处理） */
+.weather-animation.anim-paused,
+.weather-animation.anim-paused::before,
+.weather-animation.anim-paused::after,
 .weather-animation.anim-paused *,
-.weather-animation.anim-paused canvas {
+.weather-animation.anim-paused *::before,
+.weather-animation.anim-paused *::after {
   animation-play-state: paused !important;
+  transition: none !important;
 }
 
 .anim-canvas {

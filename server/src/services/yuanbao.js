@@ -18,6 +18,8 @@
 var crypto = require('crypto');
 var db = require('../utils/db');
 var xueyuan = require('./xueyuan');
+var walletNotify = require('./wallet-notify');
+var cosmetic = require('./cosmetic');
 var ledger = require('../ledger/ledger');
 var peers = require('./peers');
 var cashbook = require('../ledger/cashbook');
@@ -67,6 +69,8 @@ function ensure() {
   addColumn('xy_packet', 'passphrase', 'TEXT');
   // 资金池：历史红包是单池时代创建的，标记为 grant；新红包按「充值优先、赠送补足」拆分
   addColumn('xy_packet', 'pool', "TEXT NOT NULL DEFAULT 'grant'");
+  // 红包皮肤（个性化装扮）：空串 = 经典红。发送方装备什么皮肤，收红包的人就看到什么封。
+  addColumn('xy_packet', 'skin', "TEXT NOT NULL DEFAULT ''");
   db.exec(`
 CREATE TABLE IF NOT EXISTS xy_packet_target (
   packet_id INTEGER NOT NULL,
@@ -199,6 +203,11 @@ function create(sender, totalCent, count, note, appName, opts) {
   var now = Date.now();
   var id = 0;
   var code = '';
+  // 红包皮肤：发送方装备了什么，收的人就看到什么封（跨班第一版不带皮肤，回退经典红）
+  var skin = '';
+  if (scope !== 'cross') {
+    try { skin = String(cosmetic.equippedSkin(sender, 'packet_skin') || ''); } catch (e) { skin = ''; }
+  }
   // 资产池选择（与转账同一套语义，统一走门面 splitPool —— 口径/护栏单一来源）：
   // auto=充值优先赠送补（原行为）；cash=只发充值学元；grant=只发赠送学元
   //（适合「发点投资本金给同学」）。领取侧按 xy_packet.pool 的拆分入账，跨班回传也带拆分。
@@ -208,12 +217,12 @@ function create(sender, totalCent, count, note, appName, opts) {
     if (parts.grant > 0) xueyuan.hold(sender, parts.grant, { pool: 'grant' });
     if (scope === 'cross') code = newCode();
     var info = db.prepare([
-      'INSERT INTO xy_packet (sender, total_cent, count, note, remaining_cent, remaining_count, status, created_at, expire_at, scope, code, server_id, kind, passphrase, pool)',
-      'VALUES (?, ?, ?, ?, ?, ?, \'open\', ?, ?, ?, ?, ?, ?, ?, ?)'
+      'INSERT INTO xy_packet (sender, total_cent, count, note, remaining_cent, remaining_count, status, created_at, expire_at, scope, code, server_id, kind, passphrase, pool, skin)',
+      'VALUES (?, ?, ?, ?, ?, ?, \'open\', ?, ?, ?, ?, ?, ?, ?, ?, ?)'
     ].join('\n')).run(String(sender), total, n,
       kind === 'phrase' ? passphrase : String(note || '').slice(0, 40),
       total, n, now, now + TTL, scope, code || null, peers.serverId(), kind,
-      kind === 'phrase' ? passphrase : null, JSON.stringify(parts));
+      kind === 'phrase' ? passphrase : null, JSON.stringify(parts), skin);
     id = info.lastInsertRowid;
     if (kind === 'designated') {
       var ins = db.prepare('INSERT INTO xy_packet_target (packet_id, user_id, amount_cent) VALUES (?, ?, ?)');
@@ -233,6 +242,7 @@ function create(sender, totalCent, count, note, appName, opts) {
     scope: scope,
     kind: kind,
     code: code,
+    skin: skin,
     passphrase: kind === 'phrase' ? passphrase : '',
     targets: kind === 'designated' ? targets : [],
     server_id: peers.serverId(),
@@ -283,7 +293,7 @@ function claim(packetId, userId, appName, opts) {
     if (prev) {
       out = {
         claimed: true, duplicate: true, amount: xueyuan.fromCent(prev.amount_cent), amount_cent: prev.amount_cent,
-        sender: p.sender, note: p.note || '', kind: kind
+        sender: p.sender, note: p.note || '', kind: kind, skin: p.skin || ''
       };
       return;
     }
@@ -352,7 +362,8 @@ function claim(packetId, userId, appName, opts) {
       remaining_count: p.remaining_count - 1,
       sender: p.sender,
       note: p.note || '',
-      kind: kind
+      kind: kind,
+      skin: p.skin || ''
     };
   });
   tx();
@@ -398,7 +409,10 @@ function claimRemote(packetId, claimerId, callerServer, callerName, opts) {
   var tx = db.transaction(function () {
     var p = db.prepare('SELECT * FROM xy_packet WHERE id = ?').get(packetId);
     if (!p) throw new Error('红包不存在');
-    if (String(p.scope || 'local') !== 'cross') throw new Error('这个红包不支持跨班领取');
+    // scope 只决定发红包时是否生成红包码（外班能不能按码找到），
+    // 不决定「看到卡片的人能不能领」。聊天消息在班级之间同步，混班群 / 跨班私聊里的
+    // 本班红包卡片同样会出现在外班同学眼前；按 scope 硬拒会让所有人都点不动。
+    // 资产池拆分（cash/grant）与指定红包的 is_target 校验照旧，钱不会被洗池。
     var kind = p.kind || 'normal';
 
     var prev = db.prepare('SELECT * FROM xy_packet_claim WHERE packet_id = ? AND user_id = ?')
@@ -535,6 +549,7 @@ function preview(p, viewerId) {
     scope: p.scope || 'local',
     kind: kind,
     code: p.code || '',
+    skin: p.skin || '',
     // 口令不能出现在预览里：凭红包码/ pid 查一下就把答案回给对方，
     // 口令红包就形同虚设。领取时由用户输入，服务端比对。
     passphrase: '',
@@ -658,6 +673,25 @@ function claims(packetId, viewerId) {
     'FROM xy_packet_claim WHERE packet_id = ? ORDER BY created_at ASC, user_id ASC'
   ].join('\n')).all(p.id);
 
+  // 跨班领取记录的名字解析：
+  //   ① 优先 remote_name（新版由领取方随请求带来，最准）
+  //   ② 历史记录 remote_name 为空（旧版 receiveClaim 恒传空串）→ 查本班镜像用户
+  //   ③ 镜像也没有 → 「外班同学」+ 学号尾号，别只显示一串无意义数字
+  //   纯数字的 remote_name/昵称等同缺失（学号当昵称的账号），同样走 ②③。
+  function resolveClaimName(c) {
+    var uid = String(c.user_id);
+    var bareId = /^\d{4,12}$/;
+    if (c.remote) {
+      var rn = String(c.remote_name || '').trim();
+      if (rn && !bareId.test(rn)) return rn;
+      var lu = db.prepare('SELECT net_name, real_name FROM users WHERE user_id = ?').get(uid);
+      var ln = lu ? (lu.net_name || lu.real_name || '') : '';
+      if (ln && !bareId.test(ln)) return ln;
+      return '外班同学 ' + uid.slice(-4);
+    }
+    return userName(uid);
+  }
+
   return {
     id: p.id,
     sender: p.sender,
@@ -672,11 +706,12 @@ function claims(packetId, viewerId) {
     expire_at: p.expire_at,
     scope: p.scope || 'local',
     kind: p.kind || 'normal',
+    skin: p.skin || '',
     claims: rows.map(function (c) {
       return {
         user_id: c.user_id,
         // 跨班领取记录用对端班级里的昵称
-        name: (c.remote && c.remote_name) ? c.remote_name : userName(c.user_id),
+        name: resolveClaimName(c),
         amount: xueyuan.fromCent(c.amount_cent),
         created_at: c.created_at,
         remote: !!c.remote
@@ -722,6 +757,11 @@ function sweepExpired() {
         });
       }
       db.prepare("UPDATE xy_packet SET status = 'expired', remaining_count = 0 WHERE id = ?").run(p.id);
+      // 过期退回也是一笔该被知道的资金变动。这里破例由服务层通知：
+      // 清扫是本服务自己的定时器发起的，没有「调用方」可以承接（见文件头的分工说明）。
+      if (cashWant + grantWant > 0) {
+        walletNotify.packetRefunded(p.sender, p.id, cashWant + grantWant, p.note);
+      }
       n++;
     } catch (e) {
       // 尾差容错：领取时分币尾差已随 transfer 释放，冻结槽已空，但红包记录仍剩 1 分。
@@ -752,6 +792,8 @@ function startSweeper() {
       require('../ledger/orders').sweepStale();
       // AA 收款：过期的单自动关掉（只改状态，不碰资金）
       require('./collect').sweepExpired();
+      // 待收款转账：24 小时没人收，原路解冻退回（2026-11-27）
+      require('./transfer-order').sweepExpired();
     } catch (e) {
       console.error('[trading-sweeper] 自愈巡检异常:', e.message);
     }

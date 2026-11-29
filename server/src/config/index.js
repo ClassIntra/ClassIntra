@@ -63,27 +63,44 @@ module.exports = {
     // 学元贷款：只借赠送学元 GRANT，不碰真金。金额按人民币元配置，
     // 由 ledger/loan.js 用唯一单位链换算（0.1 元 = 100 学元）。
     // 额度阶梯：首次基础额度，按「按时还款的自然日」每天 +1 档，封顶最大额度。
+    // 2026-11-28 提额：基础 500→1000 学元、每档 +500→+1000、单笔与封顶 2000→20000；
+    // 等级封顶 C2000 / B4000 / A8000 / S12000，新同学从 B 级 1000 起步，按时还款逐级拿到更多。
+    // 贷款池同时改为「银行实有资金」约束，利息回流后可贷额度会自己长大。
     loanEnabled: (process.env.XUEYUAN_LOAN_ENABLED || 'true') !== 'false',
     loanMinYuan: Number(process.env.XUEYUAN_LOAN_MIN_YUAN || 0.1),
-    loanMaxYuan: Number(process.env.XUEYUAN_LOAN_MAX_YUAN || 2),
-    loanBaseLimitYuan: Number(process.env.XUEYUAN_LOAN_BASE_LIMIT_YUAN || 0.5),
-    loanStepYuan: Number(process.env.XUEYUAN_LOAN_STEP_YUAN || 0.5),
-    loanMaxLimitYuan: Number(process.env.XUEYUAN_LOAN_MAX_LIMIT_YUAN || 2),
+    loanMaxYuan: Number(process.env.XUEYUAN_LOAN_MAX_YUAN || 20),
+    loanBaseLimitYuan: Number(process.env.XUEYUAN_LOAN_BASE_LIMIT_YUAN || 1),
+    loanStepYuan: Number(process.env.XUEYUAN_LOAN_STEP_YUAN || 1),
+    loanMaxLimitYuan: Number(process.env.XUEYUAN_LOAN_MAX_LIMIT_YUAN || 20),
     loanTermDays: Number(process.env.XUEYUAN_LOAN_TERM_DAYS || 7),
     loanInterestPercent: Number(process.env.XUEYUAN_LOAN_INTEREST_PERCENT || 5),
+    // 各产品基准利率（年化口径按产品自己的周期解释，百分号）。0 = 沿用一个周期的固定费率约定。
+    loanInstallmentRatePercent: Number(process.env.XUEYUAN_LOAN_INSTALLMENT_RATE_PERCENT || 6),
+    loanInvestRatePercent: Number(process.env.XUEYUAN_LOAN_INVEST_RATE_PERCENT || 4),
+    loanAdvanceRatePercent: Number(process.env.XUEYUAN_LOAN_ADVANCE_RATE_PERCENT || 0),
+    // 银行流动性留存率：bank 的 GRANT 至少要留这个比例不许放贷（类似存款准备金）。
+    // 0.1 = 留 10%，避免银行被一笔大额贷款提空后无法兑付盈利/奖池。0 = 关闭。
+    loanBankReserveRatio: Number(process.env.XUEYUAN_LOAN_BANK_RESERVE_RATIO || 0.1),
     // 按时还清的计分冷却：防止「小额借→立刻还」反复刷分。0 = 关闭冷却。
     loanScoreCooldownHours: Number(process.env.XUEYUAN_LOAN_SCORE_COOLDOWN_HOURS || 24),
     // 到期后的宽限小时数：宽限内不算逾期、不影响「按时还清」提额。
     loanGraceHours: Number(process.env.XUEYUAN_LOAN_GRACE_HOURS || 24),
     // 全班同时未还本金上限（人民币元）。防止贷款把整个班的赠金供给放大。
-    loanPoolYuan: Number(process.env.XUEYUAN_LOAN_POOL_YUAN || 100),
+    loanPoolYuan: Number(process.env.XUEYUAN_LOAN_POOL_YUAN || 200),
     // 核销后的冷静期：防止「借了不还 → 求班管核销 → 立刻再借」循环。
     loanWriteOffCooldownDays: Number(process.env.XUEYUAN_LOAN_WRITE_OFF_COOLDOWN_DAYS || 7)
   },
   resourcesDir: path.resolve(process.env.RESOURCES_DIR || path.join(__dirname, '../../../Resources')),
   dbPath: path.resolve(process.env.DB_PATH || path.join(__dirname, '../../database/classintra.db')),
   relay: {
+    // 本机主动去连的中继对端。双向互连会因「同 ID 去重」互踢（每 3.5s 一次重连风暴），
+    // 因此只允许单向：叶子节点配这里，中枢节点留空。
     servers: (process.env.RELAY_SERVERS || '').split(',').filter(function(s) { return s.trim() !== ''; }),
+    // 跨班登录校验（/api/auth/relay-verify）用的对端，与上面的连接拓扑无关 ——
+    // 登录校验两边都需要。地址必须用能提供 /api 的端口（如 9001），
+    // 不能写中继端口 10011（那里只接受 WebSocket 升级，HTTP 会 426）。
+    // 未单独配置时沿用 servers，保持旧部署行为不变。
+    authServers: (process.env.RELAY_AUTH_SERVERS || process.env.RELAY_SERVERS || '').split(',').filter(function(s) { return s.trim() !== ''; }),
     secret: process.env.RELAY_SECRET || '',
     serverId: process.env.RELAY_SERVER_ID || ''
   },

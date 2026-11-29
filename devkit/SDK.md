@@ -66,10 +66,10 @@ manifest 的 `name`、目录名和 `define().name` 必须一致。页面、桌�
 
 | 入口 | 用途 | 约定 |
 | --- | --- | --- |
-| `ui` | 按钮、列表、搜索、空态、抽屉、导航栏 | 通过片段 `.root` 挂载、`.destroy()` 释放；抽屉另有 `open/close` |
+| `ui` | 按钮、列表、搜索、输入框、进度、骨架屏、头像、横幅、抽屉、导航栏 | 通过片段 `.root` 挂载、`.destroy()` 释放；抽屉另有 `open/close` |
 | `data` | HTTP、存储、实时事件、房间 | HTTP 返回 axios 响应，`store` 返回业务值 |
-| `system` | 用户、角色、跳转、分享、通知、剪贴板、搜索 | 前端角色控制展示，后端负责鉴权 |
-| `device` | 文件、拍照、录音录像、网络、屏幕 | 依赖浏览器与用户授权；关闭应用释放采集 |
+| `system` | 用户、角色、跳转、分享、应用卡片、通知、剪贴板、搜索 | 前端角色控制展示，后端负责鉴权 |
+| `device` | 文件、拍照、录音录像、图片压缩、网络、屏幕、视口订阅、常亮 | 依赖浏览器与用户授权；关闭应用释放采集 |
 | `theme` | 当前主题、令牌、主题订阅 | 支持 `getToken('--ci-color-primary')` 和短名 `getToken('color-primary')` |
 | `app` | manifest、配置、资源、日志、生命周期 | `onDestroy/onPause/onResume/onShare` 返回注销函数 |
 | `compat` | 浏览器与特性探测 | 用 `has()` 做降级，真实平板仍需验收 |
@@ -137,11 +137,119 @@ function loadItems(context) {
 
 `app.assetUrl('frontend/images/my icon.png')` 生成包内资源地址并编码文件名，拒绝外部 URL 和目录穿越。资源必须进入最终包；该方法不会启动本地预览。
 
-`ui.hostNavbar` 设置宿主标题、状态 DOM 和动作；`layout.navbar: 'custom'` 会隐藏宿主导航。`system.openApp(name, params)` 打开另一应用，`system.navigate()` 跳转路由。
+### 导航栏三选一（`manifest.layout.navbar`）
+
+| 取值 | 宿主行为 | 应用要做什么 |
+| --- | --- | --- |
+| `provided`（缺省） | 显示宿主导航栏（返回 + 标题） | 只填内容区；需要标题/状态/动作时用 `ui.hostNavbar` |
+| `custom` | 隐藏宿主导航栏 | 自绘导航栏（推荐 `ui.navbar()`），返回按钮自行接 `system.goDesktop()` 或应用内路由 |
+| `none` | 完全不显示导航栏 | 全屏沉浸；必须自行提供返回/退出入口（悬浮按钮、手势等） |
+
+`ui.hostNavbar` 只在 `provided` 下生效：`setTitle` / `setStatus` / `setActions` 返回布尔值，`custom` / `none` 下返回 `false` 且不会接管应用节点；可先用 `ui.hostNavbar.mode` / `isAvailable()` 判断。卸载时宿主自动清理注入内容。`system.openApp(name, params)` 打开另一应用，`system.navigate()` 跳转路由，`system.goDesktop()` 返回桌面。
+
+```js
+(function() {
+  /**
+   * manifest.layout.navbar 三选一：provided 宿主提供 / custom 应用自绘 / none 不显示
+   * @param {HTMLElement} container
+   * @param {import('classintra-devkit/sdk').MarketContext} context
+   */
+  function mountNavbar(container, context) {
+    // 方案一：宿主导航栏 + 右侧动作（layout.navbar 缺省 / "provided"）
+    context.ui.hostNavbar.setActions([
+      { id: 'leave', label: '离开', variant: 'danger', onClick: function() { context.system.goDesktop(); } }
+    ]);
+
+    // 方案二：自绘导航栏（manifest.layout.navbar = "custom"）
+    var nav = context.ui.navbar({
+      title: '我的应用',
+      back: { label: '返回', onClick: function() { context.system.goDesktop(); } }
+    });
+    container.appendChild(nav.root);
+
+    // 方案三：不显示导航栏（manifest.layout.navbar = "none"），应用自行放置退出入口
+    var exit = context.ui.button({
+      label: '退出',
+      variant: 'tinted',
+      onClick: function() { context.system.goDesktop(); }
+    });
+    container.appendChild(exit.root);
+  }
+})();
+```
+
+`custom` / `none` 下用户没有宿主返回按钮，应用必须提供可见的返回/退出入口；应用加载失败时宿主错误页仍有「返回桌面」兜底。
 
 相机、麦克风、通知和剪贴板读取经 SDK 调用时，会经过宿主授权，再受浏览器权限限制。缓存按账号与登录会话区分；授权期间切换账号会中止操作。`capabilities` 仍是披露清单，同页面代码可以直接访问浏览器接口，这套流程不构成沙箱。请使用专用测试账号和测试宿主开发。
 
 文件选择取消或应用销毁时 resolve 空数组；拍照返回 Blob，录音录像返回 `{ blob, duration, mimeType }`（`duration` 为毫秒，录像另有 `hasAudio`）。浏览器不支持、用户拒绝或应用销毁时，媒体 Promise 会 reject，界面应保留可恢复状态。
+
+## 表单、反馈与图像（宿主 1.8.0）
+
+`ui.input / ui.progress / ui.skeleton / ui.avatar / ui.banner` 补齐了「能写完整应用」缺的那几块：
+
+```js
+/**
+ * @param {HTMLElement} container
+ * @param {import('classintra-devkit/sdk').MarketContext} context
+ */
+function buildForm(container, context) {
+  var name = context.ui.input({
+    label: '昵称', placeholder: '不超过 12 字', maxLength: 12,
+    onChange: function (value) { nameBadge.update(function (root) { root.textContent = value || '?'; }); }
+  });
+  var nameBadge = context.ui.avatar({ name: '', size: 44 });
+  var bar = context.ui.progress({ value: 30, label: '上传中', showValue: true });
+  var loading = context.ui.skeleton({ lines: 3, title: true });
+  var tip = context.ui.banner({
+    title: '草稿已保存', message: '换设备登录后可继续编辑。',
+    variant: 'success', icon: 'fa-solid fa-check',
+    actionLabel: '撤销', onAction: function () {}
+  });
+  container.appendChild(name.root);
+  container.appendChild(nameBadge.root);
+  container.appendChild(bar.root);
+  container.appendChild(tip.root);
+  // 读值：name.value()；聚焦：name.focus()
+  bar.update(function () { return { value: 66 }; });
+}
+```
+
+- `ui.input` 片段额外提供 `value()` / `focus()`；`type` 支持 text/password/number/email/tel，`multiline` 切 textarea。
+- `ui.progress` 不传 `value`（或 NaN）为不确定动画；`update` 传 `{ value }` 即可推进。
+- `ui.avatar` 无 `src` 或加载失败时回退为首字色块（按名字稳定取色）。
+- `ui.banner` 变体 `info / success / warning / danger`，可带一个动作按钮。
+
+图片上传的标准链路：`device.imageInfo(file)` 预检 → `device.compressImage(file, { maxWidth: 1280, quality: 0.8 })` 压缩 → `data.store.uploadBlob(key, blob)` 上传。`compressImage` 永不放大；PNG 源缺省保持 PNG（透明），其余缺省 JPEG，也可用 `mimeType: 'image/webp'`；解码失败 reject，环境不支持时原样返回原文件。
+
+`device.onResize(handler)` / `device.onNetworkChange(handler)` 返回退订函数，context 销毁时自动退订；回调分别收到 `{ width, height }` 与 `network()` 同构快照。`device.keepAwake()` 申请屏幕常亮（读题、看视频、对局），返回 `{ release() }`；浏览器不支持时 resolve `null`，切后台后需回前台重新申请。`system.fullscreen.enter()` 必须在用户手势里调用（返回 `Promise<boolean>`，被拒绝时为 `false`，不会 reject），适合游戏沉浸模式。
+
+## 应用卡片（聊天 / 社区）
+
+房间邀请、内容摘要这类结构化分享统一用 `context.system.shareCard()`：宿主按应用名取图标/名称/路由并渲染，不需要为每个应用改聊天或社区。
+
+```js
+/**
+ * @param {import('classintra-devkit/sdk').MarketContext} context
+ * @param {string} roomCode
+ */
+function shareRoom(context, roomCode) {
+  return context.system.shareCard({
+    title: '房间码 ' + roomCode,        // 必填，≤80 字
+    subtitle: '林晞 邀请你加入对局',     // 可选，≤120 字
+    badge: '对局邀请',                  // 可选角标，≤24 字
+    actionLabel: '加入对局',            // 可选动作文案，≤16 字
+    params: { roomCode: roomCode }      // 点击时拼到应用路由：/my-app?roomCode=...
+  });
+}
+```
+
+- 默认打开聊天的转发弹窗（`target: 'chat'`）：用户选会话后发出卡片，接收方点卡片直达本应用。
+- `target: 'community'`：打开社区发帖框，正文预填卡片标记（可加 `intro` 导语）；发布后渲染为同一张卡片。
+- `app` 由宿主固定为当前应用；`action`（可选）必须是本应用路由下的站内路径，否则 reject。
+- 名称、图标、颜色按 app 名解析自已装清单。接收方未安装/停用该应用时，卡片仍展示但不可点击。
+- 旧宿主先探测：`context.host.supports('system.shareCard')`（或 `typeof context.system.shareCard === 'function'`），不可用时退回文本邀请。
+- 底层聊天消息是 `msg_type: 'app_card'` + JSON content；一般不需要自己拼 WebSocket。历史 `gomoku_invite / chess_invite / weiqi_invite` 继续可读，但新应用不要新增自定义消息类型。
 
 ## 验证与发布
 

@@ -3,7 +3,7 @@ import vm from 'node:vm';
 
 // Run real browser modules, adapting imports only. Each keeps its own scope.
 export function loadMarketSdk(globals = {}) {
-  const sandbox = vm.createContext({ console, setTimeout, clearTimeout, setInterval, clearInterval, URL, ...globals });
+  const sandbox = vm.createContext({ console, setTimeout, clearTimeout, setInterval, clearInterval, URL, btoa, atob, escape, unescape, ...globals });
   function load(relativePath, imports = {}) {
     const file = new URL('../../src/' + relativePath, import.meta.url);
     const source = readFileSync(file, 'utf8')
@@ -22,8 +22,12 @@ export function loadMarketSdk(globals = {}) {
     getDefaultStore: () => ({ get: () => null, set: () => true })
   });
   const requests = load('core/market-sdk-request.js');
+  const appCard = load('utils/app-card.js');
   const sdk = load('core/market-sdk.js', {
-    ...ui, ...tokens, ...requests, navbarStore: navbar
+    ...ui, ...tokens, ...requests, navbarStore: navbar,
+    sanitizeAppCard: appCard.sanitizeAppCard,
+    buildAppCardAction: appCard.buildAppCardAction,
+    encodeAppCardMarker: appCard.encodeAppCardMarker
   });
-  return { ...sdk, EventEmitter: events.EventEmitter, SearchRegistry: search.SearchRegistry, ui, sandbox };
+  return { ...sdk, EventEmitter: events.EventEmitter, SearchRegistry: search.SearchRegistry, ui, navbar, sandbox };
 }

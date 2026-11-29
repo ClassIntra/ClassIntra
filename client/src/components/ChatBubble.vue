@@ -1,5 +1,5 @@
 <template>
-  <div class="chat-bubble-wrapper">
+  <div class="chat-bubble-wrapper" :data-msg-id="msgKey">
     <div v-if="showUnreadDivider" class="unread-divider">
       <div class="unread-divider-line"></div>
       <span class="unread-divider-text">{{ unreadCount }} 条未读消息</span>
@@ -34,8 +34,8 @@
         />
       </div>
       <div class="bubble-main">
-      <div v-if="!isOwn && message.recalled !== 1" class="bubble-sender">{{ message.sender_name }}<span v-if="senderRole === 'admin'" class="admin-badge-inline">管理</span><img v-if="showLevel && senderLevel >= 0" :src="'/resources/public/level/Lv' + senderLevel + '.svg'" class="level-icon-chat" /></div>
-      <div v-if="message.recalled === 1" class="bubble-recalled">该消息已撤回</div>
+      <div v-if="!isOwn && message.recalled !== 1" class="bubble-sender">{{ message.sender_name }}<span v-if="senderRole === 'admin'" class="admin-badge-inline">管理</span><img v-if="showLevel && senderLevel >= 0" :src="'/resources/public/level/Lv' + senderLevel + '.svg'" :alt="'等级 ' + senderLevel" class="level-icon-chat" /></div>
+      <div v-if="message.recalled === 1" class="bubble-recalled">{{ recallText }}</div>
       <div v-else-if="message.type === 'community_forward'" class="bubble-content bubble-forward" @click="onForwardClick">
         <div class="forward-label"><i class="fa-solid fa-share-from-square"></i> 社区帖子 · {{ forwardTypeLabel }}</div>
         <div class="forward-card">
@@ -73,94 +73,45 @@
           <div class="forward-preview">{{ aiBatchPreview }}</div>
         </div>
       </div>
-      <!-- 五子棋对局邀请卡片：点击直达对局（满员时自动转观战） -->
-      <div v-else-if="message.type === 'gomoku_invite'" class="bubble-content bubble-forward bubble-gomoku" @click="onGomokuInviteClick">
-        <div class="forward-label"><i class="fa-solid fa-chess-board"></i> 五子棋对局邀请</div>
-        <div class="forward-card forward-card-gomoku">
-          <!-- 迷你棋盘图标：与桌面应用图标同风格（木纹棋盘 + 光泽棋子） -->
-          <svg class="gomoku-invite-icon" width="44" height="44" viewBox="0 0 44 44" aria-hidden="true">
-            <defs>
-              <linearGradient id="gomokuInviteWood" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0" stop-color="#F5E3B8"/>
-                <stop offset="1" stop-color="#DBB273"/>
-              </linearGradient>
-              <radialGradient id="gomokuInviteBlack" cx="0.34" cy="0.28" r="0.95">
-                <stop offset="0" stop-color="#6A6F78"/>
-                <stop offset="0.4" stop-color="#272A30"/>
-                <stop offset="1" stop-color="#0A0B0E"/>
-              </radialGradient>
-              <radialGradient id="gomokuInviteWhite" cx="0.34" cy="0.28" r="1">
-                <stop offset="0" stop-color="#FFFFFF"/>
-                <stop offset="0.65" stop-color="#EFF2F6"/>
-                <stop offset="1" stop-color="#C6CFDB"/>
-              </radialGradient>
-            </defs>
-            <rect width="44" height="44" rx="10" fill="url(#gomokuInviteWood)"/>
-            <rect x="1.25" y="1.25" width="41.5" height="41.5" rx="8.75" fill="none" stroke="#FFF4DC" stroke-opacity="0.75" stroke-width="1.5"/>
-            <g stroke="#A87F42" stroke-width="1.5" opacity="0.65" stroke-linecap="round">
-              <path d="M9 13h26M9 22h26M9 31h26M13 9v26M22 9v26M31 9v26"/>
-            </g>
-            <circle cx="22" cy="22" r="1.4" fill="#A87F42" opacity="0.8"/>
-            <circle cx="13" cy="13" r="6.8" fill="url(#gomokuInviteBlack)"/>
-            <ellipse cx="10.8" cy="10.6" rx="2.6" ry="1.7" fill="#FFF" opacity="0.4" transform="rotate(-24 10.8 10.6)"/>
-            <circle cx="31" cy="31" r="6.8" fill="url(#gomokuInviteWhite)"/>
-            <circle cx="31" cy="31" r="6.8" fill="none" stroke="#9FAEC1" stroke-opacity="0.5" stroke-width="0.6"/>
-            <ellipse cx="28.9" cy="28.7" rx="2.4" ry="1.6" fill="#FFF" opacity="0.9" transform="rotate(-24 28.9 28.7)"/>
-          </svg>
+      <!-- 通用应用卡片：第三方应用发 app_card，旧棋类邀请消息也由同一处渲染 -->
+      <div
+        v-else-if="appCardView"
+        class="bubble-content bubble-forward bubble-app-card"
+        :class="{ 'bubble-app-card--disabled': !appCardView.clickable }"
+        @click="onAppCardClick"
+      >
+        <div class="forward-label">
+          <img v-if="appCardView.icon" class="app-card-label-icon" :src="appCardView.icon" alt="" decoding="async" />
+          <i v-else class="fa-solid fa-puzzle-piece"></i>
+          {{ appCardView.label }}<span v-if="appCardView.badge" class="app-card-badge">{{ appCardView.badge }}</span>
+        </div>
+        <div class="forward-card forward-card-app">
+          <div class="app-card-tile" :style="appCardView.color ? { background: appCardView.color } : null">
+            <img v-if="appCardView.icon" :src="appCardView.icon" alt="" decoding="async" />
+            <span v-else class="app-card-tile-text">{{ appCardView.fallbackChar }}</span>
+          </div>
           <div class="forward-music-info">
-            <div class="forward-title">房间码 {{ gomokuInviteData.roomCode || '------' }}</div>
-            <div class="forward-meta"><i class="fa-solid fa-users"></i> {{ gomokuInviteData.senderName || '同学' }} 邀请你加入对局</div>
+            <div class="forward-title">{{ appCardView.title }}</div>
+            <div v-if="appCardView.subtitle" class="forward-meta"><i class="fa-solid fa-circle-info"></i> {{ appCardView.subtitle }}</div>
           </div>
         </div>
-        <div class="forward-action">点击加入对局 <i class="fa-solid fa-chevron-right"></i></div>
-      </div>
-      <!-- 象棋对局邀请卡片：结构与五子棋卡片一致，图标换朱砂棋子 -->
-      <div v-else-if="message.type === 'chess_invite'" class="bubble-content bubble-forward bubble-chess" @click="onChessInviteClick">
-        <div class="forward-label"><i class="fa-solid fa-chess-rook"></i> 象棋对局邀请</div>
-        <div class="forward-card forward-card-chess">
-          <svg class="chess-invite-icon" width="44" height="44" viewBox="0 0 44 44" aria-hidden="true">
-            <defs>
-              <linearGradient id="chessInviteWood" x1="0" y1="0" x2="0" y2="1">
-                <stop offset="0" stop-color="#F5E3B8"/>
-                <stop offset="1" stop-color="#DBB273"/>
-              </linearGradient>
-              <radialGradient id="chessInvitePiece" cx="0.34" cy="0.28" r="1">
-                <stop offset="0" stop-color="#FCE8DD"/>
-                <stop offset="0.55" stop-color="#D9805E"/>
-                <stop offset="1" stop-color="#8E3B24"/>
-              </radialGradient>
-            </defs>
-            <rect width="44" height="44" rx="10" fill="url(#chessInviteWood)"/>
-            <rect x="1.25" y="1.25" width="41.5" height="41.5" rx="8.75" fill="none" stroke="#FFF4DC" stroke-opacity="0.75" stroke-width="1.5"/>
-            <g stroke="#A87F42" stroke-width="1.5" opacity="0.65" stroke-linecap="round">
-              <path d="M9 13h26M9 22h26M9 31h26M13 9v26M22 9v26M31 9v26"/>
-            </g>
-            <circle cx="22" cy="22" r="1.4" fill="#A87F42" opacity="0.8"/>
-            <!-- 朱砂圆棋子 + 刻字「帅」 -->
-            <circle cx="22" cy="22" r="12.5" fill="url(#chessInvitePiece)"/>
-            <circle cx="22" cy="22" r="12.5" fill="none" stroke="#7A2018" stroke-opacity="0.55" stroke-width="1"/>
-            <circle cx="22" cy="22" r="9.8" fill="none" stroke="#7A2018" stroke-opacity="0.5" stroke-width="0.9"/>
-            <text x="22" y="27" text-anchor="middle" font-size="12.5" font-weight="700" fill="#5E170E" style="font-family: 'Kaiti SC', KaiTi, STKaiti, serif">帅</text>
-          </svg>
-          <div class="forward-music-info">
-            <div class="forward-title">房间码 {{ chessInviteData.roomCode || '------' }}</div>
-            <div class="forward-meta"><i class="fa-solid fa-users"></i> {{ chessInviteData.senderName || '同学' }} 邀请你加入对局</div>
-          </div>
-        </div>
-        <div class="forward-action">点击加入对局 <i class="fa-solid fa-chevron-right"></i></div>
+        <div class="forward-action">{{ appCardView.actionLabel }} <i class="fa-solid fa-chevron-right"></i></div>
       </div>
       <!-- 学元转账 / 红包卡片：在聊天页内打开全屏支付页，不跳应用。
-           用文本前缀而不是新 msg_type，是为了不碰 WS 协议与历史消息兼容 —— 
+           红包卡是一枚迷你红包封：封口弧 + 金印压缝，和拆红包页同一构图。
+           用文本前缀而不是新 msg_type，是为了不碰 WS 协议与历史消息兼容 ——
            旧客户端收到也只会当成一行普通文本。 -->
       <div
         v-else-if="payCard"
         class="bubble-content pay-card"
         :class="['pay-card--' + payCard.kind, { 'pay-card--own': isOwn }]"
+        :style="payCard.kind === 'packet' ? packetSkinStyle(payCard.data.skin) : null"
         @click="onPayCardClick"
       >
+        <div v-if="payCard.kind === 'packet'" class="pcp-seal" aria-hidden="true">学</div>
         <div class="pay-card-top">
           <span class="pay-card-ico" :class="'pay-card-ico--' + payCard.kind">
-            <i :class="payCard.kind === 'packet' ? 'fa-solid fa-envelope-open-text' : 'fa-solid fa-money-bill-transfer'"></i>
+            <i :class="payCard.kind === 'packet' ? 'fa-solid fa-envelope-open-text' : (payCard.kind === 'collect' ? 'fa-solid fa-users' : 'fa-solid fa-money-bill-transfer')"></i>
           </span>
           <span class="pay-card-head">
             <span class="pay-card-kicker">{{ payCardKicker }}</span>
@@ -172,13 +123,20 @@
           <span class="pay-card-act">{{ payCardAction }}</span>
         </div>
       </div>
-      <div v-else class="bubble-content" :class="{ 'bubble-media': isMediaOnly && message.recalled !== 1 }">
+      <div v-else class="bubble-content" :class="{ 'bubble-media': isMediaOnly && message.recalled !== 1, 'is-collapsed': isCollapsed }">
         <div v-if="message.reply_to" class="reply-quote" @click="onReplyQuoteClick">
           <div class="reply-quote-name">{{ message.reply_to.user_name }}</div>
           <div class="reply-quote-preview">{{ message.reply_to.content_preview }}</div>
         </div>
-        <span v-html="renderContent(message.content)" @click="onContentClick"></span>
+        <span v-html="renderedContent" @click="onContentClick"></span>
       </div>
+      <!-- 长文本折叠：一段作业讨论能占满整屏，先收起来，想看再展开 -->
+      <button
+        v-if="isCollapsible"
+        class="bubble-expand-btn"
+        type="button"
+        @click.stop="expanded = !expanded"
+      >{{ expanded ? '收起' : '展开全文' }}</button>
       <div v-if="message.reactions && hasReactions" class="bubble-reactions">
         <span
           v-for="reaction in reactionList"
@@ -189,7 +147,7 @@
         >{{ reaction.emoji }} {{ reaction.count }}</span>
       </div>
       <div class="bubble-time-row">
-        <span v-if="showTimestamp" class="bubble-time">{{ formatTime(message.created_at) }}</span>
+        <span v-if="showTimestamp" class="bubble-time">{{ timeLabel }}</span>
         <span v-if="isOwn && status === 'sending'" class="status-icon status-sending">
           <i class="fa-solid fa-spinner fa-spin"></i>
         </span>
@@ -220,8 +178,13 @@
 
 <script>
 import RichTextRenderer from '@/utils/rich-text-renderer';
+import { markdownToPreview } from '@/utils/chat-content-clean';
+import { appCardFromMessage, buildAppCardAction, isAppCardExpired } from '@/utils/app-card';
+import { resolveAppCardMeta } from '@/core/app-card-meta';
 import AudioPlayerManager from '@/utils/audio-player-manager';
 import UserAvatar from '@/components/UserAvatar.vue';
+import { packetSkinStyle } from '@/utils/packet-skins';
+import api from '@/utils/api';
 
 export default {
   name: 'ChatBubble',
@@ -245,6 +208,11 @@ export default {
     botHtml: {
       type: String,
       default: ''
+    },
+    // 每分钟的节拍：computed 缓存不会自己过期，「刚刚」需要它推动重算
+    nowTick: {
+      type: Number,
+      default: 0
     },
     canRecall: {
       type: Boolean,
@@ -312,21 +280,77 @@ export default {
   data: function() {
     return {
       showContextMenu: false,
+      expanded: false,
       longPressTimer: null,
       longPressFired: false,
       // 长按触发时刻，用于抑制随后的合成 click
       _longPressAt: 0,
       longPressMediaUrl: null,
       longPressMediaType: null,
+      // 支付卡片的展示数据必须来自服务端回查；消息体只提供「去哪查」
+      payCardTruth: null,
+      payCardTried: false,
       audioManager: new AudioPlayerManager() // 语音条播放管理器
     };
   },
   computed: {
+    // 长文本折叠：只对「纯文本且确实很长」的消息生效。
+    // 带媒体、链接、卡片的消息各有各的呈现方式，折叠会破坏它们。
+    isCollapsible: function() {
+      var msg = this.message;
+      if (!msg || msg.recalled === 1) return false;
+      if (msg.type !== 'text') return false;
+      var c = String(msg.content || '');
+      if (c.length < 420) return false;
+      if (c.indexOf('[cloud-') !== -1 || c.indexOf('![') !== -1 || c.indexOf('http') !== -1) return false;
+      return true;
+    },
+    isCollapsed: function() {
+      return this.isCollapsible && !this.expanded;
+    },
+    // 富文本解析（正则 + 链接 / 媒体识别）不便宜，旧实现写成 method，
+    // 每次重渲染每条气泡都要重跑一遍。computed 会按内容缓存。
+    renderedContent: function() {
+      return this.renderContent(this.message.content);
+    },
+    timeLabel: function() {
+      // 显式读 nowTick：父组件每分钟推一次，缓存的「刚刚」才会变成「1 分钟前」
+      var tick = this.nowTick;
+      void tick;
+      return this.formatTime(this.message.created_at);
+    },
+    // QQ 式撤回后缀：自己的撤回用一句轻轻的玩笑化解尴尬，对方的保持中性。
+    // 按 id 取固定一句，避免重渲染时文案跳变。
+    recallText: function() {
+      if (this.message.recalled !== 1) return '';
+      if (!this.isOwn) return '该消息已撤回';
+      var lines = [
+        '你撤回了一条消息，就当没发生过',
+        '你撤回了一条消息（悄悄改个错别字吧）',
+        '消息已撤回，重新说一遍？'
+      ];
+      var id = String(this.message.id || this.message.message_id || '');
+      var hash = 0;
+      for (var i = 0; i < id.length; i++) hash = (hash * 31 + id.charCodeAt(i)) >>> 0;
+      return lines[hash % lines.length];
+    },
+    // 消息定位用的稳定标识：搜索结果跳转 / 引用跳转按它查 DOM。
+    // 渲染窗口化之后，不能再靠「第几条 = 第几个 .chat-bubble-wrapper」对索引。
+    msgKey: function() {
+      return this.message ? (this.message.id || this.message.message_id || '') : '';
+    },
+    // 卡片文本是用户可伪造的普通消息，金额/收款人/人数一律以服务端回查为准。
+    // payCardTruth 为空时只显示中性文案，绝不把消息体里的数字当真。
+    payCardTruthText: function() {
+      var t = this.payCardTruth;
+      if (!t) return '';
+      return t.packet || t;
+    },
     // 学元转账/红包卡片（内容前缀约定，见模板注释）
     payCard: function() {
       var c = String(this.message.content || '');
       if (c.indexOf('[[pay:') !== 0) return null;
-      var m = /^\[\[pay:(transfer|packet)\]\]([\s\S]*)$/.exec(c);
+      var m = /^\[\[pay:(transfer|packet|collect)\]\]([\s\S]*)$/.exec(c);
       if (!m) return null;
       var d = {};
       try { d = JSON.parse(m[2]); } catch (e) { return null; }
@@ -336,40 +360,56 @@ export default {
     payCardKicker: function() {
       var c = this.payCard;
       if (!c) return '';
-      if (c.kind === 'packet') return c.data.scope === 'cross' ? '跨班红包' : '学元红包';
+      var t = this.payCardTruth;
+      if (c.kind === 'packet') return (t && t.cross) ? '跨班红包' : '学元红包';
+      if (c.kind === 'collect') {
+        if (t && t.group_id === 'public') return '班群收款';
+        return (t && t.mode === 'split') ? '群收款' : '收款';
+      }
       return this.isOwn ? '我发出的转账' : '学元转账';
     },
     payCardTitle: function() {
       var c = this.payCard;
       if (!c) return '';
-      if (c.kind === 'packet') return c.data.note || '恭喜发财';
-      return Number(c.data.amount || 0).toFixed(2) + ' 学元';
+      var t = this.payCardTruth;
+      // 只有服务端回查成功才展示真实金额；否则绝不读消息体里的 amount
+      if (c.kind === 'transfer') return t ? Number(t.amount || 0).toFixed(2) + ' 学元' : '学元转账';
+      if (c.kind === 'packet') return (t && t.note) || '学元红包';
+      if (c.kind === 'collect') return (t && t.title) || '收款单';
+      return '';
     },
     payCardSub: function() {
       var c = this.payCard;
       if (!c) return '';
-      if (c.kind === 'packet') {
-        var kind = c.data.kind || 'normal';
-        var tail = this.isOwn ? '等同学来领' : '点开领取';
-        if (kind === 'designated') {
-          return '专属红包 · 只发给选中的同学 · ' + (this.isOwn ? '等 TA 来领' : (c.data.for_me ? '是发给你的' : tail));
-        }
-        if (kind === 'phrase') {
-          return '口令「' + (c.data.note || '') + '」· 共 ' + (c.data.count || 1) + ' 个 · ' + tail;
-        }
-        if (c.data.scope === 'cross' && c.data.code) {
-          return '红包码 ' + c.data.code + ' · 共 ' + (c.data.count || 1) + ' 个 · ' + tail;
-        }
-        return '共 ' + (c.data.count || 1) + ' 个 · ' + tail;
+      var t = this.payCardTruth;
+      if (!t) {
+        return c.kind === 'packet' ? '金额以点开后为准 · 点开领取' : '点开查看（以服务端记录为准）';
       }
-      var who = this.isOwn ? ('给 ' + (c.data.to_name || c.data.to || '同学')) : '给你的转账';
-      return who + (c.data.note ? ' · ' + c.data.note : '');
+      if (c.kind === 'collect') {
+        var n = Number(t.member_count || (t.members || []).length) || 0;
+        var face = t.mode === 'split'
+          ? ('总额 ' + Number(t.total || 0).toFixed(2) + ' 学元 · ' + n + ' 人')
+          : ('每人 ' + Number(t.per || 0).toFixed(2) + ' 学元 · ' + n + ' 人');
+        return (this.isOwn ? '等你收齐' : '点开付款') + ' · ' + face;
+      }
+      if (c.kind === 'packet') {
+        var p = this.payCardTruthText || {};
+        var total = p.total != null ? Number(p.total) : (Number(p.total_cent || 0) / 100);
+        return '共 ' + (Number(p.count || 1) || 1) + ' 个 · ' + total.toFixed(2) + ' 学元' +
+          (this.isOwn ? ' · 等同学来领' : ' · 点开领取');
+      }
+      var who = this.isOwn ? ('给 ' + (t.to_name || '同学')) : (t.from_name ? ('来自 ' + t.from_name) : '给你的转账');
+      var pending = !this.isOwn && t.status === 'pending';
+      return who + (pending ? ' · 点开确认收款' : '') + (t.memo ? ' · ' + t.memo : '');
     },
     payCardAction: function() {
       var c = this.payCard;
       if (!c) return '';
+      var t = this.payCardTruth;
       if (c.kind === 'packet') return this.isOwn ? '已发出' : '领取';
-      return '查看';
+      if (c.kind === 'collect') return this.isOwn ? '进度' : '付款';
+      // 老卡片（无 id）是即时到账时代的历史消息，别再给「收款」的错误暗示
+      return this.isOwn ? '查看' : ((t && t.status === 'pending') ? '收款' : '查看');
     },
     // 发送者身份：气泡头像与个人主页共用。群消息用 sender_id，私聊/自己的用 user_id
     senderId: function() {
@@ -433,23 +473,34 @@ export default {
         return {};
       }
     },
-    // 五子棋邀请卡片数据：content 为 JSON 字符串（roomCode/senderName 等）
-    gomokuInviteData: function() {
-      if (this.message.type !== 'gomoku_invite') return {};
-      try {
-        return JSON.parse(this.message.content) || {};
-      } catch (e) {
-        return {};
-      }
-    },
-    // 象棋邀请卡片数据：结构对齐五子棋卡片
-    chessInviteData: function() {
-      if (this.message.type !== 'chess_invite') return {};
-      try {
-        return JSON.parse(this.message.content) || {};
-      } catch (e) {
-        return {};
-      }
+    // 通用应用卡片：app_card 新消息 + 旧棋类邀请消息统一解析。
+    // 展示名/图标/路由一律按 app 名查已装清单，payload 里的文字只当纯文本渲染。
+    appCardView: function() {
+      var parsed = appCardFromMessage(this.message);
+      if (!parsed) return null;
+      var card = parsed.card;
+      var meta = resolveAppCardMeta(card.app);
+      var route = meta.route || '';
+      var now = this.nowTick || Date.now();
+      var expired = isAppCardExpired(card, now);
+      var action = buildAppCardAction(card, route);
+      var label = meta.label || parsed.fallbackLabel || card.app;
+      var actionLabel = card.actionLabel || '点击查看';
+      if (expired) actionLabel = '已过期';
+      else if (!meta.installed) actionLabel = '应用未安装';
+      else if (!action) actionLabel = '暂不可用';
+      return {
+        label: label,
+        badge: card.badge || '',
+        icon: meta.icon || '',
+        color: meta.color || '',
+        title: card.title,
+        subtitle: card.subtitle || '',
+        fallbackChar: label.charAt(0) || '?',
+        action: action,
+        actionLabel: actionLabel,
+        clickable: !!action && !expired
+      };
     },
     aiBatchCount: function() {
       return (this.aiBatchData.messages || []).length;
@@ -470,7 +521,8 @@ export default {
     forwardPreviewText: function() {
       var text = this.forwardData.content || this.forwardData.reason || this.forwardData.detail || '';
       if (!text) return '';
-      return text.length > 60 ? text.substring(0, 60) + '...' : text;
+      // 媒体贴的原文是 ![文件名](/api/cloud/files/…)：预览只显示 [图片]，不露文件名和 URL
+      return markdownToPreview(text, 60);
     },
     hasReactions: function() {
       var reactions = this.message.reactions;
@@ -513,22 +565,33 @@ export default {
       return !!(user && user.info && user.info.browser_enabled);
     }
   },
+  watch: {
+    'message.content': function() { this.loadPayCardTruth(); }
+  },
   mounted: function() {
-    document.addEventListener('click', this.closeContextMenu);
+    this.loadPayCardTruth();
+    // 这里原来挂了一个 document click 监听，只为把 showContextMenu 置 false ——
+    // 但这个状态从来没有被置为 true，模板也没读它。500 条消息 = 500 个全局监听，
+    // 每次点击都要挨个跑一遍。右键菜单由父组件的 openContextMenu 统一管理，直接删掉。
     var self = this;
     this.$nextTick(function() {
       self.audioManager.initBars(self.$el);
+      self.initVideoDurations(self.$el);
+      self.initVideoErrorStates(self.$el);
+      self.initImageRatios(self.$el);
     });
   },
   updated: function() {
-    // v-html 重新渲染后，初始化新增的语音条
+    // v-html 重新渲染后，初始化新增的语音条 / 视频时长角标
     var self = this;
     this.$nextTick(function() {
       self.audioManager.initBars(self.$el);
+      self.initVideoDurations(self.$el);
+      self.initVideoErrorStates(self.$el);
+      self.initImageRatios(self.$el);
     });
   },
   beforeDestroy: function() {
-    document.removeEventListener('click', this.closeContextMenu);
     if (this.longPressTimer) {
       clearTimeout(this.longPressTimer);
       this.longPressTimer = null;
@@ -536,6 +599,124 @@ export default {
     this.audioManager.cleanup();
   },
   methods: {
+    packetSkinStyle: packetSkinStyle,
+    // 只按卡片里的 id / code 回查服务端；查不到就一律显示中性文案。
+    // 伪造 [[pay:transfer]]{"amount":1000000} 改不了这里显示的数字。
+    loadPayCardTruth: function() {
+      var c = this.payCard;
+      var self = this;
+      self.payCardTruth = null;
+      self.payCardTried = false;
+      if (!c || !c.data) { self.payCardTried = true; return; }
+      var url = '';
+      if (c.kind === 'transfer' || c.kind === 'collect') {
+        var id = Number(c.data.id);
+        if (!(id > 0)) { self.payCardTried = true; return; }
+        url = c.kind === 'transfer' ? ('/wallet/transfer/' + id) : ('/wallet/collect/' + id);
+      } else if (c.kind === 'packet') {
+        var code = String(c.data.code || '').trim().toUpperCase();
+        var phrase = String(c.data.note || '').trim();
+        if (!code && !phrase) { self.payCardTried = true; return; }
+        url = '/wallet/packet/info?' + (code ? 'code=' : 'phrase=') +
+          encodeURIComponent(code || phrase);
+        if (c.data.base) {
+          url += '&base=' + encodeURIComponent(c.data.base) +
+            '&server_id=' + encodeURIComponent(c.data.server_id || '');
+        }
+      }
+      if (!url) { self.payCardTried = true; return; }
+      api.get(url).then(function(res) {
+        var body = (res && res.data) || {};
+        if (body.code === 200) self.payCardTruth = body.data || null;
+      }).catch(function() { /* 查不到 = 不显示任何来自消息体的金额 */ })
+        .then(function() { self.payCardTried = true; });
+    },
+    // 视频消息右下角补一个时长角标：3 秒还是 3 分钟，一眼能看出来。
+    // 内容是 v-html 生成的，只能在这里手动等 loadedmetadata。
+    initVideoDurations: function(rootEl) {
+      if (!rootEl || !rootEl.querySelectorAll) return;
+      // 注意用 :not([data-dur-init]) 而不是 [data-dur-init="0"]：
+      // v-html 生成的 video 一开始根本没有这个属性，等值选择器会全都漏掉。
+      var vids = rootEl.querySelectorAll('video.msg-video:not([data-dur-init])');
+      for (var i = 0; i < vids.length; i++) {
+        this._watchVideoDuration(vids[i]);
+      }
+    },
+    // 视频源失效（bot 旧视频被清理 404 / 跨班字节未同步）时，原生的黑块 + 播放键
+    // 会一直挂着假装能播。这里给包裹器换成明确的失效卡片；点按仍会走全屏预览，
+    // 那里有独立的「重试」，跨机回源补到字节后还能救回来。
+    initVideoErrorStates: function(rootEl) {
+      if (!rootEl || !rootEl.querySelectorAll) return;
+      var vids = rootEl.querySelectorAll('video.msg-video:not([data-err-init])');
+      for (var i = 0; i < vids.length; i++) {
+        this._watchVideoError(vids[i]);
+      }
+    },
+    _watchVideoError: function(v) {
+      if (!v || v.getAttribute('data-err-init') === '1') return;
+      v.setAttribute('data-err-init', '1');
+      var self = this;
+      if (v.error) { self._markVideoDead(v); return; }
+      v.addEventListener('error', function() { self._markVideoDead(v); });
+    },
+    _markVideoDead: function(v) {
+      var wrap = v.parentNode;
+      if (!wrap || !wrap.classList || wrap.classList.contains('msg-video-dead')) return;
+      wrap.classList.add('msg-video-dead');
+      var overlay = wrap.querySelector('.msg-media-play');
+      if (overlay) overlay.parentNode.removeChild(overlay);
+      var badge = wrap.querySelector('.msg-video-duration');
+      if (badge && badge.parentNode) badge.parentNode.removeChild(badge);
+      var dead = document.createElement('div');
+      dead.className = 'msg-video-dead-body';
+      dead.innerHTML =
+        '<i class="fa-solid fa-film" aria-hidden="true"></i>' +
+        '<span class="msg-video-dead-title">视频无法加载</span>' +
+        '<span class="msg-video-dead-hint">文件可能已被清理 · 点按重试</span>';
+      wrap.appendChild(dead);
+    },
+    // 长截图（聊天记录拼接、作业长图）在聊天里只会显示成一条几十像素的缝，
+    // 看图的人得点开才知道内容。给它固定成卡片尺寸、从顶部裁切，点开再看原图。
+    initImageRatios: function(rootEl) {
+      if (!rootEl || !rootEl.querySelectorAll) return;
+      var imgs = rootEl.querySelectorAll('img.msg-image:not([data-ratio-init])');
+      for (var i = 0; i < imgs.length; i++) {
+        (function(im) {
+          im.setAttribute('data-ratio-init', '1');
+          var apply = function() {
+            var w = im.naturalWidth;
+            var h = im.naturalHeight;
+            if (!w || !h) return;
+            if (h / w > 3) im.setAttribute('data-tall', '1');
+          };
+          if (im.complete) apply();
+          else im.addEventListener('load', apply);
+        })(imgs[i]);
+      }
+    },
+    _watchVideoDuration: function(v) {
+      if (!v || v.getAttribute('data-dur-init') === '1') return;
+      v.setAttribute('data-dur-init', '1');
+      var wrap = v.parentNode;
+      var self = this;
+      var paint = function() {
+        var d = v.duration;
+        if (!isFinite(d) || d <= 0) return;
+        var total = Math.round(d);
+        var m = Math.floor(total / 60);
+        var s = total % 60;
+        var label = m + ':' + (s < 10 ? '0' + s : s);
+        var el = wrap.querySelector('.msg-video-duration');
+        if (!el) {
+          el = document.createElement('span');
+          el.className = 'msg-video-duration';
+          wrap.appendChild(el);
+        }
+        el.textContent = label;
+      };
+      if (v.readyState >= 1) paint();
+      else v.addEventListener('loadedmetadata', paint);
+    },
     onPayCardClick: function() {
       if (!this.payCard) return;
       this.$emit('pay-card', {
@@ -602,17 +783,13 @@ export default {
         this.$router.push('/music?playlist=' + data.playlistId);
       }
     },
-    // 五子棋邀请卡片：直达对局页面并携带房间码（房间满员时后端自动分配观战）
-    onGomokuInviteClick: function() {
+    // 通用应用卡片：目标已由 app-card 契约校验为站内路径且属于该应用自己的路由
+    onAppCardClick: function() {
       if (this._suppressClickAfterLongPress()) return;
-      var code = this.gomokuInviteData.roomCode;
-      if (code) this.$router.push('/gomoku?roomCode=' + encodeURIComponent(String(code).toUpperCase()));
-    },
-    // 象棋邀请卡片：点击直达象棋房间（对齐五子棋卡片跳转）
-    onChessInviteClick: function() {
-      if (this._suppressClickAfterLongPress()) return;
-      var code = this.chessInviteData.roomCode;
-      if (code) this.$router.push('/chess?roomCode=' + encodeURIComponent(String(code).toUpperCase()));
+      var view = this.appCardView;
+      if (!view || !view.clickable) return;
+      var pushed = this.$router.push(view.action);
+      if (pushed && typeof pushed.catch === 'function') pushed.catch(function() {});
     },
     // 长按弹出菜单后的合成 click 需要被抑制，否则会误触底层跳转/预览。
     // touchend 上的 preventDefault 不足以阻止合成 click，故改用时间窗判定。
@@ -658,10 +835,11 @@ export default {
       return RichTextRenderer.renderRichText(content, {
         highlightTerm: this.searchTerm,
         // 无超能岛浏览器权限时，链接显示为纯文本
-        linksAsText: !this.browserEnabled
+        linksAsText: !this.browserEnabled,
+        // 群聊里 @ 的人名要像微信/QQ 一样醒目，不能混在正文里
+        mentions: true
       });
-    },
-    onContextMenu: function(e) {
+    },    onContextMenu: function(e) {
       if (this.message.recalled === 1) return;
       this.$emit('context-menu', this.message, e);
     },
@@ -809,9 +987,11 @@ export default {
   flex-direction: row-reverse;
 }
 
-/* 暗色：对方气泡用 iOS dark 提亮档（#2C2C2E），与纯黑背景拉开层次 */
-[data-theme="dark"] .chat-bubble:not(.own-bubble) .bubble-main .bubble-content {
-  background: #2C2C2E;
+/* 暗色：对方气泡用 iOS dark 提亮档（#2C2C2E），与纯黑背景拉开层次。
+   排除 pay-card：红包/转账卡有自己的固定色 —— 这条规则曾把它们压成灰，
+   导致红包卡自上线以来在聊天里从没红过。 */
+[data-theme="dark"] .chat-bubble:not(.own-bubble) .bubble-main .bubble-content:not(.pay-card) {
+  background: var(--fill-primary);
 }
 
 .bubble-avatar {
@@ -876,18 +1056,70 @@ export default {
   word-break: break-word;
 }
 
-.own-bubble .bubble-content {
-  background: var(--primary-color);
+/* @提及：v-html 插入的节点不带 scoped 属性，必须 ::v-deep 才能着色。
+   蓝底自己发的气泡里改用浅底+深色字，保证两种底色下都看得清。 */
+.bubble-content ::v-deep .chat-mention {
+  color: var(--ci-link-text, #0088ff);
+  background: rgba(0, 136, 255, .12);
+  border-radius: var(--radius-xs);
+  padding: 0 3px;
+  font-weight: 600;
+}
+.own-bubble .bubble-content ::v-deep .chat-mention {
   color: #fff;
+  background: rgba(255, 255, 255, .24);
+}
+
+/* 气泡底色规则一律排除 pay-card：红包/转账卡有固定品牌色，
+   不随气泡（蓝底/白底）与主题走 —— 排除前它们一直被这两条规则压成灰/蓝 */
+.own-bubble .bubble-content:not(.pay-card) {
+  /* iMessage 发出泡:iOS 27 蓝(库令牌)+ 白字 */
+  background: var(--color-blue);
+  color: #ffffff;
+  border-radius: calc(var(--radius-lg) + 2px);
   border-bottom-right-radius: 6px;
 }
 
-.chat-bubble:not(.own-bubble) .bubble-content {
-  background: var(--card-bg);
-  color: var(--text-primary);
+.chat-bubble:not(.own-bubble) .bubble-content:not(.pay-card) {
+  /* iMessage 收到泡:系统填充档(库令牌)+ label 字色 */
+  background: var(--fill-secondary);
+  color: var(--label-primary);
+  border-radius: calc(var(--radius-lg) + 2px);
   border-bottom-left-radius: 6px;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06);
 }
+
+/* 长文本折叠：一段作业讨论能占满整屏。收到 260px，底部渐隐 + 展开按钮。 */
+.bubble-content.is-collapsed {
+  max-height: 260px;
+  overflow: hidden;
+  position: relative;
+}
+.bubble-content.is-collapsed::after {
+  content: '';
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  height: 56px;
+  pointer-events: none;
+  background: linear-gradient(to bottom, rgba(255, 255, 255, 0), var(--card-bg));
+}
+[data-theme="dark"] .bubble-content.is-collapsed::after {
+  background: linear-gradient(to bottom, rgba(44, 44, 46, 0), #2C2C2E);
+}
+.own-bubble .bubble-content.is-collapsed::after {
+  background: linear-gradient(to bottom, rgba(0, 122, 255, 0), var(--primary-color));
+}
+.bubble-expand-btn {
+  margin-top: 2px;
+  padding: 2px;
+  border: none;
+  background: none;
+  color: var(--primary-color);
+  font-size: 12px;
+  cursor: pointer;
+  align-self: flex-start;
+  -webkit-tap-highlight-color: transparent;
+}
+.own-bubble .bubble-expand-btn { align-self: flex-end; }
 
 .bubble-forward {
   cursor: pointer;
@@ -895,7 +1127,6 @@ export default {
   max-width: 300px;
   padding: 10px 14px;
 }
-
 .bubble-forward:hover {
   opacity: 0.9;
 }
@@ -1019,53 +1250,79 @@ export default {
   display: block;
 }
 
-/* 五子棋邀请卡片 */
-.forward-card-gomoku {
+/* 通用应用卡片（第三方应用共用，不按应用写样式） */
+.forward-card-app {
   display: flex;
   align-items: center;
 }
 
-/* 迷你棋盘图标（内联 SVG，与桌面应用图标同风格） */
-.gomoku-invite-icon {
+.app-card-tile {
   display: block;
   width: 44px;
   height: 44px;
   border-radius: var(--radius-md);
+  overflow: hidden;
   flex-shrink: 0;
   margin-right: 12px;
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+  background: var(--fill-secondary);
 }
 
-.bubble-gomoku .forward-label {
-  color: #b07d2b;
+.app-card-tile img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
 }
 
-.own-bubble .bubble-gomoku .forward-label {
-  color: rgba(255, 255, 255, 0.7);
-}
-
-/* 象棋邀请卡片：结构对齐五子棋卡片，强调色换朱砂 */
-.forward-card-chess {
+.app-card-tile-text {
   display: flex;
   align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  color: #fff;
+  font-size: 20px;
+  font-weight: 700;
 }
 
-.chess-invite-icon {
-  display: block;
-  width: 44px;
-  height: 44px;
-  border-radius: var(--radius-md);
-  flex-shrink: 0;
-  margin-right: 12px;
-  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18);
+.app-card-label-icon {
+  display: inline-block;
+  width: 14px;
+  height: 14px;
+  border-radius: var(--radius-xs);
+  object-fit: cover;
+  vertical-align: -2px;
+  margin-right: 4px;
 }
 
-.bubble-chess .forward-label {
-  color: #b91c1c;
+.app-card-badge {
+  display: inline-block;
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: var(--radius-pill);
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.5;
+  background: var(--fill-secondary);
+  color: var(--text-secondary);
+  vertical-align: 1px;
 }
 
-.own-bubble .bubble-chess .forward-label {
+.bubble-app-card .forward-label {
+  color: var(--primary-color);
+}
+
+.own-bubble .bubble-app-card .forward-label {
   color: rgba(255, 255, 255, 0.7);
+}
+
+.bubble-app-card--disabled {
+  cursor: default;
+}
+
+.bubble-app-card--disabled .forward-action {
+  opacity: 0.55;
 }
 
 /* AI forward card（ai-chat 已下线：存量卡片仅展示，不可点击） */
@@ -1395,7 +1652,8 @@ export default {
   max-width: 100%;
   border-radius: var(--radius-md);
   overflow: hidden;
-  background: #000;
+  /* 首帧还没解出来时不要是一块死黑，给一点层次 */
+  background: linear-gradient(135deg, #2b2b30, #16161a);
 }
 
 .chat-bubble >>> .msg-video {
@@ -1403,8 +1661,9 @@ export default {
   width: 100%;
   height: auto;
   max-height: 320px;
-  object-fit: cover;
-  background: transparent;
+  /* 竖屏视频用 cover 会把上下裁掉，聊天里根本看不出拍的是什么 */
+  object-fit: contain;
+  background: #000;
   border-radius: var(--radius-md);
   -webkit-touch-callout: none;
   -webkit-tap-highlight-color: transparent;
@@ -1429,6 +1688,65 @@ export default {
   color: #fff;
   font-size: 14px;
   margin-left: 2px;
+}
+
+/* 视频时长角标：右下角，压在画面上 */
+.chat-bubble >>> .msg-video-duration {
+  position: absolute;
+  right: 8px;
+  bottom: 8px;
+  padding: 1px 6px;
+  border-radius: var(--radius-xs);
+  background: rgba(0, 0, 0, 0.55);
+  color: #fff;
+  font-size: 11px;
+  line-height: 16px;
+  pointer-events: none;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 视频失效态：源 404 后不再展示死黑视频块，换成明确的失效卡片。
+   点按仍触发全屏预览的重试路径（跨机回源补到字节即可恢复）。 */
+.chat-bubble >>> .msg-video-wrapper.msg-video-dead {
+  width: 280px;
+  max-width: 100%;
+  height: 132px;
+  background: linear-gradient(135deg, #33333a, #1c1c22);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.chat-bubble >>> .msg-video-wrapper.msg-video-dead .msg-video {
+  display: none;
+}
+
+.chat-bubble >>> .msg-video-dead-body {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  pointer-events: none;
+  padding: 0 16px;
+  text-align: center;
+}
+
+.chat-bubble >>> .msg-video-dead-body i {
+  color: rgba(255, 255, 255, 0.55);
+  font-size: 22px;
+  /* Chrome 80 基线不支持 flex gap，用 margin 拉开行距 */
+  margin-bottom: 6px;
+}
+
+.chat-bubble >>> .msg-video-dead-title {
+  color: #fff;
+  font-size: 13px;
+  line-height: 18px;
+}
+
+.chat-bubble >>> .msg-video-dead-hint {
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 11px;
+  line-height: 15px;
 }
 
 /* 语音条 UI（微信式） */
@@ -1613,6 +1931,15 @@ export default {
 }
 
 
+/* 长截图：固定卡片尺寸，从顶部开始显示；完整内容点开预览看 */
+.chat-bubble >>> img.msg-image[data-tall="1"] {
+  width: 240px;
+  height: 320px;
+  object-fit: cover;
+  object-position: top center;
+  max-width: 100%;
+}
+
 .msg-image.img-loaded {
   opacity: 1;
   animation: none;
@@ -1633,7 +1960,7 @@ export default {
   width: 218px;
   min-width: 208px;
   padding: 10px 12px 9px;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   overflow: hidden;
   cursor: pointer;
   box-shadow: 0 2px 10px rgba(0, 0, 0, 0.08);
@@ -1641,39 +1968,57 @@ export default {
 }
 .pay-card:active { transform: scale(0.985); }
 .pay-card--transfer {
-  background: linear-gradient(140deg, #FFF9F0 0%, #FFE9CB 62%, #FFDBA8 100%);
-  border: 1px solid rgba(224, 139, 30, 0.32);
+  background: linear-gradient(168deg, #FFF7E8 0%, #FAE3BE 100%);
+  border: 1px solid rgba(224, 139, 30, 0.3);
   color: #7A4312;
 }
+/* 转账卡的票据压顶线：一张回执的第一眼 */
+.pay-card--transfer::before {
+  content: '';
+  position: absolute;
+  top: 0;
+  left: 12px;
+  right: 12px;
+  height: 2px;
+  border-radius: 0 0 3px 3px;
+  background: linear-gradient(90deg, rgba(200, 115, 26, 0.12), rgba(200, 115, 26, 0.55), rgba(200, 115, 26, 0.12));
+}
+/* 红包卡：消息流里的卡要安静 —— 近乎单色的红 + 微弱纵向明度变化，
+   装饰只剩右上角一枚小金印。华丽留给点开之后的拆红包页。
+   颜色走 --pk-* 皮肤变量（packet-skins.js 注入）：皮肤换色，金印恒「学」。 */
 .pay-card--packet {
-  background: linear-gradient(145deg, #F4715E 0%, #DD4639 55%, #C4332A 100%);
-  border: 1px solid rgba(168, 34, 27, 0.55);
+  background: linear-gradient(180deg, var(--pk-c1, #E15043) 0%, var(--pk-c2, #C43A2E) 100%);
+  border: 1px solid rgba(90, 10, 6, 0.35);
   color: #fff;
 }
-/* 红包卡片的光斑与压边，让整块更像实体红包 */
-.pay-card--packet::before {
-  content: '';
-  position: absolute;
-  top: -34px;
-  right: -30px;
-  width: 96px;
-  height: 96px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.1);
-  pointer-events: none;
-}
-.pay-card--packet::after {
-  content: '';
-  position: absolute;
-  left: -24px;
-  bottom: -38px;
-  width: 78px;
-  height: 78px;
-  border-radius: 50%;
-  background: rgba(120, 10, 6, 0.16);
-  pointer-events: none;
-}
 .pay-card--own.pay-card--packet { opacity: 0.94; }
+/* 收款 / 群收款卡：青绿票据，和转账（橙）、红包（红）一眼分开 */
+.pay-card--collect {
+  background: linear-gradient(168deg, #EDF7F5 0%, #CBE9E3 100%);
+  border: 1px solid rgba(24, 132, 116, 0.28);
+  color: #155F55;
+}
+.pay-card--collect .pay-card-title { color: #0E6459; font-size: 16px; }
+.pay-card--collect .pay-card-bottom { border-top-color: rgba(24, 132, 116, 0.16); }
+/* 右上角一枚小金印：唯一的品牌件，22px */
+.pcp-seal {
+  position: absolute;
+  top: 8px;
+  right: 9px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 11px;
+  font-weight: 700;
+  color: #6B3508;
+  background: radial-gradient(circle at 34% 28%, #FFF2C8 0%, #FFD876 42%, #F0B23E 100%);
+  box-shadow: inset 0 0 0 1px rgba(166, 106, 14, 0.4);
+  z-index: 2;
+  pointer-events: none;
+}
 .pay-card-top {
   position: relative;
   z-index: 1;
@@ -1688,11 +2033,12 @@ export default {
   align-items: center;
   justify-content: center;
   margin-right: 9px;
-  border-radius: 10px;
+  border-radius: calc(var(--radius-md) - 2px);
   font-size: 14px;
 }
 .pay-card-ico--transfer { background: rgba(200, 115, 26, 0.16); color: #B4620F; }
 .pay-card-ico--packet { background: rgba(255, 255, 255, 0.24); color: #FFF3D6; }
+.pay-card-ico--collect { background: rgba(24, 132, 116, 0.14); color: #0E7164; }
 .pay-card-head {
   flex: 1;
   min-width: 0;
@@ -1714,7 +2060,7 @@ export default {
   text-overflow: ellipsis;
   font-variant-numeric: tabular-nums;
 }
-.pay-card--transfer .pay-card-title { color: #8A4A0B; }
+.pay-card--transfer .pay-card-title { color: #8A4A0B; font-size: 18px; }
 .pay-card-bottom {
   position: relative;
   z-index: 1;
@@ -1738,7 +2084,7 @@ export default {
   flex: 0 0 auto;
   margin-left: 8px;
   padding: 3px 9px;
-  border-radius: 10px;
+  border-radius: calc(var(--radius-md) - 2px);
   font-size: 10px;
   font-weight: 600;
 }
@@ -1750,18 +2096,22 @@ export default {
   background: rgba(255, 255, 255, 0.24);
   color: #FFF3D6;
 }
+.pay-card--collect .pay-card-act {
+  background: rgba(24, 132, 116, 0.14);
+  color: #0E6459;
+}
 /* 上一条还在飞时的排队态：不吞消息，也不假装已发送 */
 .status-queued { color: var(--text-secondary, #8a8f98); font-size: 11px; }
 .status-queued-text { margin-left: 3px; }
 /* 机器人回复的轻量 Markdown：代码块 / 行内代码 / 列表 */
 .inline-code {
-  padding: 1px 5px; border-radius: 4px; font-size: .92em;
+  padding: 1px 5px; border-radius: var(--radius-xs); font-size: .92em;
   background: rgba(127,127,127,.16);
 }
 .bot-code-block {
   display: block; margin: 6px 0; padding: 9px 11px; max-width: 100%;
   overflow-x: auto; white-space: pre-wrap; word-break: break-word;
-  border-radius: 8px; background: rgba(127,127,127,.12); font-size: 12px;
+  border-radius: var(--radius-sm); background: rgba(127,127,127,.12); font-size: 12px;
 }
 .bot-list-item { display: inline-block; }
 </style>

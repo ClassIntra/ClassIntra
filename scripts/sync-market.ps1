@@ -70,7 +70,7 @@ if ($App) {
   if (-not (Test-Path $appSrc)) { Write-Host "[错误] 市场应用不存在：$appSrc"; exit 1 }
   Write-Host ''
   Write-Host "== 同步市场应用 $App =="
-  robocopy $appSrc $appDst /MIR /XD node_modules .git screenshots /XF *.exe *.nnue /NJH /NJS /NDL | Out-Host
+  robocopy $appSrc $appDst /MIR /XD node_modules .git screenshots /XF *.exe *.nnue *.gz *.dll /NJH /NJS /NDL | Out-Host
   if ($LASTEXITCODE -ge 8) { Write-Host "[错误] robocopy 同步失败（退出码 $LASTEXITCODE）"; exit 1 }
   $global:LASTEXITCODE = 0
   Write-Host "[同步] apps/$App"

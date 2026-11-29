@@ -14,11 +14,15 @@
 
 import api from '@/utils/api';
 import { getThemeEngine } from '@/core/theme-engine';
+import { localSessionIsAdmin } from '@/utils/session-role';
 
 var _loadedVersions = {}; // themeId -> 已加载版本（变更才重新注册）
 var _syncing = null;
 
 function syncMarketThemes() {
+  // `/market/themes-installed` 仅班管可用（server: requireAdmin）→ 学生端不必发，
+  // 否则每次启动都会打出 403（首屏实测 2 次，白占连接、刷服务端日志）。
+  if (!localSessionIsAdmin()) return Promise.resolve([]);
   if (_syncing) return _syncing;
   _syncing = api.get('/market/themes-installed').then(function(response) {
     var themes = (response.data && response.data.data && response.data.data.themes) || [];

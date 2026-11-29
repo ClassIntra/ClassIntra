@@ -81,11 +81,15 @@ manifest：`"backend": { "mountPath": "/api/<name>", "entry": "./backend/server.
   "sdk": "1",
   "capabilities": ["data.storage", "data.realtime", "ui.overlay"],
   "visibleRoles": ["classAdmin", "student"],
+  "eduVisible": true,
+  "eduNote": "课程表增强，无社交与内容社区功能",
   "config": [{ "key": "API_KEY", "label": "上游密钥", "type": "secret", "required": true }]
 }
 ```
 
 硬校验（不满足直接拒装）：`frontend.route` 以 `/` 开头；`frontend.entry` 必填；`backend.mountPath` 以 `/api/` 开头；`sdk` 主版本 ≤ 当前系统版本；`visibleRoles` 只能是 `classAdmin / admin / officer / student`。
+
+合规版准入（选入制，软校验，非硬校验）：manifest 可选声明 `"eduVisible": true` 与 `"eduNote"`（≤100 字合规说明，一句话说明为什么适合校园）。缺省 `false`：ClassIntra Atrium 合规版（`EDITION=edu`）的市场目录不下发该应用、任何角色都不可安装（含老师），已装应用的更新不受影响。主版（standard）完全无视该字段。标记由 `market-index-gen.mjs` 从 manifest 带入 `index.json` 条目，服务端在 catalog / installed / install 三处强制过滤（详见 `docs/atrium-edition-spec.md` §3/§5）；manifest 是唯一真源，在 index.json 里手工补标记会被下次扫描冲掉。
 
 ## 3. entry.js 契约（页面应用）
 
@@ -455,3 +459,172 @@ node scripts/market-lifecycle-probe.mjs            # 安装→使用→卸载→
 
 参考实现：`market-apps/shiguang`（共享大世界，含地形下发、频道外的事件定向、
 广播合并、迷雾位图与卸载清理）。
+
+## 11. 应用卡片：把内容分享到聊天 / 社区
+
+应用想发「邀请卡片 / 分享卡片」时，不要自己拼聊天消息，也不要指望宿主认识你的应用名——
+调用一个接口即可，聊天与社区由宿主统一渲染。宿主版本 **1.8.0** 起提供。
+
+```js
+// context.system.shareCard(card, options) → Promise<{ ok, target }>
+// target: 'chat'（默认，打开聊天转发弹窗）| 'community'（打开社区发帖并预填）
+await context.system.shareCard({
+  title: '房间码 7F3K',              // 必填，≤80
+  subtitle: '小明 邀请你加入对局',     // 可选，≤120
+  badge: '对局邀请',                  // 可选，≤24，聊天/社区里的小标签
+  actionLabel: '加入对局',            // 可选，≤16，卡片右侧动作文案
+  action: '/gomoku?roomCode=7F3K',   // 可选；不填则由宿主按本应用路由 + params 生成
+  params: { roomCode: '7F3K' },      // 可选，≤12 个、值 ≤200
+  expiresAt: '2026-12-01T00:00:00Z'  // 可选，过期后卡片显示「已过期」且不可点
+});
+
+// 老宿主兜底：先特性探测，再走历史 forward 链接
+if (!(context.system && context.system.shareCard)) { /* 旧路径 */ }
+```
+
+规则（宿主强制，违反会被静默降级或拒绝）：
+
+- `app` 字段由宿主按当前应用自动填，**应用不能自己指定别人的 app**。
+- `action` 只接受**站内路径**，且必须落在**本应用自己的路由前缀**内（`/gomoku?...`）。
+  外链、`//host`、跨应用路径都会被拒绝。
+- 卡片渲染时只信任 `app` 名，图标 / 名称 / 路由从已装市场描述符与官方 manifest 解析：
+  应用**未安装 / 被禁用**时卡片仍显示但不可点（显示「应用未安装」）。
+- 文案全部按纯文本转义，不会执行 HTML。
+- 聊天消息类型固定为 `app_card`，内容为上述字段的 JSON 字符串（≤4096 字节）；
+  服务端会校验结构，非法内容降级为普通文本。
+- 社区里卡片以 `[ci-card:<base64url(JSON)>]` 标记写入帖子正文，宿主在渲染时还原成卡片；
+  老标记 `[gomoku:CODE]` / `[chess:CODE]` / `[weiqi:CODE]` 仍可读，但**新应用不要再产**。
+
+> 历史遗留的 `gomoku_invite` / `chess_invite` / `weiqi_invite` 消息类型由宿主内的
+> 兼容适配器只读支持，新代码请一律走 `app_card`。
+
+参考实现：`market-apps/gomoku`、`market-apps/chess`、`market-apps/weiqi` 的 `shareRoom()`
+（特性探测 + 旧 `forwardType` 兜底）。
+
+## 12. 表单、反馈与沉浸式能力（宿主 1.8.0）
+
+这一批能力都以 `context.<ns>.<member>` 的方式提供，**全部需要特性探测**（老宿主没有）。
+`node scripts/market-review.mjs` 不会替你检查探测，只用 `context.host.supports('ui.input')`
+这类写法兜底即可。
+
+### 12.1 表单与反馈组件（`ui.*`）
+
+和 `ui.button` 一样，返回的都是 **UiFragment**（`.root` / `.update` / `.destroy`），
+不是 DOM 节点；样式走宿主注入的 `--ci-*` 变量，自动跟随浅色 / 深色主题。
+
+```js
+var name = context.ui.input({
+  label: '房间名',
+  placeholder: '2-12 个字',
+  maxLength: 12,
+  onInput: function (v) { counter.update({ value: v.length, showValue: false }); },
+  onEnter: function (v) { submit(v); }
+});
+
+var avatar = context.ui.avatar({ name: '小明', size: 44, src: avatarUrl, badge: '队长' });
+var bar    = context.ui.progress({ value: 0.42, showValue: true });       // 0.42 → 42%
+var busy   = context.ui.skeleton({ lines: 3, avatar: true });              // 加载占位
+var tip    = context.ui.banner({ variant: 'warning', title: '积分为负', message: '完成一局可恢复' });
+
+container.appendChild(name.root);
+container.appendChild(avatar.root);
+```
+
+要点：
+
+- `input` 额外多了 `frag.value()`（读当前值）和 `frag.focus()`；`frag.update({ value, placeholder, disabled })` 可以联动别处状态。`type: 'password'` 时是真正的密码框，不会被明文回显。
+- `progress` 的 `value` 传 `undefined` / `NaN` 会变成**不确定进度条**（来回扫），适合「请求已发出但不知道进度」；`update({ value: 1 })` 收尾、`update({ value: undefined })` 回到不确定态。
+- `skeleton` 只进不退：数据到了就 `destroy()` 它、换成真内容，别在 skeleton 上玩 `display:none`（宿主用 `destroy` 统一收尾）。
+- `avatar` 没图或图挂了会自动用名字首字 + 稳定配色兜底（同一个名字永远同一个颜色），不用自己算 hash。
+- `banner` 的 `variant` 只有 `info / success / warning / danger` 四档；传别的值得到默认中性样式（无底色块），不会报错但也没有语义色。
+
+### 12.2 图片：先看尺寸，再压缩上传（`device.*`）
+
+```js
+var input = document.createElement('input');
+input.type = 'file';
+input.accept = 'image/*';
+input.onchange = async function () {
+  var file = input.files[0];
+  var info = await context.device.imageInfo(file);           // { width, height, type, size, name }
+  if (info.width > 4096) { /* 提示过大 */ }
+  var blob = await context.device.compressImage(file, {      // 默认 maxWidth/maxHeight 1280, quality 0.82
+    maxWidth: 1280,
+    maxHeight: 1280,
+    quality: 0.8,
+    type: 'auto'                                             // auto: PNG 进 PNG 出，其余转 JPEG
+  });
+  var url = await context.data.store.uploadBlob('shots/pic.jpg', blob);
+};
+```
+
+- `compressImage` 保证「**尺寸不放大、不放大像素**」：原图小于上限时只重编码不缩放。
+- 输出比输入还大（小图重编码后变大）时会自动回退成原文件，不会坑你。
+- 不是 `image/*` 的文件会被直接 reject；解码失败（假扩展名 / 损坏）也是 reject，不会静默返回原文件。
+- **别自己开 worker 做这件事**：压缩是主线程上的画布编解码，几百 KB 的图量级只有几十毫秒，加 worker 只会多一层消息往返。
+
+### 12.3 视口 / 网络订阅（`device.onResize` / `device.onNetworkChange`）
+
+```js
+var stopResize = context.device.onResize(function (size) {
+  // size: { width, height }，rAF 去抖，一帧最多一次
+  redraw(size.width, size.height);
+});
+
+var stopNet = context.device.onNetworkChange(function (net) {
+  // net 与 device.network() 同结构：{ online, type, effectiveType, downlink, rtt }
+  if (!net.online) showOfflineTip();
+});
+
+// 面板关了要主动退订，否则回调还挂着
+stopResize();  // 幂等，重复调用无害
+```
+
+- 两个订阅都会在**应用销毁时自动退订**（宿主 `onDestroy` 兜底），但页面内临时切换面板时请自己调返回的 `stop()`。
+- 首次不会立即触发，需要初始值请直接读 `context.device.network()` / `window.innerWidth`。
+- `onNetworkChange` 在 `navigator.connection` 存在时还会监听 `change`，所以「同样是 online，但从 4g 切到 wifi」也会收到一次回调。
+
+### 12.4 屏幕常亮（`device.keepAwake`）
+
+```js
+var guard = await context.device.keepAwake();   // 拿到或拿不到都返回，不会抛
+if (guard) { /* 点亮中 */ } else { /* 不支持 / 被拒绝，正常继续 */ }
+guard && guard.release();                        // 幂等
+```
+
+- 基于 Screen Wake Lock API。**浏览器切到后台会自动释放锁**，回前台需要重新 `keepAwake()`（宿主不会替你续，因为续锁本身也要求前台）。
+- 适合棋盘对局、阅读、计时这类「屏幕自己熄了就断局」的场景；不适合常驻游戏（会耗电）。
+- 不支持的宿主直接返回 `null`，不要把它写成 await 会 reject 的样子。
+
+### 12.5 全屏（`system.fullscreen`）
+
+```js
+if (context.system.fullscreen && context.system.fullscreen.isSupported()) {
+  var ok = await context.system.fullscreen.enter();   // 必须由用户手势触发
+  // ok === false：用户拒绝 / 宿主不支持 / 页面已经销毁
+}
+await context.system.fullscreen.exit();
+context.system.fullscreen.isFullscreen();             // 同步读当前状态
+```
+
+- `enter / exit` 的返回**永远是 `Promise<boolean>`**，不会 reject；`false` 只表示这次没切成。
+- **必须在真实点击里调**（`onClick` 的直接调用栈内）。放在 `setTimeout` / `await` 之后，浏览器会当成非手势直接拒绝——这是全屏最常见的「没反应」。
+- 全屏只作用于**宿主为该应用提供的容器**，不会把整个桌面吞掉；退出时宿主外壳顺序恢复，别自己再手动改布局。
+- iOS Safari 走的是 `webkitRequestFullscreen` 分支，能力探测和调用都不用你区分。
+
+### 12.6 能力探测清单
+
+新能力在 `COMPAT.md` 统一登记为 `1.8.0`。启动时一次性探测、缓存结果即可：
+
+```js
+var features = {
+  form:    context.host.supports('ui.input'),
+  image:   context.host.supports('device.compressImage'),
+  net:     context.host.supports('device.onNetworkChange'),
+  awake:   context.host.supports('device.keepAwake'),
+  full:    context.host.supports('system.fullscreen'),
+  card:    context.host.supports('system.shareCard')
+};
+```
+
+缺哪项就降级哪项，不要整体 block 应用启动——老宿主（1.7.x 及以前）应该还能跑完核心流程。

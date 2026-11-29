@@ -126,20 +126,24 @@ function sync() {
   if (!running || inFlight) return;
   inFlight = true;
   var ok = false;
+  var authFailed = false;
   api.get('/device-commands/pending').then(function(res) {
     var data = (res && res.data && res.data.data) || {};
     var commands = data.commands || [];
     ingest(commands);
     ok = true;
   }).catch(function(e) {
+    var status = e && e.response && e.response.status;
+    // 401 = 未登录 / token 失效：这不是网络抖动，指数退避（3s→6s→12s）只会
+    // 在登录页上白打三次请求。直接退到最长周期，登录恢复后自然接上。
+    if (status === 401) authFailed = true;
     console.warn('[CommandInbox] pending failed:', e && e.message);
   }).then(function() {
     inFlight = false;
     if (ok) {
       retryDelay = RETRY_MIN_MS;
     } else {
-      // 失败退避重试，不影响下一个正常周期
-      retryDelay = Math.min(retryDelay * 2, RETRY_MAX_MS);
+      retryDelay = authFailed ? RETRY_MAX_MS : Math.min(retryDelay * 2, RETRY_MAX_MS);
       if (retryTimer) clearTimeout(retryTimer);
       retryTimer = setTimeout(function() {
         retryTimer = null;
@@ -207,7 +211,8 @@ var commandInbox = {
     bindWs();
     sync();
     if (syncTimer) clearInterval(syncTimer);
-    syncTimer = setInterval(sync, SYNC_INTERVAL_MS);
+    // 抖动：避免全班设备的兜底补拉在同一秒对齐（服务端已按用户限流，这里只是削峰）
+    syncTimer = setInterval(sync, SYNC_INTERVAL_MS + Math.floor(Math.random() * 5000));
   },
 
   stop: function() {

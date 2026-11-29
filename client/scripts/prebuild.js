@@ -33,8 +33,15 @@ function readVersionFile() {
   try {
     return JSON.parse(fs.readFileSync(VERSION_FILE, 'utf8'));
   } catch (e) {
+    // 全新 clone 可能没有 version.json（历史版本曾忽略它）。回退到 package.json
+    // 而不是写死 1.0.0，否则首次构建会把版本倒退、前端/健康接口对外报 1.0.0。
+    var fallbackVersion = '1.0.0';
+    try {
+      var pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
+      if (pkg && pkg.version) fallbackVersion = pkg.version;
+    } catch (e2) {}
     return {
-      version: '1.0.0',
+      version: fallbackVersion,
       lastBuiltVersion: '0.0.0',
       buildHash: '',
       buildTime: '',

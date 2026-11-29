@@ -6,10 +6,16 @@
 //   · 分期账单：每期一条，按账单还款、逐期逾期判断；提前还清不额外收费
 //   · 班管：延期、限额、调分、拉黑、核销，全部留审计
 //
-// 资金仍然只借 GRANT：
-//   放款 clearing → user；还款 user → clearing（本金+利息一起注销）。
+// 资金只借 GRANT，但**不再从 clearing 发行、也不再注销回 clearing**：
+//   放款  bank → user；还款  user → bank（本金 + 利息都留在银行）。
 //   投资贷在放款后再走 invest.move('in')：GRANT 作废、等额发行 PRACTICE，
 //   所以学生拿到的是证券本金，债务仍记在 GRANT 上 —— 真金 CASH 全程不参与。
+//
+// 为什么要从 clearing 改成 bank（2026-11-28）：
+//   以前还款是「user → clearing」，利息直接消失在发行方账户里，银行不留一分钱。
+//   结果是学生每还一次息，经济体里的钱就永久少一截，贷出去的额度也补不回来，
+//   整个系统只能靠不断新增发行维持 —— 这正是「钱越用越少」的根因。
+//   现在利息回到 bank，银行本金随利息增长，额度池真实变大，经济是循环的。
 //
 // 编码约定：var / function（服务端 CommonJS 风格）
 
@@ -18,6 +24,8 @@ var config = require('../config');
 var ledger = require('./ledger');
 var units = require('./units');
 var invest = require('./invest');
+var policy = require('./bank-policy');
+var meshBank = require('../services/mesh-bank-cache');
 
 var USER_ID_RE = /^[A-Za-z0-9_.@:-]{1,64}$/;
 
@@ -33,15 +41,60 @@ function cfgFlag(key, fallback) {
   return String(v).toLowerCase() !== 'false' && String(v) !== '0';
 }
 
+// ---------- 运行时政策覆盖 ----------
+// 下面的模块常量仍是「env 默认值」，供没有覆盖值的实例与既有测试使用；
+// 真实业务一律走下面这组读取函数，班管在第三方应用里改完政策立即生效。
+function pol(key, fallback) {
+  var v = policy.get()[key];
+  return (v === undefined || v === null) ? fallback : v;
+}
+
+function polNum(key, fallback) {
+  var v = Number(pol(key, NaN));
+  return isFinite(v) ? v : fallback;
+}
+
+function polCent(key, fallbackCent) {
+  var u = units.yuanToUnits(pol(key, NaN));
+  return isFinite(u) ? u : fallbackCent;
+}
+
+function maxLoanCent() { return polCent('loanMaxYuan', MAX_LOAN_CENT); }
+function minLoanCent() { return polCent('loanMinYuan', MIN_LOAN_CENT); }
+function baseLimitCent() { return polCent('loanBaseLimitYuan', BASE_LIMIT_CENT); }
+function stepCent() { return polCent('loanStepYuan', STEP_CENT); }
+function poolCapCent() { return polCent('loanPoolYuan', POOL_CAP_CENT); }
+function reserveRatio() {
+  return Math.min(0.9, Math.max(0, polNum('loanBankReserveRatio', BANK_RESERVE_RATIO)));
+}
+function graceMs() { return Math.max(0, polNum('loanGraceHours', GRACE_HOURS)) * 3600000; }
+function graceHours() { return Math.max(0, polNum('loanGraceHours', GRACE_HOURS)); }
+function writeOffDays() { return Math.max(0, polNum('loanWriteOffCooldownDays', WRITE_OFF_COOLDOWN_DAYS)); }
+function scoreCooldownHours() { return Math.max(0, polNum('loanScoreCooldownHours', SCORE_ON_TIME_COOLDOWN_HOURS)); }
+function termDays() { return Math.max(1, Math.round(polNum('loanTermDays', TERM_DAYS))); }
+
+var RATE_KEY = {
+  quick: 'loanInterestPercent',
+  installment: 'loanInstallmentRatePercent',
+  invest: 'loanInvestRatePercent',
+  advance: 'loanAdvanceRatePercent'
+};
+
 // ---------- 金额与额度 ----------
 // 1 学元 = 100 单位；下面所有 *_cent 都是账本单位。
-var MAX_LOAN_CENT = units.yuanToUnits(cfgNum('loanMaxYuan', 2));        // 单笔上限 2000 学元
+var MAX_LOAN_CENT = units.yuanToUnits(cfgNum('loanMaxYuan', 20));        // 单笔上限 20000 学元
 var MIN_LOAN_CENT = units.yuanToUnits(cfgNum('loanMinYuan', 0.1));      // 100 学元
-var BASE_LIMIT_CENT = units.yuanToUnits(cfgNum('loanBaseLimitYuan', 0.5)); // 500
-var STEP_CENT = units.yuanToUnits(cfgNum('loanStepYuan', 0.5));         // 每个按时还款日 +500
-var MAX_LIMIT_CENT = units.yuanToUnits(cfgNum('loanMaxLimitYuan', 2));  // 2000
+var BASE_LIMIT_CENT = units.yuanToUnits(cfgNum('loanBaseLimitYuan', 1)); // 基础额度 1000 学元
+var STEP_CENT = units.yuanToUnits(cfgNum('loanStepYuan', 1));           // 每个按时还款日 +1000
+var MAX_LIMIT_CENT = units.yuanToUnits(cfgNum('loanMaxLimitYuan', 20));  // 额度封顶 20000
 var TERM_DAYS = Math.max(1, Math.round(cfgNum('loanTermDays', 7)));
 var INTEREST_PERCENT = Math.max(0, cfgNum('loanInterestPercent', 5));
+var INSTALLMENT_RATE = Math.max(0, cfgNum('loanInstallmentRatePercent', 6));
+var INVEST_RATE = Math.max(0, cfgNum('loanInvestRatePercent', 4));
+var ADVANCE_RATE = Math.max(0, cfgNum('loanAdvanceRatePercent', 0));
+// 银行流动性留存率（0–0.9）：bank 的 GRANT 至少要留这个比例不许放贷。
+// 参考现实存款准备金：银行不能把吸收的存款 100% 贷出去，否则一笔大额兑付就穿仓。
+var BANK_RESERVE_RATIO = Math.min(0.9, Math.max(0, cfgNum('loanBankReserveRatio', 0.1)));
 var GRACE_HOURS = Math.max(0, cfgNum('loanGraceHours', 24));
 var GRACE_MS = GRACE_HOURS * 3600000;
 var POOL_CAP_CENT = Math.max(0, units.yuanToUnits(cfgNum('loanPoolYuan', 100)));
@@ -58,11 +111,14 @@ var SCORE_WRITE_OFF = -150;
 var SCORE_ON_TIME_COOLDOWN_HOURS = Math.max(0, cfgNum('loanScoreCooldownHours', 24));
 
 // cap 是「额度上限」的账本单位。A/S 的额度上限一样，S 的奖励在利率。
+// 2026-11-28 提额（单位：账本单位，100 = 1 学元）
+//   C 1,000→2,000 学元；B 1,500→4,000；A 2,000→8,000；S 2,000→12,000。
+//   等级仍然决定「能借多少」，越按时还越敢给你 —— 这是信用体系的意义。
 var TIERS = [
-  { id: 'C', name: '谨慎', min: 300, max: 599, cap: 100000, rateAdj: 0 },   // 1000 学元
-  { id: 'B', name: '良好', min: 600, max: 699, cap: 150000, rateAdj: 0 },   // 1500
-  { id: 'A', name: '优秀', min: 700, max: 799, cap: 200000, rateAdj: -1 },  // 2000
-  { id: 'S', name: '极好', min: 800, max: 850, cap: 200000, rateAdj: -2 }   // 2000
+  { id: 'C', name: '谨慎', min: 300, max: 599, cap: 200000, rateAdj: 0 },    // 2,000 学元
+  { id: 'B', name: '良好', min: 600, max: 699, cap: 400000, rateAdj: 0 },    // 4,000
+  { id: 'A', name: '优秀', min: 700, max: 799, cap: 800000, rateAdj: -1 },   // 8,000
+  { id: 'S', name: '极好', min: 800, max: 850, cap: 1200000, rateAdj: -2 }   // 12,000
 ];
 
 function clampScore(n) {
@@ -96,19 +152,19 @@ var PRODUCTS = [
     id: 'installment', name: '分期贷', desc: '每 7 天一期，可选 2 或 4 期，还款压力更小',
     term_days: 28, periods: [2, 4], period_days: 7,
     min_cent: units.yuanToUnits(0.5), max_cent: MAX_LOAN_CENT,
-    base_rate: 6, invest: false
+    base_rate: INSTALLMENT_RATE, invest: false
   },
   {
     id: 'invest', name: '投资贷', desc: '借出即转入证券当本金，到期还本息',
     term_days: 7, periods: [1], period_days: 7,
     min_cent: MIN_LOAN_CENT, max_cent: MAX_LOAN_CENT,
-    base_rate: 4, invest: true
+    base_rate: INVEST_RATE, invest: true
   },
   {
     id: 'advance', name: '津贴预支', desc: '预支未来 3 天助学津贴，0 利息，每日津贴自动还',
     term_days: 7, periods: [1], period_days: 7,
-    min_cent: MIN_LOAN_CENT, max_cent: units.yuanToUnits(0.6),
-    base_rate: 0, invest: false, auto_repay: true
+    min_cent: MIN_LOAN_CENT, max_cent: units.yuanToUnits(2),   // 提额后：预支上限 600→2000 学元
+    base_rate: ADVANCE_RATE, invest: false, auto_repay: true
   }
 ];
 var PRODUCT_BY_ID = {};
@@ -117,7 +173,22 @@ PRODUCTS.forEach(function (p) { PRODUCT_BY_ID[p.id] = p; });
 function productOf(id) {
   var p = PRODUCT_BY_ID[String(id || 'quick')];
   if (!p) throw new Error('未知的贷款产品: ' + id);
-  return p;
+  // 返回动态副本：金额/利率/期限走运行时政策，静态 PRODUCTS 保持 env 默认值，
+  // 这样既有直接读 PRODUCTS 的调用方与测试语义都不变。
+  var d = {};
+  Object.keys(p).forEach(function (k) { d[k] = p[k]; });
+  d.base_rate = Math.max(0, polNum(RATE_KEY[p.id], p.base_rate));
+  d.min_cent = minLoanCent();
+  if (p.id === 'installment') d.min_cent = Math.max(d.min_cent, units.yuanToUnits(0.5));
+  // 「津贴预支」有独立的 2 元硬顶；其余产品随全局单笔上限浮动。
+  d.max_cent = p.id === 'advance'
+    ? Math.min(p.max_cent, maxLoanCent())
+    : maxLoanCent();
+  if (p.id === 'quick' || p.id === 'invest') {
+    d.term_days = termDays();
+    d.period_days = termDays();
+  }
+  return d;
 }
 
 function rateFor(product, tier) {
@@ -154,7 +225,9 @@ function ensureReady() {
 }
 
 function isEnabled() {
-  return cfgFlag('loanEnabled', true);
+  var v = pol('loanEnabled', undefined);
+  if (v === undefined || v === null) return cfgFlag('loanEnabled', true);
+  return !!v;
 }
 
 // ---------- 信用档案 ----------
@@ -254,17 +327,17 @@ function creditLimitCent(userId) {
   var prof = profileRow(uid);
   var tier = tierOf(prof.score);
   if (prof.limit_override_cent > 0) {
-    return Math.min(prof.limit_override_cent, MAX_LOAN_CENT);
+    return Math.min(prof.limit_override_cent, maxLoanCent());
   }
   var computed = Math.min(
-    BASE_LIMIT_CENT + onTimeDays(uid) * STEP_CENT,
+    baseLimitCent() + onTimeDays(uid) * stepCent(),
     tier.cap,
-    MAX_LOAN_CENT
+    maxLoanCent()
   );
   // 高水位只兜「规则切换前的历史额度」，不兜逾期降级：
   // 当前等级 cap 仍会压住它，信用掉档时额度照样下调。
   var stored = Number(prof.limit_high_water_cent) || 0;
-  var highWater = Math.min(stored, tier.cap, MAX_LOAN_CENT);
+  var highWater = Math.min(stored, tier.cap, maxLoanCent());
   var limit = Math.max(computed, highWater);
   if (limit > stored) {
     q('UPDATE xy_ledger_credit_profiles SET limit_high_water_cent = ?, updated_at = ? WHERE user_id = ?')
@@ -357,15 +430,77 @@ function outstandingTotalCent() {
   return Number(row.s) || 0;
 }
 
+// ---------- 系统银行 ----------
+// 银行是贷款的放款方：本金从银行出、本息回银行。放款额受「银行实有资金」硬约束 ——
+// 银行没钱就是借不出，而不是让 clearing 再印一笔。
+// 初始资本金从 clearing 一次性拨入（幂等 ref），此后银行靠自己收的利息长大。
+var BANK_SEED_REF = 'bank:seed:v1';
+
+function ensureBankCapital() {
+  var bank = ledger.bankAccount();
+  if (ledger.findTxByRef(BANK_SEED_REF)) return bank;
+  if (POOL_CAP_CENT <= 0) return bank;
+  var clearing = ledger.systemAccount('clearing');
+  try {
+    ledger.post({
+      ref: BANK_SEED_REF,
+      kind: 'adjust',
+      initiator: 'system',
+      memo: '系统银行初始资本金（由发行方一次性拨付，构成贷款本金池）',
+      payload: { purpose: 'bank-capital', asset: 'GRANT', amount_cent: POOL_CAP_CENT },
+      entries: [
+        { account_id: clearing.id, asset: 'GRANT', direction: -1, amount_cent: POOL_CAP_CENT },
+        { account_id: bank.id, asset: 'GRANT', direction: 1, amount_cent: POOL_CAP_CENT }
+      ]
+    });
+  } catch (e) {
+    // 并发首次调用时另一条链路可能已写入，幂等键会挡住，这里按「已成功」处理
+    if (!ledger.findTxByRef(BANK_SEED_REF)) throw e;
+  }
+  return ledger.bankAccount();
+}
+
+function bankGrantCent() {
+  var bank = ensureBankCapital();
+  return Math.max(0, ledger.balanceOf(bank.id, 'GRANT'));
+}
+
 function poolInfo() {
   var used = outstandingTotalCent();
+  var localBankCent = bankGrantCent();
+  // 组网统一管理时，主班把各从班的银行余额也视为同一家银行的分支——
+  // 合并后才是「一个银行」的真实可贷资金；未组网/从班时为 0。
+  var meshExtra = meshBank.extraBankCent();
+  var bankCent = localBankCent + (meshExtra || 0);
+  // 银行不能 100% 贷出去：留一部分 GRANT 当准备金，保证盈利兑付/奖池开奖永远取得出钱。
+  // 参考现实存款准备金制度；在外本金已经离开银行，不计入留存基数。
+  var reservedCent = Math.floor(bankCent * reserveRatio());
+  var lendableCent = Math.max(0, bankCent - reservedCent);
+  // 三重约束：配置的总额度上限、银行可贷资金（扣准备金）、留在外面的本金。
+  // 后者让「利息回流 → 可贷额度变大」成为真实的经济反馈，而不是纸面数字。
+  var cap = Math.min(poolCapCent(), lendableCent + used);
+  // 从班还要受主班下发的「本班新增放款配额」约束：合并资金池不等于可以无限借，
+  // 否则两个班会在同一时刻各借走全部可贷额，合并口径立刻失真。
+  var quota = meshBank.quotaCent();
+  if (quota != null) cap = Math.min(cap, used + quota);
   return {
-    cap_cent: POOL_CAP_CENT,
-    cap: fromCent(POOL_CAP_CENT),
+    cap_cent: cap,
+    cap: fromCent(cap),
     used_cent: used,
     used: fromCent(used),
-    available_cent: Math.max(0, POOL_CAP_CENT - used),
-    available: fromCent(Math.max(0, POOL_CAP_CENT - used))
+    available_cent: Math.max(0, cap - used),
+    available: fromCent(Math.max(0, cap - used)),
+    bank_cent: bankCent,
+    bank: fromCent(bankCent),
+    local_bank_cent: localBankCent,
+    local_bank: fromCent(localBankCent),
+    mesh_bank_cent: meshExtra || 0,
+    mesh_bank: fromCent(meshExtra || 0),
+    mesh_quota_cent: quota,
+    mesh_quota: quota == null ? null : fromCent(quota),
+    reserved_cent: reservedCent,
+    reserved: fromCent(reservedCent),
+    reserve_ratio: reserveRatio()
   };
 }
 
@@ -377,12 +512,13 @@ function latestWriteOff(userId) {
 }
 
 function writeOffBlockUntilMs(userId) {
-  if (WRITE_OFF_COOLDOWN_DAYS <= 0) return 0;
+  var days = writeOffDays();
+  if (days <= 0) return 0;
   var row = latestWriteOff(userId);
   if (!row || !row.write_off_at) return 0;
   var t = Date.parse(row.write_off_at);
   if (!isFinite(t)) return 0;
-  var until = t + WRITE_OFF_COOLDOWN_DAYS * 86400000;
+  var until = t + days * 86400000;
   return until > Date.now() ? until : 0;
 }
 
@@ -399,7 +535,7 @@ function installmentView(row) {
   var paidP = Number(row.paid_principal_cent) || 0;
   var paidI = Number(row.paid_interest_cent) || 0;
   var dueMs = Date.parse(row.due_at);
-  var cutoff = isFinite(dueMs) ? dueMs + GRACE_MS : NaN;
+  var cutoff = isFinite(dueMs) ? dueMs + graceMs() : NaN;
   var pending = row.status !== 'paid';
   var overdue = pending && isFinite(cutoff) && Date.now() > cutoff;
   var inGrace = pending && isFinite(dueMs) && Date.now() > dueMs && !overdue;
@@ -434,7 +570,7 @@ function scheduleOf(loanId) {
 // 等额拆本金/利息，最后一期兜住余数。
 function buildSchedule(principalCent, interestCent, product, count, openedAt) {
   var n = product.id === 'installment' ? Math.max(1, Math.round(count || 2)) : 1;
-  var periodDays = product.period_days || product.term_days || TERM_DAYS;
+  var periodDays = product.period_days || product.term_days || termDays();
   var pBase = Math.floor(principalCent / n);
   var iBase = Math.floor(interestCent / n);
   var rows = [];
@@ -506,7 +642,7 @@ function view(row) {
     product: row.product || 'quick',
     product_name: product.name,
     installments: Number(row.installments) || 1,
-    rate_percent: row.rate_percent == null ? INTEREST_PERCENT : Number(row.rate_percent),
+    rate_percent: row.rate_percent == null ? polNum('loanInterestPercent', INTEREST_PERCENT) : Number(row.rate_percent),
     principal_cent: principal,
     principal: fromCent(principal),
     interest_cent: interest,
@@ -581,9 +717,9 @@ function summary(userId) {
   var nextLimit = prof.limit_override_cent > 0
     ? limit
     : Math.min(
-      Math.max(BASE_LIMIT_CENT + (onTimeDayCount + 1) * STEP_CENT, limit),
+      Math.max(baseLimitCent() + (onTimeDayCount + 1) * stepCent(), limit),
       tier.cap,
-      MAX_LOAN_CENT
+      maxLoanCent()
     );
   var row = activeLoan(uid);
   var active = view(row);
@@ -591,8 +727,9 @@ function summary(userId) {
   var pool = poolInfo();
   var blockUntil = writeOffBlockUntilMs(uid);
   var enabled = isEnabled();
+  var minCent = minLoanCent();
   var can = enabled && !row && !pv.blacklisted && !blockUntil &&
-    available >= MIN_LOAN_CENT && pool.available_cent >= MIN_LOAN_CENT;
+    available >= minCent && pool.available_cent >= minCent;
   var reason = '';
 
   if (!enabled) reason = '贷款功能暂时关闭';
@@ -604,28 +741,29 @@ function summary(userId) {
     : '已有一笔贷款未还清';
   else if (blockUntil) reason = '有一笔贷款已核销，' +
     Math.max(1, Math.ceil((blockUntil - Date.now()) / 86400000)) + ' 天后才能再借';
-  else if (pool.available_cent < MIN_LOAN_CENT) reason = '本期贷款额度池已用完，等同学还一点再借';
-  else if (available < MIN_LOAN_CENT) reason = '当前可借额度不足 ' + fromCent(MIN_LOAN_CENT) + ' 学元';
+  else if (pool.available_cent < minCent) reason = '本期贷款额度池已用完，等同学还一点再借';
+  else if (available < minCent) reason = '当前可借额度不足 ' + fromCent(minCent) + ' 学元';
 
   var products = PRODUCTS.map(function (p) {
-    var rate = rateFor(p, tier);
-    var maxCent = Math.min(p.max_cent, limit);
+    var dyn = productOf(p.id);
+    var rate = rateFor(dyn, tier);
+    var maxCent = Math.min(dyn.max_cent, limit);
     return {
       id: p.id,
       name: p.name,
       desc: p.desc,
-      term_days: p.term_days,
-      period_days: p.period_days,
+      term_days: dyn.term_days,
+      period_days: dyn.period_days,
       periods: p.periods,
-      min_cent: p.min_cent,
-      min: fromCent(p.min_cent),
+      min_cent: dyn.min_cent,
+      min: fromCent(dyn.min_cent),
       max_cent: maxCent,
       max: fromCent(maxCent),
-      base_rate: p.base_rate,
+      base_rate: dyn.base_rate,
       rate: rate,
       invest: p.invest,
       auto_repay: !!p.auto_repay,
-      available: maxCent >= p.min_cent && available >= p.min_cent
+      available: maxCent >= dyn.min_cent && available >= dyn.min_cent
     };
   });
 
@@ -658,14 +796,14 @@ function summary(userId) {
     pool: pool,
     active: active,
     config: {
-      min_cent: MIN_LOAN_CENT,
-      min: fromCent(MIN_LOAN_CENT),
-      max_cent: MAX_LOAN_CENT,
-      max: fromCent(MAX_LOAN_CENT),
-      term_days: TERM_DAYS,
-      interest_percent: INTEREST_PERCENT,
-      grace_hours: GRACE_HOURS,
-      write_off_cooldown_days: WRITE_OFF_COOLDOWN_DAYS,
+      min_cent: minCent,
+      min: fromCent(minCent),
+      max_cent: maxLoanCent(),
+      max: fromCent(maxLoanCent()),
+      term_days: termDays(),
+      interest_percent: polNum('loanInterestPercent', INTEREST_PERCENT),
+      grace_hours: graceHours(),
+      write_off_cooldown_days: writeOffDays(),
       score_on_time: SCORE_ON_TIME,
       score_late: SCORE_LATE,
       score_write_off: SCORE_WRITE_OFF
@@ -708,8 +846,9 @@ function apply(userId, amountCent, opts) {
   if (amt < product.min_cent) {
     throw new Error(product.name + '不能少于 ' + fromCent(product.min_cent) + ' 学元');
   }
-  if (amt > Math.min(product.max_cent, MAX_LOAN_CENT)) {
-    throw new Error(product.name + '不能超过 ' + fromCent(Math.min(product.max_cent, MAX_LOAN_CENT)) + ' 学元');
+  var hardMaxCent = Math.min(product.max_cent, maxLoanCent());
+  if (amt > hardMaxCent) {
+    throw new Error(product.name + '不能超过 ' + fromCent(hardMaxCent) + ' 学元');
   }
 
   var acc = ledger.findAccount('user', uid);
@@ -751,7 +890,8 @@ function apply(userId, amountCent, opts) {
   var openedAt = new Date();
   var schedule = buildSchedule(amt, interest, product, count, openedAt);
   var dueAt = schedule[schedule.length - 1].due_at;
-  var clearing = ledger.systemAccount('clearing');
+  // 放款方是银行，不是发行方：钱从银行账上出，学生还款也回银行。
+  var bank = ensureBankCapital();
   var loanId = 0;
   var duplicate = false;
 
@@ -764,8 +904,8 @@ function apply(userId, amountCent, opts) {
       return;
     }
 
-    if (outstandingTotalCent() + amt > POOL_CAP_CENT) {
-      throw new Error('本期贷款额度池已用完');
+    if (outstandingTotalCent() + amt > poolInfo().cap_cent) {
+      throw new Error('本期贷款额度池已用完（银行可贷资金不足）');
     }
 
     var info = q([
@@ -797,7 +937,7 @@ function apply(userId, amountCent, opts) {
         due_at: dueAt
       },
       entries: [
-        { account_id: clearing.id, asset: 'GRANT', direction: -1, amount_cent: amt },
+        { account_id: bank.id, asset: 'GRANT', direction: -1, amount_cent: amt },
         { account_id: acc.id, asset: 'GRANT', direction: 1, amount_cent: amt }
       ]
     });
@@ -865,7 +1005,8 @@ function repay(userId, amountCent, opts) {
 
   var acc = ledger.findAccount('user', uid);
   if (!acc) throw new Error('账户不存在');
-  var clearing = ledger.systemAccount('clearing');
+  // 本息一起进银行：利息不再注销，而是变成银行的本金，下一轮可以再贷出去。
+  var bank = ensureBankCapital();
   var allocated = { principal_cent: 0, interest_cent: 0 };
   var closed = false;
   var lateFlag = false;
@@ -898,7 +1039,7 @@ function repay(userId, amountCent, opts) {
       payload: { loan_id: loan.id, amount_cent: amt },
       entries: [
         { account_id: acc.id, asset: 'GRANT', direction: -1, amount_cent: amt },
-        { account_id: clearing.id, asset: 'GRANT', direction: 1, amount_cent: amt }
+        { account_id: bank.id, asset: 'GRANT', direction: 1, amount_cent: amt }
       ]
     });
     if (posted.duplicate) throw new Error('还款流水已存在但还款记录缺失，请联系管理员');
@@ -918,7 +1059,7 @@ function repay(userId, amountCent, opts) {
       if (payI + payP <= 0) return;
 
       var dueMs = Date.parse(x.due_at);
-      var isLate = isFinite(dueMs) && nowMs > dueMs + GRACE_MS;
+      var isLate = isFinite(dueMs) && nowMs > dueMs + graceMs();
       if (isLate) lateFlag = true;
 
       var nextP = x.paid_principal_cent + payP;
@@ -980,16 +1121,20 @@ function repay(userId, amountCent, opts) {
           at
         );
       } else {
-        var cooldownFrom = new Date(Date.parse(at) - SCORE_ON_TIME_COOLDOWN_HOURS * 3600000).toISOString();
+        var cooldownH = scoreCooldownHours();
+        var cooldownFrom = new Date(Date.parse(at) - cooldownH * 3600000).toISOString();
+        // 只看「真正加过分」的事件。被冷却拦下的那笔也会写一条 0 分事件；
+        // 如果它也算进窗口，今天被拦一次、明天再还一次（离上次加分已超 24h）仍会被拦，
+        // 而且每拦一次又把窗口顶到当下 —— 每天还款的人会永远拿不到 +40。
         var recentOnTime = q([
           'SELECT 1 AS x FROM xy_ledger_credit_events',
-          "WHERE user_id = ? AND reason LIKE '贷款按时还清%' AND created_at > ? LIMIT 1"
+          "WHERE user_id = ? AND delta > 0 AND reason LIKE '贷款按时还清%' AND created_at > ? LIMIT 1"
         ].join(' ')).get(uid, cooldownFrom);
         scoreEvent(
           uid,
           recentOnTime ? 0 : SCORE_ON_TIME,
           recentOnTime
-            ? ('贷款按时还清（' + SCORE_ON_TIME_COOLDOWN_HOURS + ' 小时内已计分）')
+            ? ('贷款按时还清（' + cooldownH + ' 小时内已计分）')
             : '贷款按时还清',
           'score:loan:' + loan.id + ':close',
           at
@@ -1154,7 +1299,7 @@ function adminList(opts) {
   var limit = Math.min(Math.max(parseInt(o.limit, 10) || 50, 1), 200);
   var where = [];
   var args = [];
-  var cutoffIso = new Date(Date.now() - GRACE_MS).toISOString();
+  var cutoffIso = new Date(Date.now() - graceMs()).toISOString();
 
   if (status === 'active') {
     where.push("l.status = 'active'");
@@ -1259,7 +1404,7 @@ function setLimit(userId, limitCent, opts) {
   if (!operator) throw new Error('限额必须记录操作人');
   var n = Number(limitCent);
   if (!isFinite(n) || Math.floor(n) !== n || n < 0) throw new Error('限额不合法');
-  if (n > MAX_LOAN_CENT) throw new Error('限额不能超过 ' + fromCent(MAX_LOAN_CENT) + ' 学元');
+  if (n > maxLoanCent()) throw new Error('限额不能超过 ' + fromCent(maxLoanCent()) + ' 学元');
   var reason = String(o.reason == null ? '' : o.reason).trim().slice(0, 120) || '班管调整限额';
   var prof = profileRow(uid);
   var at = nowIso();
@@ -1325,7 +1470,7 @@ function setBlacklist(userId, until, opts) {
 // ---------- 统计与自检 ----------
 function stats() {
   if (!schemaReady()) return { ready: false };
-  var cutoffIso = new Date(Date.now() - GRACE_MS).toISOString();
+  var cutoffIso = new Date(Date.now() - graceMs()).toISOString();
   var row = q([
     'SELECT COUNT(*) AS total,',
     " SUM(CASE WHEN status = 'active' THEN 1 ELSE 0 END) AS active,",
@@ -1411,8 +1556,8 @@ function stats() {
     due_7d_principal_cent: due7Cent,
     due_7d_principal: fromCent(due7Cent),
     borrowers: Number(row.borrowers) || 0,
-    grace_hours: GRACE_HOURS,
-    write_off_cooldown_days: WRITE_OFF_COOLDOWN_DAYS,
+    grace_hours: graceHours(),
+    write_off_cooldown_days: writeOffDays(),
     principal_outstanding_cent: Number(row.principal_outstanding_cent) || 0,
     principal_outstanding: fromCent(row.principal_outstanding_cent),
     interest_outstanding_cent: Number(row.interest_outstanding_cent) || 0,
@@ -1547,6 +1692,7 @@ module.exports = {
   STEP_CENT: STEP_CENT,
   TERM_DAYS: TERM_DAYS,
   INTEREST_PERCENT: INTEREST_PERCENT,
+  BANK_RESERVE_RATIO: BANK_RESERVE_RATIO,
   GRACE_HOURS: GRACE_HOURS,
   POOL_CAP_CENT: POOL_CAP_CENT,
   WRITE_OFF_COOLDOWN_DAYS: WRITE_OFF_COOLDOWN_DAYS,

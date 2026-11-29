@@ -1,10 +1,7 @@
 <template>
   <div class="integration-page">
-    <AppNavBar title="集成管理" :show-back="false" />
-    <div class="page-header">
-      <p class="page-subtitle">管理外部系统与 ClassIntra 的集成连接</p>
-    </div>
-
+    <AppNavBar title="集成管理" />
+    <div class="integration-scroll">
     <div v-if="!isAdmin" class="permission-denied">
       <i class="fa-solid fa-lock"></i>
       <p>仅管理员可访问此页面</p>
@@ -19,16 +16,16 @@
         </h2>
         <div class="form-grid">
           <div class="form-item">
-            <label>名称</label>
-            <input v-model="newIntegration.name" type="text" placeholder="如：学校官网" />
+            <label for="integration-name">名称</label>
+            <input id="integration-name" v-model="newIntegration.name" type="text" placeholder="如：学校官网" />
           </div>
           <div class="form-item">
-            <label>Webhook URL</label>
-            <input v-model="newIntegration.webhookUrl" type="text" placeholder="https://example.com/webhook" />
+            <label for="integration-webhook">Webhook URL</label>
+            <input id="integration-webhook" v-model="newIntegration.webhookUrl" type="text" placeholder="https://example.com/webhook" />
           </div>
           <div class="form-item form-item-full">
-            <label>Origin 白名单（每行一个）</label>
-            <textarea v-model="newIntegration.originsText" rows="3" placeholder="https://school.example.com"></textarea>
+            <label for="integration-origins">Origin 白名单（每行一个）</label>
+            <textarea id="integration-origins" v-model="newIntegration.originsText" rows="3" placeholder="https://school.example.com"></textarea>
           </div>
           <div class="form-item form-item-full">
             <label>权限范围</label>
@@ -40,8 +37,8 @@
             </div>
           </div>
           <div class="form-item">
-            <label>有效期（天）</label>
-            <input v-model.number="newIntegration.ttlDays" type="number" min="1" max="365" />
+            <label for="integration-ttl">有效期（天）</label>
+            <input id="integration-ttl" v-model.number="newIntegration.ttlDays" type="number" min="1" max="365" />
           </div>
         </div>
         <button class="btn-primary" @click="issueToken" :disabled="issuing">
@@ -88,7 +85,7 @@
         </div>
         <div v-else-if="integrations.length === 0" class="empty-state">
           <i class="fa-solid fa-inbox"></i>
-          <p>暂无集成</p>
+          <p>暂无集成，接入外部系统后会自动出现在这里</p>
         </div>
         <div v-else class="integration-list">
           <div v-for="item in integrations" :key="item.id" class="integration-item" :class="{ inactive: !item.active }">
@@ -131,6 +128,7 @@
           </div>
         </div>
       </section>
+    </div>
     </div>
   </div>
 </template>
@@ -184,7 +182,7 @@ export default {
     loadIntegrations: function() {
       var self = this;
       self.loadingList = true;
-      api.get('/api/integrations/tokens').then(function(res) {
+      api.get('/integrations/tokens').then(function(res) {
         if (res.data && res.data.code === 200) {
           self.integrations = res.data.data || [];
         }
@@ -207,7 +205,7 @@ export default {
         .filter(function(s) { return s.length > 0; });
 
       self.issuing = true;
-      api.post('/api/integrations/tokens', {
+      api.post('/integrations/tokens', {
         name: self.newIntegration.name,
         webhookUrl: self.newIntegration.webhookUrl,
         origins: origins,
@@ -234,7 +232,7 @@ export default {
         message: '确定要重新生成 "' + item.name + '" 的 Secret 吗？旧 Secret 将立即失效。'
       }).then(function(result) {
         if (!result) return;
-        api.post('/api/integrations/tokens/' + item.id + '/regenerate-secret').then(function(res) {
+        api.post('/integrations/tokens/' + item.id + '/regenerate-secret').then(function(res) {
           if (res.data && res.data.code === 200 && res.data.data) {
             self.$modal.alert({
               title: '新 Secret（请立即保存）',
@@ -253,7 +251,7 @@ export default {
         message: '确定要撤销 "' + item.name + '" 吗？此操作不可逆。'
       }).then(function(result) {
         if (!result) return;
-        api.delete('/api/integrations/tokens/' + item.id).then(function(res) {
+        api.delete('/integrations/tokens/' + item.id).then(function(res) {
           if (res.data && res.data.code === 200) {
             self.loadIntegrations();
           }
@@ -268,34 +266,19 @@ export default {
 
 <style scoped>
 .integration-page {
-  max-width: 960px;
-  margin: 0 auto;
-  padding: 0 20px 40px;
+  position: relative;
   width: 100%;
   background: var(--bg-color);
-  min-height: 100%;
-}
-
-.page-header {
-  margin-bottom: 24px;
-}
-.page-title {
-  font-size: 28px;
-  font-weight: 700;
-  color: var(--text-primary);
-  margin: 0 0 8px;
+  height: 100%;
   display: flex;
-  align-items: center;
-  gap: 12px;
+  flex-direction: column;
+  min-height: 0;
+  --text-secondary: var(--ci-secondary-text);
+  font-size: 15px;
+  line-height: 1.5;
 }
-.page-title i {
-  color: var(--primary-color);
-}
-.page-subtitle {
-  color: var(--text-secondary);
-  font-size: 14px;
-  margin: 0;
-}
+.integration-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 12px var(--ci-app-gutter) 32px; }
+.integration-content { max-width: 1040px; margin-left: auto; margin-right: auto; }
 
 .permission-denied {
   text-align: center;
@@ -310,13 +293,13 @@ export default {
 
 .section-card {
   background: var(--card-bg);
-  border-radius: var(--radius-lg);
-  padding: 24px;
+  border-radius: var(--ci-radius-group);
+  padding: 22px;
   margin-bottom: 20px;
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--ci-content-shadow);
 }
 .section-title {
-  font-size: 18px;
+  font-size: 20px;
   font-weight: 600;
   color: var(--text-primary);
   margin: 0 0 20px;
@@ -351,19 +334,16 @@ export default {
 .form-item textarea {
   background: var(--bg-color);
   border: 1px solid var(--border-color);
-  border-radius: var(--radius-sm);
+  border-radius: var(--ci-radius-row);
+  min-height: 44px;
   padding: 10px 14px;
-  font-size: 14px;
+  font-size: 16px;
   color: var(--text-primary);
   font-family: inherit;
   resize: vertical;
 }
 .form-item input:focus,
-.form-item textarea:focus {
-  border-color: var(--primary-color);
-  outline: none;
-  box-shadow: 0 0 0 3px var(--primary-light);
-}
+.form-item textarea:focus { outline: none; }
 
 .scopes-grid {
   display: grid;
@@ -377,7 +357,8 @@ export default {
   font-size: 13px;
   color: var(--text-secondary);
   cursor: pointer;
-  padding: 4px 8px;
+  min-height: 44px;
+  padding: 8px 12px;
   border-radius: var(--radius-xs);
   background: var(--bg-color);
 }
@@ -497,9 +478,9 @@ export default {
   border-top: 1px solid var(--border-color);
 }
 .btn-icon {
-  width: 36px;
-  height: 36px;
-  border-radius: var(--radius-sm);
+  width: 44px;
+  height: 44px;
+  border-radius: var(--radius-pill);
   background: var(--primary-light);
   color: var(--primary-color);
   border: none;
@@ -525,4 +506,5 @@ export default {
     grid-template-columns: 1fr;
   }
 }
+
 </style>

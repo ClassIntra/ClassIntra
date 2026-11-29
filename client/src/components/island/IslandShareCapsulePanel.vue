@@ -1,30 +1,28 @@
 <template>
   <div class="island-body">
     <div class="panel-head">
-      <span class="panel-title">分享到</span>
-      <button class="panel-close" @click.stop="$emit('cancel')" title="取消">
-        <i class="fa-solid fa-xmark"></i>
+      <span class="panel-title">分享视频</span>
+      <button type="button" class="panel-close" @click.stop="$emit('cancel')" aria-label="取消分享">
+        <i class="fa-solid fa-xmark" aria-hidden="true"></i>
       </button>
     </div>
     <div class="share-target-info">
-      <i class="fa-solid fa-video share-target-icon"></i>
+      <i class="fa-solid fa-video share-target-icon" aria-hidden="true"></i>
       <div class="share-target-text">
         <div class="share-target-title" :title="title">{{ title }}</div>
         <div class="share-target-url" :title="url">{{ displayUrl }}</div>
       </div>
     </div>
-    <div class="action-grid" style="grid-template-columns: repeat(2, 1fr)">
-      <button class="action-btn action-btn-stagger" style="--stagger-index:0" @click.stop="$emit('share-to-chat')">
-        <div class="action-icon" style="background:rgba(59,130,246,0.15)">
-          <i class="fa-solid fa-comment-dots" style="color:var(--primary-color)"></i>
-        </div>
+    <div class="action-grid">
+      <button type="button" class="action-btn" @click.stop="$emit('share-to-chat')">
+        <span class="action-icon"><i class="fa-solid fa-comment-dots" aria-hidden="true"></i></span>
         <span class="action-label">分享到聊天</span>
+        <i class="fa-solid fa-chevron-right action-chevron" aria-hidden="true"></i>
       </button>
-      <button class="action-btn action-btn-stagger" style="--stagger-index:1" @click.stop="$emit('share-to-community')">
-        <div class="action-icon" style="background:rgba(16,185,129,0.15)">
-          <i class="fa-solid fa-users" style="color:var(--success-color)"></i>
-        </div>
+      <button type="button" class="action-btn" @click.stop="$emit('share-to-community')">
+        <span class="action-icon"><i class="fa-solid fa-users" aria-hidden="true"></i></span>
         <span class="action-label">分享到社区</span>
+        <i class="fa-solid fa-chevron-right action-chevron" aria-hidden="true"></i>
       </button>
     </div>
   </div>
@@ -40,7 +38,7 @@ export default {
   computed: {
     displayUrl: function() {
       var u = this.url || '';
-      // 显示时去掉协议前缀以节省空间
+      // 显示时去掉协议前缀以节省空间，实际分享地址不变。
       return u.replace(/^https?:\/\//i, '');
     }
   }
@@ -48,148 +46,51 @@ export default {
 </script>
 
 <style scoped>
-.panel-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 10px;
-}
-
-.panel-title {
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--island-text);
-}
-
+.panel-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; padding-left: 12px; }
+.panel-title { font-size: 13px; font-weight: 600; line-height: 20px; color: var(--island-black-secondary, #b8b8bf); }
 .panel-close {
-  width: 22px;
-  height: 22px;
-  border: none;
-  background: rgba(255, 255, 255, 0.08);
-  border-radius: var(--radius-sm);
-  color: var(--island-text);
-  opacity: 0.7;
-  cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
-  transition: background var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: none;
+  border-radius: var(--island-black-pill, 9999px);
+  background: transparent;
+  color: var(--island-black-secondary, #b8b8bf);
+  font-size: 16px;
+  cursor: pointer;
 }
-
-.panel-close:hover {
-  background: rgba(255, 255, 255, 0.16);
-  opacity: 1;
-}
-
-.share-target-info {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 8px 10px;
-  background: rgba(255, 255, 255, 0.05);
-  border-radius: var(--radius-md);
-  margin-bottom: 12px;
-  max-width: 280px;
-}
-
-.share-target-icon {
-  font-size: 18px;
-  color: var(--danger-color);
-  flex-shrink: 0;
-}
-
-.share-target-text {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-}
-
-.share-target-title {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--island-text);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.share-target-url {
-  font-size: 11px;
-  color: var(--island-text);
-  opacity: 0.6;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  margin-top: 2px;
-}
-
-.action-grid {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 8px;
-}
-
+.share-target-info { display: flex; align-items: center; padding: 4px 12px 12px; }
+.share-target-icon { flex-shrink: 0; width: 24px; margin-right: 12px; font-size: 18px; color: var(--island-black-secondary, #b8b8bf); }
+.share-target-text { flex: 1; min-width: 0; }
+.share-target-title { font-size: 14px; font-weight: 600; line-height: 20px; color: var(--island-black-text, #f5f5f7); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.share-target-url { margin-top: 3px; font-size: 12px; line-height: 18px; color: var(--island-black-secondary, #b8b8bf); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.action-grid { overflow: hidden; border-radius: var(--island-black-inner-radius, 16px); background: var(--island-black-control, #121214); }
 .action-btn {
   display: flex;
-  flex-direction: column;
   align-items: center;
-  padding: 10px 4px;
+  width: 100%;
+  min-width: 44px;
+  min-height: 48px;
+  padding: 0 12px;
   border: none;
   background: transparent;
-  border-radius: var(--radius-md);
+  color: var(--island-black-text, #f5f5f7);
+  font: inherit;
+  text-align: left;
   cursor: pointer;
-  transition: background var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-emphasized);
+  transition: background var(--duration-fast) var(--ease-standard);
 }
-
-.action-btn:hover {
-  background: rgba(255, 255, 255, 0.08);
-}
-
-.action-btn:active {
-  transform: scale(0.94);
-  opacity: 0.7;
-  background: rgba(255, 255, 255, 0.12);
-}
-
-.action-btn-stagger {
-  animation: action-stagger-in 0.35s var(--ease-spring) both;
-  animation-delay: calc(var(--stagger-index, 0) * 0.06s);
-}
-
-@keyframes action-stagger-in {
-  0% {
-    opacity: 0;
-    transform: scale(0.5) translateY(10px);
-  }
-  70% {
-    opacity: 1;
-    transform: scale(1.08) translateY(-2px);
-  }
-  100% {
-    opacity: 1;
-    transform: scale(1) translateY(0);
-  }
-}
-
-.action-icon {
-  width: 40px;
-  height: 40px;
-  border-radius: var(--radius-md);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 16px;
-  margin-bottom: 6px;
-}
-
-.action-label {
-  font-size: 11px;
-  color: var(--island-text);
-  opacity: 0.7;
-  white-space: nowrap;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .action-btn-stagger { animation: none !important; }
-}
+.action-btn + .action-btn { border-top: 1px solid var(--island-black-line, #303034); }
+.action-icon { display: flex; align-items: center; justify-content: center; width: 24px; margin-right: 12px; flex-shrink: 0; font-size: 17px; }
+.action-label { flex: 1; min-width: 0; font-size: 14px; line-height: 20px; }
+.action-chevron { margin-left: 12px; font-size: 11px; color: var(--island-black-muted, #98989f); }
+.action-btn:hover,
+.panel-close:hover { background: var(--island-black-hover, #202023); }
+.action-btn:active,
+.panel-close:active { background: var(--island-black-pressed, #2a2a2e); }
+.action-btn:focus,
+.panel-close:focus { outline: 2px solid var(--island-black-text, #f5f5f7); outline-offset: -3px; }
 </style>

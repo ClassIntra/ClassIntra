@@ -9,7 +9,64 @@
  *   extractLatex → (body converter) → renderLatexPlaceholders
  * 因此 LaTeX 正文中的 $...$ / $$...$$ / \(...\) / \[...\] 都由 KaTeX 渲染
  */
-import katex from 'katex';
+// KaTeX 懒加载：76KB（gzip）不该压在每个社区首屏上 —— 绝大多数帖子没有公式。
+// 未就绪时 renderLatexPlaceholders 输出「保留原文」的占位（内容立刻可见、不白屏），
+// 动态 import 完成后 hydrateLatex() 把占位替换成渲染结果。
+// 页面里没有公式就永远不会加载它。
+var _katex = null;
+var _katexLoading = null;
+
+function ensureKatex() {
+  if (_katex) return Promise.resolve(_katex);
+  if (_katexLoading) return _katexLoading;
+  _katexLoading = import('katex').then(function(mod) {
+    _katex = (mod && mod.default) || mod;
+    // 加载完成时把页面上已渲染的占位一次性水合掉
+    try { hydrateLatex(); } catch (e) {}
+    return _katex;
+  }).catch(function(e) {
+    _katexLoading = null; // 失败允许下次重试（离线等场景）
+    throw e;
+  });
+  return _katexLoading;
+}
+
+function latexPendingHtml(info) {
+  var text = info.displayMode ? ('$$' + info.formula + '$$') : ('$' + info.formula + '$');
+  return '<span class="latex-pending" data-latex="' + escapeHtml(info.formula) + '"' +
+    ' data-latex-display="' + (info.displayMode ? '1' : '0') + '">' +
+    escapeHtml(text) + '</span>';
+}
+
+// 把 DOM 中的占位替换成真正的公式（katex 加载完成后自动调用；也可手动调用）
+function hydrateLatex(root) {
+  if (!_katex) return 0;
+  var scope = root || (typeof document !== 'undefined' ? document : null);
+  if (!scope || !scope.querySelectorAll) return 0;
+  var nodes = scope.querySelectorAll('.latex-pending');
+  var count = 0;
+  for (var i = 0; i < nodes.length; i++) {
+    var el = nodes[i];
+    var formula = el.getAttribute('data-latex');
+    if (formula == null) continue;
+    var display = el.getAttribute('data-latex-display') === '1';
+    try {
+      var rendered = _katex.renderToString(formula, {
+        displayMode: display,
+        throwOnError: false,
+        strict: false,
+        trust: true
+      });
+      el.outerHTML = display
+        ? ('<div class="katex-display-wrapper">' + rendered + '</div>')
+        : rendered;
+      count++;
+    } catch (e) {
+      el.classList.add('latex-hydrate-error');
+    }
+  }
+  return count;
+}
 
 // ========== 数学公式提取/渲染 ==========
 
@@ -52,11 +109,21 @@ function extractLatex(content) {
 
 function renderLatexPlaceholders(html, placeholders) {
   var keys = Object.keys(placeholders);
+  if (keys.length === 0) return html;
+  // KaTeX 尚未加载：先输出原文占位（内容立刻可见，不阻塞首屏），并触发懒加载。
+  // 加载完成后 hydrateLatex 会自动替换；这期间用户看到的是 $...$ 原文而不是空白。
+  if (!_katex) {
+    for (var p = 0; p < keys.length; p++) {
+      html = html.replace(keys[p], latexPendingHtml(placeholders[keys[p]]));
+    }
+    ensureKatex().catch(function() {});
+    return html;
+  }
   for (var i = 0; i < keys.length; i++) {
     var key = keys[i];
     var info = placeholders[key];
     try {
-      var rendered = katex.renderToString(info.formula, {
+      var rendered = _katex.renderToString(info.formula, {
         displayMode: info.displayMode,
         throwOnError: false,
         strict: false,
@@ -942,5 +1009,8 @@ export default {
   extractLatex: extractLatex,
   renderLatexPlaceholders: renderLatexPlaceholders,
   detectLatexDocument: detectLatexDocument,
-  renderLatexDocument: renderLatexDocument
+  renderLatexDocument: renderLatexDocument,
+  // 懒加载 katex 的显式入口（应用可提前预热 / 手动水合）
+  ensureKatex: ensureKatex,
+  hydrateLatex: hydrateLatex
 };

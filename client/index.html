@@ -2,7 +2,12 @@
 <html lang="zh-CN">
 <head>
   <meta charset="UTF-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+  <!-- 允许低视力用户双指放大（上限 5 倍，避免误操作缩放到失控）；保留刘海屏安全区 -->
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=5.0, viewport-fit=cover">
+  <!-- 嵌入态标记：被阅读器/外部页面用 iframe 直嵌时提早打标，样式层立即切紧凑布局。
+       比较引用不会触发跨域读取，失败时按独立页面处理。 -->
+  <script>try{if(window.self!==window.top){document.documentElement.classList.add('ci-embedded');}}catch(e){}</script>
+  <meta name="description" content="ClassIntra 班级一体化学习与协作平台">
   <meta http-equiv="X-UA-Compatible" content="IE=edge">
   <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate">
   <meta http-equiv="Pragma" content="no-cache">
@@ -11,10 +16,10 @@
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
   <link rel="icon" type="image/svg+xml" href="/resources/public/brand/favicon.svg">
-  <!-- 2026-11-02 移除 9 条图片 preload（logo + 8 张图标）：/resources 走 no-store，
-       预加载的响应不会被 <img> 复用，等于每次启动把这些图下载两遍（≈292KB）。
-       图标改由桌面挂载时请求 120px 变体（见 utils/icon-resolver.js）。
-       待静态资源改为可缓存（ETag 复用）后再恢复 preload 才有意义。 -->
+  <!-- 2026-11-02 移除 9 条图片 preload（logo + 8 张图标）：当时 /resources 走 no-store，
+       预加载的响应不会被 <img> 复用。现在 /resources/public 已改为可校验缓存（SWR），
+       图标由桌面挂载时请求 120px 变体，并在启动/其它页面空闲时由 utils/desktop-preload.js
+       批量预热；壁纸在下面的内联脚本里按当前用户设置预热。 -->
   <title>ClassIntra</title>
   <style>
     /* ============================================================
@@ -68,6 +73,32 @@
     }
     @keyframes al-stars-in {
       to { opacity: 1; }
+    }
+
+    /* 壁纸底：启动屏直接铺用户壁纸（静态图或动态壁纸的本机首帧）。
+       启动屏淡出时与桌面衔接，避免「黑屏 → 渐变 → 壁纸」的观感跳变。 */
+    #app-loading .al-bg {
+      position: absolute;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      left: 0;
+      background-size: cover;
+      background-position: center;
+      background-repeat: no-repeat;
+      opacity: 0;
+      transition: opacity 0.85s ease;
+      pointer-events: none;
+    }
+    #app-loading .al-bg.al-bg-ready { opacity: 1; }
+    #app-loading .al-bg::after {
+      content: '';
+      position: absolute;
+      top: 0;
+      right: 0;
+      bottom: 0;
+      left: 0;
+      background: linear-gradient(180deg, rgba(0, 0, 0, 0.52) 0%, rgba(0, 0, 0, 0.72) 100%);
     }
 
     /* 舞台：就绪时整体上浮 + 淡出 */
@@ -241,11 +272,18 @@
       }
       #app-loading .al-mark-glow { opacity: 0.4 !important; }
       #app-loading .al-progress-bar { transition: none !important; width: 76% !important; }
-      #app-loading .al-stage { transition: none !important; }
+      #app-loading .al-stage, #app-loading .al-bg { transition: none !important; }
     }
   </style>
   <script>(function(){window.__ciBootStart=Date.now();try{var u=JSON.parse(localStorage.getItem('user')||'null');if(u&&u.info&&u.info.dev===true)localStorage.setItem('_ci_dev_user','1');else localStorage.removeItem('_ci_dev_user');}catch(e){localStorage.removeItem('_ci_dev_user');}})();</script>
-  <script>function __ciDeviceId(){try{var k='_ci_device_id',v=localStorage.getItem(k);if(!v){v=([1e7]+-1e3+-4e3+-8e3+-1e11).replace(/[018]/g,function(c){return(c^crypto.getRandomValues(new Uint8Array(1))[0]&15>>c/4).toString(16);});localStorage.setItem(k,v);}return v;}catch(e){return 'volatile-'+String(Date.now());}}function __ciDiagError(error,source){window.__ciDiagErrors=window.__ciDiagErrors||[];window.__ciDiagErrors.push({message:String(error&&error.message||error||'未知错误'),source:source||'unknown',stack:String(error&&error.stack||'').substring(0,4000),time:new Date().toISOString()});}function __ciSend(payload){try{if(!localStorage.getItem('_ci_dev_user'))return;var headers={'Content-Type':'application/json'},token=localStorage.getItem('token');if(token)headers.Authorization='Bearer '+token;fetch('/api/system/diagnostics',{method:'POST',headers:headers,credentials:'include',body:JSON.stringify(payload)}).catch(function(){});}catch(e){}}function __ciReportError(){__ciSend({device_id:__ciDeviceId(),url:location.href,errors:window.__ciDiagErrors||[],timestamp:new Date().toISOString(),error_only:true});}function __ciReport(retry){try{if(!localStorage.getItem('_ci_dev_user'))return;if(!retry&&localStorage.getItem('_ci_diag_sent'))return;var nav=navigator||{},scr=screen||{};var payload={device_id:__ciDeviceId(),retry:!!retry,url:location.href,user_agent:nav.userAgent||'',platform:nav.platform||'',language:nav.language||'',languages:nav.languages||[],hardware_concurrency:nav.hardwareConcurrency||null,device_memory:nav.deviceMemory||null,screen:{width:scr.width||0,height:scr.height||0,pixel_ratio:window.devicePixelRatio||1},viewport:{width:innerWidth||0,height:innerHeight||0},touch_points:nav.maxTouchPoints||0,connection:nav.connection?{effectiveType:nav.connection.effectiveType||'',rtt:nav.connection.rtt||null,downlink:nav.connection.downlink||null}:null,errors:window.__ciDiagErrors||[],timestamp:new Date().toISOString()};__ciSend(payload);if(!retry)localStorage.setItem('_ci_diag_sent','1');}catch(e){__ciDiagError(e,'diagnostics');}}window.addEventListener('error',function(e){__ciDiagError(e.error||e.message,'window.error');});window.addEventListener('unhandledrejection',function(e){__ciDiagError(e.reason,'unhandledrejection');});__ciReport(false);function __onVueReady(){window.__vueReady=true;var el=document.getElementById('app-loading');if(!el||el.classList.contains('al-done')||el.classList.contains('al-timeout'))return;var minShow=1500;var elapsed=Date.now()-(window.__ciBootStart||Date.now());var wait=Math.max(0,minShow-elapsed);setTimeout(function(){if(!el.parentNode)return;el.classList.add('al-complete');setTimeout(function(){if(!el.parentNode)return;el.classList.add('al-done');setTimeout(function(){if(el.parentNode)el.parentNode.removeChild(el);},750);},420);},wait);}window.__onVueReady=__onVueReady;setTimeout(function(){if(!window.__vueReady){var el=document.getElementById('app-loading');if(el&&!el.classList.contains('al-timeout')&&!el.classList.contains('al-done')){el.classList.add('al-timeout');el.innerHTML='<div class="al-timeout-inner"><img class="al-timeout-mark" src="/resources/public/brand/logo-mark-white.png" alt=""><div class="al-timeout-title">启动失败</div><div class="al-timeout-msg">加载时间较长，请尝试刷新</div><div class="al-timeout-error" id="ci-load-error"></div><button class="al-reload-btn" onclick="localStorage.removeItem(\'_ci_diag_sent\');__ciReport(true);location.reload(true)">刷新页面</button></div>';var errors=window.__ciDiagErrors||[];if(errors.length){document.getElementById('ci-load-error').textContent='错误：'+errors[errors.length-1].message;__ciReportError();}}}},15000);</script>
+  <!-- 壁纸视频预载：启动屏转圈的 1~2s 别浪费，让它与 bundle 并行把视频字节拉进缓存。
+       进桌面时 video 直接命中 —— 冷启动「过一会才动」的主要等待就是首次下载。
+       低优先级 + 省流量/2G 跳过：视频只有几 MB，但不能抢启动脚本与首屏接口的带宽。 -->
+  <script>(function(){try{var c=navigator.connection;if(c&&(c.saveData||c.effectiveType==='slow-2g'||c.effectiveType==='2g'))return;var wp=localStorage.getItem('wallpaper');if(!wp||!/\.(mp4|webm|mov)(?:[?#].*)?$/i.test(wp))return;var url=(wp.indexOf('http')===0||wp.charAt(0)==='/')?wp:('/resources/public/wallpaper/'+wp);var l=document.createElement('link');l.rel='preload';l.as='video';l.fetchPriority='low';l.href=url;document.head.appendChild(l);}catch(e){}})();</script>
+  <!-- 静态壁纸预载：与视频同一思路，启动屏期间就把图片拉进缓存，进桌面直接命中。
+       图片请求优先级低于脚本，不抢 boot；省流量模式/2G 下跳过，避免拖慢当前页面。 -->
+  <script>(function(){try{var c=navigator.connection;if(c&&(c.saveData||c.effectiveType==='slow-2g'||c.effectiveType==='2g'))return;var wp=localStorage.getItem('wallpaper');if(!wp||/^data:image\//i.test(wp)||/\.(mp4|webm|mov)(?:[?#].*)?$/i.test(wp))return;var url=(wp.indexOf('http')===0||wp.charAt(0)==='/')?wp:(/\.(png|jpe?g|webp|gif|bmp)(?:[?#].*)?$/i.test(wp)?('/resources/public/wallpaper/'+wp):'');if(!url)return;var img=new Image();img.decoding='async';img.src=url;if(img.decode)img.decode().then(null,function(){});}catch(e){}})();</script>
+  <script>function __ciDeviceId(){try{var k='_ci_device_id',v=localStorage.getItem(k);if(!v){v=([1e7]+-1e3+-4e3+-8e3+-1e11).replace(/[018]/g,function(c){return(c^crypto.getRandomValues(new Uint8Array(1))[0]&15>>c/4).toString(16);});localStorage.setItem(k,v);}return v;}catch(e){return 'volatile-'+String(Date.now());}}function __ciDiagError(error,source){window.__ciDiagErrors=window.__ciDiagErrors||[];window.__ciDiagErrors.push({message:String(error&&error.message||error||'未知错误'),source:source||'unknown',stack:String(error&&error.stack||'').substring(0,4000),time:new Date().toISOString()});}function __ciSend(payload){try{if(!localStorage.getItem('_ci_dev_user'))return;var headers={'Content-Type':'application/json'},token=localStorage.getItem('token');if(token)headers.Authorization='Bearer '+token;fetch('/api/system/diagnostics',{method:'POST',headers:headers,credentials:'include',body:JSON.stringify(payload)}).catch(function(){});}catch(e){}}function __ciReportError(){__ciSend({device_id:__ciDeviceId(),url:location.href,errors:window.__ciDiagErrors||[],timestamp:new Date().toISOString(),error_only:true});}function __ciReport(retry){try{if(!localStorage.getItem('_ci_dev_user'))return;if(!retry&&localStorage.getItem('_ci_diag_sent'))return;var nav=navigator||{},scr=screen||{};var payload={device_id:__ciDeviceId(),retry:!!retry,url:location.href,user_agent:nav.userAgent||'',platform:nav.platform||'',language:nav.language||'',languages:nav.languages||[],hardware_concurrency:nav.hardwareConcurrency||null,device_memory:nav.deviceMemory||null,screen:{width:scr.width||0,height:scr.height||0,pixel_ratio:window.devicePixelRatio||1},viewport:{width:innerWidth||0,height:innerHeight||0},touch_points:nav.maxTouchPoints||0,connection:nav.connection?{effectiveType:nav.connection.effectiveType||'',rtt:nav.connection.rtt||null,downlink:nav.connection.downlink||null}:null,errors:window.__ciDiagErrors||[],timestamp:new Date().toISOString()};__ciSend(payload);if(!retry)localStorage.setItem('_ci_diag_sent','1');}catch(e){__ciDiagError(e,'diagnostics');}}window.addEventListener('error',function(e){__ciDiagError(e.error||e.message,'window.error');});window.addEventListener('unhandledrejection',function(e){__ciDiagError(e.reason,'unhandledrejection');});__ciReport(false);function __onVueReady(){window.__vueReady=true;var el=document.getElementById('app-loading');if(!el||el.classList.contains('al-done')||el.classList.contains('al-timeout'))return;var minShow=1000;var elapsed=Date.now()-(window.__ciBootStart||Date.now());var wait=Math.max(0,minShow-elapsed);setTimeout(function(){if(!el.parentNode)return;el.classList.add('al-complete');setTimeout(function(){if(!el.parentNode)return;el.classList.add('al-done');setTimeout(function(){if(el.parentNode)el.parentNode.removeChild(el);},500);},300);},wait);}window.__onVueReady=__onVueReady;setTimeout(function(){if(!window.__vueReady){var el=document.getElementById('app-loading');if(el&&!el.classList.contains('al-timeout')&&!el.classList.contains('al-done')){el.classList.add('al-timeout');el.innerHTML='<div class="al-timeout-inner"><img class="al-timeout-mark" src="/resources/public/brand/logo-mark-white.png" alt=""><div class="al-timeout-title">启动失败</div><div class="al-timeout-msg">加载时间较长，请尝试刷新</div><div class="al-timeout-error" id="ci-load-error"></div><button class="al-reload-btn" onclick="localStorage.removeItem(\'_ci_diag_sent\');__ciReport(true);location.reload(true)">刷新页面</button></div>';var errors=window.__ciDiagErrors||[];if(errors.length){document.getElementById('ci-load-error').textContent='错误：'+errors[errors.length-1].message;__ciReportError();}}}},15000);</script>
   <script>
     /* Web Proxy 状态预取：把代理基地址写入 window.__WEB_PROXY__，供超能岛浏览器判定外网站点是否改走代理。
        插件未安装 / 接口不可用时静默降级（ready=true, enabled=false），浏览行为保持不变。 */
@@ -275,6 +313,7 @@
   <!-- 系统启动动画：Vue 就绪后由 __onVueReady 冲线（al-complete）再淡出移除
        标识用品牌白标位图（Resources/public/brand/logo-mark-white.png），纯白 + 透明底（横向 ≈1.25:1） -->
   <div id="app-loading">
+    <div class="al-bg" aria-hidden="true"></div>
     <div class="al-stars" aria-hidden="true"></div>
     <div class="al-stage">
       <div class="al-mark-wrap">
@@ -289,6 +328,28 @@
     </div>
   </div>
   <script>(function(){var el=document.getElementById('app-loading');if(!el)return;(window.requestAnimationFrame||function(f){setTimeout(f,16)})(function(){el.classList.add('al-boot');});})();</script>
+  <!-- 启动屏壁纸底：静态壁纸用图片本身，动态壁纸用本机缓存的首帧；
+       解码完成后再淡入，避免先亮后闪。图片在前面的 <head> 里已预热。 -->
+  <script>(function(){try{
+    var c=navigator.connection;
+    if(c&&(c.saveData||c.effectiveType==='slow-2g'||c.effectiveType==='2g'))return;
+    var wp=localStorage.getItem('wallpaper')||'';
+    if(!wp)return;
+    var url='';
+    if(/^data:image\/(?:jpeg|png|webp);base64,/i.test(wp)) url=wp;
+    else if(/\.(png|jpe?g|webp|gif|bmp)(?:[?#].*)?$/i.test(wp)) url=(wp.indexOf('http')===0||wp.charAt(0)==='/')?wp:('/resources/public/wallpaper/'+wp);
+    else if(/\.(mp4|webm|mov)(?:[?#].*)?$/i.test(wp)){
+      var h=5381;for(var i=0;i<wp.length;i++){h=((h<<5)+h+wp.charCodeAt(i))>>>0;}
+      var poster=localStorage.getItem('ci_wp_poster_v2_'+h.toString(36));
+      if(poster&&/^data:image\/(?:jpeg|png|webp);base64,/i.test(poster)) url=poster;
+    }
+    if(!url)return;
+    var bg=document.querySelector('#app-loading .al-bg');
+    if(!bg)return;
+    var img=new Image();
+    img.onload=function(){bg.style.backgroundImage='url("'+url.replace(/"/g,'%22')+'")';bg.classList.add('al-bg-ready');};
+    img.src=url;
+  }catch(e){}})();</script>
   <div id="app"></div>
   <noscript>请启用 JavaScript 以正常使用本系统</noscript>
   <script type="module" src="/src/main.js"></script>

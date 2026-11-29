@@ -63,11 +63,17 @@ function findInstalledApp(name) {
 }
 
 function isAppEnabled(name) {
+  // 语义对齐 market-service：app_control + EDITION=edu 有效启用（未过审应用视同停用，spec §5）。
+  // 惰性 require 避免加载环；market-service 不可用时退回本地 DB 判定，保持降级可用。
   try {
-    var row = db.prepare('SELECT enabled FROM app_control WHERE app_name = ?').get(name);
-    return !row || row.enabled !== 0;
+    return require('../core/market-service').isAppEffectivelyEnabled(name);
   } catch (e) {
-    return true;
+    try {
+      var row = db.prepare('SELECT enabled FROM app_control WHERE app_name = ?').get(name);
+      return !row || row.enabled !== 0;
+    } catch (e2) {
+      return true;
+    }
   }
 }
 

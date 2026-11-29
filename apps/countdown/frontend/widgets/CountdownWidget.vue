@@ -9,12 +9,12 @@
     </div>
     <div v-else-if="!nearest" class="cw-empty">
       <i class="fa-solid fa-hourglass-half"></i>
-      <span class="cw-empty-text">暂无倒数日</span>
+      <span class="cw-empty-text">暂无倒数日，加一个期待吧</span>
     </div>
     <div v-else class="cw-content" :style="{ '--cw-color': color }">
       <div class="cw-icon"><i v-if="isFaIcon" :class="icon"></i><template v-else>{{ icon }}</template></div>
       <div class="cw-info">
-        <div class="cw-title">{{ nearest.title }}</div>
+        <div class="cw-title">{{ nearest.event.title }}</div>
         <div class="cw-date">{{ dateLabel }}</div>
       </div>
       <div class="cw-days" :class="status">
@@ -198,101 +198,22 @@ export default {
 </script>
 
 <style scoped>
-.countdown-widget {
-  height: 100%;
-  cursor: pointer;
-  border-radius: var(--radius-2xl);
-  overflow: hidden;
-  background: var(--card-bg);
-  border: 1px solid var(--separator-color);
-  box-shadow: var(--shadow-sm);
-  transition: transform var(--duration-normal) var(--ease-spring), box-shadow var(--duration-normal) var(--ease-standard);
-}
-.countdown-widget:hover { transform: translateY(-2px); box-shadow: var(--shadow-md); }
-.countdown-widget:active { transform: scale(0.98); }
-
-/* 加载 */
-.cw-loading, .cw-error, .cw-empty {
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  color: var(--text-tertiary);
-}
-.cw-spinner {
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  border: 2px solid var(--separator-color);
-  border-top-color: var(--primary-color);
-  animation: cw-spin 0.9s linear infinite;
-}
+.countdown-widget, .countdown-widget * { box-sizing: border-box; }
+.countdown-widget { height: 100%; min-width: 0; overflow: hidden; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-group, 20px); background: var(--card-bg); color: var(--text-primary); box-shadow: 0 3px 12px rgba(25, 35, 50, .04); letter-spacing: 0; }
+.cw-loading, .cw-error, .cw-empty { height: 100%; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; }
+.cw-error i, .cw-empty i { margin-bottom: 8px; font-size: 24px; color: var(--ci-link-text); }
+.cw-spinner { width: 24px; height: 24px; border: 2px solid var(--ci-divider); border-top-color: var(--ci-link-text); border-radius: 50%; animation: cw-spin .9s linear infinite; }
 @keyframes cw-spin { to { transform: rotate(360deg); } }
-.cw-error i, .cw-empty i { font-size: 22px; }
-.cw-empty-text { font-size: var(--font-size-caption); }
-
-/* 内容 */
-.cw-content {
-  height: 100%;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 12px 14px;
-  position: relative;
-  overflow: hidden;
-}
-.cw-content::before {
-  content: '';
-  position: absolute;
-  left: 0; top: 0; bottom: 0;
-  width: 4px;
-  background: var(--cw-color);
-}
-
-.cw-icon {
-  font-size: 22px;
-  flex-shrink: 0;
-}
-
-.cw-info {
-  flex: 1;
-  min-width: 0;
-}
-.cw-title {
-  font-size: var(--font-size-body);
-  font-weight: 600;
-  color: var(--text-primary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.cw-date {
-  font-size: var(--font-size-caption);
-  color: var(--text-secondary);
-  margin-top: 2px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.cw-days {
-  display: flex;
-  align-items: baseline;
-  gap: 2px;
-  flex-shrink: 0;
-}
-.cw-days.future .cw-days-num { color: var(--primary-color); }
-.cw-days.today .cw-days-num { color: var(--warning-color); font-size: var(--font-size-body); }
-.cw-days.past .cw-days-num { color: var(--text-tertiary); }
-.cw-days-num {
-  font-size: 26px;
-  font-weight: 700;
-  line-height: 1;
-}
-.cw-days-unit {
-  font-size: var(--font-size-caption);
-  color: var(--text-secondary);
-}
+.cw-content { height: 100%; min-width: 0; position: relative; display: flex; align-items: center; padding: 12px 14px; }
+.cw-content::before { content: ''; position: absolute; left: 0; top: 16px; bottom: 16px; width: 3px; border-radius: var(--ci-radius-control, 999px); background: var(--cw-color); }
+.cw-icon { flex-shrink: 0; margin-right: 10px; font-size: 22px; line-height: 28px; color: var(--ci-link-text); }
+.cw-info { flex: 1; min-width: 0; }
+.cw-title { color: var(--text-primary); font-size: 15px; line-height: 24px; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cw-date { margin-top: 2px; color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.cw-days { display: flex; align-items: baseline; flex-shrink: 0; margin-left: 10px; }
+.cw-days-num { color: var(--ci-link-text); font-size: 28px; line-height: 34px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.cw-days.today .cw-days-num { font-size: 17px; line-height: 24px; }
+.cw-days.past .cw-days-num { color: var(--ci-secondary-text); }
+.cw-days-unit { margin-left: 3px; color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; }
+@media (prefers-reduced-motion: reduce) { .cw-spinner { animation: none; } }
 </style>

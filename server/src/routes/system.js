@@ -6,6 +6,7 @@ var crypto = require('crypto');
 var os = require('os');
 var db = require('../utils/db');
 var constants = require('../utils/constants');
+var edition = require('../core/edition');
 
 var APP_VERSION = '1.0.0';
 var VERSION_FILE = path.join(__dirname, '../../version.json');
@@ -47,6 +48,15 @@ router.get('/version', function(req, res) {
   });
 });
 
+// 诊断上报里的 URL/错误文本可能带 ?token= 等凭据；与 app.js 的 safe-url 同一口径脱敏，
+// 避免明文落盘到 server/logs/diagnostics.ndjson。
+var SENSITIVE_PARAM_RE = /(token|access_token|refresh_token|secret|key|password|pwd)=([^&#\s]+)/gi;
+function redactSensitive(value) {
+  return String(value == null ? '' : value).replace(SENSITIVE_PARAM_RE, function(all, name) {
+    return name + '=[REDACTED]';
+  });
+}
+
 // 开发账号诊断信息：不记录 IP/MAC，仅按客户端生成的设备标识归类
 router.post('/diagnostics', function(req, res) {
   var auth = require('../middleware/auth');
@@ -72,8 +82,10 @@ router.post('/diagnostics', function(req, res) {
         viewport: body.viewport || null,
         touch_points: body.touch_points || 0,
         connection: body.connection || null,
-        url: String(body.url || '').substring(0, 2000),
-        errors: Array.isArray(body.errors) ? body.errors.slice(-20) : [],
+        url: redactSensitive(String(body.url || '').substring(0, 2000)),
+        errors: Array.isArray(body.errors)
+          ? body.errors.slice(-20).map(function(err) { return redactSensitive(JSON.stringify(err)); })
+          : [],
         timestamp: new Date().toISOString()
       };
       var logDir = path.join(__dirname, '../../logs');
@@ -216,7 +228,9 @@ router.get('/app-control', function(req, res) {
       } catch (marketError) {}
       var lockRow = db.prepare("SELECT value FROM system_settings WHERE key = 'lock_screen'").get();
       var lockScreenEnabled = lockRow ? lockRow.value !== '0' : true;
-      res.json({ code: 200, data: { enabled_apps: enabledApps, lock_screen: lockScreenEnabled } });
+      // 实验性功能开关与 lock_screen 同通道下发，客户端启动时一次请求即可完成同步
+      var experimentalFeatures = require('../core/experimental-features').readRaw(db);
+      res.json({ code: 200, data: { enabled_apps: enabledApps, lock_screen: lockScreenEnabled, experimental_features: experimentalFeatures, edition: edition.getEdition() } });
     } catch (e) {
       // 数据库异常时按「本地实际存在的 manifest」推导全部启用（降级处理，不影响用户使用）
       // admin 仍由前端 Desktop.vue 的 visibleRoles 过滤，普通用户不可见
@@ -229,7 +243,7 @@ router.get('/app-control', function(req, res) {
       } catch (loaderError) {}
       var fallbackEnabled = fallbackManifests.slice();
       if (fallbackEnabled.indexOf('browser') === -1) fallbackEnabled.push('browser');
-      res.json({ code: 200, data: { enabled_apps: fallbackEnabled, lock_screen: true } });
+      res.json({ code: 200, data: { enabled_apps: fallbackEnabled, lock_screen: true, edition: edition.getEdition() } });
     }
   });
 });
@@ -338,7 +352,9 @@ router.get('/relay-status', function(req, res) {
   auth.requireAuth(req, res, function() {
     auth.requireAdmin(req, res, function() {
       var config = require('../config');
-      var peers = (config.relay && config.relay.servers) || [];
+      // 诊断的是「跨班登录 / 云盘 / 消息同步」这条链路，用 authServers：
+      // 中枢节点的 RELAY_SERVERS 可能为空（单向中继拓扑），但它照样要能连对端。
+      var peers = (config.relay && (config.relay.authServers || config.relay.servers)) || [];
 
       var syncInfo = null;
       try {
@@ -347,7 +363,7 @@ router.get('/relay-status', function(req, res) {
       } catch (e) { syncInfo = null; }
 
       if (!peers.length) {
-        return res.json({ code: 200, data: { peers: [], sync: syncInfo, note: '未配置 RELAY_SERVERS，本机为单机模式' } });
+        return res.json({ code: 200, data: { peers: [], sync: syncInfo, note: '未配置 RELAY_AUTH_SERVERS / RELAY_SERVERS，本机为单机模式' } });
       }
 
       var http = require('http');

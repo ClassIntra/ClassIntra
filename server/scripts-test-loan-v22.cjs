@@ -15,7 +15,9 @@ var path = require('path');
 var tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ci-loan-v22-'));
 process.env.DB_PATH = path.join(tmpDir, 'loan-v22.db');
 process.env.NODE_ENV = 'test';
+// 准备金在独立专项脚本验证；主脚本聚焦池满/提额语义，关闭留存避免干扰
 process.env.XUEYUAN_LOAN_POOL_YUAN = '2';
+process.env.XUEYUAN_LOAN_BANK_RESERVE_RATIO = '0';
 
 var pass = 0;
 var fail = 0;

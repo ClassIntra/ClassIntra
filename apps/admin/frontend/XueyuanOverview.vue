@@ -222,14 +222,14 @@ export default {
 .xy-ov-card {
   background: var(--card-bg, rgba(128,128,128,.08));
   border: 1px solid var(--border-color, rgba(128,128,128,.24));
-  border-radius: 10px;
-  padding: 14px 16px;
+  border-radius: var(--ci-radius-group);
+  padding: 20px;
 }
 .xy-ov-head { display: flex; align-items: center; flex-wrap: wrap; }
 /* Chrome 80 不支持 flex gap（会静默失效），一律用 margin 控制间距 */
 .xy-ov-badge {
   display: inline-block;
-  padding: 5px 11px; border-radius: 999px; font-size: 13px; font-weight: 600;
+  padding: 5px 11px; border-radius: var(--radius-pill); font-size: 13px; font-weight: 600;
   color: #fff; background: #8a8f98; margin-right: 12px; white-space: nowrap;
 }
 .xy-ov-badge i { margin-right: 5px; }
@@ -242,13 +242,13 @@ export default {
   color: var(--text-primary, inherit); line-height: 1.4;
 }
 .xy-ov-sub {
-  font-size: 12px; margin-top: 3px;
+  font-size: 13px; margin-top: 3px;
   color: var(--text-secondary, rgba(128,128,128,.9)); line-height: 1.4;
 }
 .xy-ov-actions { display: flex; align-items: center; margin-left: auto; }
 .xy-ov-btn {
-  border: 0; border-radius: 6px; padding: 7px 12px; margin-left: 8px;
-  font-size: 12px; cursor: pointer; background: #3b7ddd; color: #fff;
+  border: 0; border-radius: var(--radius-pill); min-height: 44px; padding: 8px 16px; margin-left: 8px;
+  font-size: 14px; cursor: pointer; background: var(--ci-action-fill); color: #fff;
 }
 .xy-ov-btn.ghost {
   background: transparent; color: var(--text-primary, inherit);
@@ -272,7 +272,7 @@ export default {
 }
 .xy-ov-metric em { font-size: 11px; font-style: normal; margin-left: 4px; color: var(--text-secondary, rgba(128,128,128,.9)); }
 .xy-ov-advice {
-  margin-top: 10px; padding: 9px 12px; border-radius: 7px;
+  margin-top: 10px; padding: 9px 12px; border-radius: calc(var(--radius-sm) - 1px);
   background: rgba(59,125,221,.09); font-size: 12px; line-height: 1.7;
   color: var(--text-primary, inherit);
 }
@@ -295,12 +295,12 @@ export default {
 .xy-ov-issues { margin-top: 10px; }
 .xy-ov-issue { font-size: 12px; line-height: 1.7; color: var(--text-primary, inherit); }
 .xy-ov-issue em {
-  font-style: normal; font-size: 11px; padding: 1px 5px; border-radius: 4px;
+  font-style: normal; font-size: 11px; padding: 1px 5px; border-radius: var(--radius-xs);
   background: rgba(216,82,74,.14); color: #d8524a; margin-right: 6px;
 }
 .xy-ov-alert {
   display: flex; align-items: center; margin-bottom: 10px;
-  padding: 9px 12px; border-radius: 7px; font-size: 12px;
+  padding: 9px 12px; border-radius: calc(var(--radius-sm) - 1px); font-size: 12px;
   background: rgba(217,138,32,.12); color: #d98a20;
 }
 .xy-ov-alert span { flex: 1; margin-left: 8px; }

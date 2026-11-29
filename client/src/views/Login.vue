@@ -24,7 +24,7 @@
           </div>
           <div class="panel-head">
             <h2 class="panel-title">欢迎回来</h2>
-            <p class="panel-subtitle">登录你的 ClassIntra 账号</p>
+            <p class="panel-subtitle">{{ greeting }}，登录你的 ClassIntra 账号</p>
           </div>
           <form class="login-form" @submit.prevent="handleLogin">
             <div v-if="isLoggedIn && currentUserLabel" class="switch-hint">
@@ -62,8 +62,10 @@
                   enterkeyhint="go"
                   aria-label="密码"
                   @input="passwordError = false"
-                  @focus="passwordFocused = true"
-                  @blur="passwordFocused = false"
+                  @focus="passwordFocused = true; checkCapsLock($event)"
+                  @blur="passwordFocused = false; capsLockOn = false"
+                  @keydown="checkCapsLock($event)"
+                  @keyup="checkCapsLock($event)"
                 />
                 <button
                   type="button"
@@ -74,6 +76,8 @@
                   <i :class="showPassword ? 'fa-solid fa-eye-slash' : 'fa-solid fa-eye'" aria-hidden="true"></i>
                 </button>
               </div>
+              <!-- 大写锁定提醒：学生输错密码时最常见的隐形原因，轻轻提示一句就够了 -->
+              <p v-if="capsLockOn" class="caps-lock-hint" role="status">大写锁定已开启</p>
             </div>
             <transition name="error-fade">
               <div v-if="errorMsg" class="error-message" role="alert">
@@ -100,7 +104,7 @@
 
     <!-- 快捷上传（登录码）弹窗：iPadOS Sheet 风格（底部滑入 + 圆角顶部） -->
     <transition name="sheet-fade">
-      <div v-if="showQuickUpload" class="sheet-overlay" @click.self="closeQuickUpload">
+      <div v-if="showQuickUpload" class="sheet-overlay" role="dialog" aria-modal="true" aria-label="快捷上传" @click.self="closeQuickUpload">
         <div class="sheet-card">
           <div class="sheet-grabber" aria-hidden="true"></div>
           <button class="sheet-close" @click="closeQuickUpload" aria-label="关闭">
@@ -117,6 +121,7 @@
             <div class="sheet-input-wrap">
               <input
                 v-model="quickCode"
+                aria-label="六位上传码"
                 type="text"
                 class="sheet-input"
                 :class="{ 'input-error': quickError }"
@@ -125,7 +130,7 @@
                 autocomplete="off"
                 autocapitalize="characters"
                 spellcheck="false"
-                @input="onCodeInput"
+                @input="onCodeInput($event)"
               />
             </div>
             <transition name="error-fade">
@@ -149,7 +154,7 @@
 import axios from 'axios';
 import { AUTH_WALLPAPER } from '@/utils/wallpaper-bg';
 
-// 品牌白色标识（锁屏深色玻璃上恒用白标，不随主题切换）。
+// 品牌白色标识（品牌区保留白标，表单内按主题调整对比度）。
 // 运行时字符串，避免打包器把绝对路径解析成模块路径。
 var BRAND_MARK_WHITE = '/resources/public/brand/logo-mark-white.png';
 
@@ -168,6 +173,7 @@ export default {
       passwordFocused: false,
       entered: false,
       showPassword: false,
+      capsLockOn: false,
       // 快捷上传相关
       showQuickUpload: false,
       quickCode: '',
@@ -176,6 +182,14 @@ export default {
     };
   },
   computed: {
+    // 一句随时间变化的问候：早上/中午/下午/晚上，让每天第一次打开有一点点温度。
+    greeting: function() {
+      var h = new Date().getHours();
+      if (h < 11) return '早上好';
+      if (h < 13) return '中午好';
+      if (h < 18) return '下午好';
+      return '晚上好';
+    },
     // 固定内置壁纸：不镜像桌面壁纸（部署方自添加的壁纸内容不出现在认证页）
     wallpaperStyle: function() {
       return { background: AUTH_WALLPAPER };
@@ -211,9 +225,17 @@ export default {
     });
   },
   methods: {
-    onCodeInput: function() {
-      // 自动转大写，过滤非字母数字
-      this.quickCode = this.quickCode.toUpperCase().replace(/[^A-Z0-9]/g, '');
+    checkCapsLock: function(e) {
+      if (!e || typeof e.getModifierState !== 'function') return;
+      this.capsLockOn = e.getModifierState('CapsLock');
+    },
+    onCodeInput: function(e) {
+      // v-model 与 @input 顺序不保证，直接读 DOM 最新值，避免最后一个字符慢一拍
+      var el = e && e.target;
+      var raw = el && typeof el.value === 'string' ? el.value : (this.quickCode || '');
+      var code = raw.toUpperCase().replace(/[^A-Z0-9]/g, '');
+      this.quickCode = code;
+      if (el && el.value !== code) el.value = code;
       if (this.quickError) this.quickError = '';
     },
     closeQuickUpload: function() {
@@ -309,24 +331,24 @@ export default {
 <style scoped>
 /* ============================================================
    登录页 = 系统锁屏（iOS 锁屏语言，与主题解耦）
-   全屏系统壁纸 + 影院级压暗蒙版 + 深色玻璃面板 + 白色品牌区
+   全屏系统壁纸 + 影院级压暗蒙版 + 实底表单面板 + 白色品牌区
    横屏（≥880px）左右分屏：左品牌展示 / 右表单面板；
    窄屏回落为居中面板（面板内自带小型品牌头）。
    Chrome 80 基线：不使用 gap / inset / :is() / aspect-ratio
    ============================================================ */
 
 .login-page {
-  /* 锁屏深色玻璃的固定色板（不随 light/dark 主题切换，同 iOS 锁屏） */
-  --auth-text: #FFFFFF;
-  --auth-text-2: rgba(255, 255, 255, 0.72);
-  --auth-text-3: rgba(255, 255, 255, 0.48);
-  --auth-hairline: rgba(255, 255, 255, 0.16);
-  --auth-panel: rgba(16, 22, 38, 0.44);
-  --auth-panel-strong: rgba(18, 24, 40, 0.62);
-  --auth-field: rgba(255, 255, 255, 0.1);
-  --auth-field-strong: rgba(255, 255, 255, 0.16);
+  /* 表单语义色随主题切换，品牌壁纸保持原样 */
+  --auth-text: var(--text-primary);
+  --auth-text-2: var(--ci-secondary-text);
+  --auth-text-3: var(--ci-secondary-text);
+  --auth-hairline: var(--ci-divider);
+  --auth-panel: var(--card-bg);
+  --auth-panel-strong: var(--card-bg);
+  --auth-field: var(--bg-color);
+  --auth-field-strong: var(--ci-sidebar-bg);
   --auth-danger-rgb: var(--danger-rgb);
-  --auth-danger-text: #FF938C;
+  --auth-danger-text: var(--ci-danger-text, #b4232d);
 
   position: relative;
   width: 100%;
@@ -336,6 +358,8 @@ export default {
   /* 壁纸未就绪时的兜底：深色底，避免闪白 */
   background: #0B1220;
   isolation: isolate;
+  font-size: 16px;
+  line-height: 24px;
 }
 
 /* ---------- 壁纸层（固定于视口） ---------- */
@@ -400,7 +424,7 @@ export default {
   width: 100%;
   height: 100%;
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
   padding: 24px 20px;
   box-sizing: border-box;
@@ -408,24 +432,24 @@ export default {
   -webkit-overflow-scrolling: touch;
 }
 
-/* ---------- 表单面板：锁屏深色玻璃 ---------- */
+/* ---------- 表单面板：清晰实底 ---------- */
 .auth-panel {
   width: 400px;
   max-width: 100%;
   padding: 30px 34px 24px;
   box-sizing: border-box;
   background: var(--auth-panel);
-  -webkit-backdrop-filter: var(--glass-blur-thick);
-  backdrop-filter: var(--glass-blur-thick);
   border: 1px solid var(--auth-hairline);
-  border-radius: var(--radius-2xl);
-  box-shadow: 0 24px 80px rgba(0, 0, 0, 0.4);
+  border-radius: var(--ci-radius-panel);
+  box-shadow: 0 16px 48px rgba(0, 0, 0, 0.18);
   color: var(--auth-text);
   /* 入场：从下方微升（不从不透明度 0 的 scale(0) 起步） */
   opacity: 0;
   transform: translateY(18px) scale(0.97);
   transition: opacity 0.5s var(--ease-decelerate, ease),
               transform 0.62s var(--ease-spring, cubic-bezier(0.34, 1.56, 0.64, 1)) 0.12s;
+  margin: auto 0;
+  flex-shrink: 0;
 }
 
 .login-page.page-enter .auth-panel {
@@ -444,7 +468,14 @@ export default {
   width: 62px;
   height: 50px;
   object-fit: contain;
-  filter: drop-shadow(0 4px 18px rgba(0, 0, 0, 0.3));
+  filter: brightness(0.25);
+}
+
+/* 大小写提醒：不弹窗、不打断输入，只在密码框下轻轻出现一行小字 */
+.caps-lock-hint {
+  margin: 6px 2px 0;
+  font-size: 12px;
+  color: var(--warning-color, #ff9f0a);
 }
 
 /* ---------- 面板标题区 ---------- */
@@ -455,10 +486,10 @@ export default {
 
 .panel-title {
   margin: 0;
-  font-size: 23px;
+  font-size: 24px;
   font-weight: 600;
-  line-height: 1.25;
-  letter-spacing: 0.2px;
+  line-height: 32px;
+  letter-spacing: 0;
   color: var(--auth-text);
 }
 
@@ -467,6 +498,7 @@ export default {
   font-size: 13px;
   font-weight: 400;
   color: var(--auth-text-3);
+  line-height: 20px;
 }
 
 /* ---------- 切换账号提示 ---------- */
@@ -475,12 +507,13 @@ export default {
   align-items: center;
   padding: 9px 12px;
   margin-bottom: 14px;
-  border-radius: var(--radius-sm);
-  background: rgba(255, 255, 255, 0.08);
+  border-radius: var(--ci-radius-row);
+  background: var(--ci-sidebar-bg);
   border: 1px solid rgba(255, 255, 255, 0.1);
   color: var(--auth-text-2);
-  font-size: 12px;
-  line-height: 1.5;
+  font-size: 13px;
+  line-height: 20px;
+  border-color: var(--ci-divider);
 }
 
 .switch-hint i {
@@ -518,16 +551,17 @@ export default {
   box-sizing: border-box;
   background: var(--auth-field);
   border: 1px solid var(--auth-hairline);
-  border-radius: var(--radius-md);
+  border-radius: var(--ci-radius-row);
   transition: border-color var(--duration-fast, 0.15s) var(--ease-standard, ease),
               background-color var(--duration-fast, 0.15s) var(--ease-standard, ease),
               box-shadow var(--duration-fast, 0.15s) var(--ease-standard, ease);
+  min-height: 46px;
 }
 
 .input-wrap.input-focused {
-  border-color: rgba(255, 255, 255, 0.32);
+  border-color: var(--ci-link-text);
   background: var(--auth-field-strong);
-  box-shadow: 0 0 0 3.5px rgba(var(--primary-rgb), 0.35);
+  box-shadow: 0 0 0 2px rgba(var(--primary-rgb), 0.2);
 }
 
 .input-wrap.input-error {
@@ -564,17 +598,15 @@ export default {
   background: transparent;
   box-shadow: none;
   border-radius: 0;
-  font-size: 15px;
+  font-size: 16px;
   color: var(--auth-text);
   /* 移动端浏览器默认会给输入框加内阴影，这里统一压掉 */
   -webkit-appearance: none;
+  min-width: 0;
+  line-height: 24px;
 }
 
-.form-input:focus {
-  outline: none;
-  border-color: transparent;
-  box-shadow: none;
-}
+.form-input:focus { outline: none; }
 
 .form-input::placeholder {
   color: var(--auth-text-3);
@@ -585,7 +617,7 @@ export default {
 .form-input:-webkit-autofill,
 .form-input:-webkit-autofill:focus {
   -webkit-text-fill-color: var(--auth-text);
-  -webkit-box-shadow: 0 0 0 40px #1D2438 inset;
+  -webkit-box-shadow: 0 0 0 40px var(--auth-field) inset;
   transition: background-color 9999s ease-out 0s;
 }
 
@@ -593,14 +625,14 @@ export default {
   flex-shrink: 0;
   width: 44px;
   height: 44px;
-  margin-right: 5px;
+  margin-right: 0;
   display: flex;
   align-items: center;
   justify-content: center;
   color: var(--auth-text-2);
   background: transparent;
   border: none;
-  border-radius: var(--radius-md);
+  border-radius: var(--ci-radius-row);
   transition: background-color var(--duration-fast, 0.15s) var(--ease-standard, ease),
               color var(--duration-fast, 0.15s) var(--ease-standard, ease);
 }
@@ -641,25 +673,26 @@ export default {
   height: 50px;
   margin-top: 18px;
   border: none;
-  border-radius: var(--radius-md);
-  background: var(--primary-color);
+  border-radius: var(--ci-radius-control);
+  background: var(--ci-action-fill);
   color: #fff;
   font-size: 16px;
   font-weight: 600;
-  letter-spacing: 1px;
+  letter-spacing: 0;
   display: flex;
   align-items: center;
   justify-content: center;
-  box-shadow: 0 8px 24px rgba(var(--primary-rgb), 0.35);
+  box-shadow: none;
   transition: background-color var(--duration-fast, 0.15s) var(--ease-standard, ease),
               transform var(--duration-fast, 0.15s) var(--ease-standard, ease),
               box-shadow var(--duration-fast, 0.15s) var(--ease-standard, ease);
+  min-height: 44px;
 }
 
 .btn-primary:hover {
   background: var(--primary-hover);
-  transform: translateY(-1px);
-  box-shadow: 0 10px 28px rgba(var(--primary-rgb), 0.42);
+  transform: none;
+  box-shadow: none;
 }
 
 .btn-primary:active {
@@ -690,10 +723,10 @@ export default {
 
 /* ---------- 页脚 ---------- */
 .login-footer {
-  margin-top: 20px;
+  margin-top: 12px;
   text-align: center;
   font-size: 13px;
-  line-height: 1.9;
+  line-height: 24px;
 }
 
 .footer-text {
@@ -707,10 +740,14 @@ export default {
 
 /* 锁屏语言下链接用白（主色蓝在深底会和环境抢） */
 .footer-link {
-  color: var(--auth-text-2);
+  color: var(--ci-link-text);
   font-weight: 500;
   text-decoration: none;
   transition: color var(--duration-fast, 0.15s) var(--ease-standard, ease);
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  font-size: 15px;
 }
 
 .footer-link:hover {
@@ -722,10 +759,6 @@ export default {
 }
 
 /* 键盘可达性：独立规则，避免与逗号选择器列表在同一规则里（Chrome 80 不识别 :focus-visible 会整条失效） */
-.login-page button:focus-visible {
-  outline: 2px solid rgba(255, 255, 255, 0.7);
-  outline-offset: 2px;
-}
 
 /* ---------- 错误条过渡：从左滑入 + 淡入 ---------- */
 .error-fade-enter-active {
@@ -780,8 +813,8 @@ export default {
 
   .brand-mark { transition-delay: 0.08s; }
   .brand-rule { transition-delay: 0.18s; }
-  .brand-name { transition-delay: 0.26s; }
-  .brand-tagline { transition-delay: 0.34s; }
+  .brand-name { transition-delay: 0.26s; font-size: 28px; line-height: 36px; color: #fff; letter-spacing: 0; }
+  .brand-tagline { transition-delay: 0.34s; font-size: 15px; line-height: 24px; color: rgba(255, 255, 255, 0.9); letter-spacing: 2px; }
 
   .login-page.page-enter .brand-mark,
   .login-page.page-enter .brand-rule,
@@ -809,20 +842,21 @@ export default {
 
   .brand-name {
     margin: 0;
-    font-size: 40px;
+    font-size: 28px;
     font-weight: 600;
-    line-height: 1.15;
-    letter-spacing: 0.2px;
-    color: var(--auth-text);
+    line-height: 36px;
+    letter-spacing: 0;
+    color: #fff;
     text-shadow: 0 2px 24px rgba(0, 0, 0, 0.35);
   }
 
   .brand-tagline {
     margin: 10px 0 0;
-    font-size: 14px;
+    font-size: 15px;
     font-weight: 400;
-    letter-spacing: 7px;
-    color: var(--auth-text-2);
+    letter-spacing: 2px;
+    color: rgba(255, 255, 255, 0.9);
+    line-height: 24px;
   }
 
   .brand-foot {
@@ -830,15 +864,17 @@ export default {
     bottom: 22px;
     left: 7vw;
     margin: 0;
-    font-size: 11px;
+    font-size: 13px;
     letter-spacing: 1.5px;
-    color: rgba(255, 255, 255, 0.34);
+    color: rgba(255, 255, 255, 0.85);
+    line-height: 20px;
   }
 
   /* 分屏时表单区固定宽度，面板垂直居中 */
   .form-pane {
     flex: 1;
-    padding: 32px 6vw 32px 24px;
+    padding: 24px 20px;
+    align-items: flex-start;
   }
 
   /* 分屏时品牌由左侧展示，面板内小型品牌头隐藏 */
@@ -848,6 +884,7 @@ export default {
 
   .auth-panel {
     width: 408px;
+    border-radius: var(--ci-radius-panel);
   }
 
   .panel-head {
@@ -856,6 +893,8 @@ export default {
 
   .panel-subtitle {
     margin-top: 5px;
+    font-size: 13px;
+    line-height: 20px;
   }
 }
 
@@ -881,15 +920,16 @@ export default {
   max-width: 420px;
   padding: 12px 26px 26px;
   box-sizing: border-box;
-  background: var(--surface-elevated);
-  -webkit-backdrop-filter: var(--glass-blur-container);
-  backdrop-filter: var(--glass-blur-container);
+  background: var(--card-bg);
   border: 1px solid var(--glass-border);
   border-bottom: none;
-  border-radius: var(--radius-3xl) var(--radius-3xl) 0 0;
+  border-radius: var(--ci-radius-panel);
   box-shadow: 0 -18px 60px rgba(0, 0, 0, 0.28);
   color: var(--text-primary);
   transform-origin: bottom center;
+  max-height: calc(100% - 24px);
+  overflow-y: auto;
+  border-color: var(--ci-divider);
 }
 
 @media (min-width: 600px) {
@@ -899,7 +939,7 @@ export default {
   }
   .sheet-card {
     border-bottom: 1px solid var(--glass-border);
-    border-radius: var(--radius-3xl);
+    border-radius: var(--ci-radius-panel);
     transform-origin: center;
   }
 }
@@ -914,17 +954,17 @@ export default {
 
 .sheet-close {
   position: absolute;
-  top: 16px;
-  right: 16px;
-  width: 32px;
-  height: 32px;
+  top: 12px;
+  right: 12px;
+  width: 44px;
+  height: 44px;
   display: flex;
   align-items: center;
   justify-content: center;
   border: none;
   border-radius: 50%;
-  background: rgba(120, 120, 128, 0.14);
-  color: var(--text-secondary);
+  background: var(--ci-sidebar-bg);
+  color: var(--ci-secondary-text);
   font-size: 14px;
   transition: background-color var(--duration-fast, 0.15s) var(--ease-standard, ease),
               color var(--duration-fast, 0.15s) var(--ease-standard, ease);
@@ -938,7 +978,7 @@ export default {
 .sheet-header {
   text-align: center;
   margin-bottom: 22px;
-  padding: 0 20px;
+  padding: 20px 20px 0;
 }
 
 /* 图标底色走系统主色淡染（与系统「着色玻璃」CTA 思路一致） */
@@ -961,15 +1001,17 @@ export default {
 
 .sheet-title {
   margin: 0 0 6px 0;
-  font-size: 20px;
+  font-size: 22px;
   font-weight: 600;
   color: var(--text-primary);
+  line-height: 28px;
 }
 
 .sheet-desc {
   margin: 0;
   font-size: 13px;
-  color: var(--text-tertiary);
+  color: var(--ci-secondary-text);
+  line-height: 20px;
 }
 
 .sheet-form {
@@ -987,9 +1029,9 @@ export default {
   padding: 0 16px;
   box-sizing: border-box;
   border: 1px solid var(--auth-hairline);
-  border-radius: var(--radius-md);
-  background: var(--auth-field);
-  color: var(--auth-text);
+  border-radius: var(--ci-radius-row);
+  background: var(--bg-color);
+  color: var(--text-primary);
   font-size: 24px;
   font-weight: 600;
   letter-spacing: 8px;
@@ -1001,17 +1043,13 @@ export default {
   transition: border-color var(--duration-fast, 0.15s) var(--ease-standard, ease),
               background-color var(--duration-fast, 0.15s) var(--ease-standard, ease),
               box-shadow var(--duration-fast, 0.15s) var(--ease-standard, ease);
+  border-color: var(--ci-divider);
 }
 
-.sheet-input:focus {
-  outline: none;
-  border-color: rgba(255, 255, 255, 0.32);
-  background: var(--auth-field-strong);
-  box-shadow: 0 0 0 3.5px rgba(var(--primary-rgb), 0.35);
-}
+.sheet-input:focus { outline: none; }
 
 .sheet-input::placeholder {
-  color: var(--auth-text-3);
+  color: var(--ci-secondary-text);
   font-size: 15px;
   font-weight: 400;
   letter-spacing: 1px;
@@ -1033,8 +1071,8 @@ export default {
   align-items: center;
   justify-content: center;
   border: none;
-  border-radius: var(--radius-md);
-  background: var(--primary-color);
+  border-radius: var(--ci-radius-control);
+  background: var(--ci-action-fill);
   color: #fff;
   font-size: 16px;
   font-weight: 600;
@@ -1109,12 +1147,13 @@ export default {
    ============================================================ */
 @media (orientation: landscape) and (max-height: 700px) {
   .form-pane {
-    padding: 16px 20px;
+    padding: 24px 20px;
+    align-items: flex-start;
   }
   .auth-panel {
     width: 396px;
     padding: 22px 30px 18px;
-    border-radius: var(--radius-xl);
+    border-radius: var(--ci-radius-panel);
   }
   .panel-brand {
     margin-bottom: 10px;
@@ -1127,25 +1166,34 @@ export default {
     margin-bottom: 14px;
   }
   .panel-title {
-    font-size: 21px;
+    font-size: 24px;
+    line-height: 32px;
+    letter-spacing: 0;
   }
   .input-wrap {
     height: 48px;
+    min-height: 46px;
+    border-radius: var(--ci-radius-row);
   }
   .btn-primary {
     height: 47px;
     margin-top: 14px;
+    min-height: 44px;
+    border-radius: var(--ci-radius-control);
+    letter-spacing: 0;
+    box-shadow: none;
   }
   .login-footer {
-    margin-top: 14px;
-    font-size: 12px;
-    line-height: 1.7;
+    margin-top: 12px;
+    font-size: 13px;
+    line-height: 24px;
   }
 }
 
 @media (orientation: landscape) and (max-height: 560px) {
   .auth-panel {
     padding: 16px 26px 14px;
+    border-radius: var(--ci-radius-panel);
   }
   .panel-brand-mark {
     display: none;
@@ -1158,9 +1206,13 @@ export default {
   }
   .panel-subtitle {
     display: none;
+    font-size: 13px;
+    line-height: 20px;
   }
   .input-wrap {
     height: 44px;
+    min-height: 46px;
+    border-radius: var(--ci-radius-row);
   }
   .form-group + .form-group {
     margin-top: 10px;
@@ -1168,9 +1220,15 @@ export default {
   .btn-primary {
     height: 44px;
     margin-top: 12px;
+    min-height: 44px;
+    border-radius: var(--ci-radius-control);
+    letter-spacing: 0;
+    box-shadow: none;
   }
   .login-footer {
-    margin-top: 10px;
+    margin-top: 12px;
+    font-size: 13px;
+    line-height: 24px;
   }
 }
 
@@ -1190,7 +1248,7 @@ export default {
 @media (hover: none) {
   .btn-primary:hover,
   .sheet-submit:hover {
-    background: var(--primary-color);
+    background: var(--ci-action-fill);
     transform: none;
     box-shadow: 0 8px 24px rgba(var(--primary-rgb), 0.35);
   }
@@ -1224,6 +1282,7 @@ export default {
   .auth-panel {
     transition: opacity var(--duration-fast, 0.15s) ease;
     transform: none !important;
+    border-radius: var(--ci-radius-panel);
   }
   .brand-mark,
   .brand-rule,
@@ -1248,4 +1307,9 @@ export default {
     transform: none !important;
   }
 }
+[data-theme="dark"] .panel-brand-mark { filter: brightness(0) invert(1); }
+.login-page button:focus, .login-page a:focus { outline: 2px solid var(--ci-link-text); outline-offset: 2px; }
+@media (max-width: 480px) { .auth-panel { padding: 24px 20px 16px; } .form-pane { padding: 16px; } }
+[data-perf="low"] .auth-panel, [data-no-motion="true"] .auth-panel { transition: none; transform: none; }
+@media (max-height: 400px) { .form-pane { padding-top: 12px; padding-bottom: 12px; } .auth-panel { margin-top: 0; } }
 </style>

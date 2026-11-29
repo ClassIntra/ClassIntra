@@ -6,12 +6,14 @@
       type="text"
       :value="value"
       :placeholder="placeholder"
+      :aria-label="placeholder"
       @input="$emit('input', $event.target.value)"
       @keydown.enter="$emit('search', $event.target.value)"
     />
     <button
       class="ios-search-clear"
       v-if="value"
+      aria-label="清除搜索"
       @click="$emit('input', '')"
     >
       <i class="fa-solid fa-xmark"></i>
@@ -33,10 +35,10 @@ export default {
 .ios-search-bar {
   display: flex;
   align-items: center;
-  height: 36px;
+  min-height: 44px;
   padding: 0 var(--spacing-sm);
   background: rgba(118, 118, 128, 0.12);
-  border-radius: var(--radius-md);
+  border-radius: var(--radius-pill);
   gap: var(--spacing-xs);
 }
 
@@ -48,6 +50,7 @@ export default {
 
 .ios-search-input {
   flex: 1;
+  min-width: 0;
   border: none;
   background: transparent;
   font-size: var(--font-size-body);
@@ -57,20 +60,20 @@ export default {
 }
 
 .ios-search-input::placeholder {
-  color: var(--text-tertiary);
+  color: var(--ci-secondary-text);
 }
 
 .ios-search-clear {
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 18px;
-  height: 18px;
+  width: 44px;
+  height: 44px;
   border: none;
   border-radius: 50%;
-  background: var(--text-tertiary);
-  color: var(--card-bg);
-  font-size: 10px;
+  background: transparent;
+  color: var(--ci-secondary-text);
+  font-size: 13px;
   cursor: pointer;
   flex-shrink: 0;
   -webkit-tap-highlight-color: transparent;

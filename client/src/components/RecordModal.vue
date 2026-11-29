@@ -1,12 +1,12 @@
 <template>
   <transition name="record-modal-fade">
-    <div v-if="visible" class="record-modal-overlay" @click.self="onClose">
+    <div v-if="visible" class="record-modal-overlay" role="dialog" aria-modal="true" aria-label="录音与录像" @click.self="onClose">
       <!-- 录音模式：底部卡片 -->
       <div v-if="activeMode === 'audio'" class="record-sheet">
         <div class="record-sheet-header">
-          <button class="sheet-close-btn" @click="onClose"><i class="fa-solid fa-xmark"></i></button>
+          <button class="sheet-close-btn" aria-label="关闭录音" @click="onClose"><i class="fa-solid fa-xmark"></i></button>
           <span class="sheet-title">录音</span>
-          <button v-if="allowSwitch" class="sheet-switch-btn" @click="switchMode('video')">
+          <button v-if="allowSwitch" class="sheet-switch-btn" aria-label="切换到录像" @click="switchMode('video')">
             <i class="fa-solid fa-video"></i>
           </button>
           <span v-else></span>
@@ -25,7 +25,7 @@
           <canvas ref="waveform" class="audio-waveform" width="600" height="80"></canvas>
           <div class="record-pulse-wrap">
             <div class="record-pulse" :class="{ active: recording && !paused }"></div>
-            <button class="record-btn" :class="{ recording: recording }" @click="toggleRecord">
+            <button class="record-btn" :aria-label="recording ? '停止录音' : '开始录音'" :class="{ recording: recording }" @click="toggleRecord">
               <i :class="recording ? 'fa-solid fa-stop' : 'fa-solid fa-microphone'"></i>
             </button>
           </div>
@@ -64,12 +64,12 @@
 
         <!-- 顶部栏 -->
         <div class="vf-top-bar">
-          <button class="vf-close-btn" @click="onClose"><i class="fa-solid fa-xmark"></i></button>
+          <button class="vf-close-btn" aria-label="关闭录像" @click="onClose"><i class="fa-solid fa-xmark"></i></button>
           <div v-if="recording" class="vf-rec-badge">
             <span class="rec-dot"></span>
             <span>{{ formatTime(recordSeconds) }}</span>
           </div>
-          <button v-if="allowSwitch && !blob" class="vf-switch-btn" @click="switchMode('audio')">
+          <button v-if="allowSwitch && !blob" class="vf-switch-btn" aria-label="切换到录音" @click="switchMode('audio')">
             <i class="fa-solid fa-microphone"></i>
           </button>
         </div>
@@ -94,7 +94,7 @@
               <span>翻转</span>
             </button>
           </div>
-          <button class="vf-record-btn" :class="{ recording: recording }" @click="toggleRecord">
+          <button class="vf-record-btn" :aria-label="recording ? '停止录像' : '开始录像'" :class="{ recording: recording }" @click="toggleRecord">
             <span class="vf-btn-inner"></span>
           </button>
           <div class="vf-side-slot">
@@ -561,24 +561,34 @@ export default {
 <style scoped>
 .record-modal-overlay {
   position: fixed;
-  top: 0; left: 0; right: 0; bottom: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
   background: rgba(0, 0, 0, 0.5);
   z-index: 10001;
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: center;
-  -webkit-backdrop-filter: blur(10px);
-  backdrop-filter: var(--glass-blur-container, blur(10px));
+  padding: 12px;
+  box-sizing: border-box;
 }
 
 /* 录音底部卡片 */
 .record-sheet {
   width: 100%;
   max-width: 500px;
-  background: var(--bg-card, #fff);
-  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-  padding: 20px 24px calc(20px + env(safe-area-inset-bottom, 0px));
+  background: var(--card-bg);
+  border-radius: var(--ci-radius-panel);
+  padding: 16px 24px;
   animation: sheetSlideUp var(--duration-normal) var(--ease-standard);
+  max-height: 100%;
+  overflow-y: auto;
+  box-sizing: border-box;
+  border: 1px solid var(--ci-divider);
+  font-size: 16px;
+  line-height: 24px;
+  color: var(--text-primary);
 }
 
 @keyframes sheetSlideUp {
@@ -590,26 +600,29 @@ export default {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-bottom: 20px;
+  margin-bottom: 12px;
 }
 
 .sheet-title {
-  font-size: 17px;
+  font-size: 22px;
   font-weight: 600;
   color: var(--text-primary, #000);
+  line-height: 28px;
 }
 
 .sheet-close-btn, .sheet-switch-btn {
   width: 44px;
   height: 44px;
   border-radius: 50%;
-  background: var(--bg-elevated, #f5f5f7);
+  background: var(--ci-sidebar-bg);
   display: flex;
   align-items: center;
   justify-content: center;
   color: var(--text-primary, #000);
   font-size: 16px;
   -webkit-tap-highlight-color: transparent;
+  border: 0;
+  cursor: pointer;
 }
 
 .sheet-close-btn:active, .sheet-switch-btn:active {
@@ -622,19 +635,20 @@ export default {
   display: flex;
   flex-direction: column;
   align-items: center;
-  padding: 20px 0;
+  padding: 8px 0;
 }
 
 .record-timer {
-  font-size: 36px;
+  font-size: 28px;
   font-weight: 300;
   color: var(--text-primary, #000);
   font-variant-numeric: tabular-nums;
   margin-bottom: 16px;
+  line-height: 36px;
 }
 
-.record-timer.recording { color: var(--danger-color, #ff3b30); }
-.record-timer.paused { color: var(--warning-color, #ff9500); }
+.record-timer.recording { color: var(--ci-danger-text, #b4232d); }
+.record-timer.paused { color: var(--ci-warning-text, #7c3900); }
 
 .audio-waveform {
   width: 100%;
@@ -684,6 +698,8 @@ export default {
   font-size: 24px;
   z-index: 1;
   -webkit-tap-highlight-color: transparent;
+  border: 0;
+  cursor: pointer;
 }
 
 .record-btn:active {
@@ -697,15 +713,21 @@ export default {
 .pause-btn {
   display: flex;
   align-items: center;
-  gap: 6px;
   padding: 8px 16px;
-  border-radius: var(--radius-xl);
-  background: var(--bg-elevated, #f5f5f7);
+  border-radius: var(--ci-radius-control);
+  background: var(--ci-sidebar-bg);
   color: var(--text-primary, #000);
-  font-size: 14px;
+  font-size: 15px;
   margin-top: 12px;
   min-height: 44px;
   -webkit-tap-highlight-color: transparent;
+  line-height: 24px;
+  border: 0;
+  cursor: pointer;
+}
+
+.pause-btn > * + * {
+  margin-left: 6px;
 }
 
 .pause-btn:active {
@@ -715,8 +737,9 @@ export default {
 
 .record-hint {
   font-size: 13px;
-  color: var(--text-secondary, rgba(0, 0, 0, 0.5));
+  color: var(--ci-secondary-text);
   margin-top: 8px;
+  line-height: 20px;
 }
 
 /* 录制预览 */
@@ -727,10 +750,13 @@ export default {
 .preview-label {
   display: flex;
   align-items: center;
-  gap: 8px;
   font-size: 15px;
   color: var(--text-primary, #000);
   margin-bottom: 16px;
+}
+
+.preview-label > * + * {
+  margin-left: 8px;
 }
 
 .preview-audio {
@@ -740,24 +766,30 @@ export default {
 
 .preview-actions {
   display: flex;
-  gap: 12px;
+}
+
+.preview-actions > * + * {
+  margin-left: 12px;
 }
 
 .action-btn-secondary, .action-btn-primary {
   flex: 1;
   height: 44px;
-  border-radius: var(--radius-md);
+  border-radius: var(--ci-radius-control);
   font-size: 15px;
   font-weight: 500;
   display: flex;
   align-items: center;
   justify-content: center;
   -webkit-tap-highlight-color: transparent;
+  border: 0;
+  line-height: 24px;
+  cursor: pointer;
 }
 
 .action-btn-secondary {
-  background: var(--bg-elevated, #f5f5f7);
-  color: var(--text-primary, #000);
+  background: var(--ci-sidebar-bg);
+  color: var(--text-primary);
 }
 
 .action-btn-primary {
@@ -777,7 +809,10 @@ export default {
 /* 录像全屏 */
 .video-fullscreen {
   position: fixed;
-  top: 0; left: 0; right: 0; bottom: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
   background: #000;
   display: flex;
   align-items: center;
@@ -800,11 +835,13 @@ export default {
 
 .vf-top-bar {
   position: absolute;
-  top: 0; left: 0; right: 0;
+  top: 0;
+  left: 0;
+  right: 0;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: calc(12px + env(safe-area-inset-top, 0px)) 16px 12px;
+  padding: 12px 16px;
   background: linear-gradient(to bottom, rgba(0,0,0,0.4), transparent);
   z-index: 2;
 }
@@ -813,13 +850,15 @@ export default {
   width: 44px;
   height: 44px;
   border-radius: 50%;
-  background: rgba(0, 0, 0, 0.4);
+  background: rgba(0, 0, 0, .65);
   display: flex;
   align-items: center;
   justify-content: center;
   color: #fff;
   font-size: 18px;
   -webkit-tap-highlight-color: transparent;
+  border: 1px solid rgba(255, 255, 255, .3);
+  cursor: pointer;
 }
 
 .vf-close-btn:active, .vf-switch-btn:active {
@@ -830,13 +869,17 @@ export default {
 .vf-rec-badge {
   display: flex;
   align-items: center;
-  gap: 6px;
   padding: 6px 12px;
-  border-radius: var(--radius-lg);
+  border-radius: var(--ci-radius-control);
   background: rgba(0, 0, 0, 0.5);
   color: #fff;
-  font-size: 14px;
+  font-size: 15px;
   font-variant-numeric: tabular-nums;
+  line-height: 24px;
+}
+
+.vf-rec-badge > * + * {
+  margin-left: 6px;
 }
 
 .rec-dot {
@@ -885,16 +928,21 @@ export default {
 
 .vf-error-btn {
   padding: 10px 24px;
-  border-radius: var(--radius-xl);
+  border-radius: var(--ci-radius-control);
   background: rgba(255, 255, 255, 0.2);
   color: #fff;
-  font-size: 14px;
+  font-size: 15px;
   min-height: 44px;
+  line-height: 24px;
+  border: 0;
+  cursor: pointer;
 }
 
 .vf-bottom-bar {
   position: absolute;
-  bottom: 0; left: 0; right: 0;
+  bottom: 0;
+  left: 0;
+  right: 0;
   display: flex;
   align-items: center;
   justify-content: space-around;
@@ -913,11 +961,19 @@ export default {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 4px;
   color: #fff;
-  font-size: 12px;
+  font-size: 13px;
   min-height: 44px;
   -webkit-tap-highlight-color: transparent;
+  min-width: 44px;
+  line-height: 20px;
+  border: 0;
+  background: transparent;
+  cursor: pointer;
+}
+
+.vf-side-btn > * + * {
+  margin-top: 4px;
 }
 
 .vf-side-btn i {
@@ -939,6 +995,8 @@ export default {
   align-items: center;
   justify-content: center;
   -webkit-tap-highlight-color: transparent;
+  cursor: pointer;
+  background: rgba(0, 0, 0, .4);
 }
 
 .vf-btn-inner {
@@ -967,10 +1025,11 @@ export default {
 
 .vf-preview-bar {
   position: absolute;
-  bottom: 0; left: 0; right: 0;
+  bottom: 0;
+  left: 0;
+  right: 0;
   display: flex;
-  gap: 12px;
-  padding: 20px 24px calc(20px + env(safe-area-inset-bottom, 0px));
+  padding: 12px 24px calc(12px + env(safe-area-inset-bottom, 0px));
   background: rgba(0, 0, 0, 0.6);
   z-index: 2;
   flex-wrap: wrap;
@@ -1009,18 +1068,22 @@ export default {
 }
 
 .record-error p {
-  font-size: 14px;
+  font-size: 15px;
   margin-bottom: 16px;
-  color: var(--text-secondary, rgba(0,0,0,0.5));
+  color: var(--ci-secondary-text);
+  line-height: 24px;
 }
 
 .record-error-btn {
   padding: 10px 24px;
-  border-radius: var(--radius-xl);
+  border-radius: var(--ci-radius-control);
   background: var(--primary-color, #007aff);
   color: #fff;
-  font-size: 14px;
+  font-size: 15px;
   min-height: 44px;
+  line-height: 24px;
+  border: 0;
+  cursor: pointer;
 }
 
 /* 加载小圆圈 */
@@ -1046,4 +1109,20 @@ export default {
 .record-modal-fade-enter, .record-modal-fade-leave-to {
   opacity: 0;
 }
+
+.vf-preview-bar > .action-btn-primary { margin-left: 12px; }
+
+@media (max-height: 420px) { .record-sheet { padding: 12px 20px; } .record-sheet-header { margin-bottom: 4px; } .record-area { padding: 0; } .record-timer { margin-bottom: 4px; } .audio-waveform { height: 36px; margin-bottom: 4px; } .record-pulse-wrap { width: 64px; height: 64px; margin-bottom: 0; } .record-pulse { width: 64px; height: 64px; } .record-hint { margin: 4px 0 0; } .pause-btn { margin-top: 4px; } .vf-bottom-bar { padding-top: 12px; padding-bottom: 12px; } .vf-hint { bottom: 104px; } }
+
+[data-perf="low"] .record-sheet, [data-no-motion="true"] .record-sheet, [data-perf="low"] .record-pulse.active, [data-no-motion="true"] .record-pulse.active, [data-perf="low"] .rec-dot, [data-no-motion="true"] .rec-dot { animation: none; }
+
+@media (prefers-reduced-motion: reduce) { .record-sheet, .record-pulse.active, .rec-dot { animation: none; } }
+
+.record-sheet button:focus, .record-sheet [role="button"]:focus, .record-sheet input:focus, .record-sheet textarea:focus, .record-sheet a:focus { outline: 2px solid var(--ci-link-text, #0057b8); outline-offset: 2px; }
+
+.video-fullscreen button:focus { outline: 2px solid #fff; outline-offset: 2px; }
+
+[data-perf="low"] .record-modal-overlay, [data-no-motion="true"] .record-modal-overlay { --duration-fast: 0s; --duration-normal: 0s; }
+
+@media (prefers-reduced-motion: reduce) { .record-modal-overlay { --duration-fast: 0s; --duration-normal: 0s; }  }
 </style>

@@ -103,6 +103,7 @@
 })();
 
 import '@/utils/storage-compat'; // 必须最先求值：赶在其它模块（如 store/auth）导入期访问 localStorage 之前
+import '@/utils/media-auth'; // 跨站 iframe 媒体 401 兜底：捕获 error 后补 ?token= 重试
 import Vue from 'vue';
 import '@/utils/media-coordinator'; // 全局音视频互斥：任何一处播放自动暂停其他
 import App from './App.vue';
@@ -117,6 +118,10 @@ import { globalErrorHandler } from '@shared/errors';
 import { getServiceRegistry } from '@/core/service-registry';
 import { getEventBus } from '@/core/event-bus';
 import { getThemeEngine, loadThemeExtensions } from '@/core/theme-engine';
+import { installSystemSymbols } from '@/utils/system-symbols';
+import { opticalGlassDirective } from '@/utils/optical-glass';
+import { floatingControlsDirective } from '@/utils/floating-controls';
+import { installFocusModality } from '@/utils/focus-modality';
 import profileSkin from '@/core/profile-skin';
 import { installSearchSources } from '@/core/search-sources';
 import { getHotkeyManager } from '@/core/hotkey-manager';
@@ -134,9 +139,42 @@ import { registerOverlayDefinition, syncOverlays } from '@/core/market-overlay-h
 import { syncMarketWidgets } from '@/core/widget-aggregator';
 import { syncMarketThemes } from '@/core/theme-market';
 import { ROUTE_APP_MAP } from '@/core/router-aggregator';
+import { scheduleDesktopWarmup, warmDesktopFirstScreenIcons, warmWallpaper } from '@/utils/desktop-preload';
 import '@fortawesome/fontawesome-free/css/all.min.css';
 import './styles/global.scss';
+// iOS 27 组件库 vendored CSS(唯一样式来源,顺序即级联;见 styles/ios27-lib/)
+import './styles/ios27-lib/tokens.css';
+import './styles/ios27-lib/typography.css';
+import './styles/ios27-lib/materials.css';
+import './styles/ios27-lib/ios27.css';
+import './styles/ios27-lib/animations.css';
+import './styles/ios27-lib/components/Button.css';
+import './styles/ios27-lib/components/ListRow.css';
+import './styles/ios27-lib/components/ListSection.css';
+import './styles/ios27-lib/components/SearchBar.css';
+import './styles/ios27-lib/components/SegmentedControl.css';
+import './styles/ios27-lib/components/Toolbar.css';
+import './styles/ios27-lib/components/TabBar.css';
+import './styles/ios27-lib/components/Alert.css';
+import './styles/ios27-lib/components/Sheet.css';
+import './styles/ios27-lib/components/Slider.css';
+import './styles/ios27-lib/components/TextField.css';
+import './styles/ios27-lib/components/Toggle.css';
+import './styles/ios27-lib/components/ContextMenu.css';
+import './styles/ios27-lib/components/Page.css';
+// 集成层必须在库 CSS 之后(级联:滑块/降级/几何覆盖)
+import './styles/ios27-integration.scss';
+import './styles/_tablet-ui.scss';
+import './styles/_system-ui.scss';
+import './styles/_market-apps-ui.scss';
+// 全站取消焦点框：必须最后导入，压制此前所有焦点环/输入光晕（见 _no-focus-ring.scss）
+import './styles/_no-focus-ring.scss';
 
+// 系统控件统一为同一套自绘线性符号；保留应用图片、品牌和内容素材。
+installSystemSymbols();
+installFocusModality(document);
+Vue.directive('optical-glass', opticalGlassDirective);
+Vue.directive('floating-controls', floatingControlsDirective);
 Vue.config.productionTip = false;
 Vue.config.errorHandler = function(err, vm, info) {
   console.error('[Vue Error]', info, err);
@@ -146,6 +184,10 @@ Vue.config.errorHandler = function(err, vm, info) {
 };
 
 window.onerror = function(msg, url, line, col, error) {
+  // 浏览器在 ResizeObserver 回调里改尺寸后会抛这条良性通知，谁都没做错事。
+  // 它不该进 crash.log、不该通知订阅者、也不该在控制台伪装成真错误。
+  var text = String(msg || '');
+  if (text.indexOf('ResizeObserver loop') !== -1) return true;
   console.error('[Global Error]', msg, url, line, col, error);
   reportMarketError(error || msg, { source: 'window', url: url });
   globalErrorHandler.handle(error || msg);
@@ -244,10 +286,31 @@ boot.onStage('services', 'serviceRegistry', function() {
   serviceRegistry.register('themeEngine', function() { return getThemeEngine(); });
   serviceRegistry.register('hotkey', function() { return getHotkeyManager(); });
   serviceRegistry.register('integration', function() { return getIntegrationManager(); });
+  // 真正启动 postMessage 桥：此前只注册了服务，start() 从未调用，
+  // 外部父页面按契约发 handshake:request 会永远超时（5s）。
+  // 启动失败不影响主流程（白名单接口不可用时仅集成能力不可用）。
+  getIntegrationManager().start().catch(function() {});
   serviceRegistry.register('search', function() { return getSearchRegistry(); });
   serviceRegistry.register('perfPolicy', function() { return getPerfPolicy(); });
   // 暴露到 Vue 原型，供组件通过 this.$services.resolve('xxx') 访问
   Vue.prototype.$services = serviceRegistry;
+  // 统一 toast 门面：管理端等历史代码用 this.$toast.success/error/warn(...)，
+  // 此前没有注册，调用被 `self.$toast && ...` 静默吞掉，表现为「点了没反应」。
+  // 全部收敛到 store 的 toast 模块，与普通提示一致（可见、可关闭、4s 生命周期）。
+  Vue.prototype.$toast = {
+    success: function(message) {
+      store.commit('toast/SHOW_TOAST', { message: String(message), type: 'success' });
+    },
+    error: function(message) {
+      store.commit('toast/SHOW_TOAST', { message: String(message), type: 'error' });
+    },
+    warn: function(message) {
+      store.commit('toast/SHOW_TOAST', { message: String(message), type: 'warning' });
+    },
+    info: function(message) {
+      store.commit('toast/SHOW_TOAST', { message: String(message), type: 'info' });
+    }
+  };
   // 让 AppShell / 第三方可通过全局访问主题引擎（订阅主题变化）
   window.__getThemeEngine = function() { return getThemeEngine(); };
 
@@ -507,6 +570,8 @@ boot.onStage('market', 'refreshApps', function() {
     syncOverlays(apps);
     syncMarketWidgets(apps);
     syncMarketThemes().catch(function() {});
+    // 市场应用图标也进缓存：市场清单落地后空闲预热，进桌面不出现字标占位
+    scheduleDesktopWarmup(apps, 1200);
     if (initialPath !== '/' && router.currentRoute && router.currentRoute.path !== initialPath) {
       return router.replace(initialPath).catch(function() {});
     }
@@ -525,6 +590,13 @@ boot.onStage('mount', 'mountApp', function() {
     render: function(h) { return h(App); }
   }).$mount('#app');
 });
+
+// ---------- 桌面资源预热（不阻塞启动）----------
+// 壁纸在启动屏阶段就开始并行拉取：<img>/背景图请求优先级低于脚本，不会抢 boot 带宽；
+// 首屏图标按本地布局立即预热（只拉真正用到的），其余图标放到空闲时段（最多 1.5s 后）再补。
+warmWallpaper();
+warmDesktopFirstScreenIcons();
+scheduleDesktopWarmup(null, 1500);
 
 // ---------- 执行编排 ----------
 boot.run().then(function(result) {

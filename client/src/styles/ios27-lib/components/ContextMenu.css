@@ -1,0 +1,119 @@
+/* ==========================================================================
+   iOS 27 — ContextMenu
+   Floating menu rendered through a Portal at the cursor. Component classes are
+   `ios27-` prefixed; tokens only. Backdrop scrim is transparent (click-catcher).
+   ========================================================================== */
+
+.ios27-context-menu-trigger {
+  display: contents;
+}
+
+.ios27-context-menu-backdrop {
+  position: fixed;
+  top: 0; right: 0; bottom: 0; left: 0;
+  z-index: 1000;
+}
+
+.ios27-context-menu {
+  position: fixed;
+  min-width: 200px;
+  max-width: 250px;
+  padding: var(--space-1) 0;
+  border-radius: calc(var(--radius-lg) - 2px);
+  color: var(--label-primary);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.18);
+  overflow: hidden;
+  transform-origin: top left;
+  animation: ios27-context-menu-open var(--duration-context-menu-open)
+    var(--ease-spring);
+}
+
+.ios27-context-menu:focus-visible:not([data-ci-focus]) { outline: none; }
+
+.ios27-context-menu-group {
+  display: flex;
+  flex-direction: column;
+}
+
+.ios27-context-menu-separator {
+  height: var(--separator-height, 0.5px);
+  margin: var(--space-1) 0;
+  background-color: var(--separator);
+}
+
+.ios27-context-menu-item{
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: 100%;
+  min-height: 44px;
+  padding: var(--space-2) var(--space-4);
+  border: none;
+  border-radius: 0;
+  background-color: transparent;
+  color: var(--label-primary);
+  font-family: var(--font-family);
+  font-weight: var(--weight-regular);
+  text-align: left;
+  cursor: pointer;
+  appearance: none;
+  -webkit-appearance: none;
+  transition: none;
+}
+
+.ios27-context-menu-item:hover,
+.ios27-context-menu-item:active {
+  background-color: var(--fill-quaternary);
+}
+
+.ios27-context-menu-item:focus-visible:not([data-ci-focus]) { outline: none; }
+
+.ios27-context-menu-item--destructive {
+  color: var(--color-red);
+}
+
+.ios27-context-menu-label {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.ios27-context-menu-icon {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+/* -- Reduced motion ------------------------------------------------------- */
+
+@media (prefers-reduced-motion: reduce) {
+  .ios27-context-menu,
+  .ios27-context-menu-item {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+@keyframes ios27-context-menu-open {
+  from {
+    opacity: 0;
+    transform: scale(0.92);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+/* Keep host motion gates local; checked and dragged transforms are state. */
+[data-no-motion='true'] .ios27-context-menu,
+[data-perf='low'] .ios27-context-menu,
+[data-no-motion='true'] .ios27-context-menu-item,
+[data-perf='low'] .ios27-context-menu-item {
+  animation: none !important;
+  transition: none !important;
+}
+
+
+/* ---- Chrome 80 兼容:flex gap → 相邻 margin(自动转换,勿手改) ---- */
+.ios27-context-menu-item > * + * { margin-left: var(--space-3); }

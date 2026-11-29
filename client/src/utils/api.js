@@ -17,7 +17,11 @@ api.interceptors.request.use(function(config) {
   if (token) {
     config.headers.Authorization = 'Bearer ' + token;
   }
-  var noCachePaths = ['/auth/', '/chat/', '/community/posts', '/community/search', '/community/my/', '/community/bookmarks', '/community/ranking', '/community/reactions', '/user/settings', '/music/'];
+  // 这些是「用户会主动下拉刷新」的列表/会话类接口：每次必须换 URL 绕开任何中间缓存。
+  // ⚠️ 不要把 /user/settings 放进来：它是配置读取，首屏有 4 个组件各拉一次，
+  //    原先靠 _t 时间戳让 5 次请求变成 5 个不同 URL（缓存/合并全部失效，白跑 4 轮往返）。
+  //    服务端 API 已全局 no-store，_t 本来就拦不到任何缓存，只剩副作用。
+  var noCachePaths = ['/auth/', '/chat/', '/community/posts', '/community/search', '/community/my/', '/community/bookmarks', '/community/ranking', '/community/reactions', '/music/'];
   var needsNoCache = false;
   if (config.method === 'get') {
     for (var i = 0; i < noCachePaths.length; i++) {
@@ -41,6 +45,107 @@ api.interceptors.request.use(function(config) {
 var _isLoggingOut = false;
 var _networkFailCount = 0;
 var _NETWORK_FAIL_THRESHOLD = 5;
+
+// ---------------------------------------------------------------------------
+// GET 去重：in-flight 合并 + 1.2s 微缓存
+//
+// 为什么值得单开一层：HTTP/1.1 下浏览器对同一域只有 6 条连接，首屏 24 个 XHR
+// 只能排成 4 波，校园 Wi-Fi 的 RTT 才是真正的成本（实测首屏 24 个请求里只有
+// 13 个是唯一的：settings 5 次、app-control 3 次、version 2 次、installed 2 次）。
+// 这些重复不是「有人写错了」，而是各模块各自用局部 Promise 变量自保 —— 跨模块
+// 谁也不认识谁。放在这里做，一处生效、组件零改动。
+//
+// 语义边界（必须守住，否则会变成「数据不新鲜」的 bug 源）：
+//   · 只有 GET；任何写操作成功 → 整个缓存作废（epoch 递增，在途结果不回填）
+//   · 失败不缓存（超时/5xx 后重试拿到的仍是真实结果）
+//   · 心跳/续签/长轮询显式跳过：它们命中旧值会误判在线状态、漏消息
+//   · 需要绝对新鲜的调用方传 { noDedupe: true } 即可绕过
+// ---------------------------------------------------------------------------
+var GET_CACHE_TTL = 1200;                 // 覆盖首屏组件集中挂载的窗口，不影响轮询（周期 > 2s）
+var _getCache = Object.create(null);      // key -> { at, pending, promise }
+var _getEpoch = 0;
+
+var _NO_DEDUPE_URLS = [
+  '/auth/check-status',   // 心跳：它的意义就是问「现在还在线吗」
+  '/auth/refresh-token',
+  '/chat/poll',           // 长轮询游标必须逐次真实推进
+  '/realtime/',
+  '/relay/'
+];
+
+function _normParams(params) {
+  if (!params) return '';
+  var keys = Object.keys(params).sort();
+  var parts = [];
+  for (var i = 0; i < keys.length; i++) {
+    var v = params[keys[i]];
+    if (v === undefined || v === null || v === '') continue;
+    if (typeof v === 'object') {
+      try { v = JSON.stringify(v); } catch (e) { v = String(v); }
+    }
+    parts.push(keys[i] + '=' + v);
+  }
+  return parts.join('&');
+}
+
+function _shouldDedupe(url, config) {
+  if (!url || typeof url !== 'string') return false;
+  if (config && config.noDedupe === true) return false;
+  for (var i = 0; i < _NO_DEDUPE_URLS.length; i++) {
+    if (url.indexOf(_NO_DEDUPE_URLS[i]) !== -1) return false;
+  }
+  return true;
+}
+
+// 缓存键里刻意不带 auth token：同一会话内 token 轮换不该让缓存穿透，
+// 而跨用户切换（登出/换号）由写操作 bust + 页面整载天然隔开。
+function _gcGetCache(now) {
+  var keys = Object.keys(_getCache);
+  if (keys.length < 120) return;
+  for (var i = 0; i < keys.length; i++) {
+    var entry = _getCache[keys[i]];
+    if (entry && !entry.pending && now - entry.at >= GET_CACHE_TTL) delete _getCache[keys[i]];
+  }
+}
+
+var _rawGet = api.get.bind(api);
+
+api.get = function(url, config) {
+  if (!_shouldDedupe(url, config)) return _rawGet(url, config);
+
+  var key = (config && config.baseURL ? config.baseURL : '') + url + '|' + _normParams(config && config.params);
+  var now = Date.now();
+  var hit = _getCache[key];
+
+  // 在途合并优先于 TTL：同一 tick 里 5 个组件抢同一个接口，只该有一次真实往返
+  if (hit && (hit.pending || now - hit.at < GET_CACHE_TTL)) return hit.promise;
+
+  _gcGetCache(now);
+
+  var epoch = _getEpoch;
+  var entry = { at: now, pending: true, promise: null };
+  entry.promise = _rawGet(url, config).then(function(response) {
+    entry.pending = false;
+    entry.at = Date.now();
+    // 期间发生过写操作：这份响应可能已被更新，回填会喂出旧值
+    if (epoch !== _getEpoch && _getCache[key] === entry) delete _getCache[key];
+    return response;
+  }, function(error) {
+    entry.pending = false;
+    if (_getCache[key] === entry) delete _getCache[key];
+    throw error;
+  });
+  _getCache[key] = entry;
+  return entry.promise;
+};
+
+// 写操作成功后调用：所有 GET 结论作废
+function bustGetCache() {
+  _getEpoch++;
+  _getCache = Object.create(null);
+}
+api.bustGetCache = bustGetCache;
+
 
 // ---------------------------------------------------------------------------
 // 401 静默自救（用户体验优先）
@@ -110,6 +215,10 @@ function forceLogout(reason) {
 
 api.interceptors.response.use(
   function(response) {
+    // 写操作落地 → 读缓存作废。放在拦截器里而不是各组件里，是因为「改完必须看到新值」
+    // 这条不变量不能靠调用方自觉（漏一处就是「点了保存没变化」的幽灵 bug）。
+    var method = response.config && response.config.method;
+    if (method && method !== 'get') bustGetCache();
     // 请求成功，重置失败计数并标记在线
     _networkFailCount = 0;
     if (!store.state.network.online) {

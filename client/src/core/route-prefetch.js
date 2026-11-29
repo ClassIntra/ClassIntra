@@ -9,7 +9,8 @@
 // 上 1.1MB 模块解析求值的几百毫秒；而 import() 在空闲期完成这两步。
 //
 // 安全阀（不干扰使用）：
-//   - 桌面就绪后 2.6s 才启动，且每块之间 900ms 间隔
+//   - 桌面就绪后 0.5s 启动（启动屏淡出期间就开始，用户看清桌面时首块已就绪），
+//     每块之间 900ms 间隔
 //   - requestIdleCallback 优先（Chrome 80 支持），无则退化为 setTimeout
 //   - saveData / 2G / 页面不可见 → 不启动
 //   - 任何一块失败静默跳过（权限/网络问题不影响正常导航）
@@ -17,9 +18,12 @@
 //
 // 编码约定：var / function / 单引号（Chrome 80 基线）
 
-var START_DELAY_MS = 2600;
+var START_DELAY_MS = 500;
 var STEP_GAP_MS = 900;
-var MAX_CHUNKS = 4;
+// 5 块：原为 4，导致 Dock 里第 5 个往后的应用（如 settings）永远冷启动。
+// 实测冷启动首个应用 ≈ 585ms，预取命中后 ≈ 40ms。串行 + 900ms 间隔，
+// 5 块全部拉完约 5s，全程走空闲回调，不影响点击与滚动。
+var MAX_CHUNKS = 5;
 
 var _started = false;
 var _queue = [];

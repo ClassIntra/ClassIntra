@@ -145,6 +145,39 @@ test('already-aborted and unavailable typed requests never start network activit
   await assert.rejects(unavailable.data.request({ url: '/notes-demo/items' }), error => error.code === 'SDK_UNAVAILABLE');
 });
 
+test('host navbar injection is available only in provided mode', () => {
+  const { createContext, navbar } = loadMarketSdk({ console: { warn() {}, error() {}, log() {} } });
+  navbar.setMode('notes-demo', 'provided');
+  const context = createContext('notes-demo');
+  assert.equal(context.ui.hostNavbar.mode, 'provided');
+  assert.equal(context.ui.hostNavbar.isAvailable(), true);
+  assert.equal(context.ui.hostNavbar.setTitle('便笺'), true);
+  assert.equal(context.ui.hostNavbar.setActions([{ id: 'save', label: '保存' }]), true);
+  assert.equal(navbar.get().title, '便笺');
+  assert.equal(navbar.get().actions.length, 1);
+
+  // custom：应用自绘导航栏，宿主栏隐藏 —— 注入必须失败且不接管节点
+  navbar.setMode('notes-demo', 'custom');
+  const statusNode = { nodeType: 1 };
+  assert.equal(context.ui.hostNavbar.mode, 'custom');
+  assert.equal(context.ui.hostNavbar.isAvailable(), false);
+  assert.equal(context.ui.hostNavbar.setTitle('忽略'), false);
+  assert.equal(context.ui.hostNavbar.setActions([{ id: 'save', label: '保存' }]), false);
+  assert.equal(context.ui.hostNavbar.setStatus(statusNode), false);
+  assert.equal(navbar.get().title, '');
+  assert.equal(navbar.get().actions.length, 0);
+  assert.equal(navbar.get().statusEl, null);
+
+  // none：完全不显示导航栏，同样不可注入
+  navbar.setMode('notes-demo', 'none');
+  assert.equal(context.ui.hostNavbar.mode, 'none');
+  assert.equal(context.ui.hostNavbar.isAvailable(), false);
+
+  // 切换应用时 clear 复位为 provided，避免模式漏进下一个应用
+  navbar.clear('notes-demo');
+  assert.equal(navbar.get().mode, 'provided');
+});
+
 test('asset URLs stay inside the package and encode filenames without changing queries', () => {
   const { createContext } = loadMarketSdk();
   const context = createContext('notes-demo');
@@ -458,6 +491,51 @@ for (const method of ['camera', 'recordAudio', 'recordVideo']) {
     assert.equal(stopped, 1);
   });
 }
+
+test('shareCard opens the chat forward dialog with app/action derived from the manifest', async () => {
+  const { createContext } = loadMarketSdk();
+  const pushed = [];
+  const context = createContext('gomoku', {
+    router: { push: async url => { pushed.push(url); }, currentRoute: { query: {} } },
+    manifest: { name: 'gomoku', frontend: { route: '/gomoku' } }
+  });
+  const result = await context.system.shareCard({
+    title: '房间码 1234',
+    subtitle: '邀请你加入对局',
+    badge: '对局邀请',
+    params: { roomCode: '1234' }
+  });
+  assert.equal(result.ok, true);
+  assert.equal(result.target, 'chat');
+  assert.equal(pushed.length, 1);
+  assert.match(pushed[0], /^\/chat\?forward=.*&forwardType=app_card$/);
+  const payload = JSON.parse(decodeURIComponent(/forward=([^&]+)/.exec(pushed[0])[1]));
+  assert.equal(payload.app, 'gomoku');
+  assert.equal(payload.action, '/gomoku?roomCode=1234');
+  assert.equal(payload.title, '房间码 1234');
+
+  await assert.rejects(context.system.shareCard({ title: 'x', action: '/chess?roomCode=1' }), /路由/);
+  await assert.rejects(context.system.shareCard({ title: 'x', action: 'https://example.invalid' }), /站内路径/);
+  await assert.rejects(context.system.shareCard({ subtitle: '缺少标题' }), /title/);
+});
+
+test('shareCard community target prefills the composer with a ci-card marker', async () => {
+  const { createContext } = loadMarketSdk();
+  const pushed = [];
+  const context = createContext('gomoku', {
+    router: { push: async url => { pushed.push(url); }, currentRoute: { query: {} } },
+    manifest: { name: 'gomoku', frontend: { route: '/gomoku' } }
+  });
+  const result = await context.system.shareCard(
+    { title: '房间码 88', badge: '对局邀请', params: { roomCode: '88' } },
+    { target: 'community', intro: '来下棋' }
+  );
+  assert.equal(result.ok, true);
+  assert.equal(result.target, 'community');
+  assert.match(pushed[0], /^\/community\?prefill=/);
+  const text = decodeURIComponent(pushed[0].split('prefill=')[1]);
+  assert.match(text, /^来下棋\n\n\[ci-card:[A-Za-z0-9_-]+\]$/);
+});
 
 test('share payloads are delivered only to the target and stop after unsubscribe', async () => {
   const { createContext } = loadMarketSdk();

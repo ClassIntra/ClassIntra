@@ -1,0 +1,810 @@
+// Host-owned market chrome. Import after _tablet-ui.scss; runtime CSS may arrive later.
+// Every emitted selector is anchored to one named AppShell. No package edits required.
+// Audited against the installed style.css + entry.js of all six applications.
+// Only the named gomoku board frame may follow the viewport budget below; never change cells, stones, rules or sprites.
+// ci-pethome is the page; .ci-pet is a separate desktop overlay and is never targeted.
+
+@mixin ci-market-copy {
+  font-family: var(--font-family, -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Microsoft YaHei UI', sans-serif);
+  font-size: 15px;
+  line-height: 1.5;
+  letter-spacing: 0;
+  color: var(--ci-market-text);
+  text-shadow: none;
+}
+
+// 仅三类棋局：宿主导航与棋盘外框分配空间，不改变交点、棋子或任何规则。
+@each $game in chess, gomoku, weiqi {
+  #app .app-shell[data-app-name='#{$game}'].app-shell--board {
+    .#{$game}-statusbar { display: none; }
+    .app-shell-nav { align-items: center; }
+    .anb-title-pill { overflow: hidden; }
+    .#{$game}-nav-status { display: grid; min-width: 0; max-width: 100%; grid-template-columns: auto minmax(0, 1fr); grid-column-gap: 12px; grid-row-gap: 0; align-items: center; overflow: hidden; }
+    .#{$game}-nav-status > span::before { content: none; }
+    .#{$game}-nav-status > p, .#{$game}-nav-status > span { min-width: 0; margin: 0; white-space: nowrap; text-overflow: ellipsis; overflow: hidden; }
+    .#{$game}-shell { padding: 12px 24px 16px; box-sizing: border-box; }
+  }
+}
+@each $game in chess, gomoku {
+  #app .app-shell[data-app-name='#{$game}'].app-shell--board {
+    .#{$game}-nav-status .#{$game}-status { grid-column: 1; grid-row: 1 / 3; margin: 0; color: var(--ci-market-text); font-size: 16px; line-height: 24px; font-weight: 600; }
+    .#{$game}-nav-status [data-role='room'] { grid-column: 2; grid-row: 1; color: var(--ci-market-text); font-size: 12px; line-height: 18px; }
+    .#{$game}-nav-status [data-role='identity'] { grid-column: 2; grid-row: 2; color: var(--ci-secondary-text); font-size: 12px; line-height: 18px; }
+    .#{$game}-nav-status > p[hidden], .#{$game}-nav-status > span[hidden] { display: none; }
+    // 真实轮次/身份位于首行，棋盘和信息卡局部避让；宿主滚动视口仍从 y=0 开始。
+    .#{$game}-layout { min-height: 0; margin-top: 0; padding-top: 52px; align-items: stretch; }
+    .#{$game}-info { flex-basis: 260px; width: 260px; padding: 20px; min-height: 0; overflow-y: auto; }
+    .#{$game}-info h2 { padding-left: 0; border-left: 0; margin-bottom: 16px; font-size: 17px; line-height: 24px; }
+    .#{$game}-info h2::before { display: none; }
+    .#{$game}-member { min-height: 60px; padding: 12px 0; border-radius: 0; background: transparent; border-bottom: .5px solid var(--ci-market-line); }
+    .#{$game}-member.is-me { background: transparent; }
+    .#{$game}-member-role { border: 0; padding: 0; background: transparent; }
+    .#{$game}-finished { min-height: 0; padding: 0; border: 0; background: transparent; box-shadow: none; }
+    .#{$game}-finished p:empty { display: none; }
+    .#{$game}-finished p:not(:empty) { margin-top: 16px; padding-top: 16px; border-top: .5px solid var(--ci-market-line); }
+    @media (max-width: 800px) {
+      .#{$game}-shell { padding: 8px 16px 20px; }
+      .#{$game}-info { flex-basis: auto; width: 100%; max-height: none; padding: 16px; }
+    }
+  }
+}
+#app .app-shell[data-app-name='gomoku'].app-shell--board {
+  .gomoku-app { --gomoku-room-w: min(720px, calc(100vh - 96px)); --gomoku-room-h: calc(var(--gomoku-room-w) + 4px); }
+  .gomoku-board { width: min(100%, var(--gomoku-room-w)); padding-top: min(100%, var(--gomoku-room-w)); }
+}
+#app .app-shell[data-app-name='chess'].app-shell--board {
+  .chess-turn-banner:not(.is-check):not(.is-winner):not(.is-waiting) { display: none; }
+  @media (max-width: 600px) {
+    .runtime-nav-host-slot { flex-wrap: nowrap; }
+    .chess-conn { flex-shrink: 0; white-space: nowrap; }
+    .chess-actions { flex-wrap: nowrap; min-width: 0; overflow-x: auto; }
+    .chess-layout { padding-top: 104px; }
+  }
+}
+#app .app-shell[data-app-name='weiqi'].app-shell--board {
+  .weiqi-nav-status { grid-template-columns: minmax(0, 1fr); grid-row-gap: 0; }
+  .weiqi-nav-status-text { font-size: 16px; line-height: 22px; font-weight: 600; }
+  .weiqi-nav-sub { margin-left: 0; font-size: 12px; line-height: 18px; color: var(--ci-secondary-text); }
+  .weiqi-turn-text, .weiqi-turn-dot { display: none; }
+  .weiqi-board-bar { min-height: 24px; margin: 0 0 8px; justify-content: center; }
+  .weiqi-game-main { min-width: 0; }
+  .weiqi-game { padding-top: 44px; }
+  .weiqi-board-meta { margin-left: 0; color: var(--ci-secondary-text); font-size: 12px; }
+  .weiqi-side { flex-basis: 260px; width: 260px; margin-left: 24px; }
+  .weiqi-side-inner { min-height: 0; }
+  .weiqi-player { padding: 12px; background: transparent; border: 0; border-bottom: .5px solid var(--ci-market-line); border-radius: 0; }
+  .weiqi-player.is-turn { background: var(--ci-market-fill); border-radius: var(--ci-radius-row); }
+  @media (max-width: 800px) { .weiqi-side { width: 100%; margin-left: 0; } }
+}
+
+@mixin ci-market-surface($radius: group) {
+  background: var(--ci-market-card);
+  color: var(--ci-market-text);
+  border: 1px solid var(--ci-market-line);
+  border-radius: var(--ci-radius-#{$radius});
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  box-sizing: border-box;
+  min-width: 0;
+}
+
+@mixin ci-market-glass {
+  // Solid first: unsupported backdrop-filter must not produce a transparent surface.
+  background: var(--ci-market-card);
+  border-color: var(--ci-glass-border, var(--ci-market-line));
+  box-shadow: none;
+  @supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+    background: var(--ci-market-nav-fill);
+    box-shadow: var(--ci-market-nav-shadow);
+    -webkit-backdrop-filter: var(--ci-market-nav-filter);
+    backdrop-filter: var(--ci-market-nav-filter);
+  }
+}
+
+@mixin ci-market-control {
+  @include ci-market-copy;
+  box-sizing: border-box;
+  min-width: 44px;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 9px 14px;
+  line-height: 24px;
+  font-weight: 600;
+  color: var(--ci-market-text);
+  background: var(--ci-market-fill);
+  border: 1px solid transparent;
+  border-radius: var(--ci-radius-control);
+  box-shadow: none;
+  text-align: center;
+  text-decoration: none;
+  white-space: normal;
+  cursor: pointer;
+  animation: none;
+  transform: none;
+  filter: none;
+  transition: background-color var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  -webkit-tap-highlight-color: transparent;
+  &:focus { outline: 2px solid var(--ci-link-text); outline-offset: 2px; }
+  &:not(:disabled):active { transform: none; filter: none; opacity: .72; }
+  &:disabled, &[aria-disabled='true'] { opacity: .45; cursor: default; }
+  @media (hover: hover) {
+    &:not(:disabled):hover { background: var(--ci-market-selection); transform: none; filter: none; box-shadow: none; }
+  }
+  [data-no-motion='true'] &, [data-perf='low'] &, [data-page-moving='true'] & {
+    transition: none;
+  }
+  @media (prefers-reduced-motion: reduce) { transition: none; }
+}
+
+@mixin ci-market-primary {
+  background: var(--ci-action-fill);
+  color: #fff;
+  border-color: transparent;
+  &:not(:disabled):hover, &:not(:disabled):active {
+    background: var(--ci-action-fill);
+    color: #fff;
+  }
+}
+
+@mixin ci-market-field {
+  @include ci-market-copy;
+  box-sizing: border-box;
+  min-width: 0;
+  max-width: 100%;
+  min-height: 44px;
+  padding: 9px 12px;
+  font-size: 16px;
+  line-height: 24px;
+  background: var(--ci-market-card);
+  border: 1px solid var(--ci-market-line);
+  border-radius: var(--ci-radius-row);
+  box-shadow: none;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  &::placeholder { color: var(--ci-secondary-text); opacity: 1; }
+  &:focus { outline: 2px solid var(--ci-link-text); outline-offset: -2px; }
+}
+
+@mixin ci-market-caption {
+  font-size: 13px;
+  line-height: 20px;
+  letter-spacing: 0;
+  color: var(--ci-secondary-text);
+  text-shadow: none;
+}
+
+@mixin ci-market-selected {
+  background: var(--ci-market-selection);
+  color: var(--ci-market-text);
+  border-color: transparent;
+  box-shadow: none;
+  text-shadow: none;
+}
+
+@mixin ci-market-flat {
+  --ci-market-nav-fill: var(--ci-market-card);
+  --ci-market-nav-filter: none;
+  --ci-market-nav-shadow: none;
+  --ci-market-panel-fill: var(--ci-market-card);
+  --ci-market-panel-filter: none;
+  --ci-market-panel-shadow: none;
+}
+
+// 浮层只在自身使用一次 Regular 材质；内层卡片、表单与文字不施加滤镜。
+@mixin ci-market-panel {
+  @include ci-market-surface(panel);
+  --ci-secondary-text: var(--ci-panel-secondary);
+  --ci-link-text: var(--ci-panel-link);
+  @supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+    background: var(--ci-market-panel-fill);
+    box-shadow: var(--ci-market-panel-shadow);
+    -webkit-backdrop-filter: var(--ci-market-panel-filter);
+    backdrop-filter: var(--ci-market-panel-filter);
+  }
+}
+
+@each $app in chess, gomoku, weiqi, pet, stock, shiguang {
+  #app .app-shell[data-app-name='#{$app}'] {
+    // Capture host semantics here. Pet deliberately redeclares --ci-color-* inside
+    // ci-pethome for its scene; host aliases must resolve before crossing that root.
+    --ci-market-bg: var(--ci-color-bg-base, var(--bg-color, #f2f2f7));
+    --ci-market-card: var(--ci-color-bg-card, var(--card-bg, #fff));
+    --ci-market-text: var(--ci-color-text-primary, var(--text-primary, #1c1c1e));
+    --ci-market-fill: var(--ci-sidebar-bg, var(--bg-color, #f2f2f7));
+    --ci-market-selection: var(--ci-sidebar-selected, var(--primary-light));
+    --ci-market-line: var(--ci-divider, var(--border-color));
+    --ci-market-nav-fill: var(--ci-glass-fill);
+    --ci-market-nav-filter: blur(var(--ci-glass-blur, 12px)) saturate(1.25);
+    --ci-market-nav-shadow: var(--ci-glass-shadow);
+    --ci-market-panel-fill: var(--ci-panel-fill);
+    --ci-market-panel-filter: blur(var(--ci-panel-blur)) saturate(1.25);
+    --ci-market-panel-shadow: var(--ci-glass-shadow);
+
+    [data-glass='flat'] &, [data-perf='low'] &,
+    [data-glass-transparency='fully-tinted'] & { @include ci-market-flat; }
+    @media (prefers-reduced-transparency: reduce), (prefers-contrast: more) {
+      @include ci-market-flat;
+    }
+  }
+}
+
+// Chess and gomoku share perimeter structure, including controls moved into
+// .ci-host-navbar. Never require .chess-app/.gomoku-app above those controls.
+// Neither package has a public room browser: entry forms + member rows are real UI.
+@each $game in chess, gomoku {
+  #app .app-shell[data-app-name='#{$game}'] {
+    .#{$game}-app {
+      background: var(--ci-market-bg);
+      min-width: 0;
+    }
+    .#{$game}-shell {
+      min-width: 0;
+      overflow-x: hidden;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+    .#{$game}-entry-card, .#{$game}-info {
+      @include ci-market-surface;
+      @include ci-market-copy;
+      padding: 16px;
+    }
+    .#{$game}-entry-card::before, .#{$game}-entry-card::after { display: none; }
+    .#{$game}-entry-card h2, .#{$game}-info h2 {
+      margin-top: 0;
+      color: var(--ci-market-text);
+      font-size: 20px;
+      line-height: 1.3;
+      letter-spacing: 0;
+    }
+    .#{$game}-entry-card p, .#{$game}-entry-hint,
+    .#{$game}-member-role, .#{$game}-chat-name, .#{$game}-conn {
+      @include ci-market-caption;
+    }
+    .#{$game}-entry-row {
+      align-items: flex-end;
+      margin: 8px -4px 0;
+    }
+    .#{$game}-entry-row > button, .#{$game}-entry-row > label,
+    .#{$game}-entry-row > .#{$game}-entry-hint { margin: 4px; }
+    .#{$game}-entry-row > label { min-width: 0; max-width: 100%; font-size: 13px; }
+    .#{$game}-entry-row input, .#{$game}-entry-row select,
+    .#{$game}-chat-input { @include ci-market-field; height: 44px; }
+    .#{$game}-entry-row input { width: 150px; }
+    .#{$game}-actions button, .#{$game}-entry-row > button,
+    .#{$game}-finished > button, .#{$game}-room-tools > button,
+    .#{$game}-tab, .#{$game}-chat-send { @include ci-market-control; }
+    .#{$game}-entry-row > button:not(.is-secondary), .#{$game}-chat-send {
+      @include ci-market-primary;
+    }
+    .#{$game}-actions button { padding: 9px 10px; background: transparent; white-space: nowrap; }
+    .#{$game}-actions button.is-secondary { color: var(--ci-secondary-text); background: transparent; }
+    .#{$game}-actions { display: flex; align-items: center; min-width: 0; }
+    .#{$game}-actions > button + button { margin-left: 4px; }
+    .#{$game}-nav-status > span, .#{$game}-nav-status > p { @include ci-market-caption; }
+    .#{$game}-info-tabs {
+      padding: 4px;
+      border-radius: var(--ci-radius-control);
+      background: var(--ci-market-fill);
+      border: 0;
+    }
+    .#{$game}-tab { min-width: 0; padding-right: 8px; padding-left: 8px; background: transparent; }
+    .#{$game}-tab.is-active { @include ci-market-selected; }
+    .#{$game}-member, .#{$game}-chat-item {
+      padding: 10px 8px;
+      border-radius: var(--ci-radius-row);
+      border-bottom-color: var(--ci-market-line);
+    }
+    .#{$game}-member.is-me { background: var(--ci-market-fill); }
+    .#{$game}-member-name, .#{$game}-chat-text {
+      font-size: 15px;
+      line-height: 1.5;
+      color: var(--ci-market-text);
+      overflow-wrap: break-word;
+      min-width: 0;
+    }
+    .#{$game}-chat-item.is-me .#{$game}-chat-name { color: var(--ci-link-text); }
+    .#{$game}-chat-item.is-me .#{$game}-chat-text { color: var(--ci-market-text); }
+    .#{$game}-chat .#{$game}-chat-list {
+      background: var(--ci-market-fill);
+      border-radius: var(--ci-radius-row);
+    }
+    .#{$game}-chat-empty {
+      @include ci-market-caption;
+      padding: 20px 12px;
+      text-align: center;
+    }
+    .#{$game}-chat-form { background: var(--ci-market-card); min-width: 0; }
+    .#{$game}-finished { @include ci-market-surface; padding: 12px; }
+    .#{$game}-finished p { color: var(--ci-market-text); font-size: 15px; }
+    .#{$game}-finished > button { margin-top: 8px; }
+
+    @media (max-width: 800px) {
+      .#{$game}-info { width: 100%; max-width: 100%; }
+    }
+    @media (max-width: 480px) {
+      .#{$game}-entry-card { padding: 16px; }
+      .#{$game}-entry-row > label { flex: 1 1 100%; }
+      .#{$game}-entry-row label input, .#{$game}-entry-row label select { width: 100%; margin: 4px 0 0; }
+      .#{$game}-entry-row label { display: flex; flex-direction: column; align-items: stretch; }
+      .#{$game}-actions { flex-wrap: nowrap; max-width: 100%; overflow-x: auto; }
+      .#{$game}-actions > button { flex: 0 0 auto; }
+      .#{$game}-nav-status { max-width: 100%; }
+    }
+  }
+}
+
+#app .app-shell[data-app-name='chess'] {
+  .chess-entry-opt, .chess-replay-btn, .chess-engine-tools > button,
+  .chess-draw-offer-actions > button { @include ci-market-control; }
+  .chess-entry-opt.is-on, .chess-engine-tools > button.is-on,
+  .chess-replay-item.is-current, .chess-replay-move.is-active { @include ci-market-selected; }
+  .chess-entry-opt-note, .chess-room-rules, .chess-replay-progress,
+  .chess-replay-item-count, .chess-engine-info, .chess-engine-foot {
+    @include ci-market-caption;
+  }
+  .chess-entry-opt-row { flex-wrap: wrap; margin: 0 -4px; }
+  .chess-entry-opt-row > .chess-entry-opt { margin: 4px; }
+  .chess-draw-offer { @include ci-market-surface; padding: 12px; }
+  .chess-draw-offer-text { font-size: 15px; color: var(--ci-market-text); }
+  .chess-replay-item, .chess-replay-move, .chess-line {
+    min-height: 44px;
+    border-radius: var(--ci-radius-row);
+    box-sizing: border-box;
+    color: var(--ci-market-text);
+    font-size: 15px;
+  }
+  .chess-replay-controls { flex-wrap: wrap; margin: 0 -3px; }
+  .chess-replay-controls > .chess-replay-btn { margin: 3px; }
+  .chess-engine-panel { color: var(--ci-market-text); }
+  .chess-line.is-active { background: var(--ci-market-selection); }
+}
+
+// Weiqi: canvas and its surrounding geometry remain owned by the game.
+#app .app-shell[data-app-name='weiqi'] {
+  .weiqi-app { background: var(--ci-market-bg); }
+  .weiqi-shell { min-width: 0; }
+  .weiqi-settings, .weiqi-card, .weiqi-side { @include ci-market-surface; @include ci-market-copy; }
+  .weiqi-card { transition: none; transform: none; }
+  .weiqi-card:hover { transform: none; box-shadow: none; border-color: var(--ci-market-line); }
+  .weiqi-card-primary { background: var(--ci-market-card); }
+  .weiqi-hero h1, .weiqi-card h2 { color: var(--ci-market-text); letter-spacing: 0; }
+  .weiqi-card h2 { font-size: 20px; }
+  .weiqi-hero-desc, .weiqi-card p, .weiqi-hint, .weiqi-note,
+  .weiqi-field-label, .weiqi-player-sub, .weiqi-room-label,
+  .weiqi-history-sub, .weiqi-chat-name, .weiqi-nav-sub, .weiqi-conn,
+  .weiqi-entry-foot, .weiqi-help p { @include ci-market-caption; }
+  .weiqi-btn, .weiqi-seg-btn, .weiqi-tab, .weiqi-side-close,
+  .weiqi-switch { @include ci-market-control; }
+  .weiqi-btn-primary { @include ci-market-primary; }
+  .weiqi-btn-quiet { background: transparent; color: var(--ci-market-text); }
+  .weiqi-input, .weiqi-select, .weiqi-textarea { @include ci-market-field; }
+  .weiqi-input, .weiqi-select { height: 44px; }
+  .weiqi-textarea { min-height: 160px; }
+  .weiqi-seg, .weiqi-tabs {
+    background: var(--ci-market-fill);
+    border-color: var(--ci-market-line);
+    border-radius: var(--ci-radius-control);
+    max-width: 100%;
+    min-width: 0;
+  }
+  .weiqi-tab { height: auto; min-width: 0; padding: 8px; background: transparent; }
+  .weiqi-seg-btn { padding: 8px 12px; background: transparent; }
+  .weiqi-seg-btn.is-active, .weiqi-tab.is-active { @include ci-market-selected; }
+  .weiqi-nav-actions { min-width: 0; }
+  .weiqi-nav-actions > .weiqi-btn { background: transparent; padding: 9px 10px; white-space: nowrap; }
+  .weiqi-nav-status-text { color: var(--ci-market-text); font-size: 15px; }
+  .weiqi-player, .weiqi-history-row, .weiqi-move-row,
+  .weiqi-review-worst-item { border-radius: var(--ci-radius-row); border-color: var(--ci-market-line); }
+  .weiqi-player, .weiqi-room-box, .weiqi-prefs,
+  .weiqi-finished, .weiqi-resume { background: var(--ci-market-fill); color: var(--ci-market-text); }
+  .weiqi-player-name, .weiqi-facts dd, .weiqi-help h3,
+  .weiqi-moves-head h3, .weiqi-history-label { color: var(--ci-market-text); font-size: 15px; }
+  .weiqi-facts dt { @include ci-market-caption; }
+  .weiqi-room-box { border-color: var(--ci-market-line); border-radius: var(--ci-radius-row); }
+  .weiqi-room-code { color: var(--ci-link-text); }
+  .weiqi-move-row, .weiqi-history-main { min-height: 44px; font-size: 15px; }
+  .weiqi-move-row.is-current { @include ci-market-selected; }
+  .weiqi-chat-text { background: var(--ci-market-fill); color: var(--ci-market-text); font-size: 15px; }
+  .weiqi-chat-msg.is-me .weiqi-chat-text { @include ci-market-selected; color: var(--ci-market-text); }
+  .weiqi-chat-msg.is-me .weiqi-chat-name { color: var(--ci-link-text); }
+  .weiqi-empty, .weiqi-loading p, .weiqi-fatal p { @include ci-market-caption; }
+  .weiqi-empty { padding: 24px 12px; }
+  .weiqi-modal { @include ci-market-panel; @include ci-market-copy; max-width: 560px; padding: 20px; max-height: calc(100% - 32px); overflow-y: auto; -webkit-overflow-scrolling: touch; }
+  .weiqi-modal h3 { color: var(--ci-market-text); font-size: 20px; }
+  .weiqi-modal-actions { flex-wrap: wrap; }
+  .weiqi-modal-actions > .weiqi-btn { margin-top: 8px; }
+  .weiqi-side {
+    [data-no-motion='true'] &, [data-perf='low'] & { transition: none; }
+    @media (prefers-reduced-motion: reduce) { transition: none; }
+  }
+  @media (max-width: 900px) {
+    .weiqi-side { border-radius: var(--ci-radius-panel) var(--ci-radius-panel) 0 0; }
+  }
+  @media (max-width: 480px) {
+    .weiqi-settings { padding: 12px; }
+    .weiqi-field { min-width: 0; max-width: 100%; }
+    .weiqi-seg { flex-wrap: wrap; }
+    .weiqi-card { padding: 16px; }
+    .weiqi-row, .weiqi-join, .weiqi-resume { flex-wrap: wrap; }
+    .weiqi-row > .weiqi-btn, .weiqi-join > .weiqi-btn { margin: 4px; }
+    .weiqi-nav-actions { max-width: 100%; overflow-x: auto; }
+    .weiqi-modal-wrap { padding: 12px; }
+  }
+}
+
+// Pet: named page chrome only. No root theme remapping, scene geometry, drawing
+// tools' swatches, canvas, arena, sprites, or desktop overlay positioning.
+#app .app-shell[data-app-name='pet'] {
+  .ci-pethome .ci-pet-pagehead, .ci-pethome .ci-pet-toolbar,
+  .ci-pethome .ci-pet-tools, .ci-pethome .ci-pet-sheet,
+  .ci-pethome .ci-pet-cloudpick-panel { @include ci-market-copy; }
+  .ci-pethome .ci-pet-pagehead-title { color: var(--ci-market-text); font-size: 20px; font-weight: 600; }
+  .ci-pethome .ci-pet-pagehead-sub, .ci-pethome .ci-pet-hint,
+  .ci-pethome .ci-pet-edhint, .ci-pethome .ci-pet-cloudpick-hint,
+  .ci-pethome .ci-pet-cloudpick-sub, .ci-pethome .ci-pet-work-time,
+  .ci-pethome .ci-pet-shoppe-item-desc, .ci-pethome .ci-pet-shoppe-tip {
+    @include ci-market-caption;
+  }
+  .ci-pethome .ci-pet-pagehead { @include ci-market-surface; padding: 12px 16px; }
+  .ci-pethome .ci-pet-toolbar { flex-wrap: wrap; }
+  .ci-pethome .ci-pet-toolbar > .ci-pet-btn { margin: 4px; }
+  .ci-pethome .ci-pet-btn, .ci-pethome .ci-pet-minibtn,
+  .ci-pethome .ci-pet-pagehead-home, .ci-pethome .ci-pet-homefab,
+  .ci-pethome .ci-pet-edback, .ci-pethome .ci-pet-movebtn,
+  .ci-pethome .ci-pet-zoombtn, .ci-pethome .ci-pet-zoomlabel,
+  .ci-pethome .ci-pet-seg-btn, .ci-pethome .ci-pet-tab,
+  .ci-pethome .ci-pet-sheet-close, .ci-pethome .ci-pet-sheettab,
+  .ci-pethome .ci-pet-cloudpick-x, .ci-pethome .ci-pet-shoppe-buy,
+  .ci-pethome .ci-pet-beditor-back, .ci-pethome .ci-pet-beditor-cancel,
+  .ci-pethome .ci-pet-beditor-save, .ci-pethome .ci-pet-work-del,
+  .ci-pethome .ci-pet-story-arcbtn, .ci-pethome .ci-pet-inbox-clear {
+    @include ci-market-control;
+  }
+  .ci-pethome .ci-pet-btn:not(.ci-pet-btn--ghost),
+  .ci-pethome .ci-pet-shoppe-buy, .ci-pethome .ci-pet-beditor-save { @include ci-market-primary; }
+  .ci-pethome .ci-pet-btn--ghost { background: var(--ci-market-fill); color: var(--ci-market-text); }
+  .ci-pethome .ci-pet-input, .ci-pethome .ci-pet-beditor-name { @include ci-market-field; }
+  .ci-pethome .ci-pet-tabs {
+    @include ci-market-glass;
+    border-top: 1px solid var(--ci-market-line);
+    border-radius: var(--ci-radius-group) var(--ci-radius-group) 0 0;
+  }
+  .ci-pethome .ci-pet-tab { min-width: 44px; padding: 6px 4px; background: transparent; }
+  .ci-pethome .ci-pet-tab-name { @include ci-market-caption; color: inherit; }
+  .ci-pethome .ci-pet-tab.is-on, .ci-pethome .ci-pet-sheettab.is-on,
+  .ci-pethome .ci-pet-seg-btn.is-on { @include ci-market-selected; }
+  .ci-pethome .ci-pet-tab.is-on .ci-pet-tab-name { color: var(--ci-market-text); }
+  .ci-pethome .ci-pet-tab.is-on::after { display: none; }
+  .ci-pethome .ci-pet-tab-icon { color: inherit; text-shadow: none; filter: none; transform: none; }
+  .ci-pethome .ci-pet-tools, .ci-pethome .ci-pet-card,
+  .ci-pethome .ci-pet-shoppe-item { @include ci-market-surface; }
+  .ci-pethome .ci-pet-section, .ci-pethome .ci-pet-toolhead,
+  .ci-pethome .ci-pet-toolhead > span, .ci-pethome .ci-pet-name,
+  .ci-pethome .ci-pet-work-name, .ci-pethome .ci-pet-shoppe-item-name {
+    color: var(--ci-market-text);
+    font-size: 15px;
+    letter-spacing: 0;
+    text-shadow: none;
+  }
+  .ci-pethome .ci-pet-shoppe-item { padding: 12px; transition: none; transform: none; }
+  .ci-pethome .ci-pet-sheet, .ci-pethome .ci-pet-cloudpick-panel {
+    @include ci-market-panel;
+  }
+  .ci-pethome .ci-pet-sheet { border-bottom: 0; border-radius: var(--ci-radius-panel) var(--ci-radius-panel) 0 0; }
+  .ci-pethome .ci-pet-sheet-head, .ci-pethome .ci-pet-cloudpick-head {
+    background: transparent;
+    border-bottom: 1px solid var(--ci-market-line);
+  }
+  .ci-pethome .ci-pet-sheet-title, .ci-pethome .ci-pet-cloudpick-title {
+    color: var(--ci-market-text);
+    font-size: 20px;
+    letter-spacing: 0;
+    text-shadow: none;
+  }
+  .ci-pethome .ci-pet-sheet-close, .ci-pethome .ci-pet-cloudpick-x { width: 44px; height: 44px; padding: 0; flex-shrink: 0; }
+  .ci-pethome .ci-pet-sheettabs { background: var(--ci-market-card); border-top: 1px solid var(--ci-market-line); }
+  .ci-pethome .ci-pet-work-empty, .ci-pethome .ci-pet-hist-empty,
+  .ci-pethome .ci-pet-buddy-empty { @include ci-market-caption; padding: 16px 12px; }
+
+  // Runtime's non-home pixel reset uses !important on [class*="ci-pet-"].
+  // These exceptions defeat only those declarations, with an explicit chrome list.
+  .ci-pethome .ci-pet-btn, .ci-pethome .ci-pet-minibtn,
+  .ci-pethome .ci-pet-pagehead-home, .ci-pethome .ci-pet-homefab,
+  .ci-pethome .ci-pet-edback, .ci-pethome .ci-pet-movebtn,
+  .ci-pethome .ci-pet-zoombtn, .ci-pethome .ci-pet-zoomlabel,
+  .ci-pethome .ci-pet-seg-btn, .ci-pethome .ci-pet-tab,
+  .ci-pethome .ci-pet-sheet-close, .ci-pethome .ci-pet-sheettab,
+  .ci-pethome .ci-pet-cloudpick-x, .ci-pethome .ci-pet-shoppe-buy,
+  .ci-pethome .ci-pet-beditor-back, .ci-pethome .ci-pet-beditor-cancel,
+  .ci-pethome .ci-pet-beditor-save, .ci-pethome .ci-pet-work-del,
+  .ci-pethome .ci-pet-story-arcbtn, .ci-pethome .ci-pet-inbox-clear {
+    border-radius: var(--ci-radius-control) !important;
+  }
+  .ci-pethome .ci-pet-pagehead, .ci-pethome .ci-pet-tools,
+  .ci-pethome .ci-pet-card, .ci-pethome .ci-pet-shoppe-item {
+    border-radius: var(--ci-radius-group) !important;
+  }
+  .ci-pethome .ci-pet-input, .ci-pethome .ci-pet-beditor-name { border-radius: var(--ci-radius-row) !important; }
+  .ci-pethome .ci-pet-card, .ci-pethome .ci-pet-sheet {
+    background: var(--ci-market-card) !important;
+    border: 1px solid var(--ci-market-line) !important;
+    color: var(--ci-market-text) !important;
+    box-shadow: none !important;
+  }
+  .ci-pethome .ci-pet-sheet { border-radius: var(--ci-radius-panel) var(--ci-radius-panel) 0 0 !important; }
+  .ci-pethome .ci-pet-cloudpick-panel { border-radius: var(--ci-radius-panel) !important; }
+  .ci-pethome .ci-pet-tabs { border-radius: var(--ci-radius-group) var(--ci-radius-group) 0 0 !important; }
+  .ci-pethome .ci-pet-btn {
+    background: var(--ci-action-fill) !important;
+    color: #fff !important;
+    box-shadow: none !important;
+  }
+  .ci-pethome .ci-pet-btn--ghost {
+    background: var(--ci-market-fill) !important;
+    color: var(--ci-market-text) !important;
+  }
+  // 仅对应用自身已用 important 固定的抽屉背景提权，不扩散到宠物或绘图节点。
+  @supports ((-webkit-backdrop-filter: blur(1px)) or (backdrop-filter: blur(1px))) {
+    .ci-pethome .ci-pet-sheet {
+      background: var(--ci-market-panel-fill) !important;
+      box-shadow: var(--ci-market-panel-shadow) !important;
+    }
+  }
+  .ci-pethome .ci-pet-pagehead-title {
+    color: var(--ci-market-text) !important;
+    font-weight: 600 !important;
+    letter-spacing: 0 !important;
+    text-shadow: none !important;
+  }
+  .ci-pethome .ci-pet-pagehead-sub { color: var(--ci-secondary-text) !important; letter-spacing: 0 !important; }
+
+  // The home scene opens a different, real sheet family. Scope its content UI
+  // under world-sheet; leave world terrain, portraits, icons and HUD untouched.
+  .ci-pethome .world-sheet {
+    @include ci-market-copy;
+    @include ci-market-panel;
+    animation: none;
+  }
+  .ci-pethome .world-sheet-head { background: transparent; border-bottom: 1px solid var(--ci-market-line); }
+  .ci-pethome .world-sheet-title { font-size: 20px; font-weight: 600; letter-spacing: 0; color: var(--ci-market-text); text-shadow: none; }
+  .ci-pethome .world-sheet-x, .ci-pethome .world-sheet .world-gift-claim,
+  .ci-pethome .world-sheet .world-feel-choice,
+  .ci-pethome .world-sheet .world-feel-nightbtn { @include ci-market-control; }
+  .ci-pethome .world-sheet-x { width: 44px; height: 44px; padding: 0; flex-shrink: 0; }
+  .ci-pethome .world-sheet .world-gift-claim,
+  .ci-pethome .world-sheet .world-feel-choice.is-primary,
+  .ci-pethome .world-sheet .world-feel-nightbtn { @include ci-market-primary; }
+  .ci-pethome .world-sheet .world-gift-row,
+  .ci-pethome .world-sheet .world-feel-hero,
+  .ci-pethome .world-sheet .world-feel-greet,
+  .ci-pethome .world-sheet .world-feel-echo,
+  .ci-pethome .world-sheet .world-feel-night,
+  .ci-pethome .world-sheet .world-feel-memory { @include ci-market-surface; }
+  .ci-pethome .world-sheet .world-feel-act,
+  .ci-pethome .world-sheet .world-feel-topic { @include ci-market-control; text-align: left; border-radius: var(--ci-radius-row); }
+  .ci-pethome .world-sheet .world-feel-bubble { background: var(--ci-market-fill); color: var(--ci-market-text); font-size: 15px; border-radius: var(--ci-radius-row); }
+  .ci-pethome .world-sheet .world-feel-row.is-me .world-feel-bubble { background: var(--ci-market-selection); color: var(--ci-market-text); }
+  .ci-pethome .world-sheet .world-gift-text b,
+  .ci-pethome .world-sheet .world-feel-name,
+  .ci-pethome .world-sheet .world-feel-greettext,
+  .ci-pethome .world-sheet .world-feel-echoline,
+  .ci-pethome .world-sheet .world-feel-act-name,
+  .ci-pethome .world-sheet .world-feel-topic-name,
+  .ci-pethome .world-sheet .world-feel-nighttitle,
+  .ci-pethome .world-sheet .world-feel-memoryname,
+  .ci-pethome .world-sheet .world-feel-sectitle { color: var(--ci-market-text); font-size: 15px; text-shadow: none; }
+  .ci-pethome .world-sheet .world-gift-text span,
+  .ci-pethome .world-sheet .world-feel-reason,
+  .ci-pethome .world-sheet .world-feel-act-desc,
+  .ci-pethome .world-sheet .world-feel-topic-preview,
+  .ci-pethome .world-sheet .world-feel-memorysub,
+  .ci-pethome .world-sheet .world-feel-foot,
+  .ci-pethome .world-sheet .world-gift-empty,
+  .ci-pethome .world-sheet .world-feel-empty { @include ci-market-caption; }
+  @media (max-width: 480px) {
+    .ci-pethome .ci-pet-pagehead-row { flex-wrap: wrap; }
+    .ci-pethome .ci-pet-pagehead-left { min-width: 0; max-width: 100%; }
+    .ci-pethome .ci-pet-pagehead-home { margin-bottom: 8px; }
+    .ci-pethome .ci-pet-tools { width: 100%; max-width: 100%; box-sizing: border-box; }
+    .ci-pethome .ci-pet-cloudpick { padding: 12px; }
+    .ci-pethome .ci-pet-tabs { overflow-x: auto; }
+    .ci-pethome .ci-pet-tab { flex: 1 0 52px; }
+    .ci-pethome .ci-pet-sheet-head { flex-wrap: wrap; }
+  }
+}
+
+// Stock: local palette bridges the terminal's real variable names. Keep --up /
+// --down roles, numeric typography, row padding and chart geometry intact.
+#app .app-shell[data-app-name='stock'] {
+  .ci-stock {
+    --bg: var(--ci-market-bg);
+    --panel: var(--ci-market-card);
+    --panel-2: var(--ci-market-fill);
+    --panel-3: var(--ci-market-selection);
+    --line: var(--ci-market-line);
+    --line-strong: var(--ci-glass-border);
+    --text: var(--ci-market-text);
+    --muted: var(--ci-secondary-text);
+    --dim: var(--ci-secondary-text);
+    --up: #b42332;
+    --down: #087d49;
+    --gold: #805c16;
+    --accent: var(--ci-link-text);
+    font-family: var(--font-family);
+    font-size: 15px;
+    letter-spacing: 0;
+    min-width: 0;
+  }
+  .ci-stock .top { @include ci-market-glass; min-width: 0; padding-left: 76px; }
+  .ci-stock .nav { background: var(--ci-market-fill); }
+  .ci-stock .nav-item { border-radius: var(--ci-radius-row); font-size: 13px; min-height: 44px; }
+  .ci-stock .nav-item.active { @include ci-market-selected; }
+  .ci-stock .nav-item.active svg { color: var(--ci-market-text); }
+  .ci-stock .nav-item.active::before { background: var(--ci-market-text); }
+  .ci-stock .card, .ci-stock .hero, .ci-stock .error-box,
+  .ci-stock .credit-apply-card, .ci-stock .credit-card,
+  .ci-stock .report-card, .ci-stock .vs-card { @include ci-market-surface; }
+  .ci-stock .hero { color: var(--ci-market-text); }
+  .ci-stock .card-title, .ci-stock .sheet-title, .ci-stock .news-panel-title { color: var(--ci-market-text); font-size: 16px; }
+  .ci-stock .index-pill { background: var(--ci-market-fill); border-radius: var(--ci-radius-row); }
+  .ci-stock .market-status { background: var(--ci-market-fill); border-radius: var(--ci-radius-control); }
+  .ci-stock .market-status.live .ms-text { color: var(--down); }
+  .ci-stock .seg, .ci-stock .side-switch { background: var(--ci-market-fill); border-radius: var(--ci-radius-control); }
+  .ci-stock .seg { max-width: 100%; flex-wrap: wrap; }
+  .ci-stock .seg-item, .ci-stock .back-btn, .ci-stock .sheet-close,
+  .ci-stock .side-btn, .ci-stock .quick, .ci-stock .cancel-btn, .ci-stock .chip,
+  .ci-stock .wallet-act, .ci-stock .wallet-claim, .ci-stock .inv-btn,
+  .ci-stock .error-retry, .ci-stock .news-close, .ci-stock .notify-set, .ci-stock .notify-bell,
+  .ci-stock .ledger-more-btn, .ci-stock .credit-quick-btn,
+  .ci-stock .credit-go, .ci-stock .ca-switch,
+  .ci-stock .guide-tour-btn, .ci-stock .tour-next, .ci-stock .tour-skip,
+  .ci-stock .tour-done { @include ci-market-control; }
+  .ci-stock .seg-item { background: transparent; padding: 8px 12px; }
+  .ci-stock .seg-item.active { @include ci-market-selected; }
+  .ci-stock .chip.active { @include ci-market-selected; }
+  .ci-stock .error-retry, .ci-stock .tour-next, .ci-stock .tour-done { @include ci-market-primary; }
+  .ci-stock .wallet-balance, .ci-stock .credit-trend { color: var(--gold); }
+  .ci-stock .rank-row.top1 .rank-no { color: var(--gold); }
+  .ci-stock .rank-row.top2 .rank-no { color: var(--ci-secondary-text); }
+  .ci-stock .status-tag.armed { color: var(--ci-link-text); }
+  .ci-stock .credit-warn, .ci-stock .credit-alert .ca-title { color: var(--gold); }
+  // Buy / sell fills remain red / green; never route these through the blue CTA.
+  .ci-stock .side-btn { background: transparent; }
+  .ci-stock .side-btn.buy.active { color: var(--up); background: var(--up-soft); }
+  .ci-stock .side-btn.sell.active { color: var(--down); background: var(--down-soft); }
+  .ci-stock .submit { min-height: 44px; border-radius: var(--ci-radius-control); font-family: var(--font-family); letter-spacing: 0; transform: none; }
+  .ci-stock .submit.buy { background: var(--up); color: var(--ci-market-card); }
+  .ci-stock .submit.sell { background: var(--down); color: var(--ci-market-card); }
+  .ci-stock .submit:active { transform: none; }
+  .ci-stock .submit:focus, .ci-stock .nav-item:focus, .ci-stock .qrow-star:focus { outline: 2px solid var(--ci-link-text); outline-offset: -2px; }
+  .ci-stock .wallet-input, .ci-stock .cond-input, .ci-stock .inv-amt { @include ci-market-field; height: 44px; }
+  .ci-stock .market-search { min-height: 44px; height: 44px; border-radius: var(--ci-radius-control); }
+  .ci-stock .market-search-input { font-size: 15px; }
+  .ci-stock .market-search-clear { flex-basis: 44px; min-width: 44px; height: 44px; background: transparent; }
+  .ci-stock .market-search:focus-within { outline: 2px solid var(--ci-link-text); outline-offset: -2px; }
+  .ci-stock .stepper { border-radius: var(--ci-radius-row); }
+  .ci-stock .stepper-btn { min-width: 44px; min-height: 44px; }
+  .ci-stock .stepper-input:focus { outline: 2px solid var(--ci-link-text); outline-offset: -2px; }
+  // Extend the star into the existing row padding instead of making quotes taller.
+  .ci-stock .qrow-star { flex-basis: 44px; min-height: 44px; align-self: stretch; margin-top: -12px; margin-bottom: -12px; }
+  .ci-stock .cancel-btn { margin-top: -8px; margin-bottom: -8px; }
+  .ci-stock .empty, .ci-stock .empty-hint, .ci-stock .empty-mini,
+  .ci-stock .error-hint, .ci-stock .field-hint, .ci-stock .field-label,
+  .ci-stock .cond-note, .ci-stock .tour-body,
+  .ci-stock .sheet-head .detail-code, .ci-stock .market-meta,
+  .ci-stock .tbl-head, .ci-stock .news-meta, .ci-stock .hero-note { @include ci-market-caption; }
+  .ci-stock .sheet, .ci-stock .news-panel, .ci-stock .tour-tip {
+    @include ci-market-panel;
+  }
+  .ci-stock .sheet, .ci-stock .news-panel { border-radius: var(--ci-radius-panel) var(--ci-radius-panel) 0 0; }
+  .ci-stock .sheet-head, .ci-stock .sheet-foot, .ci-stock .news-panel-head {
+    background: transparent;
+    border-color: var(--ci-market-line);
+  }
+  .ci-stock .sheet-close, .ci-stock .news-close { width: 44px; height: 44px; padding: 0; flex-shrink: 0; }
+  .ci-stock .news-article-body, .ci-stock .notify-item, .ci-stock .rule-d {
+    color: var(--ci-market-text);
+    font-size: 15px;
+    line-height: 1.5;
+  }
+  .ci-stock .toast { background: var(--ci-market-card); color: var(--ci-market-text); border-radius: var(--ci-radius-row); }
+  .ci-stock .sheet, .ci-stock .submit, .ci-stock .news-panel {
+    [data-no-motion='true'] &, [data-perf='low'] & { transition: none; animation: none; }
+    @media (prefers-reduced-motion: reduce) { transition: none; animation: none; }
+  }
+  @media (max-width: 620px) {
+    .ci-stock .market-status { margin-right: 8px; }
+    .ci-stock .card-head { flex-wrap: wrap; }
+    .ci-stock .market-search { flex: 1 1 100%; margin: 8px 0 0; }
+    .ci-stock .detail-top, .ci-stock .cond-row, .ci-stock .wallet-acts { flex-wrap: wrap; }
+    .ci-stock .sheet-head, .ci-stock .sheet-body, .ci-stock .sheet-foot { padding-right: 12px; padding-left: 12px; }
+  }
+}
+
+[data-theme='dark'] #app .app-shell[data-app-name='stock'] .ci-stock {
+  --up: #ff8991;
+  --down: #53d99a;
+  --gold: #e8c36a;
+}
+
+// Shiguang: the root's pixel font, palette, canvas, HUD, action hitboxes, pixel
+// illustrations and sprite rendering are intentionally untouched. Rebind pixel
+// text/surface aliases only inside actual system panels and the app menu.
+#app .app-shell[data-app-name='shiguang'] {
+  .sg5-panel, .sg5-appmenu {
+    @include ci-market-copy;
+    @include ci-market-panel;
+    --px-ink: var(--ci-market-text);
+    --px-ink-2: var(--ci-secondary-text);
+    --px-ink-3: var(--ci-secondary-text);
+    --px-gold: var(--ci-market-text);
+    --px-gold-2: var(--ci-market-text);
+    --px-line: var(--ci-market-line);
+    --px-stone: var(--ci-market-fill);
+    --px-stone-2: var(--ci-market-fill);
+    --px-stone-3: var(--ci-market-card);
+    --sg5-font: var(--font-family);
+    --sg5-ink: var(--ci-market-text);
+    --sg5-ink2: var(--ci-secondary-text);
+    --sg5-ink3: var(--ci-secondary-text);
+    -webkit-font-smoothing: antialiased;
+    animation: none;
+    text-shadow: none;
+  }
+  .sg5-appmenu {
+    max-width: calc(100% - 28px);
+    max-height: calc(100% - 120px);
+    overflow-y: auto;
+    padding: 16px;
+    touch-action: pan-y;
+  }
+  .sg5-appmenu-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .sg5-appmenu-title, .sg5-ptitle {
+    color: var(--ci-market-text);
+    font-size: 20px;
+    font-weight: 600;
+    letter-spacing: 0;
+    text-shadow: none;
+  }
+  .sg5-phead { padding: 16px 64px 12px 18px; background: transparent; border-bottom: 1px solid var(--ci-market-line); }
+  .sg5-pbody { min-height: 0; min-width: 0; overflow-y: auto; -webkit-overflow-scrolling: touch; touch-action: pan-y; }
+  .sg5-panel .sg5-btn, .sg5-panel .sg5-pclose,
+  .sg5-panel .sg5-tab, .sg5-panel .sg5-chatwho-btn,
+  .sg5-appmenu .sg5-appmenu-item, .sg5-menubtn, .sg5-backbtn { @include ci-market-control; }
+  .sg5-menubtn, .sg5-backbtn { width: 44px; flex: 0 0 44px; padding: 4px; }
+  .sg5-menutx, .sg5-backtx { @include ci-market-caption; color: inherit; }
+  .sg5-panel .sg5-btn-primary { @include ci-market-primary; }
+  .sg5-panel .sg5-btn-ghost { color: var(--ci-market-text); background: var(--ci-market-fill); }
+  .sg5-panel .sg5-btn { margin-top: 4px; margin-bottom: 4px; }
+  .sg5-panel .sg5-pclose { width: 44px; height: 44px; padding: 0; }
+  .sg5-panel .sg5-tab { min-width: 44px; margin-bottom: 6px; }
+  .sg5-panel .sg5-tab.is-on { @include ci-market-selected; }
+  .sg5-panel .sg5-tabs { flex-wrap: wrap; padding-bottom: 4px; border-bottom: 1px solid var(--ci-market-line); }
+  .sg5-panel .sg5-input { @include ci-market-field; }
+  .sg5-appmenu .sg5-appmenu-item { text-align: left; padding: 9px 12px; border-radius: var(--ci-radius-row); }
+  .sg5-appmenu-label { white-space: normal; overflow-wrap: break-word; }
+  .sg5-appmenu-key { @include ci-market-caption; }
+  .sg5-panel .sg5-psub, .sg5-panel .sg5-note,
+  .sg5-panel .sg5-item-sub, .sg5-panel .sg5-shopdesc,
+  .sg5-panel .sg5-person-sub, .sg5-panel .sg5-empty { @include ci-market-caption; }
+  .sg5-panel .sg5-empty { padding: 24px 12px; }
+  .sg5-panel .sg5-sect { font-size: 15px; color: var(--ci-market-text); letter-spacing: 0; border-color: var(--ci-market-line); }
+  .sg5-panel .sg5-setrow { min-height: 52px; padding: 8px 0; font-size: 15px; }
+  .sg5-panel .sg5-person { background: var(--ci-market-fill); border: 1px solid var(--ci-market-line); border-radius: var(--ci-radius-row); }
+  .sg5-panel .sg5-dialog, .sg5-panel .sg5-keys { color: var(--ci-market-text); font-size: 15px; line-height: 1.6; }
+  .sg5-panel .sg5-item, .sg5-panel .sg5-shoprow { border-bottom-color: var(--ci-market-line); }
+  .sg5-panel .sg5-item-mid, .sg5-panel .sg5-person-mid, .sg5-panel .sg5-shopmid { min-width: 0; overflow-wrap: break-word; }
+  .sg5-panel .sg5-chatform { min-width: 0; }
+  @media (max-width: 640px) {
+    .sg5-appmenu-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .sg5-panel { width: calc(100% - 24px); }
+    .sg5-pbody { padding: 12px; }
+    .sg5-panel .sg5-item, .sg5-panel .sg5-shoprow,
+    .sg5-panel .sg5-person { flex-wrap: wrap; }
+    .sg5-panel .sg5-chatform { flex-wrap: wrap; }
+    .sg5-panel .sg5-input { flex-basis: 100%; }
+  }
+}

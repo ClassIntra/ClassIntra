@@ -1,5 +1,7 @@
 <template>
   <div class="cluss-page">
+      <!-- 不注入宿主返回球：Cluss 内嵌页自带「返回 ClassIntra」入口（postMessage 退出），
+           再加一颗就是两个返回并排。只有下方的降级兜底态没有 iframe，才单独给返回出口。 -->
       <!-- 主内容区：内嵌 Cluss（独立部署，默认同机 9003 端口），全屏无标题栏 -->
       <div class="cluss-content">
         <iframe
@@ -7,6 +9,7 @@
           ref="clussFrame"
           :src="clussUrl"
           class="cluss-iframe"
+          title="Cluss 学习空间"
           @load="frameLoaded = true"
         ></iframe>
 
@@ -17,6 +20,7 @@
           <i class="fa-solid fa-plug-circle-xmark"></i>
           <p>{{ downMessage }}</p>
           <div class="cluss-fallback-btns">
+            <button class="capsule-btn cluss-open-btn" @click="goBack">返回桌面</button>
             <button v-if="downRetryable" class="capsule-btn cluss-open-btn" @click="retry">重试</button>
             <!-- 最后一条路：绕过反代直接连 9003。HTTPS 页面里点它会被浏览器
                  拦（混合内容），但至少给了明确的下一步；同一台机器上 Cluss
@@ -161,6 +165,10 @@ export default {
     openInNewWindow: function() {
       // 带上当前 token，避免新窗口里还要再登一次
       window.open(this.buildUrl(CLUSS_MOUNT + '/'), '_blank');
+    },
+    // 只在降级兜底态出现：没有 iframe 时给一个回桌面的出口
+    goBack: function() {
+      this.$router.push({ name: 'Desktop' }).catch(function() {});
     }
   }
 };
@@ -173,9 +181,12 @@ export default {
   display: flex;
   flex-direction: column;
   background: var(--card-bg);
+  color: var(--text-primary);
+  --text-secondary: var(--ci-secondary-text);
   z-index: 9999;
 }
 
+/* 宿主返回球已移除，iframe 从顶部铺满；内嵌页自带返回入口，两侧都不会被遮 */
 .cluss-content {
   flex: 1;
   display: flex;
@@ -204,8 +215,9 @@ export default {
   justify-content: center;
   gap: 16px;
   padding: 24px;
-  color: var(--text-tertiary);
-  font-size: 14px;
+  color: var(--ci-secondary-text);
+  font-size: 16px;
+  line-height: 24px;
   text-align: center;
 }
 .cluss-fallback i {
@@ -222,7 +234,8 @@ export default {
 }
 
 .cluss-open-btn {
-  height: 40px;
+  min-height: 44px;
+  border-radius: var(--radius-pill);
   padding: 0 20px;
 }
 
@@ -250,4 +263,8 @@ export default {
 .cluss-fade-leave-to {
   opacity: 0;
 }
+
+/* iframe画面到达顶部，返回仅覆盖自身44px圆形区域。 */
+.cluss-content { min-height: 0; width: 100%; }
+
 </style>

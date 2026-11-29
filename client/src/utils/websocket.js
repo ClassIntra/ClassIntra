@@ -283,7 +283,10 @@ WebSocketManager.prototype.scheduleReconnect = function() {
   self.reconnectAttempts++;
   self._connectionState = 'reconnecting';
   self.emit('_connectionStateChange', { state: 'reconnecting', attempt: self.reconnectAttempts });
-  var delay = self.reconnectDelay * Math.min(self.reconnectAttempts, 5);
+  // 抖动：100 台设备同一时刻掉线（PM2 重启 / Wi-Fi 抖动）时，固定延迟会让它们
+  // 在同一毫秒一起重连，形成一次小型 DDoS。±25% 抖动把请求摊开在窗口内。
+  var base = self.reconnectDelay * Math.min(self.reconnectAttempts, 5);
+  var delay = Math.round(base * (0.75 + Math.random() * 0.5));
   self.reconnectTimer = setTimeout(function() {
     self.connect();
   }, delay);
@@ -397,12 +400,12 @@ WebSocketManager.prototype._startPolling = function() {
     self.authenticated = false;
     self._connectionState = 'disconnected';
     self.emit('_connectionStateChange', { state: 'disconnected', transport: 'poll', error: err.message });
-    // 指数退避重试，最大 30s
+    // 指数退避重试，最大 30s（带抖动，避免全班同步重试）
     self._pollRetryDelay = Math.min(self._pollRetryDelay * 2, 30000);
     self._pollTimer = setTimeout(function() {
       self._pollTimer = null;
       self._startPolling();
-    }, self._pollRetryDelay);
+    }, Math.round(self._pollRetryDelay * (0.75 + Math.random() * 0.5)));
   });
 };
 
@@ -413,7 +416,7 @@ WebSocketManager.prototype._schedulePoll = function() {
   self._pollTimer = setTimeout(function() {
     self._pollTimer = null;
     self._doPoll();
-  }, 100);
+  }, 100 + Math.floor(Math.random() * 150));
 };
 
 WebSocketManager.prototype._doPoll = function() {
@@ -494,8 +497,8 @@ WebSocketManager.prototype._doPoll = function() {
   }).catch(function(err) {
     console.error('[Poll] Fetch error:', err.message);
     self._pollInFlight = false;
-    // 指数退避：每次失败翻倍延迟，最大 30s
-    var delay = self._pollRetryDelay;
+    // 指数退避：每次失败翻倍延迟，最大 30s（带抖动）
+    var delay = Math.round(self._pollRetryDelay * (0.75 + Math.random() * 0.5));
     self._pollRetryDelay = Math.min(self._pollRetryDelay * 2, 30000);
     self._pollTimer = setTimeout(function() {
       self._pollTimer = null;
@@ -593,11 +596,13 @@ var autoConnect = function() {
 };
 
 if (typeof window !== 'undefined') {
+  // 首连也加抖动：全班同时开机时不要让 100 个 WS 握手挤在同一毫秒
+  var initialDelay = 100 + Math.floor(Math.random() * 1200);
   if (document.readyState === 'complete') {
-    setTimeout(autoConnect, 100);
+    setTimeout(autoConnect, initialDelay);
   } else {
     window.addEventListener('load', function() {
-      setTimeout(autoConnect, 100);
+      setTimeout(autoConnect, initialDelay);
     });
   }
 }

@@ -1,83 +1,20 @@
 <template>
   <div class="market-page">
-    <AppNavBar title="应用市场" />
+    <AppNavBar title="应用市场">
+      <!-- 刷新放在右上角工具区，与其他应用的刷新位置一致 -->
+      <template slot="actions">
+        <button type="button" class="nav-action-btn market-refresh-action" title="刷新目录" aria-label="刷新市场目录" :disabled="loading || actionLoading" @click="loadMarket"><i class="fa-solid fa-rotate" :class="{ spinning: loading }" aria-hidden="true"></i></button>
+      </template>
+    </AppNavBar>
     <div class="market-content scrollbar-thin">
-      <div class="market-toolbar">
-        <div class="toolbar-row">
-          <div class="toolbar-lead">
-            <h1>应用市场</h1>
-            <p>浏览、安装和管理 ClassIntra 应用与插件</p>
-          </div>
-          <div class="market-toolbar-actions">
-            <!-- 源切换：按钮组（平板上原生 select 不显眼且体验差） -->
-            <div class="source-chips" role="tablist" aria-label="市场源">
-              <button
-                v-for="source in sources"
-                :key="source.id"
-                type="button"
-                class="source-chip"
-                :class="{ 'source-chip--active': selectedSource === source.id }"
-                role="tab"
-                :aria-selected="selectedSource === source.id ? 'true' : 'false'"
-                @click="selectedSource = source.id"
-              >{{ source.label }}</button>
-            </div>
-            <button type="button" class="refresh-btn" :disabled="loading || actionLoading" @click="loadMarket">
-              <i class="fa-solid fa-rotate" :class="{ spinning: loading }"></i>
-              刷新
-            </button>
-            <!-- 市场源管理：第三方可自建 market 仓，班级直接接入 -->
-            <button v-if="isManager" type="button" class="refresh-btn" @click="openSourcePanel">
-              <i class="fa-solid fa-tower-broadcast"></i>
-              源
-            </button>
-          </div>
+      <aside class="market-sidebar">
+        <!-- 市场源管理与下载源选择同住一个导航带胶囊 -->
+        <div class="market-nav-tools">
+          <button v-if="isManager" type="button" class="market-nav-manage" title="管理下载源" aria-label="管理市场下载源" @click="openSourcePanel"><i class="fa-solid fa-tower-broadcast" aria-hidden="true"></i></button>
+          <select v-model="selectedSource" class="market-nav-source" :title="currentSourceLabel" aria-label="选择应用下载源">
+            <option v-for="source in navSources" :key="source.id" :value="source.id">{{ source.label }}</option>
+          </select>
         </div>
-        <div class="market-search">
-          <i class="fa-solid fa-magnifying-glass"></i>
-          <input v-model="searchQuery" type="text" placeholder="搜索应用或插件…" />
-        </div>
-        <!-- 分类筛选：只在「应用」分区、且确实存在多个分组时出现 -->
-        <div v-if="activeTab === 'apps' && appGroups.length > 1" class="group-chips" role="group" aria-label="应用分类">
-          <button
-            type="button"
-            class="group-chip"
-            :class="{ 'group-chip--active': activeGroup === 'all' }"
-            @click="activeGroup = 'all'"
-          >全部 <span class="group-count">{{ catalogApps.length }}</span></button>
-          <button
-            v-for="group in appGroups"
-            :key="group.key"
-            type="button"
-            class="group-chip"
-            :class="{ 'group-chip--active': activeGroup === group.key }"
-            @click="activeGroup = group.key"
-          >{{ group.label }} <span class="group-count">{{ group.count }}</span></button>
-        </div>
-      </div>
-
-      <div v-if="error" class="market-error" role="alert">
-        <i class="fa-solid fa-circle-exclamation"></i>
-        <span>{{ error }}</span>
-        <button type="button" @click="loadMarket">重试</button>
-      </div>
-
-      <div v-if="loading" class="market-loading" role="status" aria-live="polite">
-        <div class="spinner"></div>
-        <p>正在加载市场目录...</p>
-        <small v-if="activeSource">当前尝试：{{ sourceLabel(activeSource) }}</small>
-      </div>
-      <div v-if="actionStatus" class="market-progress" role="status" aria-live="polite">
-        <span class="mini-spinner"></span>
-        <span>{{ actionStatus }}</span>
-      </div>
-      <div v-if="activeSource && !loading" class="market-source-status" role="status">
-        <i class="fa-solid fa-cloud-check"></i>
-        <span>当前下载源：{{ sourceLabel(activeSource) }}</span>
-      </div>
-
-      <template v-if="!loading">
-        <!-- 分区标签栏：宽屏作分区导航，竖屏为顶部横向可滚动标签栏 -->
         <nav class="market-tabs" aria-label="市场分区">
           <button
             v-for="tab in tabs"
@@ -88,379 +25,417 @@
             :aria-pressed="activeTab === tab.id ? 'true' : 'false'"
             @click="activeTab = tab.id"
           >
-            <i class="fa-solid" :class="tab.icon"></i>
+            <i class="fa-solid" :class="tab.icon" aria-hidden="true"></i>
             <span>{{ tab.label }}</span>
             <span v-if="tab.count" class="tab-count">{{ tab.count }}</span>
           </button>
         </nav>
-
-        <!-- 搜索无结果：整页统一提示，避免各分区重复出现空状态 -->
-        <div v-if="hasSearchQuery && activeTabMatchCount === 0" class="empty-state search-empty">
-          <i class="fa-solid fa-magnifying-glass"></i>
-          <p>未找到与「{{ searchQuery }}」匹配的应用或插件</p>
+      </aside>
+      <main class="market-main scrollbar-thin">
+        <div class="market-toolbar">
+          <div class="toolbar-row">
+            <div class="market-search">
+              <i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i>
+              <input ref="marketSearchInput" v-model="searchQuery" type="search" aria-label="搜索应用、插件或主题" placeholder="搜索应用、插件或主题" />
+            </div>
+          </div>
+          <!-- 分类筛选：只在「应用」分区、且确实存在多个分组时出现 -->
+          <div v-if="activeTab === 'apps' && appGroups.length > 1" class="group-chips" role="group" aria-label="应用分类">
+            <button
+              type="button"
+              class="group-chip"
+              :class="{ 'group-chip--active': activeGroup === 'all' }"
+              @click="activeGroup = 'all'"
+            >全部 <span class="group-count">{{ catalogApps.length }}</span></button>
+            <button
+              v-for="group in appGroups"
+              :key="group.key"
+              type="button"
+              class="group-chip"
+              :class="{ 'group-chip--active': activeGroup === group.key }"
+              @click="activeGroup = group.key"
+            >{{ group.label }} <span class="group-count">{{ group.count }}</span></button>
+          </div>
         </div>
 
-        <section v-show="activeTab === 'apps' && showSection(filteredCatalog)" class="market-section" data-section="apps">
-          <div class="section-heading">
-            <div>
-              <h2>可安装应用</h2>
-              <span class="section-meta">
-                更新于 {{ catalogUpdatedAt }}
-                <span v-if="verifiedLabel" class="verify-badge" :class="{ ok: catalogVerified === true }">
-                  <i class="fa-solid" :class="catalogVerified === true ? 'fa-shield-halved' : 'fa-shield'"></i> {{ verifiedLabel }}
-                </span>
-              </span>
-            </div>
-            <span class="count-badge">{{ filteredCatalog.length }} 个应用</span>
-          </div>
-          <div v-if="filteredCatalog.length" class="app-grid">
-            <article v-for="app in filteredCatalog" :key="app.name" class="app-card">
-              <div class="app-card-header">
-                <div class="app-icon" :style="{ background: app.color || '#5856D6' }">
-                  <img v-if="app.icon && !iconErrors[app.name]" :src="app.icon" :alt="app.label" @error="onIconError(app)" />
-                  <i v-else class="fa-solid fa-puzzle-piece"></i>
-                </div>
-                <div class="app-title">
-                  <h3>{{ app.label }}</h3>
-                  <span>{{ app.name }} · v{{ app.version || '0.0.0' }}</span>
-                </div>
-              </div>
-              <p class="app-description">{{ app.description || '暂无应用描述' }}</p>
-              <div v-if="app.capabilities && app.capabilities.length" class="app-caps">
-                <span
-                  v-for="cap in describeCaps(app.capabilities)"
-                  :key="cap.name"
-                  class="cap-chip"
-                  :class="{ 'cap-chip-notice': cap.level === 'notice', 'cap-chip-sensitive': cap.level === 'sensitive' }"
-                  :title="cap.description"
-                >
-                  <i class="fa-solid" :class="cap.icon"></i>{{ cap.label }}
-                </span>
-              </div>
-              <div class="app-card-footer">
-                <span class="app-author">
-                  {{ app.author || 'ClassIntra 社区' }}
-                  <span v-if="installedMap[app.name]" class="installed-flag"><i class="fa-solid fa-circle-check"></i> 已安装</span>
-                </span>
-                <span class="footer-actions">
-                  <button type="button" class="secondary-action" @click="openAppDetail(app)"><i class="fa-solid fa-circle-info"></i> 详情</button>
-                  <button type="button" class="app-action" :disabled="actionLoading === app.name" @click="installApp(app)">
-                    <span v-if="actionLoading === app.name" class="mini-spinner"></span>
-                    <span v-else>{{ installedMap[app.name] ? '重新安装' : '安装' }}</span>
-                  </button>
-                </span>
-              </div>
-            </article>
-          </div>
-          <div v-else class="empty-state"><i class="fa-solid fa-store-slash"></i><p>当前市场源暂无应用</p></div>
-        </section>
+        <div v-if="error" class="market-error" role="alert">
+          <i class="fa-solid fa-circle-exclamation"></i>
+          <span>{{ error }}</span>
+          <button type="button" @click="loadMarket">重试</button>
+        </div>
 
-        <section v-show="activeTab === 'apps' && showSection(filteredInstalledApps)" class="market-section installed-section">
-          <div class="section-heading sub-heading">
-            <h2>已安装应用</h2>
-            <span class="installed-heading-actions">
-              <button
-                v-if="Object.keys(appUpdateMap).length"
-                type="button"
-                class="secondary-action"
-                :disabled="updateAllLoading"
-                @click="updateAllApps"
-              >
-                <span v-if="updateAllLoading" class="mini-spinner"></span>
-                <span v-else><i class="fa-solid fa-rotate"></i> 全部更新（{{ Object.keys(appUpdateMap).length }}）</span>
-              </button>
-              <span class="count-badge">{{ filteredInstalledApps.length }} 个应用</span>
-            </span>
-          </div>
-          <div v-if="filteredInstalledApps.length" class="installed-list">
-            <article v-for="app in filteredInstalledApps" :key="app.name" class="installed-card">
-              <div class="app-icon small" :style="{ background: app.color || '#5856D6' }">
-                <img v-if="app.icon && !iconErrors[app.name]" :src="app.icon" :alt="app.label" @error="onIconError(app)" />
-                <i v-else class="fa-solid fa-puzzle-piece"></i>
-              </div>
-              <div class="installed-info">
-                <div class="installed-title-row">
-                  <h3>{{ app.label }}</h3>
-                  <span v-if="appUpdateMap[app.name]" class="status-badge updatable">
-                    <i class="fa-solid fa-arrow-up"></i> 可更新 v{{ appUpdateMap[app.name] }}
-                  </span>
-                  <span v-if="app.configMissing && app.configMissing.length" class="status-badge pending-config">
-                    <i class="fa-solid fa-triangle-exclamation"></i> 待配置
-                  </span>
-                  <span class="status-badge" :class="app.enabled === false ? 'disabled' : 'enabled'">
-                    {{ app.enabled === false ? '已暂停' : '已启用' }}
-                  </span>
-                </div>
-                <p>{{ app.description || '暂无应用描述' }}</p>
-                <span>当前版本 v{{ app.version || '0.0.0' }} · {{ app.author || 'ClassIntra 社区' }}</span>
-                <span v-if="healthMap[app.name]" class="health-line">
-                  <i class="fa-solid fa-chart-simple"></i>
-                  使用 {{ healthMap[app.name].usage.users }} 人 / {{ healthMap[app.name].usage.opens }} 次
-                  <template v-if="healthMap[app.name].errors.total">
-                    <i class="fa-solid fa-bug"></i>
-                    错误 {{ healthMap[app.name].errors.total }}（24h {{ healthMap[app.name].errors.last24h }}）
-                  </template>
-                  <template v-else>
-                    <i class="fa-solid fa-circle-check"></i> 无错误记录
-                  </template>
-                </span>
-                <small v-if="app.enabled === false" class="status-hint">暂停后全班成员都无法使用</small>
-                <small v-else class="status-hint">对全班成员生效</small>
-              </div>
-              <div class="installed-actions">
-                <button v-if="app.hasConfig" type="button" class="secondary-action" @click="openConfig(app)">
-                  <i class="fa-solid fa-sliders"></i> 配置
-                </button>
-                <button v-if="hasSensitive(app)" type="button" class="secondary-action" @click="openPermPanel(app)">
-                  <i class="fa-solid fa-lock"></i> 权限
-                </button>
-                <button type="button" class="control-action" :class="app.enabled === false ? 'enable' : 'disable'" :disabled="actionLoading === app.name" @click="toggleApp(app)">
-                  <span v-if="actionLoading === app.name" class="mini-spinner"></span>
-                  <span v-else>{{ app.enabled === false ? '启用' : '暂停' }}</span>
-                </button>
-                <button type="button" class="secondary-action" :class="{ 'update-available': appUpdateMap[app.name] }" :disabled="actionLoading === app.name" @click="updateApp(app)">
-                  <span v-if="actionLoading === app.name" class="mini-spinner"></span>
-                  <span v-else><i class="fa-solid fa-arrow-up"></i> 更新</span>
-                </button>
-                <button type="button" class="danger-action" :disabled="actionLoading === app.name" @click="uninstallApp(app)">卸载</button>
-              </div>
-            </article>
-            <!-- 应用配置面板（manifest.config 声明 → 安装时引导填写，值存数据库，保存后即时生效） -->
-            <!-- 注意：面板在 v-for 外渲染，configEditing 归属判定用 configEditingIn，禁止引用 v-for 的 app 变量 -->
-            <article v-if="configEditing && configEditingIn(installedApps)" :key="'cfg-' + configEditing" class="config-editor">
-              <div v-if="configLoading" class="cfg-loading"><span class="mini-spinner"></span> 正在读取配置…</div>
-              <template v-else>
-                <div class="cfg-head">
-                  <h4><i class="fa-solid fa-sliders"></i> 配置「{{ configLabel }}」</h4>
-                  <button type="button" class="cfg-close" @click="closeConfig"><i class="fa-solid fa-xmark"></i></button>
-                </div>
-                <p v-if="configMissing.length" class="cfg-warning">
-                  <i class="fa-solid fa-triangle-exclamation"></i> 有 {{ configMissing.length }} 项必填配置未完成，应用可能无法正常工作。
-                </p>
-                <div class="cfg-row" v-for="item in configSchema" :key="item.key">
-                  <label :for="'cfg-' + item.key">
-                    {{ item.label }}<span v-if="item.required" class="cfg-required">*</span>
-                    <code class="cfg-key">{{ item.key }}</code>
-                  </label>
-                  <input v-if="item.type === 'boolean'" type="checkbox" class="cfg-checkbox" :id="'cfg-' + item.key" v-model="configValues[item.key]" />
-                  <input v-else class="cfg-input" :id="'cfg-' + item.key"
-                         :type="item.type === 'secret' ? 'password' : (item.type === 'number' ? 'number' : 'text')"
-                         v-model="configValues[item.key]" :placeholder="configPlaceholder(item)" autocomplete="off" />
-                  <small v-if="item.description" class="cfg-desc">{{ item.description }}</small>
-                </div>
-                <div class="cfg-foot">
-                  <small class="cfg-hint">配置保存在服务器数据库中，保存后即时生效，无需重启。</small>
-                  <button type="button" class="primary-action" :disabled="configSaving" @click="saveConfig">
-                    <span v-if="configSaving" class="mini-spinner"></span>
-                    <span v-else>保存配置</span>
-                  </button>
-                </div>
-              </template>
-            </article>
-          </div>
-          <div v-else class="empty-state"><i class="fa-solid fa-box-open"></i><p>暂无已安装的第三方应用</p></div>
-        </section>
+        <div v-if="loading" class="market-loading" role="status" aria-live="polite">
+          <div class="spinner"></div>
+          <p>正在加载市场目录...</p>
+          <small v-if="activeSource">当前尝试：{{ sourceLabel(activeSource) }}</small>
+        </div>
+        <div v-if="actionStatus" class="market-progress" role="status" aria-live="polite">
+          <span class="mini-spinner"></span>
+          <span>{{ actionStatus }}</span>
+        </div>
+        <div v-if="activeSource && !loading && activeSource !== selectedSource" class="market-source-status" role="status">
+          <i class="fa-solid fa-cloud-check"></i>
+          <span>当前下载源：{{ sourceLabel(activeSource) }}</span>
+        </div>
 
-        <section v-show="activeTab === 'plugins'" class="market-section plugins-section">
-          <template v-if="showSection(filteredPlugins)">
+        <template v-if="!loading">
+          <!-- 搜索无结果：整页统一提示，避免各分区重复出现空状态 -->
+          <div v-if="hasSearchQuery && activeTabMatchCount === 0" class="empty-state search-empty">
+            <i class="fa-solid fa-magnifying-glass"></i>
+            <p>未找到与「{{ searchQuery }}」匹配的应用或插件</p>
+          </div>
+
+          <section v-show="activeTab === 'apps' && showSection(filteredCatalog)" class="market-section" data-section="apps">
             <div class="section-heading">
               <div>
-                <h2>可安装插件</h2>
-                <span class="section-meta">插件为服务端扩展，装好后可在下方随时启用或暂停</span>
+                <h2>可安装应用</h2>
+                <span class="section-meta">
+                  更新于 {{ catalogUpdatedAt }}
+                  <span v-if="verifiedLabel" class="verify-badge" :class="{ ok: catalogVerified === true }">
+                    <i class="fa-solid" :class="catalogVerified === true ? 'fa-shield-halved' : 'fa-shield'"></i> {{ verifiedLabel }}
+                  </span>
+                </span>
               </div>
-              <span class="count-badge">{{ filteredPlugins.length }} 个插件</span>
+              <span class="count-badge">{{ filteredCatalog.length }} 个应用</span>
             </div>
-            <div v-if="filteredPlugins.length" class="app-grid">
-              <article v-for="plugin in filteredPlugins" :key="plugin.name" class="app-card">
+            <div v-if="filteredCatalog.length" class="app-grid">
+              <article v-for="app in filteredCatalog" :key="app.name" class="app-card catalog-card">
                 <div class="app-card-header">
-                  <div class="app-icon plugin-icon"><i class="fa-solid fa-plug"></i></div>
-                  <div class="app-title">
+                  <button type="button" class="app-open" :aria-label="'查看 ' + app.label + ' 的详情与权限'" @click="openAppDetail(app)">
+                  <span class="app-icon" :style="{ background: iconLoaded[app.name] && !iconErrors[app.name] ? (app.color || 'transparent') : 'var(--ci-sidebar-selected)' }">
+                    <span v-if="!app.icon || iconErrors[app.name] || !iconLoaded[app.name]" class="app-monogram" aria-hidden="true">{{ (app.label || app.name || '应').slice(0, 1) }}</span>
+                    <img v-if="app.icon && !iconErrors[app.name]" :class="{ 'icon-pending': !iconLoaded[app.name] }" :src="app.icon" :alt="app.label" decoding="async" @load="onIconLoad(app)" @error="onIconError(app)" />
+                  </span>
+                  <span class="app-title">
+                    <span class="app-name">{{ app.label }}</span>
+                    <span>{{ app.author || 'ClassIntra 社区' }}</span>
+                  </span>
+                  </button>
+                  <button type="button" class="app-action" :aria-label="(installedMap[app.name] ? '重新安装 ' : '安装 ') + app.label" :disabled="actionLoading === app.name" @click="installApp(app)">
+                    <span v-if="actionLoading === app.name" class="mini-spinner"></span>
+                    <span v-else>{{ installedMap[app.name] ? '重装' : '获取' }}</span>
+                  </button>
+                </div>
+                <p class="app-description">{{ app.description || '暂无应用描述' }}</p>
+                <div class="app-card-footer">
+                  <span class="app-version">
+                    v{{ app.version || '0.0.0' }}
+                    <span v-if="installedMap[app.name]" class="installed-flag"><i class="fa-solid fa-circle-check"></i> 已安装</span>
+                  </span>
+                  <button type="button" class="catalog-detail" @click="openAppDetail(app)">详情与权限<i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button>
+                </div>
+              </article>
+            </div>
+            <div v-else class="empty-state"><i class="fa-solid fa-store-slash"></i><p>当前市场源暂无应用</p></div>
+          </section>
+
+          <section v-show="activeTab === 'apps' && showSection(filteredInstalledApps)" class="market-section installed-section">
+            <div class="section-heading sub-heading">
+              <h2>已安装应用</h2>
+              <span class="installed-heading-actions">
+                <button
+                  v-if="Object.keys(appUpdateMap).length"
+                  type="button"
+                  class="secondary-action"
+                  :disabled="updateAllLoading"
+                  @click="updateAllApps"
+                >
+                  <span v-if="updateAllLoading" class="mini-spinner"></span>
+                  <span v-else><i class="fa-solid fa-rotate"></i> 全部更新（{{ Object.keys(appUpdateMap).length }}）</span>
+                </button>
+                <span class="count-badge">{{ filteredInstalledApps.length }} 个应用</span>
+              </span>
+            </div>
+            <div v-if="filteredInstalledApps.length" class="installed-list">
+              <article v-for="app in filteredInstalledApps" :key="app.name" class="installed-card">
+                <div class="app-icon small" :style="{ background: iconLoaded[app.name] && !iconErrors[app.name] ? (app.color || 'transparent') : 'var(--ci-sidebar-selected)' }">
+                  <span v-if="!app.icon || iconErrors[app.name] || !iconLoaded[app.name]" class="app-monogram" aria-hidden="true">{{ (app.label || app.name || '应').slice(0, 1) }}</span>
+                  <img v-if="app.icon && !iconErrors[app.name]" :class="{ 'icon-pending': !iconLoaded[app.name] }" :src="app.icon" :alt="app.label" decoding="async" @load="onIconLoad(app)" @error="onIconError(app)" />
+                </div>
+                <div class="installed-info">
+                  <div class="installed-title-row">
+                    <h3>{{ app.label }}</h3>
+                    <span v-if="appUpdateMap[app.name]" class="status-badge updatable">
+                      <i class="fa-solid fa-arrow-up"></i> 可更新 v{{ appUpdateMap[app.name] }}
+                    </span>
+                    <span v-if="app.configMissing && app.configMissing.length" class="status-badge pending-config">
+                      <i class="fa-solid fa-triangle-exclamation"></i> 待配置
+                    </span>
+                    <span class="status-badge" :class="app.enabled === false ? 'disabled' : 'enabled'">
+                      {{ app.enabled === false ? '已暂停' : '已启用' }}
+                    </span>
+                  </div>
+                  <p>{{ app.description || '暂无应用描述' }}</p>
+                  <span>当前版本 v{{ app.version || '0.0.0' }} · {{ app.author || 'ClassIntra 社区' }}</span>
+                  <span v-if="healthMap[app.name]" class="health-line">
+                    <i class="fa-solid fa-chart-simple"></i>
+                    使用 {{ healthMap[app.name].usage.users }} 人 / {{ healthMap[app.name].usage.opens }} 次
+                    <template v-if="healthMap[app.name].errors.total">
+                      <i class="fa-solid fa-bug"></i>
+                      错误 {{ healthMap[app.name].errors.total }}（24h {{ healthMap[app.name].errors.last24h }}）
+                    </template>
+                    <template v-else>
+                      <i class="fa-solid fa-circle-check"></i> 无错误记录
+                    </template>
+                  </span>
+                  <small v-if="app.enabled === false" class="status-hint">暂停后全班成员都无法使用</small>
+                  <small v-else class="status-hint">对全班成员生效</small>
+                </div>
+                <div class="installed-actions">
+                  <button v-if="app.hasConfig" type="button" class="secondary-action" @click="openConfig(app)">
+                    <i class="fa-solid fa-sliders"></i> 配置
+                  </button>
+                  <button v-if="hasSensitive(app)" type="button" class="secondary-action" @click="openPermPanel(app)">
+                    <i class="fa-solid fa-lock"></i> 权限
+                  </button>
+                  <button type="button" class="control-action" :class="app.enabled === false ? 'enable' : 'disable'" :disabled="actionLoading === app.name" @click="toggleApp(app)">
+                    <span v-if="actionLoading === app.name" class="mini-spinner"></span>
+                    <span v-else>{{ app.enabled === false ? '启用' : '暂停' }}</span>
+                  </button>
+                  <button type="button" class="secondary-action" :class="{ 'update-available': appUpdateMap[app.name] }" :disabled="actionLoading === app.name" @click="updateApp(app)">
+                    <span v-if="actionLoading === app.name" class="mini-spinner"></span>
+                    <span v-else><i class="fa-solid fa-arrow-up"></i> 更新</span>
+                  </button>
+                  <button type="button" class="danger-action" :disabled="actionLoading === app.name" @click="uninstallApp(app)">卸载</button>
+                </div>
+              </article>
+              <!-- 应用配置面板（manifest.config 声明 → 安装时引导填写，值存数据库，保存后即时生效） -->
+              <!-- 注意：面板在 v-for 外渲染，configEditing 归属判定用 configEditingIn，禁止引用 v-for 的 app 变量 -->
+              <article v-if="configEditing && configEditingIn(installedApps)" :key="'cfg-' + configEditing" class="config-editor">
+                <div v-if="configLoading" class="cfg-loading"><span class="mini-spinner"></span> 正在读取配置…</div>
+                <template v-else>
+                  <div class="cfg-head">
+                    <h4><i class="fa-solid fa-sliders"></i> 配置「{{ configLabel }}」</h4>
+                    <button type="button" class="cfg-close" @click="closeConfig" aria-label="关闭面板"><i class="fa-solid fa-xmark"></i></button>
+                  </div>
+                  <p v-if="configMissing.length" class="cfg-warning">
+                    <i class="fa-solid fa-triangle-exclamation"></i> 有 {{ configMissing.length }} 项必填配置未完成，应用可能无法正常工作。
+                  </p>
+                  <div class="cfg-row" v-for="item in configSchema" :key="item.key">
+                    <label :for="'cfg-' + item.key">
+                      {{ item.label }}<span v-if="item.required" class="cfg-required">*</span>
+                      <code class="cfg-key">{{ item.key }}</code>
+                    </label>
+                    <input v-if="item.type === 'boolean'" type="checkbox" class="cfg-checkbox" :id="'cfg-' + item.key" v-model="configValues[item.key]" />
+                    <input v-else class="cfg-input" :id="'cfg-' + item.key"
+                           :type="item.type === 'secret' ? 'password' : (item.type === 'number' ? 'number' : 'text')"
+                           v-model="configValues[item.key]" :placeholder="configPlaceholder(item)" autocomplete="off" />
+                    <small v-if="item.description" class="cfg-desc">{{ item.description }}</small>
+                  </div>
+                  <div class="cfg-foot">
+                    <small class="cfg-hint">配置保存在服务器数据库中，保存后即时生效，无需重启。</small>
+                    <button type="button" class="primary-action" :disabled="configSaving" @click="saveConfig">
+                      <span v-if="configSaving" class="mini-spinner"></span>
+                      <span v-else>保存配置</span>
+                    </button>
+                  </div>
+                </template>
+              </article>
+            </div>
+            <div v-else class="empty-state"><i class="fa-solid fa-box-open"></i><p>暂无已安装的第三方应用</p></div>
+          </section>
+
+          <section v-show="activeTab === 'plugins'" class="market-section plugins-section">
+            <template v-if="showSection(filteredPlugins)">
+              <div class="section-heading">
+                <div>
+                  <h2>可安装插件</h2>
+                  <span class="section-meta">插件为服务端扩展，装好后可在下方随时启用或暂停</span>
+                </div>
+                <span class="count-badge">{{ filteredPlugins.length }} 个插件</span>
+              </div>
+              <div v-if="filteredPlugins.length" class="app-grid">
+                <article v-for="plugin in filteredPlugins" :key="plugin.name" class="app-card">
+                  <div class="app-card-header">
+                    <div class="app-icon plugin-icon"><i class="fa-solid fa-plug"></i></div>
+                    <div class="app-title">
+                      <h3>{{ plugin.label }}</h3>
+                      <span>{{ plugin.name }} · v{{ plugin.version || '0.0.0' }}</span>
+                    </div>
+                  </div>
+                  <p class="app-description">{{ plugin.description || '暂无插件描述' }}</p>
+                  <div class="app-card-footer">
+                    <span class="app-author">
+                      {{ plugin.author || 'ClassIntra 社区' }}
+                      <span v-if="installedPluginMap[plugin.name]" class="installed-flag"><i class="fa-solid fa-circle-check"></i> 已安装</span>
+                    </span>
+                    <button type="button" class="app-action" :disabled="actionLoading === plugin.name" @click="installPlugin(plugin)">
+                      <span v-if="actionLoading === plugin.name" class="mini-spinner"></span>
+                      <span v-else>{{ installedPluginMap[plugin.name] ? '重新安装' : '安装' }}</span>
+                    </button>
+                  </div>
+                </article>
+              </div>
+              <div v-else class="empty-state"><i class="fa-solid fa-plug"></i><p>当前市场源暂无插件</p></div>
+            </template>
+
+            <template v-if="showSection(filteredInstalledPlugins)">
+              <div class="section-heading sub-heading">
+                <h2>已安装插件</h2>
+                <span class="count-badge">{{ filteredInstalledPlugins.length }} 个插件</span>
+              </div>
+            <div v-if="filteredInstalledPlugins.length" class="installed-list">
+              <article v-for="plugin in filteredInstalledPlugins" :key="'ip-' + plugin.name" class="installed-card">
+                <div class="app-icon small plugin-icon"><i class="fa-solid fa-plug"></i></div>
+                <div class="installed-info">
+                  <div class="installed-title-row">
                     <h3>{{ plugin.label }}</h3>
-                    <span>{{ plugin.name }} · v{{ plugin.version || '0.0.0' }}</span>
+                    <span v-if="pluginUpdateMap[plugin.name]" class="status-badge updatable">
+                      <i class="fa-solid fa-arrow-up"></i> 可更新 v{{ pluginUpdateMap[plugin.name] }}
+                    </span>
+                    <span v-if="plugin.configMissing && plugin.configMissing.length" class="status-badge pending-config">
+                      <i class="fa-solid fa-triangle-exclamation"></i> 待配置
+                    </span>
+                    <span v-if="plugin.canDisable === false" class="status-badge always-on">常开</span>
+                    <span v-else class="status-badge" :class="plugin.enabled === false ? 'disabled' : 'enabled'">
+                      {{ plugin.enabled === false ? '已暂停' : '已启用' }}
+                    </span>
+                  </div>
+                  <p>{{ plugin.description || '暂无插件描述' }}</p>
+                  <span>当前版本 v{{ plugin.version || '0.0.0' }} · {{ plugin.author || 'ClassIntra 社区' }}</span>
+                  <small v-if="plugin.canDisable === false" class="status-hint">该插件声明为常开，不可暂停</small>
+                  <small v-else-if="plugin.enabled === false" class="status-hint">暂停后插件接口即时下线，无需重启</small>
+                  <small v-else class="status-hint">插件接口对全班成员开放</small>
+                </div>
+                <div class="installed-actions">
+                  <!-- 兼容模式使用管理：仅班管 / 管理员可见，只有插件启用时才有会话可管 -->
+                  <button v-if="plugin.name === 'web-proxy' && plugin.enabled !== false && isManager" type="button" class="secondary-action" @click="openProxyPanel">
+                    <i class="fa-solid fa-users-viewfinder"></i> 管理
+                  </button>
+                  <button v-if="plugin.hasConfig" type="button" class="secondary-action" @click="openConfig(plugin)">
+                    <i class="fa-solid fa-sliders"></i> 配置
+                  </button>
+                  <button v-if="plugin.canDisable !== false" type="button" class="control-action" :class="plugin.enabled === false ? 'enable' : 'disable'" :disabled="actionLoading === plugin.name" @click="togglePlugin(plugin)">
+                    <span v-if="actionLoading === plugin.name" class="mini-spinner"></span>
+                    <span v-else>{{ plugin.enabled === false ? '启用' : '暂停' }}</span>
+                  </button>
+                  <button type="button" class="secondary-action" :class="{ 'update-available': pluginUpdateMap[plugin.name] }" :disabled="actionLoading === plugin.name" @click="updatePlugin(plugin)">
+                    <span v-if="actionLoading === plugin.name" class="mini-spinner"></span>
+                    <span v-else><i class="fa-solid fa-arrow-up"></i> 更新</span>
+                  </button>
+                  <button type="button" class="danger-action" :disabled="actionLoading === plugin.name" @click="uninstallPlugin(plugin)">卸载</button>
+                </div>
+              </article>
+              <!-- 插件配置面板（与已安装应用共用 config* 状态） -->
+              <article v-if="configEditing && configEditingIn(installedPlugins)" :key="'cfgp-' + configEditing" class="config-editor">
+                <div v-if="configLoading" class="cfg-loading"><span class="mini-spinner"></span> 正在读取配置…</div>
+                <template v-else>
+                  <div class="cfg-head">
+                    <h4><i class="fa-solid fa-sliders"></i> 配置「{{ configLabel }}」</h4>
+                    <button type="button" class="cfg-close" @click="closeConfig" aria-label="关闭面板"><i class="fa-solid fa-xmark"></i></button>
+                  </div>
+                  <p v-if="configMissing.length" class="cfg-warning">
+                    <i class="fa-solid fa-triangle-exclamation"></i> 有 {{ configMissing.length }} 项必填配置未完成，插件可能无法正常工作。
+                  </p>
+                  <div class="cfg-row" v-for="item in configSchema" :key="item.key">
+                    <label :for="'cfg-' + item.key">
+                      {{ item.label }}<span v-if="item.required" class="cfg-required">*</span>
+                      <code class="cfg-key">{{ item.key }}</code>
+                    </label>
+                    <input v-if="item.type === 'boolean'" type="checkbox" class="cfg-checkbox" :id="'cfg-' + item.key" v-model="configValues[item.key]" />
+                    <input v-else class="cfg-input" :id="'cfg-' + item.key"
+                           :type="item.type === 'secret' ? 'password' : (item.type === 'number' ? 'number' : 'text')"
+                           v-model="configValues[item.key]" :placeholder="configPlaceholder(item)" autocomplete="off" />
+                    <small v-if="item.description" class="cfg-desc">{{ item.description }}</small>
+                  </div>
+                  <div class="cfg-foot">
+                    <small class="cfg-hint">配置保存在服务器数据库中，保存后即时生效，无需重启。</small>
+                    <button type="button" class="primary-action" :disabled="configSaving" @click="saveConfig">
+                      <span v-if="configSaving" class="mini-spinner"></span>
+                      <span v-else>保存配置</span>
+                    </button>
+                  </div>
+                </template>
+              </article>
+            </div>
+            <div v-else class="empty-state"><i class="fa-solid fa-plug-circle-xmark"></i><p>暂无已安装的插件</p></div>
+            </template>
+          </section>
+
+          <!-- ===== 主题分区：市场分发的纯数据 JSON 主题包，安装后全班主题选择中立即可见 ===== -->
+          <section v-show="activeTab === 'themes' && showSection(filteredThemes)" class="market-section">
+            <div class="section-heading">
+              <div>
+                <h2>可安装主题</h2>
+                <span class="section-meta">安装后出现在全班成员的主题选择里；纯数据包，无脚本执行</span>
+              </div>
+              <span class="count-badge">{{ filteredThemes.length }} 个主题</span>
+            </div>
+            <div v-if="filteredThemes.length" class="app-grid">
+              <article v-for="theme in filteredThemes" :key="theme.name" class="app-card">
+                <div class="app-card-header">
+                  <div class="app-icon theme-icon" :style="{ background: theme.color || (theme.type === 'dark' ? '#1C1C1E' : '#E8E8ED') }">
+                    <i class="fa-solid fa-palette"></i>
+                  </div>
+                  <div class="app-title">
+                    <h3>{{ theme.label }}</h3>
+                    <span>{{ theme.name }} · v{{ theme.version || '0.0.0' }}</span>
                   </div>
                 </div>
-                <p class="app-description">{{ plugin.description || '暂无插件描述' }}</p>
-                <div class="app-card-footer">
-                  <span class="app-author">
-                    {{ plugin.author || 'ClassIntra 社区' }}
-                    <span v-if="installedPluginMap[plugin.name]" class="installed-flag"><i class="fa-solid fa-circle-check"></i> 已安装</span>
+                <p class="app-description">{{ theme.description || '暂无主题描述' }}</p>
+                <div class="app-caps">
+                  <span class="cap-chip">
+                    <i class="fa-solid" :class="theme.type === 'dark' ? 'fa-moon' : 'fa-sun'"></i>{{ theme.type === 'dark' ? '深色' : '浅色' }}
                   </span>
-                  <button type="button" class="app-action" :disabled="actionLoading === plugin.name" @click="installPlugin(plugin)">
-                    <span v-if="actionLoading === plugin.name" class="mini-spinner"></span>
-                    <span v-else>{{ installedPluginMap[plugin.name] ? '重新安装' : '安装' }}</span>
+                  <span v-if="themeInstalledMap[theme.name]" class="cap-chip cap-chip-notice"><i class="fa-solid fa-circle-check"></i> 已安装</span>
+                </div>
+                <div class="app-card-footer">
+                  <span class="app-author">{{ theme.author || 'ClassIntra 社区' }}</span>
+                  <button type="button" class="app-action" :disabled="actionLoading === theme.name" @click="installTheme(theme)">
+                    <span v-if="actionLoading === theme.name" class="mini-spinner"></span>
+                    <span v-else>{{ themeInstalledMap[theme.name] ? '重新安装' : '安装' }}</span>
                   </button>
                 </div>
               </article>
             </div>
-            <div v-else class="empty-state"><i class="fa-solid fa-plug"></i><p>当前市场源暂无插件</p></div>
-          </template>
+            <div v-else class="empty-state"><i class="fa-solid fa-palette"></i><p>当前市场源暂无主题</p></div>
+          </section>
 
-          <template v-if="showSection(filteredInstalledPlugins)">
+          <section v-show="activeTab === 'themes' && showSection(filteredInstalledThemes)" class="market-section installed-section">
             <div class="section-heading sub-heading">
-              <h2>已安装插件</h2>
-              <span class="count-badge">{{ filteredInstalledPlugins.length }} 个插件</span>
+              <h2>已安装主题</h2>
+              <span class="count-badge">{{ filteredInstalledThemes.length }} 个主题</span>
             </div>
-          <div v-if="filteredInstalledPlugins.length" class="installed-list">
-            <article v-for="plugin in filteredInstalledPlugins" :key="'ip-' + plugin.name" class="installed-card">
-              <div class="app-icon small plugin-icon"><i class="fa-solid fa-plug"></i></div>
-              <div class="installed-info">
-                <div class="installed-title-row">
-                  <h3>{{ plugin.label }}</h3>
-                  <span v-if="pluginUpdateMap[plugin.name]" class="status-badge updatable">
-                    <i class="fa-solid fa-arrow-up"></i> 可更新 v{{ pluginUpdateMap[plugin.name] }}
-                  </span>
-                  <span v-if="plugin.configMissing && plugin.configMissing.length" class="status-badge pending-config">
-                    <i class="fa-solid fa-triangle-exclamation"></i> 待配置
-                  </span>
-                  <span v-if="plugin.canDisable === false" class="status-badge always-on">常开</span>
-                  <span v-else class="status-badge" :class="plugin.enabled === false ? 'disabled' : 'enabled'">
-                    {{ plugin.enabled === false ? '已暂停' : '已启用' }}
-                  </span>
-                </div>
-                <p>{{ plugin.description || '暂无插件描述' }}</p>
-                <span>当前版本 v{{ plugin.version || '0.0.0' }} · {{ plugin.author || 'ClassIntra 社区' }}</span>
-                <small v-if="plugin.canDisable === false" class="status-hint">该插件声明为常开，不可暂停</small>
-                <small v-else-if="plugin.enabled === false" class="status-hint">暂停后插件接口即时下线，无需重启</small>
-                <small v-else class="status-hint">插件接口对全班成员开放</small>
-              </div>
-              <div class="installed-actions">
-                <!-- 兼容模式使用管理：仅班管 / 管理员可见，只有插件启用时才有会话可管 -->
-                <button v-if="plugin.name === 'web-proxy' && plugin.enabled !== false && isManager" type="button" class="secondary-action" @click="openProxyPanel">
-                  <i class="fa-solid fa-users-viewfinder"></i> 管理
-                </button>
-                <button v-if="plugin.hasConfig" type="button" class="secondary-action" @click="openConfig(plugin)">
-                  <i class="fa-solid fa-sliders"></i> 配置
-                </button>
-                <button v-if="plugin.canDisable !== false" type="button" class="control-action" :class="plugin.enabled === false ? 'enable' : 'disable'" :disabled="actionLoading === plugin.name" @click="togglePlugin(plugin)">
-                  <span v-if="actionLoading === plugin.name" class="mini-spinner"></span>
-                  <span v-else>{{ plugin.enabled === false ? '启用' : '暂停' }}</span>
-                </button>
-                <button type="button" class="secondary-action" :class="{ 'update-available': pluginUpdateMap[plugin.name] }" :disabled="actionLoading === plugin.name" @click="updatePlugin(plugin)">
-                  <span v-if="actionLoading === plugin.name" class="mini-spinner"></span>
-                  <span v-else><i class="fa-solid fa-arrow-up"></i> 更新</span>
-                </button>
-                <button type="button" class="danger-action" :disabled="actionLoading === plugin.name" @click="uninstallPlugin(plugin)">卸载</button>
-              </div>
-            </article>
-            <!-- 插件配置面板（与已安装应用共用 config* 状态） -->
-            <article v-if="configEditing && configEditingIn(installedPlugins)" :key="'cfgp-' + configEditing" class="config-editor">
-              <div v-if="configLoading" class="cfg-loading"><span class="mini-spinner"></span> 正在读取配置…</div>
-              <template v-else>
-                <div class="cfg-head">
-                  <h4><i class="fa-solid fa-sliders"></i> 配置「{{ configLabel }}」</h4>
-                  <button type="button" class="cfg-close" @click="closeConfig"><i class="fa-solid fa-xmark"></i></button>
-                </div>
-                <p v-if="configMissing.length" class="cfg-warning">
-                  <i class="fa-solid fa-triangle-exclamation"></i> 有 {{ configMissing.length }} 项必填配置未完成，插件可能无法正常工作。
-                </p>
-                <div class="cfg-row" v-for="item in configSchema" :key="item.key">
-                  <label :for="'cfg-' + item.key">
-                    {{ item.label }}<span v-if="item.required" class="cfg-required">*</span>
-                    <code class="cfg-key">{{ item.key }}</code>
-                  </label>
-                  <input v-if="item.type === 'boolean'" type="checkbox" class="cfg-checkbox" :id="'cfg-' + item.key" v-model="configValues[item.key]" />
-                  <input v-else class="cfg-input" :id="'cfg-' + item.key"
-                         :type="item.type === 'secret' ? 'password' : (item.type === 'number' ? 'number' : 'text')"
-                         v-model="configValues[item.key]" :placeholder="configPlaceholder(item)" autocomplete="off" />
-                  <small v-if="item.description" class="cfg-desc">{{ item.description }}</small>
-                </div>
-                <div class="cfg-foot">
-                  <small class="cfg-hint">配置保存在服务器数据库中，保存后即时生效，无需重启。</small>
-                  <button type="button" class="primary-action" :disabled="configSaving" @click="saveConfig">
-                    <span v-if="configSaving" class="mini-spinner"></span>
-                    <span v-else>保存配置</span>
-                  </button>
-                </div>
-              </template>
-            </article>
-          </div>
-          <div v-else class="empty-state"><i class="fa-solid fa-plug-circle-xmark"></i><p>暂无已安装的插件</p></div>
-          </template>
-        </section>
-
-        <!-- ===== 主题分区：市场分发的纯数据 JSON 主题包，安装后全班主题选择中立即可见 ===== -->
-        <section v-show="activeTab === 'themes' && showSection(filteredThemes)" class="market-section">
-          <div class="section-heading">
-            <div>
-              <h2>可安装主题</h2>
-              <span class="section-meta">安装后出现在全班成员的主题选择里；纯数据包，无脚本执行</span>
-            </div>
-            <span class="count-badge">{{ filteredThemes.length }} 个主题</span>
-          </div>
-          <div v-if="filteredThemes.length" class="app-grid">
-            <article v-for="theme in filteredThemes" :key="theme.name" class="app-card">
-              <div class="app-card-header">
-                <div class="app-icon" :style="{ background: theme.color || (theme.type === 'dark' ? '#1C1C1E' : '#E8E8ED') }">
+            <div v-if="filteredInstalledThemes.length" class="installed-list">
+              <article v-for="theme in filteredInstalledThemes" :key="theme.id" class="installed-card">
+                <div class="app-icon small theme-icon" :style="{ background: theme.type === 'dark' ? '#1C1C1E' : '#E8E8ED' }">
                   <i class="fa-solid fa-palette"></i>
                 </div>
-                <div class="app-title">
-                  <h3>{{ theme.label }}</h3>
-                  <span>{{ theme.name }} · v{{ theme.version || '0.0.0' }}</span>
+                <div class="installed-info">
+                  <div class="installed-title-row">
+                    <h3>{{ theme.name }}</h3>
+                    <span class="status-badge theme-kind" :class="theme.type === 'dark' ? 'disabled' : 'enabled'">
+                      {{ theme.type === 'dark' ? '深色' : '浅色' }}
+                    </span>
+                  </div>
+                  <p>{{ theme.description || '暂无主题描述' }}</p>
+                  <span>当前版本 v{{ theme.version || '0.0.0' }} · {{ theme.author || 'ClassIntra 社区' }}</span>
+                  <small class="status-hint">全班成员的主题选择里可见</small>
                 </div>
-              </div>
-              <p class="app-description">{{ theme.description || '暂无主题描述' }}</p>
-              <div class="app-caps">
-                <span class="cap-chip">
-                  <i class="fa-solid" :class="theme.type === 'dark' ? 'fa-moon' : 'fa-sun'"></i>{{ theme.type === 'dark' ? '深色' : '浅色' }}
-                </span>
-                <span v-if="themeInstalledMap[theme.name]" class="cap-chip cap-chip-notice"><i class="fa-solid fa-circle-check"></i> 已安装</span>
-              </div>
-              <div class="app-card-footer">
-                <span class="app-author">{{ theme.author || 'ClassIntra 社区' }}</span>
-                <button type="button" class="app-action" :disabled="actionLoading === theme.name" @click="installTheme(theme)">
-                  <span v-if="actionLoading === theme.name" class="mini-spinner"></span>
-                  <span v-else>{{ themeInstalledMap[theme.name] ? '重新安装' : '安装' }}</span>
-                </button>
-              </div>
-            </article>
-          </div>
-          <div v-else class="empty-state"><i class="fa-solid fa-palette"></i><p>当前市场源暂无主题</p></div>
-        </section>
-
-        <section v-show="activeTab === 'themes' && showSection(filteredInstalledThemes)" class="market-section installed-section">
-          <div class="section-heading sub-heading">
-            <h2>已安装主题</h2>
-            <span class="count-badge">{{ filteredInstalledThemes.length }} 个主题</span>
-          </div>
-          <div v-if="filteredInstalledThemes.length" class="installed-list">
-            <article v-for="theme in filteredInstalledThemes" :key="theme.id" class="installed-card">
-              <div class="app-icon small" :style="{ background: theme.type === 'dark' ? '#1C1C1E' : '#E8E8ED' }">
-                <i class="fa-solid fa-palette"></i>
-              </div>
-              <div class="installed-info">
-                <div class="installed-title-row">
-                  <h3>{{ theme.name }}</h3>
-                  <span class="status-badge" :class="theme.type === 'dark' ? 'disabled' : 'enabled'">
-                    {{ theme.type === 'dark' ? '深色' : '浅色' }}
-                  </span>
+                <div class="installed-actions">
+                  <button type="button" class="danger-action" :disabled="actionLoading === theme.id" @click="uninstallTheme(theme)">卸载</button>
                 </div>
-                <p>{{ theme.description || '暂无主题描述' }}</p>
-                <span>当前版本 v{{ theme.version || '0.0.0' }} · {{ theme.author || 'ClassIntra 社区' }}</span>
-                <small class="status-hint">全班成员的主题选择里可见</small>
-              </div>
-              <div class="installed-actions">
-                <button type="button" class="danger-action" :disabled="actionLoading === theme.id" @click="uninstallTheme(theme)">卸载</button>
-              </div>
-            </article>
-          </div>
-          <div v-else class="empty-state"><i class="fa-solid fa-palette"></i><p>暂无已安装的市场主题</p></div>
-        </section>
-      </template>
+              </article>
+            </div>
+            <div v-else class="empty-state"><i class="fa-solid fa-palette"></i><p>暂无已安装的市场主题</p></div>
+          </section>
+        </template>
+      </main>
     </div>
 
     <!-- 应用详情弹窗：截图 / 更新日志 / 完整描述 / 能力清单 -->
     <div v-if="detailApp" class="proxy-overlay" @click.self="closeAppDetail">
-      <div class="proxy-panel app-detail-panel" role="dialog" aria-modal="true" :aria-label="'应用详情 ' + (detailApp.label || detailApp.name)">
+      <div ref="detailDialog" class="proxy-panel app-detail-panel" role="dialog" aria-modal="true" tabindex="-1" :aria-label="'应用详情 ' + (detailApp.label || detailApp.name)">
         <div class="proxy-head">
           <div class="proxy-head-text">
             <h3><i class="fa-solid fa-circle-info"></i> {{ detailApp.label || detailApp.name }}</h3>
             <p>v{{ detailApp.version || '0.0.0' }} · {{ detailApp.author || 'ClassIntra 社区' }}</p>
           </div>
-          <button type="button" class="proxy-close" @click="closeAppDetail"><i class="fa-solid fa-xmark"></i></button>
+          <button type="button" class="proxy-close" @click="closeAppDetail" aria-label="关闭面板"><i class="fa-solid fa-xmark"></i></button>
         </div>
         <div class="app-detail-body">
           <div v-if="detailScreenshots.length" class="detail-screens">
-            <img v-for="(src, idx) in detailScreenshots" :key="idx" :src="src" :alt="'截图 ' + (idx + 1)" loading="lazy" />
+            <img v-for="(src, idx) in detailScreenshots" :key="idx" :src="src" :alt="'截图 ' + (idx + 1)" loading="lazy" decoding="async" />
           </div>
           <p class="detail-desc">{{ detailApp.description || '暂无应用描述' }}</p>
           <div v-if="detailApp.capabilities && detailApp.capabilities.length" class="detail-caps">
@@ -488,13 +463,13 @@
 
     <!-- 运行时权限：谁授予了哪些敏感能力，可逐条或整应用撤销 -->
     <div v-if="permPanel.open" class="proxy-overlay" @click.self="closePermPanel">
-      <div class="proxy-panel perm-panel" role="dialog" aria-modal="true" aria-label="应用权限管理">
+      <div ref="permissionDialog" class="proxy-panel perm-panel" role="dialog" aria-modal="true" tabindex="-1" aria-label="应用权限管理">
         <div class="proxy-head">
           <div class="proxy-head-text">
             <h3><i class="fa-solid fa-lock"></i> 权限 · {{ permPanel.label }}</h3>
             <p>敏感能力首次使用时由使用者授权，班管可随时撤销</p>
           </div>
-          <button type="button" class="proxy-close" @click="closePermPanel"><i class="fa-solid fa-xmark"></i></button>
+          <button type="button" class="proxy-close" @click="closePermPanel" aria-label="关闭面板"><i class="fa-solid fa-xmark"></i></button>
         </div>
 
         <div class="perm-body">
@@ -522,7 +497,7 @@
                 <div class="perm-caps">
                   <span v-for="c in u.capabilities" :key="c.capability" class="cap-chip">
                     {{ capLabel(c.capability) }}
-                    <button type="button" class="perm-revoke" :disabled="permPanel.saving" :title="'撤销 ' + u.name + ' 的该项授权'" @click="revokePerm(u.userId, c.capability)">
+                    <button type="button" class="perm-revoke" :disabled="permPanel.saving" :title="'撤销 ' + u.name + ' 的该项授权'" @click="revokePerm(u.userId, c.capability)" :aria-label="'撤销 ' + u.name + ' 的该项授权'">
                       <i class="fa-solid fa-xmark"></i>
                     </button>
                   </span>
@@ -536,13 +511,13 @@
 
     <!-- 市场源管理：添加第三方自建市场源（管理员） -->
     <div v-if="sourcePanelOpen" class="proxy-overlay" @click.self="closeSourcePanel">
-      <div class="proxy-panel source-panel" role="dialog" aria-modal="true" aria-label="市场源管理">
+      <div ref="sourceDialog" class="proxy-panel source-panel" role="dialog" aria-modal="true" tabindex="-1" aria-label="市场源管理">
         <div class="proxy-head">
           <div class="proxy-head-text">
             <h3><i class="fa-solid fa-tower-broadcast"></i> 市场源</h3>
             <p>内置官方源不可删除；自建源由你主动信任</p>
           </div>
-          <button type="button" class="proxy-close" @click="closeSourcePanel"><i class="fa-solid fa-xmark"></i></button>
+          <button type="button" class="proxy-close" @click="closeSourcePanel" aria-label="关闭面板"><i class="fa-solid fa-xmark"></i></button>
         </div>
 
         <div class="source-body">
@@ -590,13 +565,13 @@
 
     <!-- 兼容模式使用管理浮窗：班管查看谁在用、可断开单个或全部会话 -->
     <div v-if="proxyPanelOpen" class="proxy-overlay" @click.self="closeProxyPanel">
-      <div class="proxy-panel" role="dialog" aria-modal="true" aria-label="兼容模式使用管理">
+      <div ref="proxyDialog" class="proxy-panel" role="dialog" aria-modal="true" tabindex="-1" aria-label="兼容模式使用管理">
         <div class="proxy-head">
           <div class="proxy-head-text">
             <h3><i class="fa-solid fa-users-viewfinder"></i> 兼容模式使用管理</h3>
             <p>查看谁正在使用兼容模式浏览，并可随时断开会话</p>
           </div>
-          <button type="button" class="proxy-close" @click="closeProxyPanel"><i class="fa-solid fa-xmark"></i></button>
+          <button type="button" class="proxy-close" @click="closeProxyPanel" aria-label="关闭面板"><i class="fa-solid fa-xmark"></i></button>
         </div>
 
         <div class="proxy-meta">
@@ -608,6 +583,9 @@
           </span>
           <span class="proxy-meta-item" :class="{ ok: proxyInfo.available }">
             <i class="fa-solid fa-desktop"></i> {{ proxyInfo.available ? '兼容浏览器可用' : '兼容浏览器不可用' }}
+          </span>
+          <span v-if="proxyVideoInfo" class="proxy-meta-item" :class="{ ok: proxyVideoInfo.enabled }" :title="'视频通道（H.264 云游戏串流）' + (proxyVideoInfo.enabled ? '已启用' : '未启用')">
+            <i class="fa-solid fa-film"></i> 视频通道 {{ proxyVideoInfo.enabled ? (proxyVideoInfo.active || 0) + '/' + (proxyVideoInfo.limit || 0) : '未启用' }}
           </span>
         </div>
 
@@ -684,6 +662,75 @@
           </div>
         </div>
 
+        <!-- 云游戏视频通道灰度：决定谁能走 H.264 串流（与「可使用者」相互独立） -->
+        <div class="proxy-access proxy-video-access">
+          <div class="proxy-access-head">
+            <strong><i class="fa-solid fa-film"></i> 云游戏视频通道</strong>
+            <small>{{ proxyVideoAccessDraft.mode === 'allowlist' ? '仅选中的成员走 H.264 串流，其余仍用 JPEG' : '全班成员都能使用 H.264 串流' }}</small>
+          </div>
+          <div class="proxy-access-modes">
+            <button
+              type="button"
+              class="proxy-mode-btn"
+              :class="{ active: proxyVideoAccessDraft.mode === 'all' }"
+              @click="setProxyVideoAccessMode('all')"
+            >全部成员</button>
+            <button
+              type="button"
+              class="proxy-mode-btn"
+              :class="{ active: proxyVideoAccessDraft.mode === 'allowlist' }"
+              @click="setProxyVideoAccessMode('allowlist')"
+            >仅指定成员</button>
+          </div>
+          <div v-if="proxyVideoAccessDraft.mode === 'allowlist'" class="proxy-access-body">
+            <div class="proxy-user-search">
+              <i class="fa-solid fa-magnifying-glass"></i>
+              <input
+                v-model="proxyVideoUserQuery"
+                type="text"
+                placeholder="搜索成员昵称 / 姓名 / 学号"
+                @input="onProxyVideoUserQuery"
+              />
+              <span v-if="proxyVideoUserSearching" class="mini-spinner"></span>
+            </div>
+            <div v-if="proxyVideoUserResults.length" class="proxy-user-results">
+              <button
+                v-for="user in proxyVideoUserResults"
+                :key="user.id"
+                type="button"
+                class="proxy-user-result"
+                :disabled="isProxyVideoUserPicked(user.id)"
+                @click="addProxyVideoUser(user)"
+              >
+                <span class="proxy-user-name">{{ user.name || user.id }}</span>
+                <small>{{ user.id }}</small>
+                <i class="fa-solid" :class="isProxyVideoUserPicked(user.id) ? 'fa-check' : 'fa-plus'"></i>
+              </button>
+            </div>
+            <div class="proxy-picked">
+              <span v-for="user in proxyVideoAccessDraft.users" :key="user.id" class="proxy-picked-chip">
+                {{ user.name || user.id }}
+                <button type="button" @click="removeProxyVideoUser(user.id)" aria-label="移除"><i class="fa-solid fa-xmark"></i></button>
+              </span>
+              <small v-if="!proxyVideoAccessDraft.users.length" class="proxy-picked-empty">
+                尚未选择成员；管理员与班管始终可用
+              </small>
+            </div>
+          </div>
+          <div class="proxy-access-foot">
+            <small>需服务端开启视频总开关后生效；保存后立即生效，正在串流的会话不受影响。</small>
+            <button
+              type="button"
+              class="secondary-action"
+              :disabled="!proxyVideoAccessDirty || proxyVideoSaving"
+              @click="saveProxyVideoAccess"
+            >
+              <span v-if="proxyVideoSaving" class="mini-spinner"></span>
+              <span v-else>保存</span>
+            </button>
+          </div>
+        </div>
+
         <div v-if="proxyLoading && !proxySessions.length" class="proxy-empty">
           <span class="mini-spinner"></span> 正在读取使用情况…
         </div>
@@ -699,6 +746,11 @@
                 <i class="fa-solid fa-user"></i>
                 <strong>{{ sess.user && sess.user.name ? sess.user.name : '未知用户' }}</strong>
                 <span class="proxy-duration">{{ formatDuration(sess.duration) }}</span>
+                <!-- 画面通道：h264 = 云游戏视频串流；jpeg = 兜底逐帧 -->
+                <span class="proxy-chip" :class="sess.channel === 'h264' ? 'video' : ''">
+                  <i class="fa-solid" :class="sess.channel === 'h264' ? 'fa-film' : 'fa-image'"></i>
+                  {{ sess.channel === 'h264' ? 'H.264' : 'JPEG' }}
+                </span>
                 <span v-if="sess.audioEnabled" class="proxy-chip audio"><i class="fa-solid fa-volume-high"></i> 声音开</span>
                 <span v-else class="proxy-chip"><i class="fa-solid fa-volume-xmark"></i> 声音关</span>
               </div>
@@ -725,6 +777,7 @@
 
 <script>
 import AppNavBar from '@/components/AppNavBar.vue';
+import { bindControlledDialog, releaseControlledDialogs } from '@/utils/dialog-focus';
 import api from '@/utils/api';
 import router from '@/router';
 import { marketRegistry } from '@/core/market-registry';
@@ -740,7 +793,7 @@ var SENSITIVE_CAP_LABELS = {
 import { escapeHtml } from '@shared/html';
 
 // 应用分组的中文名（index.json 里用 group 字段声明，未知值回退「其他」）
-var GROUP_LABELS = { game: '游戏', tool: '工具', life: '生活', other: '其他' };
+var GROUP_LABELS = { game: '游戏', study: '学习', tool: '工具', life: '生活', other: '其他' };
 
 export default {
   name: 'Market',
@@ -753,6 +806,7 @@ export default {
       })(),
       catalogApps: [],
       installedApps: [],
+      installedError: false,
       searchQuery: '',
       catalogPlugins: [],
       installedPlugins: [],
@@ -781,6 +835,7 @@ export default {
       configMissing: [],
       // 图标加载失败记录（key: 应用名）→ 回落为占位图标
       iconErrors: {},
+      iconLoaded: {},
       actionStatus: '',
       error: '',
       // 兼容模式使用管理浮窗（web-proxy）
@@ -800,6 +855,16 @@ export default {
       proxyUserResults: [],
       proxyUserSearching: false,
       proxyUserTimer: null,
+      // 云游戏视频通道（H.264）状态与灰度名单：与「可使用者」相互独立的第二道闸
+      proxyVideoInfo: null,
+      proxyVideoAccess: { mode: 'all', users: [] },
+      proxyVideoAccessDraft: { mode: 'all', users: [] },
+      proxyVideoAccessDirty: false,
+      proxyVideoSaving: false,
+      proxyVideoUserQuery: '',
+      proxyVideoUserResults: [],
+      proxyVideoUserSearching: false,
+      proxyVideoUserTimer: null,
       // 市场源管理（第三方自建源）
       sourcePanelOpen: false,
       sourceSaving: false,
@@ -814,6 +879,22 @@ export default {
     };
   },
   computed: {
+    // 导航带只有 136px：源名去掉括号说明，只保留能区分源的最短标识
+    navSources: function() {
+      return (this.sources || []).map(function (source) {
+        var label = String(source.label || '');
+        var short = label.replace(/\s*[（(][^）)]*[）)]\s*$/, '').trim();
+        // Gitee/GitHub 前缀相同，用括号里的站点名区分才看得懂
+        var inside = /[（(]([^）)]+)[）)]\s*$/.exec(label);
+        if (inside && /^(gitee|github|gitlab)$/i.test(inside[1].trim())) short = inside[1].trim();
+        return { id: source.id, label: short || label || source.id, full: label };
+      });
+    },
+    currentSourceLabel: function() {
+      var id = this.selectedSource;
+      var hit = this.navSources.filter(function (item) { return item.id === id; })[0];
+      return hit ? hit.full : '';
+    },
     // 分区标签（应用 / 插件）：count 显示在徽标中
     tabs: function() {
       return [
@@ -919,6 +1000,10 @@ export default {
     }
   },
   watch: {
+    detailApp: function(value) { bindControlledDialog(this, 'detail', !!value, 'detailDialog', this.closeAppDetail); },
+    'permPanel.open': function(value) { bindControlledDialog(this, 'permission', value, 'permissionDialog', this.closePermPanel); },
+    sourcePanelOpen: function(value) { bindControlledDialog(this, 'source', value, 'sourceDialog', this.closeSourcePanel); },
+    proxyPanelOpen: function(value) { bindControlledDialog(this, 'proxy', value, 'proxyDialog', this.closeProxyPanel); },
     selectedSource: function() {
       // 切源立即重拉目录（不受页面加载态限制——目录请求可重入）；
       // 失败必须显式提示，否则"切了没反应"会被当成切换失灵
@@ -930,6 +1015,7 @@ export default {
     this.loadMarket();
   },
   beforeDestroy: function() {
+    releaseControlledDialogs(this);
     // 页面切走后停止轮询，避免对已卸载的组件继续写状态
     this.stopProxyPolling();
   },
@@ -976,6 +1062,10 @@ export default {
     // 能力清单 → 展示元数据（模板里用，返回 [{name,label,icon,level,description}]）
     describeCaps: function(names) {
       return describeCapabilities(names);
+    },
+    focusMarketSearch: function() {
+      var el = this.$refs.marketSearchInput;
+      if (el) { el.focus(); el.scrollIntoView({ block: 'nearest' }); }
     },
     loadMarket: function() {
       var self = this;
@@ -1172,6 +1262,14 @@ export default {
       return api.get('/market/installed').then(function(response) {
         var data = response.data && response.data.data;
         self.installedApps = data && Array.isArray(data.apps) ? data.apps : [];
+        self.installedError = false;
+      }).catch(function(error) {
+        // 拉不到 ≠ 没安装应用：保留已有列表，明确报错，不把桌面已装应用显示成空白。
+        self.installedError = true;
+        self.$store.commit('toast/SHOW_TOAST', {
+          message: self.getErrorMessage(error, '已安装应用列表加载失败'), type: 'error'
+        });
+        return self.installedApps || [];
       });
     },
     installApp: function(app) {
@@ -1474,6 +1572,9 @@ export default {
       if (isNaN(date.getTime())) return value;
       return date.getFullYear() + '-' + String(date.getMonth() + 1).padStart(2, '0') + '-' + String(date.getDate()).padStart(2, '0');
     },
+    onIconLoad: function(app) {
+      if (app && app.name) this.$set(this.iconLoaded, app.name, true);
+    },
     onIconError: function(app) {
       // 加载失败不再静默隐藏（会留下空的色块），改回落为占位图标
       if (app && app.name) this.$set(this.iconErrors, app.name, true);
@@ -1586,6 +1687,9 @@ export default {
       self.proxyAccessDirty = false;
       self.proxyUserQuery = '';
       self.proxyUserResults = [];
+      self.proxyVideoAccessDirty = false;
+      self.proxyVideoUserQuery = '';
+      self.proxyVideoUserResults = [];
       self.refreshProxySessions();
       self.stopProxyPolling();
       // 打开期间每 3 秒刷新：会话随时可能开始或结束
@@ -1602,8 +1706,13 @@ export default {
       this.proxyAccessDirty = false;
       this.proxyUserQuery = '';
       this.proxyUserResults = [];
+      this.proxyVideoAccessDirty = false;
+      this.proxyVideoUserQuery = '';
+      this.proxyVideoUserResults = [];
       clearTimeout(this.proxyUserTimer);
       this.proxyUserTimer = null;
+      clearTimeout(this.proxyVideoUserTimer);
+      this.proxyVideoUserTimer = null;
     },
     stopProxyPolling: function() {
       if (this.proxyTimer) {
@@ -1620,10 +1729,17 @@ export default {
         if (!data) return;
         self.proxyInfo = data;
         self.proxySessions = Array.isArray(data.sessions) ? data.sessions : [];
+        // 视频通道运行状态（总开关 / 当前路数 / 上限）：没开总开关时面板显示「未启用」
+        self.proxyVideoInfo = data.video || null;
         // 可使用者设置随会话列表一起下发；编辑中不覆盖用户未保存的改动
         if (data.access) {
           self.proxyAccess = data.access;
           if (!self.proxyAccessDirty) self.syncProxyAccessDraft();
+        }
+        // 视频通道灰度同理：编辑中不覆盖草稿
+        if (data.videoAccess) {
+          self.proxyVideoAccess = data.videoAccess;
+          if (!self.proxyVideoAccessDirty) self.syncProxyVideoAccessDraft();
         }
         self.proxyError = '';
       }).catch(function(error) {
@@ -1740,6 +1856,83 @@ export default {
         self.proxyAccessSaving = false;
       });
     },
+    // ===== 云游戏视频通道灰度（与可使用者同构，独立草稿与搜索状态）=====
+    syncProxyVideoAccessDraft: function() {
+      this.proxyVideoAccessDraft = {
+        mode: this.proxyVideoAccess.mode === 'allowlist' ? 'allowlist' : 'all',
+        users: (this.proxyVideoAccess.users || []).map(function(user) {
+          return { id: user.id, name: user.name || '' };
+        })
+      };
+      this.proxyVideoAccessDirty = false;
+    },
+    setProxyVideoAccessMode: function(mode) {
+      if (this.proxyVideoAccessDraft.mode === mode) return;
+      this.proxyVideoAccessDraft.mode = mode === 'allowlist' ? 'allowlist' : 'all';
+      this.proxyVideoAccessDirty = true;
+      if (this.proxyVideoAccessDraft.mode === 'allowlist' && !this.proxyVideoUserResults.length) {
+        this.searchProxyVideoUsers();
+      }
+    },
+    onProxyVideoUserQuery: function() {
+      var self = this;
+      clearTimeout(self.proxyVideoUserTimer);
+      self.proxyVideoUserTimer = setTimeout(function() {
+        self.proxyVideoUserTimer = null;
+        self.searchProxyVideoUsers();
+      }, 300);
+    },
+    searchProxyVideoUsers: function() {
+      var self = this;
+      if (self.proxyVideoUserSearching) return;
+      self.proxyVideoUserSearching = true;
+      var q = (self.proxyVideoUserQuery || '').trim();
+      api.get('/web-proxy/users?q=' + encodeURIComponent(q)).then(function(response) {
+        var data = response.data && response.data.data;
+        self.proxyVideoUserResults = data && Array.isArray(data.users) ? data.users : [];
+      }).catch(function(error) {
+        self.proxyError = self.getErrorMessage(error, '搜索成员失败');
+      }).finally(function() {
+        self.proxyVideoUserSearching = false;
+      });
+    },
+    isProxyVideoUserPicked: function(id) {
+      return this.proxyVideoAccessDraft.users.some(function(user) { return user.id === id; });
+    },
+    addProxyVideoUser: function(user) {
+      if (!user || !user.id || this.isProxyVideoUserPicked(user.id)) return;
+      this.proxyVideoAccessDraft.users.push({ id: user.id, name: user.name || '' });
+      this.proxyVideoAccessDirty = true;
+    },
+    removeProxyVideoUser: function(id) {
+      this.proxyVideoAccessDraft.users = this.proxyVideoAccessDraft.users.filter(function(user) {
+        return user.id !== id;
+      });
+      this.proxyVideoAccessDirty = true;
+    },
+    saveProxyVideoAccess: function() {
+      var self = this;
+      if (self.proxyVideoSaving) return;
+      self.proxyVideoSaving = true;
+      api.post('/web-proxy/video-access', {
+        mode: self.proxyVideoAccessDraft.mode,
+        users: self.proxyVideoAccessDraft.users
+      }).then(function(response) {
+        var data = response.data && response.data.data;
+        if (data) {
+          self.proxyVideoAccess = data;
+          self.syncProxyVideoAccessDraft();
+        }
+        self.$store.commit('toast/SHOW_TOAST', {
+          message: data && data.mode === 'allowlist' ? '已保存：仅指定成员可使用 H.264 串流' : '已保存：全班成员可使用 H.264 串流',
+          type: 'success'
+        });
+      }).catch(function(error) {
+        self.proxyError = self.getErrorMessage(error, '保存视频通道灰度失败');
+      }).finally(function() {
+        self.proxyVideoSaving = false;
+      });
+    },
 
     formatDuration: function(ms) {
       var total = Math.max(0, Math.floor((Number(ms) || 0) / 1000));
@@ -1755,385 +1948,314 @@ export default {
 </script>
 
 <style scoped>
-.market-page { width: 100%; height: 100%; display: flex; flex-direction: column; background: var(--bg-color); }
-.market-content { flex: 1; min-height: 0; padding: 28px 34px 48px; overflow-y: auto; }
-.market-toolbar, .section-heading, .app-card-footer, .installed-card { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
-/* 工具栏：上行标题 + 操作，下行整宽搜索框（信息层级更清晰，搜索空间更充裕） */
-.market-toolbar {
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  gap: 18px;
-  background: var(--card-bg);
-  border: 0.5px solid var(--border-color);
-  border-radius: var(--radius-xl);
-  padding: 20px 22px;
-  margin-bottom: 24px;
-}
-.toolbar-row { display: flex; align-items: center; justify-content: space-between; gap: 16px; flex-wrap: wrap; }
-.toolbar-lead { min-width: 0; }
-
-/* 分区标签栏（应用 / 插件）：宽屏为分区导航，窄屏/竖屏转为顶部横向可滚动标签栏 */
-.market-tabs {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 24px;
-  padding-bottom: 2px;
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
-  scrollbar-width: none;
-}
-.market-tabs::-webkit-scrollbar { display: none; }
-.market-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-  padding: 9px 18px;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-pill);
-  background: var(--card-bg);
-  color: var(--text-secondary);
-  font-size: var(--font-size-sm);
-  font-family: inherit;
-  cursor: pointer;
-  transition: color var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard);
-}
-.market-tab i { font-size: var(--font-size-sm); }
-.market-tab.active { background: var(--primary-color); border-color: var(--primary-color); color: #fff; font-weight: 600; }
-.tab-count { padding: 1px 8px; border-radius: var(--radius-pill); background: rgba(120, 120, 128, 0.14); color: var(--text-secondary); font-size: 11px; line-height: 1.6; }
-.market-tab.active .tab-count { background: rgba(255, 255, 255, 0.25); color: #fff; }
-
-.market-search {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-  padding: 0 16px;
-  height: 44px;
-  border-radius: var(--radius-pill);
-  background: var(--bg-color);
-  border: 1px solid var(--border-color);
-  transition: border-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard);
-}
-.market-search:focus-within { border-color: var(--primary-color); box-shadow: 0 0 0 3px rgba(var(--primary-rgb), 0.12); }
-
-.market-search i { color: var(--text-tertiary); font-size: var(--font-size-sm); }
-
-.market-search input {
-  flex: 1;
-  border: none;
-  background: transparent;
-  outline: none;
-  color: var(--text-primary);
-  font-size: var(--font-size-sm);
-  font-family: inherit;
-}
-
-.market-section { position: relative; padding-left: 14px; }
-.market-section::before {
-  content: '';
-  position: absolute;
-  left: 0;
-  top: 6px;
-  bottom: 6px;
-  width: 3px;
-  border-radius: var(--radius-pill);
-  background: var(--primary-color);
-  opacity: 0.8;
-}
-h1, h2, h3, p { margin: 0; }
-h1 { color: var(--text-primary); font-size: 28px; }
-h2 { color: var(--text-primary); font-size: 20px; }
-h3 { color: var(--text-primary); font-size: 16px; }
-.market-toolbar p, .app-description, .installed-info p { color: var(--text-secondary); }
-.market-toolbar p { margin-top: 6px; }
-.market-toolbar-actions, .installed-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-.source-chips { display: flex; gap: 6px; flex-wrap: wrap; }
-.source-chip {
-  border: 1px solid var(--separator-color); border-radius: 999px;
-  padding: 8px 16px; background: var(--card-bg); color: var(--text-primary);
-  font-size: 13px; cursor: pointer; min-height: 36px;
-  transition: background var(--duration-fast, 0.15s) var(--ease-standard, ease), color var(--duration-fast, 0.15s) var(--ease-standard, ease);
-}
-.source-chip--active { background: var(--primary-color, #0A84FF); border-color: var(--primary-color, #0A84FF); color: #fff; font-weight: 600; }
-.source-chip:disabled { opacity: 0.5; }
-/* 分类筛选：比源按钮更轻，避免和顶部工具条抢视觉 */
-.group-chips { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 12px; }
-.group-chip {
-  border: 1px solid transparent; border-radius: 999px;
-  padding: 6px 14px; background: rgba(120, 120, 128, 0.12); color: var(--text-secondary);
-  font-size: 13px; cursor: pointer; min-height: 32px;
-  transition: background var(--duration-fast, 0.15s) var(--ease-standard, ease), color var(--duration-fast, 0.15s) var(--ease-standard, ease);
-}
-.group-chip--active { background: var(--primary-color, #0A84FF); color: #fff; font-weight: 600; }
-.group-count { opacity: 0.7; font-size: 11px; margin-left: 2px; }
-.refresh-btn, .app-action, .secondary-action, .danger-action, .market-error button { border: 1px solid var(--separator-color); border-radius: var(--radius-md); padding: 9px 14px; background: var(--card-bg); color: var(--text-primary); cursor: pointer; }
-.refresh-btn { background: var(--primary-color); color: #fff; border-color: var(--primary-color); }
-button:disabled { opacity: .55; cursor: not-allowed; }
-.market-error { display: flex; align-items: center; gap: 10px; padding: 14px 16px; margin-bottom: 24px; border-radius: var(--radius-md); background: rgba(255, 59, 48, .1); color: var(--danger-color); }
-.market-error button { margin-left: auto; color: var(--danger-color); background: transparent; border-color: currentColor; }
-.market-progress, .market-source-status { display: flex; align-items: center; gap: 8px; padding: 10px 14px; margin-bottom: 16px; border-radius: var(--radius-md); background: rgba(120,120,128,0.12); color: var(--text-secondary); font-size: 13px; }
-.market-source-status { color: var(--success-color); }
-.market-loading, .empty-state { display: flex; align-items: center; justify-content: center; flex-direction: column; gap: 12px; min-height: 180px; color: var(--text-secondary); }
-.market-section { margin-bottom: 32px; }
-.section-heading { margin-bottom: 16px; }
-/* 二级分组标题（如「已安装应用 / 已安装插件」）：与上方同级区块拉开层次，去掉左侧色条 */
+/* 市场沿用系统侧栏与实体内容面；应用、插件和主题共享一套控件。 */
+.market-page {
+  position: relative; display: flex; flex-direction: column; width: 100%; height: 100%; min-height: 0; overflow: hidden; background: var(--bg-color); color: var(--text-primary); font-size: 15px; line-height: 24px; letter-spacing: 0; }
+button, input, select { font: inherit; }
+button { min-width: 44px; min-height: 44px; cursor: pointer; }
+button:disabled { opacity: .5; cursor: default; }
+button:focus, input:focus, select:focus { outline: 2px solid var(--ci-link-text); outline-offset: 2px; }
+h1, h2, h3, h4, p { margin: 0; }
+.market-content { display: flex; flex: 1; min-height: 0; overflow: hidden; }
+.market-sidebar { flex: 0 0 216px; width: 216px; min-height: 0; padding: 12px; border-right: 1px solid var(--ci-divider); background: var(--ci-sidebar-bg); overflow-y: auto; }
+.market-nav-tools { display: flex; align-items: center; box-sizing: border-box; height: 48px; margin: 0 0 12px 56px; padding: 2px; border: 1px solid var(--ci-glass-border); border-radius: var(--radius-pill); background: var(--ci-panel-fill); }
+.market-nav-manage { display: flex; flex: 0 0 44px; align-items: center; justify-content: center; width: 44px; height: 44px; min-width: 44px; min-height: 44px; padding: 0; border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--text-primary); font-size: 15px; }
+.market-nav-manage:active { transform: scale(.94); }
+.market-nav-source { flex: 1; min-width: 0; height: 44px; padding: 0 10px 0 8px; border: 0; border-radius: var(--radius-pill); background: transparent; color: var(--text-primary); font: inherit; font-weight: 600; cursor: pointer; appearance: none; -webkit-appearance: none; text-overflow: ellipsis; }
+.market-nav-source option { background: var(--card-bg); color: var(--text-primary); font-weight: 400; }
+.market-refresh-action { display: flex; align-items: center; justify-content: center; width: 44px; min-width: 44px; height: 44px; padding: 0; color: var(--text-primary); }
+.market-refresh-action:disabled { opacity: .5; cursor: default; }
+.market-refresh-action i.spinning { animation: market-spin 1s linear infinite; }
+@keyframes market-spin { to { transform: rotate(360deg); } }
+.sidebar-heading { padding: 8px 12px 20px; }
+.sidebar-heading h1 { font-size: 26px; line-height: 32px; font-weight: 700; }
+.sidebar-heading p { margin-top: 6px; font-size: 13px; line-height: 20px; color: var(--ci-secondary-text); }
+.market-tabs { display: flex; flex-direction: column; }
+.market-tab { display: flex; align-items: center; width: 100%; min-height: 52px; padding: 12px; border: none; border-radius: var(--ci-radius-row); background: transparent; color: var(--text-primary); font-size: 16px; line-height: 24px; text-align: left; }
+.market-tab + .market-tab { margin-top: 6px; }
+.market-tab > i { display: flex; align-items: center; justify-content: center; width: 28px; margin-right: 10px; color: var(--ci-link-text); font-size: 18px; }
+.market-tab.active { background: var(--ci-sidebar-selected); color: var(--ci-link-text); font-weight: 600; }
+.tab-count { margin-left: auto; padding: 0 8px; border-radius: var(--ci-radius-control); background: var(--card-bg); color: var(--ci-secondary-text); font-size: 12px; line-height: 22px; font-variant-numeric: tabular-nums; }
+.market-tab.active .tab-count { color: var(--ci-link-text); }
+.market-main { flex: 1; min-width: 0; min-height: 0; padding: 12px 24px 32px; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.market-toolbar { display: flex; flex-direction: column; margin-bottom: 12px; }
+.toolbar-row { display: flex; align-items: center; justify-content: space-between; min-width: 0; padding-right: 44px; }
+.toolbar-lead { flex: 1 1 180px; min-width: 0; margin: 4px; }
+.toolbar-lead h2 { color: var(--text-primary); font-size: 26px; line-height: 32px; font-weight: 700; }
+.toolbar-lead p { margin-top: 4px; color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; }
+.source-chips { display: flex; min-width: 0; max-width: 300px; overflow-x: auto; scrollbar-width: none; }
+.source-chips::-webkit-scrollbar, .group-chips::-webkit-scrollbar { display: none; }
+.source-chip { flex-shrink: 0; min-height: 44px; padding: 8px 12px; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-control); background: var(--card-bg); color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; white-space: nowrap; }
+.source-chip + .source-chip { margin-left: 6px; }
+.source-chip--active { border-color: var(--ci-link-text); background: var(--primary-light); color: var(--ci-link-text); font-weight: 600; }
+.refresh-btn, .app-action, .secondary-action, .danger-action, .primary-action, .control-action, .market-error button { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 8px 16px; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-control); background: var(--card-bg); color: var(--ci-link-text); font-size: 14px; line-height: 24px; font-weight: 600; white-space: nowrap; }
+.refresh-btn { padding: 8px 12px; flex-shrink: 0; }
+.refresh-btn > i { margin-right: 6px; }
+/* 与其它应用导航搜索框统一为 44px 玻璃胶囊：半透明底 + 细边框 + 背景模糊 */
+.market-search { display: flex; align-items: center; box-sizing: border-box; flex: 1; min-width: 0; height: 44px; padding: 0 12px; border: 1px solid var(--ci-glass-border); border-radius: var(--ci-radius-control); background: var(--ci-panel-fill); box-shadow: var(--ci-glass-shadow); }
+.market-tool i { margin: 0; }
+.market-search > i { margin-right: 10px; color: var(--ci-secondary-text); font-size: 15px; }
+.market-search input { flex: 1; width: 0; min-width: 0; height: 42px; padding: 0; border: none; background: transparent; color: var(--text-primary); font-size: 15px; line-height: 24px; outline: none; }
+.market-search input::placeholder { color: var(--ci-secondary-text); opacity: 1; }
+.group-chips { display: flex; align-items: center; margin-top: 10px; overflow-x: auto; scrollbar-width: none; }
+.group-chip { display: flex; align-items: center; flex-shrink: 0; min-height: 44px; padding: 8px 14px; border: none; border-radius: var(--ci-radius-control); background: transparent; color: var(--ci-secondary-text); font-size: 14px; line-height: 24px; white-space: nowrap; }
+.group-chip + .group-chip { margin-left: 4px; }
+.group-chip--active { background: var(--ci-sidebar-selected); color: var(--ci-link-text); font-weight: 600; }
+.group-count { margin-left: 6px; font-size: 12px; font-variant-numeric: tabular-nums; }
+.market-error { display: flex; align-items: center; margin-bottom: 12px; padding: 8px 12px; border: 1px solid var(--danger-color); border-radius: var(--ci-radius-row); background: var(--card-bg); color: var(--text-primary); font-size: 14px; line-height: 24px; }
+.market-error > i { margin-right: 8px; color: var(--danger-color); }
+.market-error > span { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.market-error button { margin-left: 12px; color: var(--danger-color); }
+.market-progress, .market-source-status { display: flex; align-items: center; min-height: 28px; margin-bottom: 12px; color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; }
+.market-progress { padding: 10px 12px; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-row); background: var(--card-bg); color: var(--text-primary); }
+.market-progress > * + *, .market-source-status > * + * { margin-left: 8px; }
+.market-source-status > i { color: var(--ci-link-text); }
+.market-loading, .empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 160px; padding: 24px; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-group); background: var(--card-bg); color: var(--ci-secondary-text); text-align: center; }
+.market-loading > * + *, .empty-state > * + * { margin-top: 12px; }
+.market-loading small { color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; }
+.empty-state > i { color: var(--ci-link-text); font-size: 30px; }
+.empty-state p { overflow-wrap: anywhere; }
+.empty-state.search-empty { margin: 12px 0 24px; }
+.market-section { margin-bottom: 24px; }
+.section-heading { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.section-heading > div { min-width: 0; }
+.section-heading h2 { color: var(--text-primary); font-size: 20px; line-height: 28px; font-weight: 700; }
 .section-heading.sub-heading { margin-top: 24px; }
-.section-meta, .count-badge, .installed-info span, .app-title span { color: var(--text-secondary); font-size: 12px; }
-.section-meta { display: block; margin-top: 4px; }
-.count-badge { padding: 5px 9px; border-radius: var(--radius-pill); background: rgba(120,120,128,0.12); }
-.app-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); gap: 18px; }
-.app-card, .installed-card { background: var(--card-bg); border: 1px solid var(--separator-color); border-radius: var(--radius-lg); box-shadow: var(--shadow-sm); }
-.app-card { padding: 20px; min-height: 164px; display: flex; flex-direction: column; justify-content: flex-start; gap: 14px;   transition: transform var(--duration-fast) var(--ease-standard), box-shadow var(--duration-normal) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard);
-}
-.app-card:hover { box-shadow: var(--shadow-md); border-color: rgba(var(--primary-rgb), 0.4); }
-.app-card:active { transform: scale(0.98); }
-.app-card-header { display: flex; align-items: center; gap: 12px; }
-.app-icon { width: 48px; height: 48px; border-radius: var(--radius-lg); display: flex; align-items: center; justify-content: center; color: #fff; overflow: hidden; flex-shrink: 0; }
-/* 圆角矩形（与桌面 AppIcon 的 --radius-lg 同语言），不用 --radius-pill：
-   方形图标 + 全圆角在 48px 下会变成正圆，与系统其他位置的图标形状不一致 */
-.app-icon.small { width: 42px; height: 42px; border-radius: var(--radius-md); }
-.app-icon img { width: 100%; height: 100%; object-fit: cover; }
-/* 插件卡图标：无自定义图标，统一用主题主色底衬 */
-.plugin-icon { background: var(--primary-color); }
-.app-title { min-width: 0; }
-.app-title h3 { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.app-title span { display: block; margin-top: 5px; }
-.app-description { min-height: 36px; line-height: 1.5; font-size: 13px; }
-/* 能力披露 chips：安装前让用户一眼看到应用会用到什么 */
-.app-caps { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }
-.cap-chip { display: inline-flex; align-items: center; gap: 5px; padding: 3px 9px; border-radius: var(--radius-pill); background: rgba(120,120,128,0.12); color: var(--text-secondary); font-size: 11px; line-height: 1.4; white-space: nowrap; }
-.cap-chip i { font-size: 10px; }
-/* notice 级：需要用户留意的能力，用警示色轻描边区分 */
-.cap-chip-notice { background: rgba(var(--warning-rgb, 255, 149, 0), 0.12); color: rgb(var(--warning-rgb, 255, 149, 0)); }
-.cap-chip-sensitive { background: rgba(var(--danger-rgb, 255, 59, 48), 0.12); color: rgb(var(--danger-rgb, 255, 59, 48)); font-weight: 600; }
-/* footer 用 margin-top:auto 钉在卡片底部，行内卡片等高、footer 对齐一致 */
-.app-card-footer { border-top: 1px solid var(--separator-color); padding-top: 14px; margin-top: auto; }
-.installed-label { color: var(--success-color); font-size: 12px; }
-.app-author { color: var(--text-secondary); font-size: 12px; }
-/* 应用/插件卡：作者名旁的「已安装」角标 */
-.installed-flag { display: inline-flex; align-items: center; gap: 4px; margin-left: 8px; color: var(--success-color); }
-.installed-flag i { font-size: 11px; }
-.app-action { background: var(--primary-light); color: var(--primary-color); border-color: transparent; font-weight: 600; }
-/* 配置面板主按钮（与卡片按钮同一语言，做强调态） */
-.primary-action { border: 1px solid transparent; border-radius: var(--radius-md); padding: 9px 16px; background: var(--primary-color); color: #fff; font-weight: 600; cursor: pointer; }
-.installed-list { display: flex; flex-direction: column; gap: 8px; }
-/* 已安装卡：顶部对齐（内容高度不一时操作区不漂移），并补 hover 反馈与目录卡一致 */
-.installed-card { padding: 14px 18px; align-items: flex-start; transition: border-color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard); }
-.installed-card:hover { border-color: rgba(var(--primary-rgb), 0.4); box-shadow: var(--shadow-sm); }
-.installed-card .installed-actions { margin-top: 2px; }
+.section-meta { display: block; margin-top: 4px; color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
+.count-badge { flex-shrink: 0; margin-left: 12px; color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; white-space: nowrap; }
+.app-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(280px, 1fr)); grid-gap: 16px; }
+.app-card, .installed-card { min-width: 0; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-group); background: var(--card-bg); box-shadow: 0 1px 3px rgba(0, 0, 0, .04); }
+.app-card { display: flex; flex-direction: column; align-items: stretch; padding: 16px; }
+.catalog-card { padding: 16px 18px 6px; border-color: transparent; box-shadow: var(--ci-content-shadow); }
+.app-card-header { display: flex; align-items: center; min-width: 0; }
+.app-open { display: flex; align-items: center; flex: 1; min-width: 0; padding: 0; border: none; border-radius: var(--ci-radius-row); background: transparent; text-align: left; }
+.app-open:hover .app-name { color: var(--ci-link-text); }
+.app-title .app-name { display: block; margin-top: 0; color: var(--text-primary); font-size: 17px; line-height: 24px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-monogram { color: var(--ci-link-text); font-size: 27px; line-height: 1; font-weight: 600; }
+.catalog-card .app-icon { width: 56px; height: 56px; border-radius: calc(var(--ci-radius-row) + 2px); }
+.catalog-card .app-action { flex: 0 0 auto; min-width: 60px; margin-left: 10px; padding: 6px 12px; font-size: 14px; font-weight: 600; }
+.catalog-card .app-description { min-height: 44px; margin-top: 16px; font-size: 14px; line-height: 22px; }
+.catalog-card .app-card-footer { flex-wrap: nowrap; padding-top: 4px; }
+.app-version { min-width: 0; color: var(--ci-secondary-text); font-size: 12px; line-height: 20px; }
+.catalog-detail { flex-shrink: 0; min-height: 44px; margin-left: 8px; padding: 8px 0 8px 8px; border: none; border-radius: var(--ci-radius-row); background: transparent; color: var(--ci-link-text); font-size: 13px; }
+.catalog-detail i { margin-left: 5px; font-size: 11px; }
+.app-icon { position: relative; display: flex; align-items: center; justify-content: center; width: 52px; height: 52px; margin-right: 12px; border-radius: var(--ci-radius-row); color: #fff; font-size: 23px; overflow: hidden; flex-shrink: 0; }
+.app-icon.small { width: 44px; height: 44px; }
+.app-icon img { position: absolute; left: 0; top: 0; width: 100%; height: 100%; object-fit: cover; }
+.app-icon img.icon-pending { opacity: 0; }
+.theme-icon > i { display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: var(--radius-sm); background: var(--card-bg); color: var(--ci-link-text); font-size: 20px; }
+.plugin-icon { background: var(--ci-action-fill); }
+.app-title { flex: 1; min-width: 0; }
+.app-title h3 { color: var(--text-primary); font-size: 17px; line-height: 24px; font-weight: 600; overflow-wrap: anywhere; }
+.app-title > span { display: block; margin-top: 2px; color: var(--ci-secondary-text); font-size: 12px; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.app-description { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; min-height: 48px; margin-top: 12px; color: var(--ci-secondary-text); font-size: 15px; line-height: 24px; overflow: hidden; overflow-wrap: anywhere; }
+.app-caps, .detail-caps { display: flex; flex-wrap: wrap; margin: 8px -3px 0; }
+.cap-chip { display: inline-flex; align-items: center; max-width: 100%; margin: 3px; padding: 3px 8px; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-control); background: var(--bg-color); color: var(--ci-secondary-text); font-size: 12px; line-height: 20px; overflow-wrap: anywhere; }
+.cap-chip > i { margin-right: 5px; }
+.cap-chip-notice { color: var(--ci-link-text); background: var(--primary-light); border-color: transparent; }
+.cap-chip-sensitive { color: var(--text-primary); border-color: var(--warning-color); background: var(--card-bg); }
+.cap-chip-sensitive > i { color: var(--warning-color); }
+.app-card-footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; margin-top: auto; padding-top: 12px; }
+.app-author { flex: 1 1 96px; min-width: 0; margin: 4px 8px 4px 0; color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
+.installed-flag { display: inline-flex; align-items: center; margin-left: 6px; color: var(--ci-link-text); font-size: 12px; }
+.installed-flag i { margin-right: 4px; font-size: 12px; }
+.footer-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; margin-left: auto; }
+.footer-actions > * + * { margin-left: 8px; }
+.footer-actions .secondary-action { padding: 8px 12px; border-color: transparent; background: transparent; }
+.app-action { border-color: transparent; background: var(--primary-light); color: var(--ci-link-text); }
+.primary-action { border-color: transparent; background: var(--ci-action-fill); color: #fff; }
+.installed-list { display: flex; flex-direction: column; }
+.installed-list > * + * { margin-top: 10px; }
+.installed-card { display: flex; align-items: flex-start; flex-wrap: wrap; padding: 16px; }
 .installed-info { flex: 1; min-width: 0; }
-.installed-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
-.installed-info p { margin: 5px 0; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.status-badge { padding: 3px 7px; border-radius: var(--radius-pill); font-size: 11px; }
-.status-badge.enabled { color: var(--success-color); background: rgba(52, 199, 89, .12); }
-.status-badge.disabled { color: var(--danger-color); background: rgba(255, 59, 48, .12); }
-.status-badge.always-on { color: var(--text-secondary); background: rgba(120, 120, 128, .14); }
-/* 可更新徽标：用主色轻描边提示有新版本 */
-.status-badge.updatable { display: inline-flex; align-items: center; gap: 4px; color: var(--primary-color); background: var(--primary-light); }
-.status-badge.updatable i { font-size: 10px; }
-.status-hint { display: block; margin-top: 5px; color: var(--text-secondary); font-size: 11px; }
-.health-line { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 5px; font-size: 11px; color: var(--text-tertiary); }
-.control-action { border: 1px solid transparent; border-radius: var(--radius-md); padding: 9px 12px; background: transparent; cursor: pointer; }
-.control-action.enable { color: var(--success-color); border-color: rgba(52, 199, 89, .35); }
-.control-action.disable { color: var(--danger-color); border-color: rgba(255, 59, 48, .25); }
-.secondary-action { color: var(--primary-color); }
-/* 有新版本可更新：更新按钮做强调态，与可更新徽标呼应 */
-.secondary-action.update-available { background: var(--primary-light); border-color: transparent; font-weight: 600; }
-/* 搜索无结果整页提示：比分区内的空状态更轻，避免视觉喧宾夺主 */
-.empty-state.search-empty { min-height: 140px; margin-bottom: 24px; }
-.empty-state.search-empty i { font-size: 26px; color: var(--text-tertiary); }
-.danger-action { color: var(--danger-color); }
-.spinner, .mini-spinner { border: 3px solid var(--separator-color); border-top-color: var(--primary-color); border-radius: 50%; animation: spin .8s linear infinite; }
-.spinner { width: 30px; height: 30px; }
-.mini-spinner { display: inline-block; width: 13px; height: 13px; border-width: 2px; vertical-align: -2px; }
+.installed-title-row { display: flex; align-items: center; flex-wrap: wrap; margin: -3px; }
+.installed-title-row > * { margin: 3px; }
+.installed-title-row h3 { color: var(--text-primary); font-size: 17px; line-height: 24px; overflow-wrap: anywhere; }
+.installed-info p { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; margin: 6px 0 4px; color: var(--ci-secondary-text); font-size: 15px; line-height: 24px; overflow: hidden; overflow-wrap: anywhere; }
+.installed-info > span { color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
+.status-badge { display: inline-flex; align-items: center; padding: 1px 7px; border-radius: var(--ci-radius-control); background: var(--bg-color); font-size: 12px; line-height: 20px; }
+.status-badge i { margin-right: 4px; }
+.status-badge.enabled, .status-badge.updatable { color: var(--ci-link-text); background: var(--primary-light); }
+.status-badge.disabled, .status-badge.pending-config { color: var(--text-primary); border: 1px solid var(--danger-color); }
+.status-badge.theme-kind { border: none; background: var(--bg-color); color: var(--ci-secondary-text); }
+.status-badge.always-on { color: var(--ci-secondary-text); background: var(--bg-color); }
+.status-hint { display: block; margin-top: 4px; color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; }
+.health-line { display: flex; align-items: center; flex-wrap: wrap; margin-top: 6px; }
+.health-line i { margin-right: 5px; }
+.health-line i + i { margin-left: 8px; }
+.installed-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; width: 100%; margin: 8px -4px -4px; padding-top: 8px; border-top: 1px solid var(--ci-divider); }
+.installed-actions > * { margin: 4px; }
+.installed-heading-actions { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; min-width: 0; margin-left: 12px; }
+.installed-heading-actions .secondary-action { padding: 8px 12px; }
+.control-action.enable { color: var(--ci-link-text); background: var(--primary-light); border-color: transparent; }
+.control-action.disable, .danger-action { color: var(--danger-color); }
+.secondary-action.update-available { background: var(--primary-light); border-color: transparent; }
+.spinner, .mini-spinner { display: inline-block; flex-shrink: 0; border: 3px solid var(--ci-divider); border-top-color: var(--ci-link-text); border-radius: 50%; animation: spin .8s linear infinite; }
+.spinner { width: 32px; height: 32px; }
+.mini-spinner { width: 16px; height: 16px; border-width: 2px; vertical-align: -2px; }
 .spinning { animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
-/* 窄屏/竖屏降级：工具栏收窄内边距，操作区与已安装卡操作改为整行铺开 */
-@media (max-width: 700px) {
-  .market-content { padding: 20px 16px 32px; }
-  .market-toolbar { padding: 16px; }
-  .toolbar-row { gap: 12px; }
-  .market-toolbar-actions { width: 100%; }
-  .refresh-btn { flex: 1; }
-  .installed-card { flex-wrap: wrap; }
-  .installed-actions { width: 100%; justify-content: flex-end; margin-top: 10px; }
-}
-
-/* 应用/插件配置面板（manifest.config 声明 → 安装时引导填写） */
-.status-badge.pending-config { color: var(--danger-color, #E8463A); background: rgba(232, 70, 58, 0.12); }
-.config-editor { width: 100%; margin-top: 4px; padding: 16px 18px; background: var(--bg-color); border: 1px solid var(--border-color); border-radius: var(--radius-lg); display: flex; flex-direction: column; gap: 12px; }
-.cfg-head { display: flex; align-items: center; justify-content: space-between; }
-.cfg-head h4 { margin: 0; font-size: var(--font-size-md); color: var(--text-color); display: flex; align-items: center; gap: 8px; }
-.cfg-close { border: none; background: transparent; color: var(--text-tertiary); cursor: pointer; padding: 4px 8px; border-radius: var(--radius-md); font-size: var(--font-size-md); }
-.cfg-warning { margin: 0; padding: 8px 12px; border-radius: var(--radius-md); background: rgba(239, 170, 23, 0.12); color: var(--warning-color, #B7791F); font-size: var(--font-size-sm); display: flex; align-items: center; gap: 8px; }
-.cfg-row { display: flex; flex-direction: column; gap: 6px; }
-.cfg-row label { font-size: var(--font-size-sm); color: var(--text-color); display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
-.cfg-required { color: var(--danger-color, #E8463A); }
-.cfg-key { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 11px; color: var(--text-tertiary); background: var(--card-bg); padding: 1px 6px; border-radius: var(--radius-sm); }
-.cfg-input { height: 38px; padding: 0 12px; border: 1px solid var(--border-color); border-radius: var(--radius-md); background: var(--card-bg); color: var(--text-color); font-size: var(--font-size-sm); outline: none; }
-.cfg-input:focus { border-color: var(--primary-color); }
-.cfg-checkbox { width: 18px; height: 18px; accent-color: var(--primary-color); }
-.cfg-desc { color: var(--text-tertiary); font-size: var(--font-size-xs); }
-.cfg-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
-.cfg-hint { color: var(--text-tertiary); font-size: var(--font-size-xs); }
-.cfg-loading { display: flex; align-items: center; gap: 8px; color: var(--text-tertiary); font-size: var(--font-size-sm); padding: 8px 0; }
-
-/* ===== 市场源管理 ===== */
-.source-panel { width: min(680px, 92vw); }
-.source-body { display: flex; flex-direction: column; gap: 16px; padding: 4px 0 8px; }
-.source-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-.source-list li { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--separator, rgba(0, 0, 0, 0.08)); border-radius: var(--ci-shape-md, 12px); background: var(--bg-secondary, rgba(0, 0, 0, 0.02)); }
-.source-info { display: flex; flex-direction: column; gap: 2px; min-width: 0; flex: 1; }
-.source-info strong { font-size: 13px; color: var(--text-primary); }
-.source-info code { font-size: 11px; color: var(--text-tertiary); }
-.source-info small { font-size: 11px; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.source-tag { font-size: 10px; padding: 2px 8px; border-radius: var(--ci-shape-pill, 999px); background: var(--primary-light); color: var(--primary-color); flex-shrink: 0; }
-.source-tag--builtin { background: rgba(0, 0, 0, 0.06); color: var(--text-secondary); }
-.source-del { border: none; background: transparent; color: var(--danger, #ff3b30); font-size: 12px; padding: 4px 8px; }
-.source-form { border-top: 1px solid var(--separator, rgba(0, 0, 0, 0.08)); padding-top: 14px; display: flex; flex-direction: column; gap: 10px; }
-.source-form h4 { margin: 0; font-size: 13px; color: var(--text-primary); }
-.source-form label { display: flex; flex-direction: column; gap: 4px; font-size: 12px; color: var(--text-secondary); }
-.source-form input { padding: 8px 10px; border: 1px solid var(--separator, rgba(0, 0, 0, 0.12)); border-radius: var(--ci-shape-sm, 8px); background: var(--bg-primary, #fff); color: var(--text-primary); font-size: 13px; }
-.source-error { margin: 0; color: var(--danger, #ff3b30); font-size: 12px; }
-.source-hint { margin: 0; font-size: 11px; color: var(--text-tertiary); line-height: 1.5; }
-.source-actions { display: flex; justify-content: flex-end; }
-
-/* ===== 运行时权限面板 ===== */
-.perm-panel { max-width: 520px; }
-.perm-body { padding: 14px 16px 18px; max-height: 62vh; overflow-y: auto; -webkit-overflow-scrolling: touch; }
-.perm-summary { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 12px; font-size: 12px; color: var(--text-secondary); }
-.perm-empty { text-align: center; padding: 26px 10px; color: var(--text-secondary); }
-.perm-empty i { display: block; font-size: 26px; opacity: 0.45; margin-bottom: 8px; }
-.perm-empty p { margin: 0 0 4px; font-size: 13px; color: var(--text-primary); }
-.perm-empty small { font-size: 11px; opacity: 0.78; }
-.perm-list { display: flex; flex-direction: column; gap: 10px; margin: 0; padding: 0; list-style: none; }
-.perm-list li { padding: 10px 12px; border: 1px solid var(--hairline, rgba(120,120,128,0.18)); border-radius: 10px; }
-.perm-user { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
-.perm-user strong { font-size: 13px; }
-.perm-user small { font-size: 11px; color: var(--text-secondary); }
-.perm-caps { display: flex; flex-wrap: wrap; gap: 6px; }
-.perm-revoke { padding: 0 0 0 4px; border: none; background: transparent; color: inherit; opacity: 0.55; cursor: pointer; font-size: 10px; }
-.perm-revoke:hover { opacity: 1; color: #FF3B30; }
-
-/* ===== 兼容模式使用管理浮窗（web-proxy） ===== */
-.proxy-overlay {
-  position: fixed;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  z-index: 900;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 24px;
-  background: rgba(0, 0, 0, 0.42);
-  backdrop-filter: blur(2px);
-}
-.proxy-panel {
-  display: flex;
-  flex-direction: column;
-  width: min(560px, 100%);
-  max-height: min(78vh, 640px);
-  padding: 20px 22px;
-  background: var(--card-bg);
-  border: 1px solid var(--separator-color);
-  border-radius: var(--radius-xl);
-  box-shadow: var(--shadow-lg, var(--shadow-md));
-}
-.proxy-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
-.proxy-head h3 { display: flex; align-items: center; gap: 8px; font-size: 17px; color: var(--text-primary); }
-.proxy-head p { margin-top: 4px; color: var(--text-secondary); font-size: 12px; }
-.proxy-close { border: none; background: transparent; color: var(--text-tertiary); cursor: pointer; padding: 4px 8px; border-radius: var(--radius-md); font-size: 16px; }
-.proxy-close:hover { background: rgba(120, 120, 128, 0.14); color: var(--text-primary); }
-.proxy-meta { display: flex; flex-wrap: wrap; gap: 8px; margin: 14px 0; }
-.proxy-meta-item { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: var(--radius-pill); background: rgba(120, 120, 128, 0.12); color: var(--text-secondary); font-size: 12px; }
-.proxy-meta-item.ok { color: var(--success-color); background: rgba(52, 199, 89, 0.12); }
-.proxy-error { display: flex; align-items: center; gap: 8px; margin-bottom: 12px; padding: 9px 12px; border-radius: var(--radius-md); background: rgba(255, 59, 48, 0.12); color: var(--danger-color); font-size: 12px; }
-.proxy-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 8px; min-height: 180px; color: var(--text-secondary); text-align: center; }
-.proxy-empty i { font-size: 26px; color: var(--text-tertiary); }
-.proxy-empty p { color: var(--text-primary); font-size: 14px; }
-.proxy-empty small { max-width: 360px; color: var(--text-tertiary); font-size: 12px; line-height: 1.5; }
-.proxy-sessions { display: flex; flex-direction: column; gap: 8px; overflow-y: auto; min-height: 0; margin: 0 -4px; padding: 0 4px; }
-.proxy-session { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 12px; border: 1px solid var(--separator-color); border-radius: var(--radius-md); background: var(--bg-color); }
-.proxy-session-main { min-width: 0; flex: 1; }
-.proxy-session-user { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 13px; color: var(--text-primary); }
-.proxy-session-user i { color: var(--primary-color); font-size: 12px; }
-.proxy-duration { padding: 1px 7px; border-radius: var(--radius-pill); background: rgba(120, 120, 128, 0.14); color: var(--text-secondary); font-size: 11px; font-variant-numeric: tabular-nums; }
-.proxy-chip { display: inline-flex; align-items: center; gap: 4px; padding: 1px 7px; border-radius: var(--radius-pill); background: rgba(120, 120, 128, 0.14); color: var(--text-secondary); font-size: 11px; }
-.proxy-chip.audio { color: var(--primary-color); background: var(--primary-light); }
-.proxy-session-url { margin-top: 4px; color: var(--text-secondary); font-size: 12px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.proxy-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-top: 14px; padding-top: 12px; border-top: 1px solid var(--separator-color); }
-.proxy-foot small { color: var(--text-tertiary); font-size: 11px; line-height: 1.5; }
-
-/* 可使用者（白名单）区域：高度受限，搜索结果与已选成员各自滚动，避免把面板撑出屏幕 */
-.proxy-access { flex: 0 0 auto; margin-bottom: 12px; padding: 12px; border: 1px solid var(--separator-color); border-radius: var(--radius-md); background: var(--bg-color); }
-.proxy-access-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
-.proxy-access-head strong { display: inline-flex; align-items: center; gap: 6px; font-size: 13px; color: var(--text-primary); }
-.proxy-access-head strong i { color: var(--primary-color); font-size: 12px; }
-.proxy-access-head small { color: var(--text-tertiary); font-size: 11px; }
-.proxy-access-modes { display: inline-flex; gap: 2px; margin-top: 10px; padding: 3px; border-radius: var(--radius-pill); background: rgba(120, 120, 128, 0.12); }
-.proxy-mode-btn { border: none; background: transparent; color: var(--text-secondary); font-size: 12px; padding: 5px 14px; border-radius: var(--radius-pill); cursor: pointer; transition: background 0.18s ease, color 0.18s ease; }
-.proxy-mode-btn:hover { color: var(--text-primary); }
-.proxy-mode-btn.active { background: var(--card-bg); color: var(--text-primary); box-shadow: var(--shadow-sm, 0 1px 2px rgba(0, 0, 0, 0.08)); }
-.proxy-access-body { display: flex; flex-direction: column; gap: 8px; margin-top: 10px; }
-.proxy-user-search { display: flex; align-items: center; gap: 8px; height: 34px; padding: 0 10px; border: 1px solid var(--border-color); border-radius: var(--radius-md); background: var(--card-bg); }
-.proxy-user-search:focus-within { border-color: var(--primary-color); }
-.proxy-user-search i { color: var(--text-tertiary); font-size: 12px; }
-.proxy-user-search input { flex: 1; min-width: 0; border: none; outline: none; background: transparent; color: var(--text-primary); font-size: 13px; }
-.proxy-user-results { display: flex; flex-direction: column; gap: 4px; max-height: 148px; overflow-y: auto; }
-.proxy-user-result { display: flex; align-items: center; gap: 8px; width: 100%; padding: 7px 10px; border: 1px solid var(--separator-color); border-radius: var(--radius-sm); background: var(--card-bg); color: var(--text-primary); font-size: 13px; text-align: left; cursor: pointer; }
-.proxy-user-result:hover:not(:disabled) { border-color: var(--primary-color); }
-.proxy-user-result:disabled { opacity: 0.55; cursor: default; }
-.proxy-user-result i { color: var(--primary-color); font-size: 11px; }
-.proxy-user-result:disabled i { color: var(--success-color); }
+/* 配置直接在安装列表中展开，字段与说明保留。 */
+.config-editor { width: 100%; padding: 20px; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-group); background: var(--card-bg); }
+.cfg-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+.cfg-head h4 { min-width: 0; color: var(--text-primary); font-size: 17px; line-height: 24px; overflow-wrap: anywhere; }
+.cfg-head h4 i { margin-right: 8px; color: var(--ci-link-text); }
+.cfg-close, .proxy-close { display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 44px; height: 44px; margin-left: 12px; padding: 0; border: none; border-radius: var(--ci-radius-control); background: var(--bg-color); color: var(--ci-secondary-text); font-size: 16px; }
+.cfg-warning { margin-bottom: 16px; padding: 10px 12px; border: 1px solid var(--warning-color); border-radius: var(--ci-radius-row); background: var(--bg-color); color: var(--text-primary); font-size: 13px; line-height: 20px; }
+.cfg-warning i { margin-right: 6px; color: var(--warning-color); }
+.cfg-row { display: flex; flex-direction: column; margin-top: 16px; }
+.cfg-row label { display: flex; align-items: center; flex-wrap: wrap; min-height: 44px; margin-bottom: 6px; color: var(--text-primary); font-size: 15px; line-height: 24px; }
+.cfg-required { margin-left: 4px; color: var(--danger-color); }
+.cfg-key { max-width: 100%; margin-left: 8px; padding: 0 6px; border-radius: calc(var(--radius-xs) + 1px); background: var(--bg-color); color: var(--ci-secondary-text); font-family: 'SF Mono', 'Consolas', monospace; font-size: 12px; overflow-wrap: anywhere; }
+.cfg-input, .source-form input { width: 100%; min-width: 0; min-height: 48px; padding: 10px 12px; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-row); background: var(--bg-color); color: var(--text-primary); font-size: 16px; line-height: 24px; }
+.cfg-checkbox { width: 24px; height: 24px; margin: 4px 0; }
+.cfg-desc, .cfg-hint { margin-top: 6px; color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
+.cfg-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--ci-divider); }
+.cfg-foot .primary-action { margin-left: 16px; flex-shrink: 0; }
+.cfg-loading { display: flex; align-items: center; padding: 16px 0; color: var(--ci-secondary-text); font-size: 15px; }
+.cfg-loading .mini-spinner { margin-right: 8px; }
+/* 所有管理浮层同一圆角、滚动边界与页脚，键盘缩短后仍可触达。 */
+.proxy-overlay { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 900; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0, 0, 0, .42); }
+.proxy-panel { display: flex; flex-direction: column; width: 560px; max-width: 100%; max-height: calc(100% - 16px); padding: 20px; border: 1px solid var(--ci-glass-border); border-radius: var(--ci-radius-panel); background: var(--card-bg); color: var(--text-primary); box-shadow: var(--ci-glass-shadow); overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.proxy-head { display: flex; align-items: flex-start; justify-content: space-between; flex-shrink: 0; padding-bottom: 16px; border-bottom: 1px solid var(--ci-divider); }
+.proxy-head-text { flex: 1; min-width: 0; }
+.proxy-head h3 { color: var(--text-primary); font-size: 22px; line-height: 28px; font-weight: 700; overflow-wrap: anywhere; }
+.proxy-head h3 i { margin-right: 6px; color: var(--ci-link-text); font-size: 18px; }
+.proxy-head p { margin-top: 6px; color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
+.proxy-meta { display: flex; flex-wrap: wrap; flex-shrink: 0; margin: 12px -4px; }
+.proxy-meta-item, .proxy-chip { display: inline-flex; align-items: center; margin: 4px; padding: 3px 10px; border-radius: var(--ci-radius-control); background: var(--bg-color); color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; }
+.proxy-meta-item > i, .proxy-chip > i { margin-right: 5px; }
+.proxy-meta-item.ok, .proxy-chip.audio, .proxy-chip.video { color: var(--ci-link-text); background: var(--primary-light); }
+.proxy-error { flex-shrink: 0; margin-bottom: 12px; padding: 10px 12px; border: 1px solid var(--danger-color); border-radius: var(--ci-radius-row); background: var(--card-bg); color: var(--text-primary); font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
+.proxy-error i { margin-right: 6px; color: var(--danger-color); }
+.proxy-empty, .perm-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; flex-shrink: 0; min-height: 144px; padding: 20px 12px; color: var(--ci-secondary-text); text-align: center; }
+.proxy-empty > i, .perm-empty > i { margin-bottom: 12px; color: var(--ci-link-text); font-size: 28px; }
+.proxy-empty p, .perm-empty p { margin-bottom: 4px; color: var(--text-primary); font-size: 15px; line-height: 24px; }
+.proxy-empty small, .perm-empty small { max-width: 400px; color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; }
+.proxy-sessions { min-height: 100px; max-height: 280px; overflow-y: auto; flex: 1 0 auto; }
+.proxy-session { display: flex; align-items: center; padding: 12px; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-row); background: var(--bg-color); }
+.proxy-session + .proxy-session { margin-top: 8px; }
+.proxy-session-main { flex: 1; min-width: 0; margin-right: 12px; }
+.proxy-session-user { display: flex; align-items: center; flex-wrap: wrap; color: var(--text-primary); font-size: 15px; line-height: 24px; }
+.proxy-session-user > i { margin-right: 6px; color: var(--ci-link-text); }
+.proxy-session-user strong { overflow-wrap: anywhere; }
+.proxy-duration { margin-left: 8px; color: var(--ci-secondary-text); font-size: 12px; line-height: 20px; font-variant-numeric: tabular-nums; }
+.proxy-chip { margin: 2px 0 2px 8px; padding: 1px 7px; font-size: 12px; }
+.proxy-session-url { margin-top: 4px; color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.proxy-foot { display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--ci-divider); }
+.proxy-foot small { flex: 1; min-width: 0; margin-right: 16px; color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; }
+.proxy-access { flex-shrink: 0; margin-bottom: 16px; padding: 16px; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-group); background: var(--bg-color); }
+.proxy-access-head { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; }
+.proxy-access-head strong { color: var(--text-primary); font-size: 15px; line-height: 24px; }
+.proxy-access-head strong i { margin-right: 6px; color: var(--ci-link-text); }
+.proxy-access-head small { margin-top: 4px; color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; }
+.proxy-access-modes { display: inline-flex; max-width: 100%; margin-top: 12px; padding: 3px; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-control); background: var(--card-bg); }
+.proxy-mode-btn { flex: 1; min-height: 44px; padding: 8px 14px; border: none; border-radius: var(--ci-radius-control); background: transparent; color: var(--ci-secondary-text); font-size: 14px; white-space: nowrap; }
+.proxy-mode-btn.active { background: var(--ci-sidebar-selected); color: var(--ci-link-text); font-weight: 600; }
+.proxy-access-body { margin-top: 12px; }
+.proxy-user-search { display: flex; align-items: center; min-height: 48px; padding: 0 12px; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-row); background: var(--card-bg); }
+.proxy-user-search > i { margin-right: 8px; color: var(--ci-secondary-text); }
+.proxy-user-search input { flex: 1; width: 0; min-width: 0; min-height: 44px; padding: 8px 0; border: none; background: transparent; color: var(--text-primary); font-size: 15px; line-height: 24px; }
+.proxy-user-results { max-height: 160px; margin-top: 8px; overflow-y: auto; }
+.proxy-user-result { display: flex; align-items: center; width: 100%; min-height: 48px; padding: 8px 12px; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-row); background: var(--card-bg); color: var(--text-primary); font-size: 15px; text-align: left; }
+.proxy-user-result + .proxy-user-result { margin-top: 6px; }
+.proxy-user-result small { margin-left: 8px; color: var(--ci-secondary-text); font-size: 12px; }
+.proxy-user-result i { margin-left: 8px; color: var(--ci-link-text); }
 .proxy-user-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.proxy-user-result small { color: var(--text-tertiary); font-size: 11px; font-variant-numeric: tabular-nums; }
-.proxy-picked { display: flex; flex-wrap: wrap; gap: 6px; max-height: 86px; overflow-y: auto; }
-.proxy-picked-chip { display: inline-flex; align-items: center; gap: 6px; padding: 3px 6px 3px 10px; border-radius: var(--radius-pill); background: var(--primary-light); color: var(--primary-color); font-size: 12px; }
-.proxy-picked-chip button { border: none; background: transparent; color: inherit; font-size: 10px; padding: 0 2px; cursor: pointer; opacity: 0.7; }
-.proxy-picked-chip button:hover { opacity: 1; }
-.proxy-picked-empty { color: var(--text-tertiary); font-size: 11px; }
-.proxy-access-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-top: 10px; }
-.proxy-access-foot small { color: var(--text-tertiary); font-size: 11px; }
-.proxy-access-foot button { min-width: 72px; }
-
+.proxy-picked { display: flex; flex-wrap: wrap; max-height: 112px; margin: 8px -3px 0; overflow-y: auto; }
+.proxy-picked-chip { display: inline-flex; align-items: center; max-width: 100%; margin: 3px; padding: 0 0 0 12px; border-radius: var(--ci-radius-control); background: var(--primary-light); color: var(--ci-link-text); font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
+.proxy-picked-chip button { width: 44px; height: 44px; margin-left: 4px; padding: 0; border: none; border-radius: var(--ci-radius-control); background: transparent; color: inherit; flex-shrink: 0; }
+.proxy-picked-empty { padding: 6px 3px; color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; }
+.proxy-access-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; }
+.proxy-access-foot small { flex: 1; min-width: 0; margin-right: 12px; color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; }
+.source-panel { width: 640px; }
+.source-body { flex: 1; min-height: 0; padding-top: 16px; overflow-y: auto; }
+.source-list, .perm-list { margin: 0; padding: 0; list-style: none; }
+.source-list li { display: flex; align-items: center; padding: 12px; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-row); background: var(--bg-color); }
+.source-list li + li { margin-top: 8px; }
+.source-info { flex: 1; min-width: 0; }
+.source-info strong { display: block; color: var(--text-primary); font-size: 15px; line-height: 24px; overflow-wrap: anywhere; }
+.source-info code, .source-info small { display: block; margin-top: 2px; color: var(--ci-secondary-text); font-size: 12px; line-height: 20px; overflow-wrap: anywhere; }
+.source-tag { flex-shrink: 0; margin-left: 8px; padding: 1px 8px; border-radius: var(--ci-radius-control); background: var(--primary-light); color: var(--ci-link-text); font-size: 12px; line-height: 20px; }
+.source-tag--builtin { background: var(--card-bg); color: var(--ci-secondary-text); }
+.source-del { flex-shrink: 0; min-height: 44px; margin-left: 8px; padding: 8px 10px; border: none; border-radius: var(--ci-radius-control); background: transparent; color: var(--danger-color); font-size: 13px; }
+.source-form { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--ci-divider); }
+.source-form h4 { margin-bottom: 12px; color: var(--text-primary); font-size: 17px; line-height: 24px; }
+.source-form label { display: flex; flex-direction: column; margin-top: 12px; color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; }
+.source-form label > span { margin-bottom: 6px; }
+.source-error { margin-top: 12px; color: var(--danger-color); font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
+.source-hint { margin-top: 12px; color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
+.source-actions { display: flex; justify-content: flex-end; margin-top: 16px; }
+.perm-panel { width: 540px; }
+.perm-body { flex: 1; min-height: 0; padding-top: 16px; overflow-y: auto; }
+.perm-summary { display: flex; align-items: center; justify-content: space-between; margin-bottom: 12px; color: var(--ci-secondary-text); font-size: 13px; }
+.perm-summary .danger-action { margin-left: 12px; }
+.perm-list li { padding: 12px; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-row); }
+.perm-list li + li { margin-top: 8px; }
+.perm-user { display: flex; align-items: baseline; justify-content: space-between; flex-wrap: wrap; margin-bottom: 8px; }
+.perm-user strong { color: var(--text-primary); font-size: 15px; overflow-wrap: anywhere; }
+.perm-user small { margin-left: 8px; color: var(--ci-secondary-text); font-size: 12px; }
+.perm-caps { display: flex; flex-wrap: wrap; margin: -3px; }
+.perm-caps .cap-chip { padding: 0 0 0 10px; }
+.perm-revoke { flex-shrink: 0; width: 44px; height: 44px; margin-left: 4px; padding: 0; border: none; border-radius: var(--ci-radius-control); background: transparent; color: var(--ci-secondary-text); }
+.perm-revoke:hover { color: var(--danger-color); }
+.verify-badge { display: inline-flex; align-items: center; margin-left: 6px; padding: 0 6px; border-radius: var(--ci-radius-control); background: var(--card-bg); color: var(--ci-secondary-text); font-size: 12px; line-height: 20px; }
+.verify-badge i { margin-right: 4px; }
+.verify-badge.ok { background: var(--primary-light); color: var(--ci-link-text); }
+.app-detail-panel { width: 620px; overflow: hidden; }
+.app-detail-body { flex: 1; min-height: 0; padding: 16px 0; overflow-y: auto; }
+.app-detail-body > * + * { margin-top: 16px; }
+.detail-screens { display: flex; max-width: 100%; padding-bottom: 8px; overflow-x: auto; }
+.detail-screens img { flex-shrink: 0; height: 164px; max-width: 100%; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-row); background: var(--bg-color); object-fit: contain; }
+.detail-screens img + img { margin-left: 12px; }
+.detail-desc { color: var(--text-primary); font-size: 16px; line-height: 24px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.detail-changelog h4 { margin-bottom: 8px; color: var(--text-primary); font-size: 17px; line-height: 24px; }
+.detail-changelog h4 i { margin-right: 6px; color: var(--ci-link-text); }
+.changelog-entry { padding: 12px 0; border-top: 1px solid var(--ci-divider); }
+.changelog-entry strong { color: var(--text-primary); font-size: 15px; }
+.changelog-date { margin-left: 8px; color: var(--ci-secondary-text); font-size: 13px; }
+.changelog-entry p { margin-top: 4px; color: var(--ci-secondary-text); font-size: 15px; line-height: 24px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.app-detail-foot { display: flex; justify-content: flex-end; flex-shrink: 0; padding-top: 16px; border-top: 1px solid var(--ci-divider); }
+.app-detail-foot .app-action { min-width: 104px; }
 @media (max-width: 700px) {
-  .proxy-overlay { align-items: flex-end; padding: 0; }
-  .proxy-panel { width: 100%; max-height: 82vh; border-radius: var(--radius-xl) var(--radius-xl) 0 0; padding: 18px 16px calc(18px + env(safe-area-inset-bottom, 0px)); }
-  .proxy-foot { flex-direction: column; align-items: stretch; gap: 10px; }
-  .proxy-foot button { width: 100%; }
-  .proxy-access-foot { flex-direction: column; align-items: stretch; }
-  .proxy-access-foot button { width: 100%; }
+  .market-content { flex-direction: column; }
+  .market-sidebar { flex: 0 0 auto; width: 100%; padding: 0 12px 10px; border: 0; background: var(--bg-color); overflow: visible; }
+  .sidebar-heading { display: none; }
+  .market-tabs { flex-direction: row; padding: 4px; border: 1px solid var(--ci-glass-border); border-radius: var(--ci-radius-control); background: var(--ci-glass-fill); box-shadow: var(--ci-glass-shadow); overflow-x: auto; }
+  .market-tab { flex: 1; justify-content: center; width: auto; min-height: 44px; padding: 8px 12px; border-radius: var(--ci-radius-control); font-size: 15px; white-space: nowrap; }
+  .market-tab + .market-tab { margin: 0 0 0 4px; }
+  .market-tab > i { width: auto; margin-right: 6px; font-size: 15px; }
+  .tab-count { margin-left: 6px; padding: 0 6px; }
+  .market-main { padding: 4px 12px 20px; }
+  .toolbar-lead { flex-basis: 100%; }
+  .toolbar-lead h2 { font-size: 24px; line-height: 30px; }
+  .toolbar-row { flex-wrap: wrap; }
+  .market-nav-tools { margin-top: calc(12px + env(safe-area-inset-top, 0px)); }
+  .market-search { flex: 1 1 auto; }
+  .source-chips { flex: 1; max-width: none; }
+  .app-grid { grid-template-columns: minmax(0, 1fr); }
+  .section-heading { align-items: flex-start; }
+  .section-heading h2 { font-size: 20px; }
+  .installed-heading-actions { flex-direction: column; align-items: flex-end; }
+  .installed-heading-actions .count-badge { margin-top: 4px; }
+  .proxy-panel { padding: 16px; }
+  .proxy-head h3 { font-size: 20px; line-height: 28px; }
+  .proxy-close { margin-left: 8px; }
+  .proxy-foot, .cfg-foot { align-items: stretch; flex-direction: column; }
+  .proxy-foot small { margin: 0 0 12px; }
+  .cfg-foot .primary-action { margin: 12px 0 0; }
+  .config-editor, .proxy-access { padding: 14px; }
+  .source-tag { margin-left: 6px; }
+  .source-del { margin-left: 4px; padding: 8px; }
+  .detail-screens img { height: 144px; }
 }
+@media (max-height: 450px) { .sidebar-heading { padding-top: 0; padding-bottom: 12px; } .sidebar-heading h1 { font-size: 22px; line-height: 28px; } .sidebar-heading p { display: none; } .market-main { padding-top: 4px; } .toolbar-lead h2 { font-size: 22px; line-height: 28px; } .toolbar-lead p { display: none; } .market-toolbar { margin-bottom: 8px; } .market-source-status { margin-bottom: 8px; } .group-chips { margin-top: 6px; } .proxy-panel { padding: 16px; } .proxy-head { padding-bottom: 12px; } .proxy-head h3 { font-size: 20px; } .detail-screens img { height: 112px; } .market-loading, .empty-state { min-height: 100px; padding: 16px; } }
+@media (prefers-reduced-motion: reduce) { .spinner, .mini-spinner, .spinning { animation: none; } }
+@media (prefers-reduced-transparency: reduce) { .market-tabs { background: var(--ci-sidebar-bg); } }
 
-/* ===== 应用详情弹窗 + 卡片操作区 ===== */
-.footer-actions { display: flex; align-items: center; gap: 8px; }
-.installed-heading-actions { display: flex; align-items: center; gap: 10px; }
-.verify-badge {
-  display: inline-flex; align-items: center; gap: 4px;
-  margin-left: 10px; padding: 1px 8px; border-radius: 999px;
-  font-size: 11px; color: var(--text-tertiary, #999);
-  background: var(--separator, rgba(0,0,0,0.08));
-}
-.verify-badge.ok { color: #34C759; background: rgba(52, 199, 89, 0.12); }
-.app-detail-panel { max-width: 560px; max-height: 84vh; overflow: hidden; display: flex; flex-direction: column; }
-.app-detail-body { overflow-y: auto; padding: 4px 2px; display: flex; flex-direction: column; gap: 14px; }
-.detail-screens { display: flex; gap: 10px; overflow-x: auto; padding-bottom: 4px; }
-.detail-screens img {
-  height: 150px; border-radius: var(--radius-lg, 12px);
-  border: 1px solid var(--separator, rgba(0,0,0,0.08)); background: var(--bg-secondary);
-  object-fit: cover; flex: 0 0 auto;
-}
-.detail-desc { color: var(--text-primary); font-size: 13px; line-height: 1.6; white-space: pre-wrap; word-break: break-word; }
-.detail-caps { display: flex; flex-wrap: wrap; gap: 6px; }
-.detail-changelog h4 { margin: 0 0 8px; font-size: 13px; color: var(--text-primary); }
-.changelog-entry { padding: 8px 0; border-top: 1px solid var(--separator, rgba(0,0,0,0.06)); }
-.changelog-entry strong { font-size: 12px; color: var(--text-primary); }
-.changelog-date { margin-left: 8px; font-size: 11px; color: var(--text-tertiary); }
-.changelog-entry p { margin: 4px 0 0; font-size: 12px; line-height: 1.6; color: var(--text-secondary); white-space: pre-wrap; }
-.app-detail-foot { padding-top: 10px; border-top: 1px solid var(--separator, rgba(0,0,0,0.06)); display: flex; justify-content: flex-end; }
+/* 主区与侧栏背景都到顶，侧栏标题只在返回按钮旁让位。 */
+.sidebar-heading { min-height: 48px; padding-top: 4px; padding-bottom: 8px; padding-left: 60px; box-sizing: border-box; }
+/* 窄屏隐藏标题行（侧栏横向排），此时首个 tab 直接缩进让出返回区 */
+@media (max-width: 700px) { .market-sidebar { padding-top: 4px; } .market-tabs { margin-left: 60px; } }
+
 </style>

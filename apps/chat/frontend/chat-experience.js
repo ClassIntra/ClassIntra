@@ -177,6 +177,21 @@ export function scrollAnchor(prevHeight, nextHeight, currentTop) {
   return Math.max(0, (Number(currentTop) || 0) + delta);
 }
 
+// ---------- 渲染窗口 ----------
+
+// 消息列表只渲染最近 size 条，往上滑再把窗口放大。
+// 只算下标、不碰 DOM：返回 start（窗口起点）与 count（应渲染条数）。
+// 边界都要稳：total 为 0 / size 为 0 / size 超过总数 / 负数输入。
+export function renderWindow(total, size) {
+  var n = Number(total);
+  var s = Number(size);
+  if (!isFinite(n) || n <= 0) return { start: 0, count: 0 };
+  // size 非正数视为「不限制」：宁可多渲染，也不能把消息列表渲染成空的
+  if (!isFinite(s) || s <= 0) return { start: 0, count: n };
+  var start = Math.max(0, n - s);
+  return { start: start, count: n - start };
+}
+
 export function hasMoreFor(kind, chatId, maps) {
   var m = maps || {};
   if (kind === 'public') return m.chatHasMore !== false;

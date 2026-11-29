@@ -186,5 +186,13 @@ export function pickUrl(avatar, size) {
   var w = 128;
   if ((size || 40) > 160) w = 512;
   else if ((size || 40) > 80) w = 256;
-  return '/api/cloud/files/' + avatar.hash + '?w=' + w;
+  var url = '/api/cloud/files/' + avatar.hash + '?w=' + w;
+  // 跨站 iframe（阅读器直嵌本站）里 <img> 不带 SameSite=Lax cookie，头像必须
+  // 自带凭据（服务端 extractToken 支持 ?token=）；token 轮换后由 media-auth 的
+  // error 兜底就地换新 token 重试
+  try {
+    var t = localStorage.getItem('token');
+    if (t) url += '&token=' + encodeURIComponent(t);
+  } catch (e) { /* 无 token 时交给 error 兜底 */ }
+  return url;
 }

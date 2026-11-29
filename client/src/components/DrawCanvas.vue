@@ -6,11 +6,11 @@
     <div v-if="mode === 'full'" class="dc-full-layout">
       <!-- 左侧工具条 -->
       <div class="dc-sidebar" v-if="!readonly">
-        <button v-for="tool in visibleTools" :key="tool.id" class="dc-side-btn" :class="{ active: activeTool === tool.id }" @click="setTool(tool.id)" :title="tool.name">
+        <button v-for="tool in visibleTools" :key="tool.id" class="dc-side-btn" :class="{ active: activeTool === tool.id }" @click="setTool(tool.id)" :title="tool.name" :aria-label="tool.name" :aria-pressed="activeTool === tool.id">
           <i class="fa-solid" :class="tool.icon"></i>
         </button>
         <div class="dc-side-sep"></div>
-        <button v-for="bt in brushTypes" :key="bt.id" class="dc-side-btn dc-side-btn--sm" :class="{ active: activeTool === 'brush' && brushType === bt.id }" @click="activeTool = 'brush'; brushType = bt.id" :title="bt.name">
+        <button v-for="bt in brushTypes" :key="bt.id" class="dc-side-btn dc-side-btn--sm" :class="{ active: activeTool === 'brush' && brushType === bt.id }" @click="activeTool = 'brush'; brushType = bt.id" :title="bt.name" :aria-label="bt.name" :aria-pressed="activeTool === 'brush' && brushType === bt.id">
           <i class="fa-solid" :class="bt.icon"></i>
         </button>
         <div class="dc-side-sep"></div>
@@ -19,18 +19,18 @@
         <button class="dc-side-btn" :class="{ active: snapToGrid }" @click="snapToGrid = !snapToGrid" title="吸附"><i class="fa-solid fa-magnet"></i></button>
         <button class="dc-side-btn" :class="{ active: showGuides }" @click="showGuides = !showGuides" title="参考线"><i class="fa-solid fa-grip-lines"></i></button>
         <div class="dc-side-spacer"></div>
-        <button class="dc-side-btn" @click="undo" :disabled="historyIdx <= 0" title="撤销"><i class="fa-solid fa-rotate-left"></i></button>
-        <button class="dc-side-btn" @click="redo" :disabled="historyIdx >= history.length - 1" title="重做"><i class="fa-solid fa-rotate-right"></i></button>
+        <button class="dc-side-btn" @click="undo" aria-label="撤销" :disabled="historyIdx <= 0" title="撤销"><i class="fa-solid fa-rotate-left"></i></button>
+        <button class="dc-side-btn" @click="redo" aria-label="重做" :disabled="historyIdx >= history.length - 1" title="重做"><i class="fa-solid fa-rotate-right"></i></button>
       </div>
 
       <!-- 右侧主体 -->
       <div class="dc-main">
         <div class="dc-options-bar" v-if="!readonly">
-          <label class="dc-color-wrap"><input type="color" v-model="color" class="dc-color-input" /><span class="dc-color-preview" :style="{ background: color }"></span></label>
-          <div class="dc-preset-colors"><span v-for="c in presetColors" :key="c" class="dc-preset-color" :style="{ background: c }" :class="{ active: color === c }" @click="color = c"></span></div>
+          <label class="dc-color-wrap"><input type="color" v-model="color" class="dc-color-input" aria-label="自选画笔颜色" /><span class="dc-color-preview" :style="{ background: color }"></span></label>
+          <div class="dc-preset-colors"><span v-for="c in presetColors" :key="c" class="dc-preset-color" role="button" tabindex="0" :aria-label="'画笔颜色 ' + c" :aria-pressed="color === c" @keydown.enter="color = c" @keydown.space.prevent="color = c" :style="{ background: c }" :class="{ active: color === c }" @click="color = c"></span></div>
           <div class="dc-opt-sep"></div>
-          <div class="dc-slider-group"><label class="dc-slider-label">粗细</label><input type="range" min="1" max="80" v-model.number="lineWidth" class="dc-slider" /><span class="dc-slider-value">{{ lineWidth }}</span></div>
-          <div class="dc-slider-group"><label class="dc-slider-label">透明</label><input type="range" min="5" max="100" v-model.number="opacity" class="dc-slider" /><span class="dc-slider-value">{{ Math.round(opacity) }}%</span></div>
+          <div class="dc-slider-group"><label class="dc-slider-label">粗细</label><input type="range" min="1" max="80" v-model.number="lineWidth" aria-label="画笔粗细" class="dc-slider" /><span class="dc-slider-value">{{ lineWidth }}</span></div>
+          <div class="dc-slider-group"><label class="dc-slider-label">透明</label><input type="range" min="5" max="100" v-model.number="opacity" aria-label="画笔透明度" class="dc-slider" /><span class="dc-slider-value">{{ Math.round(opacity) }}%</span></div>
           <template v-if="isShapeTool"><div class="dc-opt-sep"></div><button class="dc-opt-btn" :class="{ active: fillShape }" @click="fillShape = !fillShape"><i class="fa-solid" :class="fillShape ? 'fa-fill-drip' : 'fa-fill'"></i><span>{{ fillShape ? '填充' : '描边' }}</span></button></template>
           <div class="dc-opt-spacer"></div>
           <button class="dc-opt-btn" @click="clearLayer"><i class="fa-solid fa-trash-can"></i><span>清空画布</span></button>
@@ -66,13 +66,13 @@
         <div class="dc-anno-tools">
           <button class="dc-tool-btn" :class="{ active: annotating }" @click="annotating = !annotating" title="批注画笔"><i class="fa-solid fa-pen"></i></button>
           <template v-if="annotating">
-            <button v-for="tool in annoTools" :key="tool.id" class="dc-tool-btn" :class="{ active: activeTool === tool.id }" @click="setTool(tool.id)" :title="tool.name"><i class="fa-solid" :class="tool.icon"></i></button>
+            <button v-for="tool in annoTools" :key="tool.id" class="dc-tool-btn" :class="{ active: activeTool === tool.id }" @click="setTool(tool.id)" :title="tool.name" :aria-label="tool.name" :aria-pressed="activeTool === tool.id"><i class="fa-solid" :class="tool.icon"></i></button>
             <div class="dc-toolbar-sep"></div>
-            <label class="dc-color-wrap"><input type="color" v-model="color" class="dc-color-input" /><span class="dc-color-preview dc-color-preview--sm" :style="{ background: color }"></span></label>
-            <div class="dc-slider-group"><input type="range" min="1" max="30" v-model.number="lineWidth" class="dc-slider dc-slider--sm" /><span class="dc-slider-value">{{ lineWidth }}</span></div>
+            <label class="dc-color-wrap"><input type="color" v-model="color" class="dc-color-input" aria-label="自选画笔颜色" /><span class="dc-color-preview dc-color-preview--sm" :style="{ background: color }"></span></label>
+            <div class="dc-slider-group"><input type="range" min="1" max="30" v-model.number="lineWidth" aria-label="画笔粗细" class="dc-slider dc-slider--sm" /><span class="dc-slider-value">{{ lineWidth }}</span></div>
             <div class="dc-toolbar-sep"></div>
-            <button class="dc-tool-btn" @click="undo" :disabled="historyIdx <= 0"><i class="fa-solid fa-rotate-left"></i></button>
-            <button class="dc-tool-btn" @click="redo" :disabled="historyIdx >= history.length - 1"><i class="fa-solid fa-rotate-right"></i></button>
+            <button class="dc-tool-btn" @click="undo" aria-label="撤销" :disabled="historyIdx <= 0"><i class="fa-solid fa-rotate-left"></i></button>
+            <button class="dc-tool-btn" @click="redo" aria-label="重做" :disabled="historyIdx >= history.length - 1"><i class="fa-solid fa-rotate-right"></i></button>
           </template>
         </div>
         <button v-if="annotating" class="btn-primary btn-sm" @click="finishAnnotation">完成批注</button>
@@ -440,7 +440,7 @@ export default {
           canvasY: pos.y
         };
         self.$nextTick(function() {
-          if (self.$refs.textInputEl) self.$refs.textInputEl.focus();
+          if (self.$refs.textInputEl) self.$refs.textInputEl.focus({ preventScroll: true });
         });
         return;
       }
@@ -1075,6 +1075,11 @@ export default {
   background: var(--bg-color);
   user-select: none;
   -webkit-user-select: none;
+  font-size: 16px;
+  line-height: 24px;
+  color: var(--text-primary);
+  min-width: 0;
+  min-height: 0;
 }
 
 .draw-canvas--annotation {
@@ -1086,17 +1091,19 @@ export default {
   bottom: 0;
   display: flex;
   flex-direction: column;
-  background: transparent !important;
+  background: transparent;
 }
 
 .draw-canvas--annotation .dc-anno-toolbar {
   /* 工具栏浮动在顶部，不占据画布空间 */
   position: absolute;
-  top: 0;
-  left: 0;
-  right: 0;
+  top: 12px;
+  left: 12px;
+  right: 12px;
   z-index: 20;
   pointer-events: auto;
+  max-height: calc(100% - 24px);
+  overflow-y: auto;
 }
 
 /* ========== 全屏模式：左右布局 ========== */
@@ -1112,13 +1119,17 @@ export default {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 2px;
-  padding: 6px 4px;
-  background: var(--card-bg);
+  padding: 12px 8px;
+  background: var(--ci-sidebar-bg);
   border-right: 0.5px solid var(--separator-color);
   flex-shrink: 0;
-  width: 52px;
+  width: 60px;
   overflow-y: auto;
+  box-sizing: border-box;
+  border-color: var(--ci-divider);
+}
+.dc-sidebar > * + * {
+  margin-top: 2px;
 }
 
 .dc-side-btn {
@@ -1127,8 +1138,8 @@ export default {
   justify-content: center;
   width: 44px;
   height: 44px;
-  border-radius: var(--radius-md);
-  color: var(--text-secondary);
+  border-radius: var(--ci-radius-row);
+  color: var(--ci-secondary-text);
   font-size: 16px;
   cursor: pointer;
   border: 2px solid transparent;
@@ -1140,9 +1151,9 @@ export default {
 }
 
 .dc-side-btn--sm {
-  width: 36px;
-  height: 36px;
-  font-size: 14px;
+  width: 44px;
+  height: 44px;
+  font-size: 16px;
 }
 
 .dc-side-btn:active:not(:disabled) {
@@ -1151,7 +1162,7 @@ export default {
 }
 
 .dc-side-btn.active {
-  background: var(--primary-color);
+  background: var(--ci-action-fill);
   color: #FFFFFF;
   border-color: var(--primary-color);
 }
@@ -1185,30 +1196,38 @@ export default {
 .dc-options-bar {
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 6px 10px;
+  padding: 12px 12px 8px;
   background: var(--card-bg);
   border-bottom: 0.5px solid var(--separator-color);
   flex-shrink: 0;
-  flex-wrap: nowrap;
-  overflow-x: auto;
+  flex-wrap: wrap;
+  overflow-x: hidden;
   white-space: nowrap;
+  border-color: var(--ci-divider);
+  max-height: 48%;
+  overflow-y: auto;
+  align-content: flex-start;
 }
 
 .dc-opt-btn {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
   padding: 6px 10px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--ci-radius-control);
   border: 1px solid var(--border-color);
   background: var(--bg-color);
-  color: var(--text-secondary);
-  font-size: 13px;
+  color: var(--ci-secondary-text);
+  font-size: 15px;
   cursor: pointer;
-  min-height: 36px;
+  min-height: 44px;
   touch-action: manipulation;
   white-space: nowrap;
+  line-height: 24px;
+  flex-shrink: 0;
+}
+
+.dc-opt-btn > * + * {
+  margin-left: 4px;
 }
 
 .dc-opt-btn:active {
@@ -1216,7 +1235,7 @@ export default {
 }
 
 .dc-opt-btn.active {
-  background: var(--primary-color);
+  background: var(--ci-action-fill);
   color: #FFFFFF;
   border-color: var(--primary-color);
 }
@@ -1250,21 +1269,22 @@ export default {
   border-bottom: 0.5px solid var(--separator-color);
   background: var(--card-bg);
   flex-shrink: 0;
-  gap: 4px;
   flex-wrap: wrap;
 }
 
 .dc-tools-left {
   display: flex;
   align-items: center;
-  gap: 4px;
   flex-wrap: wrap;
 }
 
 .dc-tools-right {
   display: flex;
   align-items: center;
-  gap: 4px;
+}
+
+.dc-tools-right > * + * {
+  margin-left: 4px;
 }
 
 .dc-toolbar-sep {
@@ -1281,8 +1301,8 @@ export default {
   justify-content: center;
   min-width: 44px;
   height: 44px;
-  border-radius: var(--radius-md);
-  color: var(--text-secondary);
+  border-radius: var(--ci-radius-row);
+  color: var(--ci-secondary-text);
   font-size: 16px;
   cursor: pointer;
   border: 2px solid transparent;
@@ -1291,6 +1311,7 @@ export default {
   padding: 0 8px;
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
+  flex-shrink: 0;
 }
 
 .dc-tool-btn:active:not(:disabled) {
@@ -1299,7 +1320,7 @@ export default {
 }
 
 .dc-tool-btn.active {
-  background: var(--primary-color);
+  background: var(--ci-action-fill);
   color: #FFFFFF;
   border-color: var(--primary-color);
 }
@@ -1314,44 +1335,55 @@ export default {
   display: flex;
   align-items: center;
   cursor: pointer;
+  width: 44px;
+  height: 44px;
+  position: relative;
+  flex-shrink: 0;
 }
 
 .dc-color-input {
   position: absolute;
-  width: 0;
-  height: 0;
+  width: 100%;
+  height: 100%;
   opacity: 0;
+  top: 0;
+  left: 0;
+  cursor: pointer;
+  z-index: 1;
 }
 
 .dc-color-preview {
   width: 44px;
   height: 44px;
-  border-radius: var(--radius-md);
+  border-radius: var(--ci-radius-row);
   border: 2px solid var(--border-color);
   cursor: pointer;
+  box-sizing: border-box;
 }
 
 .dc-color-preview--sm {
-  width: 36px;
-  height: 36px;
-  border-radius: var(--radius-sm);
+  width: 44px;
+  height: 44px;
+  border-radius: var(--ci-radius-row);
 }
 
 .dc-preset-colors {
   display: flex;
-  gap: 3px;
   align-items: center;
+  flex-wrap: wrap;
 }
 
 .dc-preset-color {
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
+  width: 44px;
+  height: 44px;
+  border-radius: var(--ci-radius-control);
   cursor: pointer;
   border: 2px solid transparent;
   transition: border-color var(--duration-fast) var(--ease-standard),
               transform var(--duration-fast) var(--ease-standard);
   touch-action: manipulation;
+  flex-shrink: 0;
+  box-sizing: border-box;
 }
 
 .dc-preset-color:active {
@@ -1361,31 +1393,37 @@ export default {
 
 .dc-preset-color.active {
   border-color: var(--primary-color);
-  transform: scale(1.15);
+  transform: none;
+  box-shadow: 0 0 0 2px var(--card-bg), 0 0 0 4px var(--ci-link-text);
 }
 
 /* ========== 滑块 ========== */
 .dc-slider-group {
   display: flex;
   align-items: center;
-  gap: 4px;
+}
+.dc-slider-group > * + * {
+  margin-left: 4px;
 }
 
 .dc-slider-label {
-  font-size: 12px;
-  color: var(--text-tertiary);
+  font-size: 13px;
+  color: var(--ci-secondary-text);
   white-space: nowrap;
+  line-height: 20px;
 }
 
 .dc-slider {
   -webkit-appearance: none;
   appearance: none;
   width: 70px;
-  height: 4px;
-  background: var(--separator-color);
+  height: 44px;
+  background: transparent;
   border-radius: var(--radius-pill);
   cursor: pointer;
   outline: none;
+  flex-shrink: 0;
+  margin: 0 6px;
 }
 
 .dc-slider--sm {
@@ -1409,10 +1447,11 @@ export default {
 }
 
 .dc-slider-value {
-  font-size: 12px;
-  color: var(--text-secondary);
+  font-size: 13px;
+  color: var(--ci-secondary-text);
   min-width: 28px;
   text-align: center;
+  line-height: 20px;
 }
 
 /* ========== 批注工具栏 ========== */
@@ -1420,18 +1459,23 @@ export default {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 6px 12px;
-  background: var(--card-bg);
+  padding: 8px;
+  background: var(--ci-glass-fill);
   border-bottom: 0.5px solid var(--separator-color);
   flex-shrink: 0;
-  gap: 6px;
+  border: 1px solid var(--ci-glass-border);
+  border-radius: var(--ci-radius-group);
+  -webkit-backdrop-filter: blur(var(--ci-glass-blur));
+  backdrop-filter: blur(var(--ci-glass-blur));
+  box-shadow: var(--ci-glass-shadow);
+  flex-wrap: wrap;
 }
 
 .dc-anno-tools {
   display: flex;
   align-items: center;
-  gap: 4px;
   flex-wrap: wrap;
+  min-width: 0;
 }
 
 /* ========== 工作区 ========== */
@@ -1439,7 +1483,7 @@ export default {
   flex: 1;
   min-height: 0;
   position: relative;
-  background: #e8e8e8;
+  background: var(--ci-sidebar-bg);
   overflow: hidden;
   display: flex;
   align-items: center;
@@ -1507,8 +1551,8 @@ export default {
   padding: 6px 10px;
   outline: none;
   min-width: 120px;
-  font-family: sans-serif;
-  border-radius: var(--radius-sm);
+  font-family: inherit;
+  border-radius: var(--ci-radius-row);
 }
 
 /* ========== Minimap ========== */
@@ -1541,16 +1585,18 @@ export default {
   align-items: center;
   justify-content: center;
   padding: 6px 16px;
-  border-radius: var(--radius-sm);
-  background: var(--primary-color);
+  border-radius: var(--ci-radius-control);
+  background: var(--ci-action-fill);
   color: #FFFFFF;
   border: none;
-  font-size: 14px;
+  font-size: 15px;
   cursor: pointer;
   min-width: 44px;
   height: 44px;
   touch-action: manipulation;
   white-space: nowrap;
+  line-height: 24px;
+  flex-shrink: 0;
 }
 
 .btn-primary:active {
@@ -1562,16 +1608,18 @@ export default {
   align-items: center;
   justify-content: center;
   padding: 6px 16px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--ci-radius-control);
   background: var(--bg-color);
   color: var(--text-primary);
   border: 1px solid var(--border-color);
-  font-size: 14px;
+  font-size: 15px;
   cursor: pointer;
   min-width: 44px;
   height: 44px;
   touch-action: manipulation;
   white-space: nowrap;
+  line-height: 24px;
+  flex-shrink: 0;
 }
 
 .btn-secondary:active {
@@ -1580,10 +1628,12 @@ export default {
 
 .btn-sm {
   padding: 4px 12px;
-  height: 36px;
-  min-width: 36px;
-  font-size: 13px;
-  border-radius: var(--radius-sm);
+  height: 44px;
+  min-width: 44px;
+  font-size: 15px;
+  border-radius: var(--ci-radius-control);
+  line-height: 24px;
+  flex-shrink: 0;
 }
 
 /* ========== 图片变换控制 ========== */
@@ -1594,13 +1644,41 @@ export default {
   transform: translateX(-50%);
   z-index: 100;
   background: var(--card-bg);
-  border-radius: var(--radius-md);
-  padding: 8px 16px;
+  border-radius: var(--ci-radius-group);
+  padding: 8px 12px;
   box-shadow: var(--shadow-lg);
+  border: 1px solid var(--ci-divider);
 }
 
 .dc-image-transform-btns {
   display: flex;
-  gap: 8px;
 }
+
+.dc-image-transform-btns > * + * {
+  margin-left: 8px;
+}
+
+.dc-slider::-webkit-slider-runnable-track { height: 4px; border-radius: var(--ci-radius-control); background: var(--ci-sidebar-selected); }
+
+.dc-slider::-webkit-slider-thumb { margin-top: -12px; }
+
+.dc-color-wrap:focus-within { outline: 2px solid var(--ci-link-text); outline-offset: 2px; }
+
+.dc-options-bar > *, .dc-tools-left > *, .dc-toolbar > *, .dc-anno-toolbar > * { margin: 2px 4px 2px 0; }
+
+.dc-preset-colors > * { margin: 4px; }
+
+.dc-anno-tools > * { margin: 2px; }
+
+[data-perf="low"] .dc-anno-toolbar, [data-no-motion="true"] .dc-anno-toolbar, [data-glass="flat"] .dc-anno-toolbar { background: var(--card-bg); -webkit-backdrop-filter: none; backdrop-filter: none; }
+
+@media (prefers-reduced-transparency: reduce) { .dc-anno-toolbar { background: var(--card-bg); -webkit-backdrop-filter: none; backdrop-filter: none; } }
+
+@media (max-width: 600px) { .dc-sidebar { width: 56px; padding-left: 6px; padding-right: 6px; } .dc-options-bar { padding: 8px; } .dc-preset-colors { max-width: 100%; } }
+
+.draw-canvas button:focus, .draw-canvas [role="button"]:focus, .draw-canvas input:focus, .draw-canvas textarea:focus, .draw-canvas a:focus { outline: 2px solid var(--ci-link-text, #0057b8); outline-offset: 2px; }
+
+[data-perf="low"] .draw-canvas, [data-no-motion="true"] .draw-canvas { --duration-fast: 0s; --duration-normal: 0s; }
+
+@media (prefers-reduced-motion: reduce) { .draw-canvas { --duration-fast: 0s; --duration-normal: 0s; }  }
 </style>

@@ -1,0 +1,10 @@
+{
+  "minClientVersion": "1.0.0",
+  "version": "2.0.0",
+  "changelog": "【其他】\nchore(env): 补棋类引擎与桌宠签名的可选变量占位\nfeat(ops): 内网运维补齐——VACUUM 一致备份脚本与 health/PM2 探针\nchore(prod): 生产就绪补齐——version.json 入库、运维手册、WAL 安全备份、诊断脱敏与端口口径",
+  "buildTime": "2026-11-28T18:52:14.872Z",
+  "buildHash": "97e29a69b8b79742",
+  "forceUpdate": false,
+  "updateUrl": "",
+  "lastBuiltVersion": "2.0.0"
+}

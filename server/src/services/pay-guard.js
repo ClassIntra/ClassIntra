@@ -53,7 +53,21 @@ function dailyOutCent(uid, opts) {
       "WHERE from_user = ? AND status = 'pending' AND created_at >= ?"
     ].join('\n')).get(uidStr, start).out || 0;
 
-    return settled + packets + cross;
+    // 待收款转账（2026-11-27）：发起时只冻结、不写 transfer 分录，
+    // 所以必须单独统计，否则「拆成很多笔待收款」就能绕过当日额度。
+    // 已收款的也算：冻结已经转成对方的入账，但仍是今天真实转出的钱。
+    var pendingTransfers = 0;
+    try {
+      var hasTable = db.prepare("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'xy_transfer_order'").get();
+      if (hasTable) {
+        pendingTransfers = db.prepare([
+          'SELECT COALESCE(SUM(amount_cent), 0) AS out FROM xy_transfer_order',
+          "WHERE from_user = ? AND status IN ('pending', 'claimed') AND created_at >= ?"
+        ].join('\n')).get(uidStr, start).out || 0;
+      }
+    } catch (e) { /* 老库没有该表时按 0 处理，不阻断转账 */ }
+
+    return settled + packets + cross + pendingTransfers;
   } catch (e) {
     // 默认 fail-open：不因统计异常阻断学生正常转账（有支付 PIN 兜底），但必须留痕。
     // 机器对机器 / 无 PIN 的路径（Cluss 桥）必须传 { strict: true } 改 fail-closed：

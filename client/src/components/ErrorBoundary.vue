@@ -1,5 +1,6 @@
 <template>
-  <div class="error-boundary-wrap">
+  <!-- 全站唯一的主内容地标：读屏用户可一键跳到页面正文，浮层/弹窗不属于 main -->
+  <div class="error-boundary-wrap" role="main">
     <div v-if="error" class="error-boundary">
       <div class="error-content">
         <i class="fa-solid fa-triangle-exclamation error-icon"></i>
@@ -17,6 +18,8 @@
 </template>
 
 <script>
+import { canUseHistory } from '@/utils/nav-back';
+
 export default {
   name: 'ErrorBoundary',
   data: function() {
@@ -51,7 +54,7 @@ export default {
     },
     goBack: function() {
       this.error = null;
-      if (window.history.length > 1) {
+      if (canUseHistory()) {
         this.$router.go(-1);
       } else {
         this.$router.push('/').catch(function() {});

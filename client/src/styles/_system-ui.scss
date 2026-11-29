@@ -1,0 +1,372 @@
+// 全系统契约：应用保留自己的信息结构，共用排版、触控、材质和状态层次。
+:root {
+  --ci-app-gutter: 24px;
+  --ci-app-title: 24px;
+  --ci-control-height: 44px;
+  --ci-content-shadow: 0 2px 12px rgba(28, 35, 55, .035);
+  --ci-success-text: #17693a;
+  --ci-warning-text: #7c3900;
+  --ci-danger-text: #b4232d;
+  --ci-destructive-fill: #bf2436;
+  --ci-destructive-pressed: #a81f2f;
+  --duration-press: 80ms;
+  --duration-release: 220ms;
+  --ease-control-release: cubic-bezier(0.2, 1.16, 0.34, 1);
+  // 按压手感分两档：小控件缩得多（看得见），大卡片缩得少（只差一点"被按住"的重量感）。
+  // 全站只用这两个数，避免这里 .94 那里 .985 导致手感不统一。
+  --ci-press-scale: .96;
+  --ci-press-scale-lg: .986;
+  --ci-press-fill: rgba(120, 120, 128, .12);
+}
+[data-theme='dark'] {
+  --ci-content-shadow: 0 2px 12px rgba(0, 0, 0, .12);
+  --ci-success-text: #83dba5;
+  --ci-warning-text: #ffca78;
+  --ci-danger-text: #ff9ca5;
+}
+.ci-system-app {
+  --text-secondary: var(--ci-secondary-text);
+  font-family: var(--font-family);
+  font-size: 16px;
+  line-height: 1.5;
+  letter-spacing: 0;
+}
+.ci-system-app button, .ci-system-app input, .ci-system-app textarea, .ci-system-app select {
+  font-family: inherit;
+}
+.ci-system-app input[type='number'] { font-variant-numeric: tabular-nums; }
+// 全站不绘制焦点框：鼠标/触屏与键盘一致（输入方式追踪仍保留，只是不再据此画环）。
+// 若日后需要恢复键盘可见焦点，把 keyboard 那条改回 outline: 2px solid var(--ci-focus-ink, ...) 即可。
+#app [data-ci-focus='pointer']:focus { outline: none !important; }
+#app [data-ci-focus='keyboard']:focus {
+  outline: none !important;
+  outline-offset: 0 !important;
+}
+#app .island { --ci-focus-ink: var(--island-black-text, #f5f5f7); }
+#app .player-page { --ci-focus-ink: var(--player-chrome-text, #f8f8fa); }
+#app .ci-system-app .anb-actions-float i.fa-solid,
+#app .ci-system-app .anb-actions-float i.fa-regular {
+  font-size: 20px;
+  width: 20px;
+  line-height: 1;
+}
+// 同级导航遵循同一种材质，内容分组不额外叠加玻璃。
+#app .ci-system-app .market-sidebar,
+#app .ci-system-app .community-sidebar,
+#app .ci-system-app .music-sidebar,
+#app .ci-system-app .admin-sidebar,
+#app .ci-system-app .settings-sidebar,
+#app .ci-system-app .chat-sidebar {
+  background: var(--ci-sidebar-bg);
+  // 这里原来有一层 blur(16px) saturate(1.15)。六条侧栏背后都是应用页自己的不透明底色
+  // （--bg-color 是实色），糊纯色 = 什么都不糊：实测开/关模糊的像素差为 0.000/255、
+  // 0 个像素变化。但这层 15~19 万 px² 的 backdrop-filter 在 Chromium 80 WebView 上
+  // 每帧都要重新采样，是「页面里总有点卡」的隐形大头。删掉它，观感一模一样。
+  border-color: var(--ci-divider);
+  box-shadow: none;
+}
+// 信息密集的浮层统一为 Regular；不能把 Clear 的 4% 着色用到长文本面板。
+#app .modal-container,
+#app .confirm-dialog,
+#app .confirm-overlay > .confirm-box,
+#app .pe-sheet,
+#app .ic-sheet,
+#app .fl-sheet,
+#app .capsule-inner,
+#app .sleep-menu,
+#app .announcement-float,
+#app .ci-system-app .settings-panel,
+#app .ci-system-app .modal-sheet,
+#app .ci-system-app .modal-card,
+#app .ci-system-app .modal-box,
+#app .ci-system-app .proxy-panel,
+#app .ci-system-app .editor {
+  --ci-link-text: var(--ci-panel-link);
+  --ci-secondary-text: var(--ci-panel-secondary);
+  --text-secondary: var(--ci-panel-secondary);
+  --text-tertiary: var(--ci-panel-secondary);
+  background: var(--ci-panel-fill);
+  border: .5px solid var(--ci-glass-border);
+  box-shadow: var(--ci-glass-shadow);
+  -webkit-backdrop-filter: blur(var(--ci-panel-blur)) saturate(1.2);
+  backdrop-filter: blur(var(--ci-panel-blur)) saturate(1.2);
+}
+#app .ci-system-app .chat-title-float {
+  background: var(--ci-glass-fill);
+  border: .5px solid var(--ci-glass-border);
+  box-shadow: var(--ci-glass-shadow);
+  -webkit-backdrop-filter: blur(var(--ci-glass-blur)) saturate(1.25);
+  backdrop-filter: blur(var(--ci-glass-blur)) saturate(1.25);
+}
+[data-glass='flat'] #app .ci-system-app .chat-title-float,
+[data-perf='low'] #app .ci-system-app .chat-title-float,
+[data-glass-transparency='fully-tinted'] #app .ci-system-app .chat-title-float {
+  background: var(--bg-secondary);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+#app .ci-system-app button:focus, #app .ci-system-app [role='button']:focus {
+  outline: 2px solid var(--ios27-focus-ring-color, #0088ff);
+  outline-offset: 2px;
+}
+@supports selector(:focus-visible) {
+  #app .ci-system-app button:focus:not(:focus-visible),
+  #app .ci-system-app [role='button']:focus:not(:focus-visible) { outline: none; }
+}
+#app .ci-system-app .ios-btn {
+  min-height: var(--ci-control-height);
+  border-radius: var(--radius-pill);
+  padding: 9px 18px;
+  font-size: 15px;
+  line-height: 24px;
+  transition: opacity var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard);
+}
+#app .ci-system-app .ios-btn:active:not(:disabled) { transform: scale(.97); opacity: .8; }
+#app .ci-system-app .ios-btn-tinted, #app .ci-system-app .ios-btn-plain { color: var(--ci-link-text); }
+#app .ci-system-app .ios-card, #app .ci-system-app .ios-list {
+  border-radius: var(--ci-radius-group);
+  background: var(--card-bg);
+  box-shadow: var(--ci-content-shadow);
+}
+#app .ci-system-app .ios-list-item { min-height: 52px; padding: 12px 16px; }
+#app .ci-system-app .ios-list-item-title { font-size: 16px; line-height: 24px; }
+#app .ci-system-app .ios-list-item-subtitle, #app .ci-system-app .ios-card-subtitle { font-size: 13px; line-height: 20px; }
+#app .ci-system-app .ios-segmented-item { min-height: 44px; font-size: 14px; padding: 8px 14px; }
+#app .ci-system-app .ios-search-bar { min-height: 44px; border-radius: var(--radius-pill); }
+#app .ci-system-app .ios-search-bar-input { min-width: 0; font-size: 16px; }
+#app .ci-system-app .ios-switch-wrap { min-height: 44px; }
+#app .ci-system-app .ios-badge-success { color: var(--ci-success-text); }
+#app .ci-system-app .ios-badge-warning { color: var(--ci-warning-text); }
+#app .ci-system-app .ios-badge-danger { color: var(--ci-danger-text); }
+#app .ci-system-app .ios-empty-state { padding: 32px 24px; }
+#app .ci-system-app .ios-empty-state-icon { color: var(--ci-secondary-text); }
+#app .announcement-float-badge { color: var(--text-primary); }
+#app .announcement-float-btn { min-height: 44px; border-radius: var(--ci-radius-control); }
+#app .announcement-float-btn-detail { background: var(--ci-action-fill); color: #fff; }
+#app .announcement-float-btn-view { background: transparent; color: var(--text-primary); }
+#app .announcement-float-btn-dismiss { background: transparent; color: var(--ci-panel-secondary); }
+
+// 折射层与内容层分开：SVG 只处理背后像素，文字、图标与焦点不被扭曲。
+#app .ci-floating-control { position: relative; pointer-events: auto; min-width: 44px; min-height: 44px; border-radius: var(--ci-radius-control, 9999px); }
+// 仅系统导航和共享弹窗的小控件：快速按下、轻弹释放，不改变布局或淡化玻璃。
+#app .ci-floating-control,
+#app .anb-back,
+#app .confirm-actions > button,
+#app .modal-btn {
+  transition: transform var(--duration-release) var(--ease-control-release), opacity var(--duration-press) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard);
+}
+#app .ci-floating-control:active:not(:disabled),
+#app .anb-back:active:not(:disabled),
+#app .confirm-actions > button:active:not(:disabled),
+#app .modal-btn:active:not(:disabled) {
+  transform: scale(0.96);
+  opacity: 1;
+  transition-duration: var(--duration-press);
+}
+#app .ci-floating-control:disabled,
+#app .anb-back:disabled,
+#app .confirm-actions > button:disabled,
+#app .modal-btn:disabled { transform: none; }
+[data-no-motion='true'] #app .ci-floating-control,
+[data-no-motion='true'] #app .anb-back,
+[data-no-motion='true'] #app .confirm-actions > button,
+[data-no-motion='true'] #app .modal-btn,
+[data-perf='low'] #app .ci-floating-control,
+[data-perf='low'] #app .anb-back,
+[data-perf='low'] #app .confirm-actions > button,
+[data-perf='low'] #app .modal-btn { transform: none !important; transition: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  #app .ci-floating-control, #app .anb-back, #app .confirm-actions > button, #app .modal-btn { transform: none !important; transition: none !important; }
+}
+
+// ------------------------------------------------------------
+// 大面积可点表面的按压手感（列表行 / 卡片 / 迷你播放条）
+// ------------------------------------------------------------
+// 控件级（.ci-floating-control 等）缩 .96，视觉上是"被按下去"；
+// 一张 200px 高的帖子卡片如果也缩 4%，边框会明显变形，所以只用 .986，
+// 配合背景压暗，得到的是"重量感"而不是"缩小"。
+// 只动 transform 与背景色：不触发布局，也不改任何尺寸。
+#app .ci-system-app .feed-post,
+#app .ci-system-app .list-item,
+#app .ci-system-app .ios-list-item,
+#app .ci-system-app .song-row {
+  transform-origin: center;
+  transition: transform var(--duration-release) var(--ease-control-release),
+              background-color var(--duration-fast) var(--ease-standard);
+  will-change: auto;
+}
+#app .ci-system-app .feed-post:active,
+#app .ci-system-app .list-item:active,
+#app .ci-system-app .ios-list-item:active,
+#app .ci-system-app .song-row:active {
+  transform: scale(var(--ci-press-scale-lg, .986));
+  background-color: var(--ci-press-fill);
+  transition-duration: var(--duration-press);
+}
+[data-no-motion='true'] #app .ci-system-app .feed-post,
+[data-no-motion='true'] #app .ci-system-app .list-item,
+[data-no-motion='true'] #app .ci-system-app .ios-list-item,
+[data-no-motion='true'] #app .ci-system-app .song-row,
+[data-perf='low'] #app .ci-system-app .feed-post,
+[data-perf='low'] #app .ci-system-app .list-item,
+[data-perf='low'] #app .ci-system-app .ios-list-item,
+[data-perf='low'] #app .ci-system-app .song-row { transform: none !important; }
+@media (prefers-reduced-motion: reduce) {
+  #app .ci-system-app .feed-post, #app .ci-system-app .list-item,
+  #app .ci-system-app .ios-list-item, #app .ci-system-app .song-row { transform: none !important; transition: none !important; }
+}
+#app .ci-optical-surface {
+  --ci-secondary-text: var(--text-primary);
+  isolation: isolate;
+  background: transparent !important;
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
+  box-shadow: 0 4px 16px rgba(20, 26, 40, .09), inset 0 1px 0 rgba(255, 255, 255, .72), inset 0 -1px 0 rgba(24, 32, 48, .12);
+}
+.ci-optical-backdrop {
+  position: absolute;
+  top: 0; right: 0; bottom: 0; left: 0;
+  z-index: -1;
+  overflow: hidden;
+  border-radius: var(--ci-optical-radius, inherit);
+  pointer-events: none;
+  // 静态材质：不再取用背景滤镜（全站已无 backdrop-filter），着色自己承担磨砂观感。
+  // 数值走高浓度 Regular 曲线，深色主题由 --ci-panel-fill 自动切换。
+  background: var(--ci-panel-fill);
+  transition: background-color 130ms var(--ease-standard, ease);
+}
+#app .ci-optical-surface > .ci-optical-backdrop {
+  // 不能继承“工具组子项间距”，否则装饰采样层会在圆形返回钮内偏移。
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  min-height: 0;
+  width: auto;
+  max-width: none;
+}
+[data-theme='dark'] #app .ci-optical-surface {
+  box-shadow: 0 4px 16px rgba(0, 0, 0, .20), inset 0 1px 0 rgba(255, 255, 255, .28), inset 0 -1px 0 rgba(0, 0, 0, .4);
+}
+// 深色主题的着色由 --ci-panel-fill 令牌自动切换，不再单独覆盖背景。
+#app .ci-optical-surface--clear > .ci-optical-backdrop { background: var(--ci-glass-fill); }
+
+// Clear 档的 20% 着色只够压住壁纸；下面这几处底下是**会滚动的正文/列表**，
+// 没有模糊搅匀就会透出锐利文字。它们改用 Regular 浓度，其余 Clear 表面（Dock、媒体控件）不动。
+#app .folder-tabs,
+#app .chat-title-float {
+  background: var(--ci-panel-fill);
+}
+[data-glass='flat'] .ci-optical-backdrop,
+[data-perf='low'] .ci-optical-backdrop,
+[data-glass-transparency='fully-tinted'] .ci-optical-backdrop {
+  background: var(--bg-secondary);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+@media (prefers-reduced-transparency: reduce) {
+  .ci-optical-backdrop { background: var(--bg-secondary); -webkit-backdrop-filter: none; backdrop-filter: none; }
+}
+
+// 普通控制层用单色，强调色只表示明确的主操作、真实链接和语义状态。
+// 不改写 primary/link 令牌，避免污染正文链接、用户装扮、图表和媒体素材。
+#app .ci-system-app .sidebar-menu-item i,
+#app .ci-system-app .sidebar-menu-item.active,
+#app .ci-system-app .market-tab > i,
+#app .ci-system-app .market-tab.active,
+#app .ci-system-app .market-tab.active .tab-count,
+#app .ci-system-app .list-sidebar .sidebar-item > i,
+#app .ci-system-app .list-sidebar .sidebar-item.active,
+#app .ci-system-app .settings-sidebar .nav-item i,
+#app .ci-system-app .settings-sidebar .nav-item.active,
+#app .ci-system-app .admin-sidebar .nav-item i,
+#app .ci-system-app .admin-sidebar .nav-item.active,
+#app .ci-system-app .sort-select,
+#app .ci-system-app .view-switch-btn.active,
+#app .ci-system-app .group-chip--active,
+#app .ci-system-app .filter-chip.active,
+#app .ci-system-app .type-btn.active,
+#app .ci-system-app .library-switch-btn.active,
+#app .ci-system-app .search-type-btn.active,
+#app .ci-system-app .filter.active,
+#app .ci-system-app .seg-btn.active,
+#app .ci-system-app .btn-secondary,
+#app .ci-system-app .toolbar-btn-cover,
+#app .ci-system-app .chat-tools-float button {
+  color: var(--text-primary);
+}
+#app .ci-system-app .settings-sidebar .nav-icon-tile {
+  background: var(--ci-sidebar-selected);
+  box-shadow: none;
+}
+#app .ci-system-app .wallet-overview .q-ico.blue,
+#app .ci-system-app .wallet-overview .q-ico.purple,
+#app .ci-system-app .wallet-overview .q-ico.teal,
+#app .ci-system-app .tag-filter-chip.active,
+#app .ci-system-app .ios27-segmented-item.is-active {
+  color: var(--text-primary);
+}
+#app .ci-system-app .group-chip--active,
+#app .ci-system-app .filter-chip.active,
+#app .ci-system-app .search-type-btn.active,
+#app .ci-system-app .filter.active {
+  background: var(--ci-sidebar-selected);
+  border-color: transparent;
+}
+#app .ci-system-app .ios-chip-selected {
+  background: var(--ci-sidebar-selected);
+  color: var(--text-primary);
+}
+#app .ci-system-app .search-type-btn {
+  background: transparent;
+  border-color: transparent;
+  color: var(--ci-secondary-text);
+}
+#app .ci-system-app .search-type-btn.active {
+  background: var(--ci-sidebar-selected);
+  color: var(--text-primary);
+}
+#app .ci-system-app .list-item.active { box-shadow: none; }
+#app .ci-system-app .ios-btn-filled { background: var(--ci-action-fill); color: #fff; }
+
+// 显式材质降级时不保留昂贵的背景采样，减少动态不等于降低透明度。
+[data-glass='flat'] #app .ci-system-app .modal-box,
+[data-glass='flat'] #app .pe-sheet,
+[data-glass='flat'] #app .ic-sheet,
+[data-glass='flat'] #app .fl-sheet,
+[data-glass='flat'] #app .capsule-inner,
+[data-glass='flat'] #app .sleep-menu,
+[data-glass='flat'] #app .announcement-float,
+[data-glass='flat'] #app .ci-system-app .proxy-panel,
+[data-glass='flat'] #app .ci-system-app .editor,
+[data-glass='flat'] #app .ci-system-app .full-detail-comment-bar,
+[data-perf='low'] #app .ci-system-app .modal-box,
+[data-perf='low'] #app .pe-sheet,
+[data-perf='low'] #app .ic-sheet,
+[data-perf='low'] #app .fl-sheet,
+[data-perf='low'] #app .capsule-inner,
+[data-perf='low'] #app .sleep-menu,
+[data-perf='low'] #app .announcement-float,
+[data-perf='low'] #app .ci-system-app .proxy-panel,
+[data-perf='low'] #app .ci-system-app .editor,
+[data-perf='low'] #app .ci-system-app .full-detail-comment-bar,
+[data-glass-transparency='fully-tinted'] #app .ci-system-app .modal-box,
+[data-glass-transparency='fully-tinted'] #app .pe-sheet,
+[data-glass-transparency='fully-tinted'] #app .ic-sheet,
+[data-glass-transparency='fully-tinted'] #app .fl-sheet,
+[data-glass-transparency='fully-tinted'] #app .capsule-inner,
+[data-glass-transparency='fully-tinted'] #app .sleep-menu,
+[data-glass-transparency='fully-tinted'] #app .announcement-float,
+[data-glass-transparency='fully-tinted'] #app .ci-system-app .proxy-panel,
+[data-glass-transparency='fully-tinted'] #app .ci-system-app .editor,
+[data-glass-transparency='fully-tinted'] #app .ci-system-app .full-detail-comment-bar {
+  background: var(--bg-secondary);
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+
+@media (max-width: 600px) {
+  :root { --ci-app-gutter: 16px; }
+}
+@media (prefers-reduced-motion: reduce) {
+  #app .ci-system-app .ios-btn:active { transform: none; }
+}

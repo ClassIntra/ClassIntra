@@ -273,7 +273,11 @@ export default defineConfig({
           'vendor-markdown': ['marked'],
           'vendor-katex': ['katex'],
           'vendor-mermaid': ['mermaid'],
-          'vendor-vhs': ['@videojs/http-streaming'],
+          // 不要把 @videojs/http-streaming 强制拆成共享 chunk！
+          // 它只被 apps/resource（云盘视频播放）使用，但手动分包会把它的共享依赖
+          // 一并划进 vendor-vhs，导致 community / calculator / calendar / lunar-helper
+          // 全部引用它 —— 打开社区实测多下载 209KB（gzip），社区根本用不到视频流。
+          // 交给 Rollup 自动分配：它会跟着 Resource 的 chunk 走，只有打开资源应用才加载。
           'vendor-purify': ['dompurify']
         }
       }

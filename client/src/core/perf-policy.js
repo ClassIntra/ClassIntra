@@ -7,7 +7,7 @@
 // 三层降级（对应 §5.5.3）：
 //   第 1 层：设备能力探测 → [data-perf="low"]
 //   第 2 层：滚动状态感知 → [data-scrolling="1"]
-//   第 3 层：用户显式开关 → 复用 [data-no-motion="true"]
+//   动效开关与透明度偏好分离；减少动态效果不代表降低透明度。
 //
 // 设计要点：
 // 1. 全部通过 documentElement 上的 data-* 属性驱动，纯 CSS 响应，零 DOM 遍历
@@ -18,7 +18,9 @@
 // 低端设备判定阈值
 var LOW_MEMORY_GB = 4;      // deviceMemory 低于此值视为低端
 var LOW_CORES = 4;          // hardwareConcurrency 低于此值视为低端
-var SCROLL_IDLE_MS = 120;   // 滚动停止后多久恢复毛玻璃
+// 滚动停止后多久恢复毛玻璃。240ms 而不是 120ms：慢速拖动时手指一停一走，
+// 120ms 会在「折射 ⇄ 模糊」之间来回切，边缘一直在闪；留一点迟滞，观感才稳定。
+var SCROLL_IDLE_MS = 240;
 
 // X5 / TBS 内核特征（腾讯 X5 在部分低端机上毛玻璃代价显著）
 var X5_UA_PATTERN = /MQQBrowser|TBS|XWEB/i;
@@ -89,7 +91,7 @@ PerfPolicy.prototype.init = function(options) {
   }
 
   // --- 第 3 层：用户显式开关（与 theme-engine 的 data-no-motion 联动） ---
-  // 若用户已关闭动画，说明倾向省电，同样降级毛玻璃
+  // 仅同步性能档，不把无障碍的减少动态效果误当作省电/不透明偏好。
   this._syncFromMotionSwitch();
   try {
     var bus = this._eventBus;
@@ -104,19 +106,10 @@ PerfPolicy.prototype.init = function(options) {
   return this;
 };
 
-// 与动效开关联动：关闭动画时同时降级毛玻璃
+// 兼容既有调用名；玻璃回退只由性能档决定，不读取动画开关。
 PerfPolicy.prototype._syncFromMotionSwitch = function() {
   if (typeof document === 'undefined') return;
-  var root = document.documentElement;
-  var motionOff = root.getAttribute('data-no-motion') === 'true';
-  if (motionOff) {
-    root.setAttribute('data-glass', 'flat');
-  } else if (this._perfLevel !== 'low') {
-    // 非低端设备且动画开启时，移除降级标记（滚动状态会另行叠加）
-    if (root.getAttribute('data-scrolling') !== '1') {
-      root.removeAttribute('data-glass');
-    }
-  }
+  this._syncFromGlassState();
 };
 
 // 滚动期间降级毛玻璃，停止后恢复
@@ -154,7 +147,7 @@ PerfPolicy.prototype._attachScrollWatcher = function() {
 // 滚动结束后，重新判定是否需要保持毛玻璃降级
 PerfPolicy.prototype._syncFromGlassState = function() {
   var root = document.documentElement;
-  if (this._perfLevel === 'low' || root.getAttribute('data-no-motion') === 'true') {
+  if (this._perfLevel === 'low') {
     root.setAttribute('data-glass', 'flat');
   } else {
     root.removeAttribute('data-glass');

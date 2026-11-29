@@ -151,42 +151,45 @@ export default {
   display: block;
   width: 31px;
   height: 42px;
-  color: #424242;
+  color: #92949d;
   margin-bottom: 14px;
 }
 
 .lock-caption {
-  font-size: 17px;
-  line-height: 1;
-  color: #4d4d4d;
+  font-size: 16px;
+  line-height: 24px;
+  color: #b9bbc2;
 }
 
 /* ---------- 底部：网络 / 班级信息 ---------- */
 .lock-footer {
   position: absolute;
-  bottom: 6px;
-  left: 0;
-  right: 0;
+  bottom: 16px;
+  left: 16px;
+  right: 16px;
   display: flex;
   align-items: center;
   justify-content: center;
+  flex-wrap: wrap;
+  text-align: center;
 }
 
 .lock-footer-item {
-  font-size: 11px;
-  line-height: 1;
-  color: #595959;
-  white-space: nowrap;
-  letter-spacing: 0.2px;
+  font-size: 13px;
+  line-height: 20px;
+  color: #a6a8b2;
+  white-space: normal;
+  letter-spacing: 0;
+  overflow-wrap: break-word;
 }
 
 /* 分隔线：比文字略高，颜色更深 */
 .lock-footer-sep {
   display: block;
   width: 1px;
-  height: 14px;
-  margin-left: 25px;
-  margin-right: 25px;
+  height: 16px;
+  margin-left: 16px;
+  margin-right: 16px;
   background: #3e3e3e;
 }
 
@@ -201,18 +204,30 @@ export default {
     margin-bottom: 11px;
   }
   .lock-caption {
-    font-size: 14px;
+    font-size: 16px;
+    line-height: 24px;
+    color: #b9bbc2;
   }
   .lock-footer {
-    bottom: 5px;
+    bottom: 16px;
+    left: 16px;
+    right: 16px;
+    flex-wrap: wrap;
+    text-align: center;
   }
   .lock-footer-item {
-    font-size: 10px;
+    font-size: 13px;
+    line-height: 20px;
+    color: #a6a8b2;
+    white-space: normal;
+    overflow-wrap: break-word;
+    letter-spacing: 0;
   }
   .lock-footer-sep {
-    height: 12px;
-    margin-left: 15px;
-    margin-right: 15px;
+    height: 16px;
+    margin-left: 16px;
+    margin-right: 16px;
   }
 }
+@media (max-width: 600px) { .lock-footer { flex-direction: column; } .lock-footer-sep { display: none; } .lock-footer-item + .lock-footer-item { margin-top: 4px; } }
 </style>

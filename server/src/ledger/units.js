@@ -26,10 +26,20 @@ var UNITS_PER_XUEYUAN = 100;      // 1 学元 = 100 账本单位
 var XUEYUAN_PER_YUAN = 1000;      // 冻结汇率：1 元 = 1000 学元
 var UNITS_PER_YUAN = UNITS_PER_XUEYUAN * XUEYUAN_PER_YUAN;   // 100000
 
+// 账本单位必须是「安全整数」：超过 2^53 的金额在 JS/SQLite 里已经无法精确表示，
+// 一旦落库就会变成浮点近似值，账本对账再也对不平。
+// 2026-11-27：转账金额输入 +67677891131366785024.00 换算成 6.7e21 仍被当成合法整数，
+// 所有换算函数从此在出口处拦掉超出安全范围的结果 —— 非法金额一律返回空值，
+// 由业务层报「金额不合法」，绝不进入账本。
+function isSafeUnits(u) {
+  return typeof u === 'number' && isFinite(u) && Number.isSafeInteger(u);
+}
+
 function yuanToUnits(yuan) {
   var n = Number(yuan);
   if (!isFinite(n)) return NaN;
-  return Math.round(n * UNITS_PER_YUAN);
+  var u = Math.round(n * UNITS_PER_YUAN);
+  return isSafeUnits(u) ? u : NaN;
 }
 
 function unitsToYuan(units) {
@@ -44,7 +54,7 @@ function xueyuanToUnits(xueyuan) {
   var n = typeof xueyuan === 'number' ? xueyuan : Number(String(xueyuan).trim());
   if (!isFinite(n)) return null;
   var u = Math.round(n * UNITS_PER_XUEYUAN);
-  return isFinite(u) ? u : null;
+  return isSafeUnits(u) ? u : null;
 }
 
 function unitsToXueyuan(units) {
@@ -58,7 +68,8 @@ function yuanToWalletUnits(yuan, rate) {
   var r = Number(rate) > 0 ? Number(rate) : XUEYUAN_PER_YUAN;
   var n = Number(yuan);
   if (!isFinite(n)) return null;
-  return Math.round(n * r * UNITS_PER_XUEYUAN);
+  var u = Math.round(n * r * UNITS_PER_XUEYUAN);
+  return isSafeUnits(u) ? u : null;
 }
 
 function walletUnitsToYuan(units, rate) {
@@ -85,6 +96,7 @@ module.exports = {
   UNITS_PER_YUAN: UNITS_PER_YUAN,
   UNITS_PER_XUEYUAN: UNITS_PER_XUEYUAN,
   XUEYUAN_PER_YUAN: XUEYUAN_PER_YUAN,
+  isSafeUnits: isSafeUnits,
   yuanToUnits: yuanToUnits,
   unitsToYuan: unitsToYuan,
   xueyuanToUnits: xueyuanToUnits,

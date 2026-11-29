@@ -122,6 +122,18 @@ eq('滚动锚定：保留原有偏移', X.scrollAnchor(1000, 1400, 20), 420);
 eq('滚动锚定：不变高', X.scrollAnchor(1000, 1000, 33), 33);
 eq('滚动锚定：不为负', X.scrollAnchor(1000, 800, 5), 0);
 
+console.log('=== 渲染窗口（只渲染最近 N 条） ===');
+eq('600 条留 80：起点', X.renderWindow(600, 80).start, 520);
+eq('600 条留 80：渲染数', X.renderWindow(600, 80).count, 80);
+eq('不足一屏全渲染', X.renderWindow(20, 80).start, 0);
+eq('不足一屏条数', X.renderWindow(20, 80).count, 20);
+eq('空会话', X.renderWindow(0, 80).count, 0);
+eq('条数非法不炸', X.renderWindow(null, 80).start, 0);
+eq('窗口大小非法视为不限制', X.renderWindow(30, 0).count, 30);
+eq('窗口大小负数视为不限制', X.renderWindow(30, -5).count, 30);
+eq('窗口等于总数', X.renderWindow(80, 80).start, 0);
+eq('窗口大于总数', X.renderWindow(50, 999).start, 0);
+
 console.log('=== 分页状态判定 ===');
 var maps = {
   chatHasMore: false, chatLoadingMore: true,

@@ -130,6 +130,9 @@ ParticleEngine.create = function(canvas, type, intensity) {
     ripples: [],
     bounceDrops: [],
     running: false,
+    paused: false,
+    destroyed: false,
+    frameEpoch: 0,
     raf: null,
     lastTime: 0,
     width: 0,
@@ -233,7 +236,8 @@ ParticleEngine.createSnowFlake = function(eng, randomY, isBg) {
 };
 
 ParticleEngine.start = function(eng) {
-  if (eng.running) return;
+  if (eng.running || eng.destroyed) return;
+  eng.frameEpoch++;
   eng.running = true;
   ParticleEngine.resize(eng);
   eng.particles = [];
@@ -262,22 +266,38 @@ ParticleEngine.start = function(eng) {
   eng.globalTime = 0;
   eng.windAngle = 0;
   eng.windAngleTarget = 0;
-  ParticleEngine.loop(eng);
+  // 初始暂停也保留真实雨雪静态帧，但不启动更新循环。
+  if (eng.paused) ParticleEngine.draw(eng);
+  else ParticleEngine.loop(eng);
 };
 
 // 软暂停：滚动期间冻结粒子更新（保留最后一帧），恢复时从当前帧继续，不重新播种
 ParticleEngine.setPaused = function(eng, paused) {
+  if (!eng || eng.destroyed) return;
+  var changed = eng.paused !== !!paused;
   eng.paused = !!paused;
-  if (!paused) eng.lastTime = performance.now();  // 防止恢复瞬间 dt 突跳
+  if (paused) {
+    if (changed) eng.frameEpoch++;
+    if (eng.raf !== null) cancelAnimationFrame(eng.raf);
+    eng.raf = null;
+  } else if (eng.running && eng.raf === null) {
+    eng.lastTime = performance.now(); // 恢复原粒子，不把后台时长累积成一帧。
+    ParticleEngine.loop(eng);
+  }
 };
 
 ParticleEngine.loop = function(eng) {
-  if (!eng.running) return;
-  eng.raf = requestAnimationFrame(function() { ParticleEngine.loop(eng); });
+  if (!eng.running || eng.paused || eng.destroyed || eng.raf !== null) return;
+  var epoch = eng.frameEpoch;
+  eng.raf = requestAnimationFrame(function() {
+    // 已取消的帧即使晚到，也不能覆盖恢复后新循环的句柄。
+    if (epoch !== eng.frameEpoch || !eng.running || eng.destroyed) return;
+    eng.raf = null;
+    ParticleEngine.loop(eng);
+  });
   var now = performance.now();
   var dt = Math.min((now - eng.lastTime) / 16.67, 3);
   eng.lastTime = now;
-  if (eng.paused) return;  // 冻结：跳过更新与绘制，保留画布最后一帧
   eng.globalTime += dt;
   if (eng.type === ParticleEngine.RAIN) {
     ParticleEngine.updateRain(eng, dt);
@@ -937,7 +957,8 @@ ParticleEngine.setIntensity = function(eng, intensity) {
 
 ParticleEngine.stop = function(eng) {
   eng.running = false;
-  if (eng.raf) {
+  eng.frameEpoch++;
+  if (eng.raf !== null) {
     cancelAnimationFrame(eng.raf);
     eng.raf = null;
   }
@@ -952,6 +973,7 @@ ParticleEngine.stop = function(eng) {
 };
 
 ParticleEngine.destroy = function(eng) {
+  eng.destroyed = true;
   ParticleEngine.stop(eng);
   eng.canvas = null;
   eng.ctx = null;

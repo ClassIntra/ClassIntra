@@ -33,6 +33,83 @@ var SIG_WINDOW = 5 * 60 * 1000;
 var RETRY_GAP = 60 * 1000;
 var MAX_ATTEMPTS = 6;
 
+// keep-alive 连接池：跨班累积「领取/探测/回源」都是高频小请求，
+// 每次新建 TCP（甚至 TLS）握手在 Tailscale/局域网上也要几十到上百毫秒，
+// 抢红包时这点延迟直接决定抢不抢得到。复用长连接把这部分降到接近 0。
+var httpAgent = new http.Agent({ keepAlive: true, keepAliveMsecs: 15000, maxSockets: 16 });
+var httpsAgent = new https.Agent({ keepAlive: true, keepAliveMsecs: 15000, maxSockets: 16 });
+
+// 常驻暖连接：抢红包拼的就是「点击 → 到账」那几百毫秒。
+// keep-alive 只能复用「用过的」连接 —— 学生 10 分钟没跨班操作，socket 早被对端掐了，
+// 点击时还是要付一次完整的 TCP 握手。
+//
+// 更重要的是：**顺带实测每个候选地址的延迟并写回 xy_peer_base**。
+// 同一个班可能同时有局域网和 Tailscale 两个地址：局域网 1-5ms，Tailscale 走
+// DERP 中继 1000ms+（实测 relay "lax"，跨太平洋）。哪条通、哪条快，只有实测才知道；
+// 测出来之后领取时直接用最快的那个，红包才能「立马领」。
+var warmTimer = null;
+var warmRunning = false;
+
+function warmOnce() {
+  if (warmRunning) return;
+  warmRunning = true;
+  var rows;
+  try {
+    rows = peers.allBases ? peers.allBases() : [];
+  } catch (e) {
+    warmRunning = false;
+    return;
+  }
+  if (!rows.length) { warmRunning = false; return; }
+
+  var pending = rows.length;
+  function doneOne() {
+    if (--pending <= 0) warmRunning = false;
+  }
+
+  rows.forEach(function (row) {
+    var base = payCode.normalizeBase(row.base_url);
+    if (!base) return doneOne();
+    var u;
+    // 用 /api/system/heartbeat（只读版本号，几毫秒返回）而不是 /health（要查库、
+    // 汇总 WS/relay 状态，几十上百毫秒）—— 暖连接要测的是「链路 RTT」，
+    // 端点自身耗时会把局域网地址的延迟优势淹没掉。
+    try { u = new URL(base + '/api/system/heartbeat'); } catch (e) { return doneOne(); }
+    var mod = u.protocol === 'https:' ? https : http;
+    var t0 = Date.now();
+    var req = mod.request({
+      hostname: u.hostname, port: u.port || (u.protocol === 'https:' ? 443 : 80),
+      path: u.pathname, method: 'HEAD', timeout: 4000,
+      agent: u.protocol === 'https:' ? httpsAgent : httpAgent
+    }, function (res) {
+      res.resume();
+      var ms = Date.now() - t0;
+      // 任何 HTTP 响应都算「网络可达」—— 我们要的是链路延迟，不是业务结果
+      try { peers.markBaseResult(row.server_id, base, true, ms); } catch (e2) {}
+      doneOne();
+    });
+    req.on('error', function () {
+      try { peers.markBaseResult(row.server_id, base, false, 0); } catch (e2) {}
+      doneOne();
+    });
+    req.on('timeout', function () {
+      req.destroy();
+      try { peers.markBaseResult(row.server_id, base, false, 0); } catch (e2) {}
+      doneOne();
+    });
+    req.end();
+  });
+}
+
+function startWarmupLoop() {
+  if (warmTimer) return warmTimer;
+  warmOnce();
+  // 对端 Node 的 keepAliveTimeout 是 65s（app.js 里显式调过），45s 一轮保证 socket 不被掐
+  warmTimer = setInterval(warmOnce, 45 * 1000);
+  if (warmTimer.unref) warmTimer.unref();
+  return warmTimer;
+}
+
 var retryTimer = null;
 var retrying = false;
 
@@ -127,7 +204,9 @@ function verifySig(p, sig) {
   return rawVerify(legacyCanonical(p), sig);
 }
 
-function postJson(base, path, body) {
+// timeoutMs 可选：探测类请求用短超时（卡片里的 base 常是对方班的局域网地址，
+// 从本班根本打不通，等满 8 秒纯属白等 —— 这是「跨班红包特别慢」的主因）。
+function postJson(base, path, body, timeoutMs) {
   return new Promise(function (resolve, reject) {
     var url;
     try { url = new URL(base + path); } catch (e) { return reject(new Error('收款地址不合法')); }
@@ -139,7 +218,8 @@ function postJson(base, path, body) {
       port: url.port || (url.protocol === 'https:' ? 443 : 80),
       path: url.pathname,
       method: 'POST',
-      timeout: NET_TIMEOUT,
+      timeout: Math.max(500, Number(timeoutMs) || NET_TIMEOUT),
+      agent: url.protocol === 'https:' ? httpsAgent : httpAgent,
       headers: {
         'Content-Type': 'application/json',
         'Content-Length': data.length
@@ -193,6 +273,9 @@ async function pay(opts) {
   var base = payCode.normalizeBase(opts.base);
   var token = String(opts.token || '');
   var memo = String(opts.memo || '').slice(0, 40);
+  // 业务联动标记（如收款单自动核销）：随签名 payload 一起发，
+  // 收款班验签通过后才认，客户端改不了它。
+  var link = String(opts.link || '').slice(0, 80);
 
   if (!token) throw new Error('缺少收款码');
   if (!(amount > 0)) throw new Error('金额至少 0.01 学元');
@@ -226,6 +309,7 @@ async function pay(opts) {
     token: token,
     amount_cent: amount,
     memo: memo,
+    link: link,
     cash_cent: parts.cash,
     grant_cent: parts.grant
   };
@@ -370,7 +454,7 @@ function receive(payload) {
     var target = String(p.token).slice(5);
     var u = db.prepare([
       // 只排除停用；admin_promoted 之类的历史脏值不是封禁（见 migrations/031）
-      "SELECT user_id FROM users WHERE user_id = ? AND status <> 'disabled'",
+      "SELECT user_id FROM users WHERE user_id = ? AND IFNULL(status, '') <> 'disabled'",
       "AND password_hash IS NOT NULL AND password_hash <> ''"
     ].join('\n')).get(target);
     if (!u) return { code: 400, message: '收款人不在这个班，或不是有效用户' };
@@ -444,6 +528,19 @@ function receive(payload) {
       minted++;
     }
     payCode.touch(p.token);
+    // 跨班收款：入账成功后才核销收款单，金额必须与「我这一份」完全一致。
+    // 联动失败只留日志、不影响已经成功的入账 —— 钱不能因为业务标记失败而回滚。
+    if (typeof p.link === 'string' && p.link) {
+      var lm = /^collect:(\d+):([A-Za-z0-9_.@:-]{1,64})$/.exec(p.link);
+      if (lm) {
+        try {
+          var linked = require('./collect').markCrossPaid(lm[1], lm[2], amount, txId);
+          if (!linked.ok) console.error('[cross-pay] 收款单联动失败:', linked.reason, p.link);
+        } catch (le) {
+          console.error('[cross-pay] 收款单联动异常:', le.message);
+        }
+      }
+    }
     return {
       code: 200,
       message: minted > 0 && allDup ? '已入账（重复请求）' : '入账成功',
@@ -527,6 +624,7 @@ module.exports = {
   review: view,
   retryOnce: retryOnce,
   startRetryLoop: startRetryLoop,
+  startWarmupLoop: startWarmupLoop,
   sign: sign,
   rawSign: rawSign,
   rawVerify: rawVerify,

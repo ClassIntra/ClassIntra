@@ -1,5 +1,6 @@
 import api from '@/utils/api';
 import { getRuntimeKernel } from '@/core/runtime-kernel';
+import { localSessionIsAdmin } from '@/utils/session-role';
 
 var installedApps = [];
 // 开发预览（devkit preview 免安装挂载）：与已装应用合并参与路由/桌面/悬浮层，
@@ -247,17 +248,8 @@ function fetchInstalled() {
   });
 }
 
-// 本地会话是否班管/管理员（与 routes/market.js /installed 的判定口径一致）。
+// 本地会话是否班管/管理员 —— 判定统一走 utils/session-role（与服务端闸门口径一致）。
 // 预览是开发期特性：学生端不发注定 403 的请求，也不响应预览 WS 推送。
-function localSessionIsAdmin() {
-  try {
-    var user = JSON.parse(localStorage.getItem('user') || 'null');
-    if (!user) return true; // 登录信息缺失时无法判定 → 仍尝试（服务端闸门兜底）
-    return user.is_admin === 1 || user.is_admin === true || user.is_class_admin === true;
-  } catch (e) {
-    return true;
-  }
-}
 
 // 开发预览清单（仅班管会话能拉到；403 = 非班管或服务端未开 CLASSINTRA_DEV_PREVIEW，
 // 静默清空——预览是开发期特性，不能给普通用户制造噪音）。
@@ -368,13 +360,23 @@ function mount(name, container, definition) {
   return true;
 }
 
+var _refreshPromise = null;
+
 function refresh() {
+  // 并发合并：启动期 main.js 的 boot stage 与 App.vue 的 token watcher 会几乎同时
+  // 请求刷新，原先各发一次 /market/installed（实测首屏 2 次、白跑 31KB + 一整轮 RTT）。
+  if (_refreshPromise) return _refreshPromise;
   // 预览清单并入同一次刷新：main.js 启动期 registerMarketApps 拿到的列表必须
   // 已含预览应用，否则刷新页面打开预览路由会 404 兜底回桌面（WS 推送救不了首屏）。
-  // 非班管会话 fetchPreviews 403 静默清空，不阻断已装应用流程。
-  return Promise.all([fetchInstalled(), fetchPreviews()]).then(function() {
+  // 非班管会话 fetchPreviews 直接跳过（不发注定 403 的请求），不阻断已装应用流程。
+  _refreshPromise = Promise.all([fetchInstalled(), fetchPreviews()]).then(function() {
+    _refreshPromise = null;
     return allApps();
+  }).catch(function(err) {
+    _refreshPromise = null;
+    throw err;
   });
+  return _refreshPromise;
 }
 
 var registry = {

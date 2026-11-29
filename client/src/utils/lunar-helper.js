@@ -2,7 +2,35 @@
  * 农历/节日/节气辅助模块
  * 封装 lunar-javascript，提供统一的日期信息查询接口
  */
-import Lunar from 'lunar-javascript';
+// lunar-javascript 是单文件 UMD（约 302KB，无法 tree-shaking），只为显示
+// 「农历初八」不值得压在每个打开日历/计算器的用户身上。
+// 改为按需加载：首次调用时返回降级值（公历节日仍可用）+ 后台加载，
+// 就绪后派发 ci-lunar-ready，调用方重渲染即可把农历补上。
+var Lunar = null;
+var _lunarLoading = null;
+var _lunarReady = false;
+
+function ensureLunar() {
+  if (Lunar) return Promise.resolve(Lunar);
+  if (_lunarLoading) return _lunarLoading;
+  _lunarLoading = import('lunar-javascript').then(function(mod) {
+    Lunar = (mod && mod.default) || mod;
+    _lunarReady = true;
+    try { window.dispatchEvent(new CustomEvent('ci-lunar-ready')); } catch (e) {}
+    return Lunar;
+  }).catch(function(e) {
+    _lunarLoading = null;
+    throw e;
+  });
+  return _lunarLoading;
+}
+
+function isLunarReady() { return _lunarReady; }
+
+// 每次调用若库未就绪，顺手把加载触发掉（不阻塞当前渲染）
+function _triggerLunarLoad() {
+  if (!Lunar) ensureLunar().catch(function() {});
+}
 
 // 公历固定节日（月-日 → 名称）
 var SOLAR_FESTIVALS = {
@@ -28,6 +56,7 @@ var SOLAR_FESTIVALS = {
  * @returns {Object} { lunarMonthName, lunarDayName, yearGanZhi, zodiac, lunarMonth, lunarDay }
  */
 function getLunarDate(date) {
+  if (!Lunar) { _triggerLunarLoad(); return null; }
   try {
     var solar = Lunar.Solar.fromDate(date);
     var lunar = solar.getLunar();
@@ -50,6 +79,7 @@ function getLunarDate(date) {
  * @returns {Array<string>} 节日名称数组
  */
 function getLunarFestivals(date) {
+  if (!Lunar) { _triggerLunarLoad(); return []; }
   try {
     var solar = Lunar.Solar.fromDate(date);
     var lunar = solar.getLunar();
@@ -71,6 +101,8 @@ function getSolarFestivals(date) {
   if (SOLAR_FESTIVALS[key]) {
     result.push(SOLAR_FESTIVALS[key]);
   }
+  // 库未就绪：先只返回静态公历节日（这部分不依赖 lunar-javascript）
+  if (!Lunar) { _triggerLunarLoad(); return result; }
   // 也从 lunar-javascript 获取
   try {
     var solar = Lunar.Solar.fromDate(date);
@@ -90,6 +122,7 @@ function getSolarFestivals(date) {
  * @returns {string} 节气名，无则返回空字符串
  */
 function getSolarTerm(date) {
+  if (!Lunar) { _triggerLunarLoad(); return ''; }
   try {
     var solar = Lunar.Solar.fromDate(date);
     var lunar = solar.getLunar();
@@ -115,5 +148,5 @@ function getDateInfo(date) {
   };
 }
 
-export { getLunarDate, getLunarFestivals, getSolarFestivals, getSolarTerm, getDateInfo };
-export default { getLunarDate, getLunarFestivals, getSolarFestivals, getSolarTerm, getDateInfo };
+export { getLunarDate, getLunarFestivals, getSolarFestivals, getSolarTerm, getDateInfo, ensureLunar, isLunarReady };
+export default { getLunarDate, getLunarFestivals, getSolarFestivals, getSolarTerm, getDateInfo, ensureLunar, isLunarReady };

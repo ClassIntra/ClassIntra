@@ -1,0 +1,110 @@
+{
+  "_meta": {
+    "status": "working-baseline(2026-11-22 按推荐倾向继续推进;四项开放问题可随时推翻重定)",
+    "date": "2026-11-22",
+    "source": "破解功能合规审计(2026-11-22 探针底稿,证据带 file:line)+ docs/atrium-edition-spec.md §8",
+    "usage": "export-edu.mjs(§9,未建)的唯一输入;定稿前须逐项人工过目",
+    "exportNotes": "defaultDisabledApps 与 featureRemovals 均为导出期行为(export-edu.mjs 在 atrium 仓落 app_control enabled=0 / 摘除功能入口);原版合规模式(EDITION=edu)运行时只做市场限制(新装拦截+已装有效启用禁用),见 spec §4 分层(2026-11-23)",
+    "openQuestions": [
+      "browserPolicy 定稿(spec §13 待定项 1):teacher-allowlist 则 R3(/browser)不进 remove、只做免管控改造;removed 则 R3 相关文件进 remove",
+      "跨班信任域去留:interclass/peers/cluss-bridge 与 cluss 应用整体保留还是摘除(cluss-bridge /verify 返回 password_hash,属审查敏感点)",
+      "stock 应用的周转贷/分期贷:不入 remove,由 eduVisible 选入制天然挡在合规目录外(默认不标)",
+      "remove 中 dev-probe 通配符的边界:导出后以 verify:all + npm run 链路自检兜底"
+    ]
+  },
+  "edition": "edu",
+  "brand": { "product": "ClassIntra Atrium", "repo": "classintra-atrium" },
+  "remove": [
+    "server/src/routes/zxw.js",
+    "server/public/zxw/",
+    "scripts/build-zxw-launcher.mjs",
+    "docs/zxw-launcher.md",
+    "server/config/zxw-boot.json",
+    "server/config/zxw.json",
+    "plugins/web-proxy/",
+    "client/src/integrations/web-proxy-client.js",
+    "server/src/tunnel-gateway.js",
+    "scripts/tunnel-backfill-8i.mjs",
+    "plugins/netease-music/",
+    "scripts/ncm-captcha-probe.mjs",
+    "scripts/ncm-builtin-captcha-probe.mjs",
+    "scripts/ncm-e2e-probe.mjs",
+    "scripts/ncm-fav-probe.mjs",
+    "scripts/sync-dist-8i.mjs",
+    "scripts/sync-env-8i.mjs",
+    "scripts/sync-env.host.local",
+    "scripts/ci-probe/probe-8i-backfill.cjs",
+    "scripts/probe-*.mjs",
+    "scripts/diag-*.mjs",
+    "scripts/ios27-*.mjs",
+    "scripts/perf-*.mjs",
+    "scripts/final-*.mjs",
+    "scripts/pet-*.mjs",
+    "scripts/avatar-*.mjs",
+    "scripts/profile-*.mjs",
+    "scripts/chat-*.mjs",
+    "scripts/cover-*.mjs",
+    "scripts/forum-*.mjs",
+    "scripts/_tmp-*.mjs",
+    "scripts/_pet-*.mjs",
+    "manual-tests/",
+    "touch-scroll-probe/",
+    "e2e-replay.log",
+    "_tmp_doc_perm.py",
+    "_tmp_sg_harness/",
+    "market-apps/.bak-shiguang-*/"
+  ],
+  "_annotations": {
+    "server/src/routes/zxw.js": { "ref": "R1", "reason": "讯飞宿主 App JS 桥绕过(启动页下发+落盘负载+取证),OTP 反阅读构建产物是采购审查一票否决项;整链无客户端牵连", "confidence": "高" },
+    "plugins/web-proxy/": { "ref": "R2", "reason": "对任意域名无黑白名单的开放代理 + headless 真实浏览器渲染,架空校方出口过滤", "confidence": "高" },
+    "server/src/tunnel-gateway.js": { "ref": "R4", "reason": "公网暴露未成年人数据服务 + frpc 指向开发者私有目录", "confidence": "中" },
+    "plugins/netease-music/": { "ref": "R5", "reason": "逆向网易云私有协议(weapi/eapi)+ 验证码风控探测脚本配套,版权与未授权访问减分", "confidence": "中" },
+    "scripts/sync-dist-8i.mjs": { "ref": "8i 组", "reason": "开发者双机部署私用脚本,注释自述不入开源仓", "confidence": "高" },
+    "scripts/probe-*.mjs": { "ref": "dev-only", "reason": "CDP 探针/诊断类,CI 明确排除,合规仓不随产品分发(约 150+)", "confidence": "高" }
+  },
+  "_keep": {
+    "note": "审计确认不进清单的易误删项",
+    "runtimeKernel": "client/src/core/runtime-kernel.js —— 「共享劫持」实为第三方应用定时器/监听器引用计数治理(ResourceGovernor 巡检挂起泄漏应用),保留并写入审查说明材料",
+    "deviceCommands": "设备指令信箱 = 封禁/大字广播/强制下线的教师必达通道,合规方向能力",
+    "cdnProxy": "routes/cdn-proxy.js 有 ALLOWED_CDN_HOSTS 硬白名单,收敛设计",
+    "ciScripts": "scripts/ci-check.mjs、scripts/system-audit.mjs(kernel-ci.yml 引用)",
+    "pkgScripts": "version/modularity-verify/motion-verify/schema-verify/market-*/create-app 等 package.json 工程链",
+    "brandBuild": "brand-assets.cjs/sync-market.ps1/build-app.js/optimize-icons.js/svg-to-png.js/build-icon-thumbs.mjs/transcode-wallpapers.mjs/build-pet-overlay-css.mjs",
+    "serverRuntime": "server/scripts/ledger-init.cjs"
+  },
+  "edits": [
+    {
+      "file": "server/src/app.js",
+      "find": "// ZW 设备启动器：把 server/public/zxw/ 下的启动页/负载页下发给设备端宿主并取证\n// （详见 docs/zxw-launcher.md；页面文件与适配配置不入库）。旧路径 /zx 永久重定向\napp.use('/zxw', require('./routes/zxw'));\napp.use('/zx', function(req, res) { res.redirect(308, '/zxw' + req.url); });\n\n",
+      "replace": "",
+      "reason": "R1 挂载点摘除(防止 require 已删除文件)",
+      "blocking": true
+    }
+  ],
+  "editTasks": [
+    { "file": "client/src/views/Browser.vue", "task": "摘除 web-proxy-client 的 import(约 2 处)与兼容模式按钮区块(审计 :26/:60-61/:71 附近)", "why": "R2 客户端集成文件已 remove,不摘则 atrium 构建断链", "blocking": true },
+    { "file": "ecosystem.config.js", "task": "删除 pm2 apps 中 tunnel-gateway(:158-181)与 chmlfrp-frpc(:182-198)两个对象块 + 顶部 frpcDir 常量(:41)", "why": "R4 隧道链路与开发者私有路径", "blocking": false },
+    { "file": "package.json", "task": "清理 scripts 区中因 remove 通配符失效的探针条目", "why": "避免 atrium 仓 npm run 断链", "blocking": false }
+  ],
+  "defaultDisabledApps": [
+    { "app": "music", "reason": "版权;注意 route meta requiresAuth:false 游客可达,A 档种子需一并处理", "teacherCanEnable": true },
+    { "app": "community", "reason": "公开社区内容审核压力,老师可开做班内讨论区", "teacherCanEnable": true },
+    { "app": "cluss", "reason": "外部平台通道,按校配置;另见 openQuestions 跨班信任域", "teacherCanEnable": true }
+  ],
+  "featureRemovals": [
+    {
+      "app": "wallet",
+      "feature": "redpacket",
+      "reason": "手气最佳随机分配=博彩变体(spec §7.1);功能级剔除,钱包应用保留(学元/班级集市是老师奖励工具)",
+      "server": ["routes/wallet.js :822 POST /packet、:809 GET /packets、:904 claim-code、:951 领取记录、:867+ 皮肤", "services/yuanbao.js(二倍均值法 :273)", "services/packet-cross.js 跨班红包"],
+      "client": ["apps/wallet/frontend/Wallet.vue :67/:137/:164-189", "client/src/components/ChatBubble.vue :100-114 红包气泡 + :323-327 [[pay:packet]] 消息协议(收红包主入口)", "client/src/components/pay/PayPage.vue、PayPinPad.vue、client/src/utils/packet-skins.js"],
+      "keep": "账本/转账/群收款(collect)/津贴/证券信用不受影响;cross-pay 跨班转账是独立通道勿误删;历史流水(transfer + memo「红包 · 」)保留只读"
+    }
+  ],
+  "browserPolicy": {
+    "decision": "teacher-allowlist",
+    "decisionStatus": "倾向值,待定稿(spec §13 待定项 1)",
+    "ifAllowlist": "删「免管控」语义:路由纳入 app_control 管控 + per-user browser_enabled 升级为老师 URL 白名单(需新增白名单存储与校验);Browser.vue 现无任何过滤(navigateTo 任意输入自动补 https 直开)",
+    "ifRemoved": "物理删 client/src/router/index.js :12-14/:106-111/:207-217、Browser.vue、admin.js :2134/:2356,并摘 7 处引用(App.vue/ChatBubble.vue/island-notifications.js/SuperIsland.vue/IslandBrowserPanel.vue/Announcements.vue/router)"
+  }
+}

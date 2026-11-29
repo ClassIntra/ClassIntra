@@ -1,9 +1,9 @@
 <template>
-  <div class="profile-page ci-skin-scope">
+  <div class="profile-page ci-skin-scope" :class="{ 'profile-custom-skin': hasProfileSkin }" :style="profileSkinStyle">
     <AppNavBar :title="pageTitle" />
 
     <!-- 骨架屏：比整页转圈体感快，也避免布局跳动 -->
-    <div v-if="loading" class="profile-skeleton">
+    <div v-if="loading" class="profile-skeleton" role="status" aria-label="正在加载个人主页" aria-busy="true">
       <div class="sk-cover sk-shimmer"></div>
       <div class="sk-body">
         <div class="sk-avatar sk-shimmer"></div>
@@ -31,17 +31,13 @@
     </div>
 
     <div v-else class="profile-body scrollbar-thin">
-      <div class="profile-card">
-        <!-- 封面 + 头像放在同一个定位壳里：头像靠 bottom:0 骑跨封面下沿，
-             不需要 JS 量高度，窗口怎么缩放都对得齐 -->
-        <div class="profile-hero-shell">
+      <header class="profile-header">
           <!-- ══ 封面 ══ -->
           <div
             class="profile-cover"
             :class="{ 'profile-cover--empty': !cover.has_cover }"
             :style="{ height: coverBoxH + 'px' }"
             ref="cover"
-            @click="openCoverPreview"
           >
             <img
               v-if="cover.has_cover"
@@ -55,25 +51,23 @@
               @load="onCoverLoad"
               @error="onCoverError"
             />
-            <div v-if="!cover.has_cover || coverFailed" class="profile-cover-fallback" :style="{ backgroundImage: defaultCoverGradient }">
-              <span class="profile-cover-glow"></span>
-              <span class="profile-cover-mesh"></span>
-            </div>
+            <div v-if="!cover.has_cover || coverFailed" class="profile-cover-fallback" :style="{ backgroundImage: defaultCoverGradient }"></div>
             <!-- 底部渐隐：保证叠在上面的按钮永远可读 -->
             <div class="profile-cover-scrim"></div>
             <span v-if="!cover.has_cover && !isSelf" class="profile-cover-hint">还没有设置封面</span>
-            <button v-if="isSelf" class="profile-cover-edit" @click.stop="openCoverCropper">
+            <button type="button" class="profile-cover-preview" aria-label="放大查看封面" @click="openCoverPreview"></button>
+            <button v-if="isSelf" type="button" class="profile-cover-edit" @click.stop="openCoverCropper">
               <i class="fa-solid fa-camera"></i>
               <span>{{ cover.has_cover ? '更换封面' : '设置封面' }}</span>
             </button>
           </div>
 
-          <!-- ══ 头像（骑跨封面下沿，点击放大）══ -->
-          <div class="profile-avatar-slot" @click="openAvatarPreview">
+        <div class="profile-summary">
+          <!-- 头像跨过封面下缘，身份、操作与统计在同一条文档流内。 -->
+          <div class="profile-avatar-slot" @click="openAvatarPreview" role="button" tabindex="0" aria-label="放大查看头像" @keydown.enter="openAvatarPreview" @keydown.space.prevent="openAvatarPreview">
             <UserAvatar :user-id="userId" :name="profile.net_name" :size="96" />
             <span class="profile-avatar-zoom"><i class="fa-solid fa-magnifying-glass-plus"></i></span>
           </div>
-        </div>
 
         <!-- ══ 身份 + 操作 ══ -->
         <div class="profile-identity">
@@ -94,7 +88,7 @@
             <div class="profile-actions">
               <template v-if="isSelf">
                 <!-- 换封面已经在封面上有悬浮按钮，这里不再重复一个 -->
-                <button class="profile-btn profile-btn-primary" @click="goEditProfile">
+                <button class="profile-btn" @click="goEditProfile">
                   <i class="fa-solid fa-user-pen"></i><span>编辑资料</span>
                 </button>
               </template>
@@ -103,6 +97,7 @@
                   class="profile-btn"
                   :class="{ liked: profile.liked_by_me }"
                   :title="profile.liked_by_me ? '取消点赞' : '给 TA 点赞'"
+                  :aria-pressed="!!profile.liked_by_me"
                   @click="toggleLike"
                 >
                   <i :class="profile.liked_by_me ? 'fa-solid fa-heart' : 'fa-regular fa-heart'"></i>
@@ -127,8 +122,6 @@
 
           <p v-if="profile.signature" class="profile-signature">{{ profile.signature }}</p>
           <p v-else class="profile-signature profile-signature--muted">这个人很懒，还没写签名</p>
-        </div>
-
         <!-- ══ 统计 ══ -->
         <div class="profile-stats">
           <div class="profile-stat">
@@ -149,26 +142,28 @@
             <span class="profile-stat-label">粉丝<i class="fa-solid fa-chevron-right profile-stat-arrow"></i></span>
           </button>
         </div>
-
-        <!-- ══ 分栏 ══ -->
-        <div class="profile-tabs">
-          <button class="profile-tab" :class="{ active: tab === 'posts' }" @click="switchTab('posts')">帖子</button>
-          <button class="profile-tab" :class="{ active: tab === 'info' }" @click="switchTab('info')">资料</button>
         </div>
-      </div>
+        </div>
+      </header>
 
-      <!-- ══ 帖子列表 ══ -->
-      <div v-if="tab === 'posts'" class="profile-panel">
-        <!-- 分类与社区主页一致：论坛（含投票/问卷）/ 美食 / 热榜 -->
-        <div class="profile-filters" v-if="!postsError">
+      <nav class="profile-navigation" aria-label="个人主页内容">
+        <div class="profile-tabs">
+          <button class="profile-tab" :class="{ active: tab === 'posts' }" :aria-pressed="tab === 'posts'" @click="switchTab('posts')">帖子</button>
+          <button class="profile-tab" :class="{ active: tab === 'info' }" :aria-pressed="tab === 'info'" @click="switchTab('info')">资料</button>
+        </div>
+        <div class="profile-filters" v-if="tab === 'posts' && !postsError" role="group" aria-label="帖子分类">
           <button
             v-for="f in postFilters"
             :key="f.key"
             class="profile-filter"
             :class="{ active: postType === f.key }"
             @click="setPostType(f.key)"
-          >{{ f.label }}</button>
+           :aria-pressed="postType === f.key">{{ f.label }}</button>
         </div>
+      </nav>
+
+      <!-- 内容直接沿文档流展开，不再放进右侧卡片列。 -->
+      <section v-if="tab === 'posts'" class="profile-panel" aria-label="发布的帖子">
         <div v-if="postsLoading && posts.length === 0" class="profile-post-skeletons">
           <div v-for="n in 3" :key="n" class="sk-post sk-shimmer"></div>
         </div>
@@ -190,17 +185,21 @@
             v-for="post in posts"
             :key="post.id"
             class="profile-post"
+            role="button" tabindex="0" :aria-label="post.title || excerpt(post.content) || '查看帖子'"
+            @keydown.enter="openPost(post.id)" @keydown.space.prevent="openPost(post.id)"
             @click="openPost(post.id)"
           >
-            <div class="profile-post-tag" :class="'tag-' + post.type">{{ postTypeText(post.type) }}</div>
             <div class="profile-post-body">
-              <h3 v-if="post.title" class="profile-post-title">{{ post.title }}</h3>
+              <div class="profile-post-heading">
+                <span class="profile-post-tag">{{ postTypeText(post.type) }}</span>
+                <span class="profile-post-time">{{ formatTime(post.created_at) }}</span>
+              </div>
+              <h2 v-if="post.title" class="profile-post-title">{{ post.title }}</h2>
               <p class="profile-post-content">{{ excerpt(post.content) }}</p>
               <div class="profile-post-meta">
                 <span><i class="fa-regular fa-heart"></i>{{ post.like_count || 0 }}</span>
                 <span><i class="fa-regular fa-comment"></i>{{ post.comment_count || 0 }}</span>
                 <span v-if="post.anonymous === 1 || post.is_anonymous" class="profile-post-anon">匿名</span>
-                <span class="profile-post-time">{{ formatTime(post.created_at) }}</span>
               </div>
             </div>
           </div>
@@ -210,10 +209,10 @@
             <template v-else-if="!hasMorePosts">没有更多了</template>
           </div>
         </div>
-      </div>
+      </section>
 
       <!-- ══ 资料 ══ -->
-      <div v-else class="profile-panel">
+      <section v-else class="profile-panel" aria-label="公开资料">
         <div v-if="hasAnyInfo" class="profile-info">
           <div v-if="profile.birthday" class="profile-info-row">
             <i class="fa-solid fa-cake-candles"></i><span class="k">生日</span><span class="v">{{ profile.birthday }}</span>
@@ -222,17 +221,17 @@
             <i class="fa-solid fa-venus-mars"></i><span class="k">性别</span><span class="v">{{ genderText }}</span>
           </div>
           <!-- QQ / 微信：点一下复制，平板上比手抄 9 位数靠谱 -->
-          <div v-if="profile.qq" class="profile-info-row profile-info-row--copy" @click="copyField('QQ', profile.qq)">
+          <div v-if="profile.qq" class="profile-info-row profile-info-row--copy" @click="copyField('QQ', profile.qq)" role="button" tabindex="0" aria-label="复制 QQ" @keydown.enter="copyField('QQ', profile.qq)" @keydown.space.prevent="copyField('QQ', profile.qq)">
             <i class="fa-brands fa-qq"></i><span class="k">QQ</span>
             <span class="v">{{ profile.qq }}</span>
             <span class="profile-copy-btn"><i class="fa-regular fa-copy"></i>复制</span>
           </div>
-          <div v-if="profile.wechat" class="profile-info-row profile-info-row--copy" @click="copyField('微信号', profile.wechat)">
+          <div v-if="profile.wechat" class="profile-info-row profile-info-row--copy" @click="copyField('微信号', profile.wechat)" role="button" tabindex="0" aria-label="复制微信号" @keydown.enter="copyField('微信号', profile.wechat)" @keydown.space.prevent="copyField('微信号', profile.wechat)">
             <i class="fa-brands fa-weixin"></i><span class="k">微信</span>
             <span class="v">{{ profile.wechat }}</span>
             <span class="profile-copy-btn"><i class="fa-regular fa-copy"></i>复制</span>
           </div>
-          <div v-if="profile.phone" class="profile-info-row profile-info-row--copy" @click="copyField('电话', profile.phone)">
+          <div v-if="profile.phone" class="profile-info-row profile-info-row--copy" @click="copyField('电话', profile.phone)" role="button" tabindex="0" aria-label="复制电话" @keydown.enter="copyField('电话', profile.phone)" @keydown.space.prevent="copyField('电话', profile.phone)">
             <i class="fa-solid fa-phone"></i><span class="k">电话</span>
             <span class="v">{{ profile.phone }}</span>
             <span class="profile-copy-btn"><i class="fa-regular fa-copy"></i>复制</span>
@@ -241,12 +240,13 @@
             <i class="fa-solid fa-location-dot"></i><span class="k">地址</span><span class="v">{{ profile.address }}</span>
           </div>
         </div>
-        <p v-else class="profile-empty profile-empty--boxed">对方还没有公开任何资料</p>
-      </div>
+        <p v-else class="profile-empty profile-empty--boxed">对方暂时没有公开资料，问候一句就能认识啦</p>
+      </section>
     </div>
 
     <!-- ══ 头像放大查看 ══ -->
-      <div v-if="showAvatarLarge" class="profile-lightbox" @click="showAvatarLarge = false">
+      <div v-if="showAvatarLarge" class="profile-lightbox" @click="showAvatarLarge = false" role="dialog" aria-modal="true" aria-label="头像预览">
+        <button class="profile-lightbox-close" @click.stop="showAvatarLarge = false" aria-label="关闭头像预览"><i class="fa-solid fa-xmark"></i></button>
         <div class="profile-lightbox-avatar" @click.stop>
           <UserAvatar :user-id="userId" :name="profile.net_name" :size="280" />
         </div>
@@ -254,7 +254,8 @@
       </div>
 
     <!-- ══ 封面放大查看（与列表所见一致，不暴露未裁切的原始照片）══ -->
-      <div v-if="showCoverLarge" class="profile-lightbox" @click="showCoverLarge = false">
+      <div v-if="showCoverLarge" class="profile-lightbox" @click="showCoverLarge = false" role="dialog" aria-modal="true" aria-label="封面预览">
+        <button class="profile-lightbox-close" @click.stop="showCoverLarge = false" aria-label="关闭封面预览"><i class="fa-solid fa-xmark"></i></button>
         <div class="profile-lightbox-cover" @click.stop>
           <div class="profile-lightbox-cover-inner" :style="{ width: lightboxCoverW + 'px', height: lightboxCoverH + 'px' }">
             <img v-if="cover.has_cover && !coverFailed" :src="coverUrl" :style="coverLargeImgStyle" class="profile-cover-img" alt="" draggable="false" decoding="async" />
@@ -308,6 +309,7 @@ import FollowListSheet from '@/components/FollowListSheet.vue';
 import { computeCropTransform, COVER_ASPECT } from '@/utils/avatar-crop';
 import { coverGradient } from '@/utils/profile-cover';
 import { seedAvatars } from '@/utils/avatar-store';
+import profileSkin from '@/core/profile-skin';
 
 // 主页首屏的 SWR 缓存（模块级，跨路由往返都还在）
 // 为什么需要：每次进主页要打 5 个小接口（资料/统计/等级/封面/关注），弱网下前半屏空了半秒。
@@ -382,6 +384,20 @@ export default {
   computed: {
     userId: function() {
       return String(this.$route.params.userId || '');
+    },
+    // 主页装扮（社交语义）：看谁的主页就套谁的皮肤。
+    // 皮肤 code 从 info_json.cosmetic.profile_skin 来（装扮服务 equip 时写入）；
+    // 没装扮时返回空 style —— 输入层不被触碰，跟随当前主题。
+    profileSkinStyle: function() {
+      var code = '';
+      try {
+        code = String((this.profile && this.profile.cosmetic && this.profile.cosmetic.profile_skin) || '');
+      } catch (e) { code = ''; }
+      if (!code || code === 'default') return {};
+      return profileSkin.toStyle(code).style;
+    },
+    hasProfileSkin: function() {
+      return Object.keys(this.profileSkinStyle).length > 0;
     },
     isSelf: function() {
       var me = this.$store.state.auth.user;
@@ -466,7 +482,9 @@ export default {
       return Math.max(200, Math.min(this.windowWidth - 80, 720));
     },
     lightboxCoverH: function() {
-      return Math.round(this.lightboxCoverW / COVER_ASPECT);
+      // 放大所见横幅，保留同一套焦点和缩放，不展示横幅之外的照片区域。
+      var aspect = this.coverBoxW > 0 ? this.coverBoxW / this.coverBoxH : COVER_ASPECT;
+      return Math.round(this.lightboxCoverW / aspect);
     },
     coverLargeImgStyle: function() {
       if (!this.coverNatural.w || !this.coverNatural.h) return { opacity: 0 };
@@ -837,9 +855,9 @@ export default {
     },
     applyCoverWidth: function(w) {
       this.coverBoxW = w;
-      // 高度跟随宽度，保证展示比例 === 裁剪比例（COVER_ASPECT）
-      var h = Math.round(w / COVER_ASPECT);
-      this.coverBoxH = Math.min(280, Math.max(120, h));
+      // 横幅按封面原始比例（COVER_ASPECT ≈ 3.2）显示，不再压成 140–160px 的细条；
+      // 继续用 computeCropTransform 与原裁切参数定位照片。
+      this.coverBoxH = Math.min(320, Math.max(200, Math.round(w / COVER_ASPECT)));
     },
     onCoverLoad: function(e) {
       this._coverRetry = 0;
@@ -991,800 +1009,155 @@ export default {
 </script>
 
 <style scoped>
-/* ══════════════════════════════════════════════════════════════
-   个人主页样式层
-   ──────────────────────────────────────────────────────────────
-   为后续「装扮系统」预留：所有可换的东西都收进 .profile-page 上的
-   自定义属性。装扮 = 覆盖这几个变量（甚至按用户下发不同的值），
-   不用动任何结构或选择器。
-   ══════════════════════════════════════════════════════════════ */
+/* 单一滚动文档。默认控件中性；被访问者的装扮只在本页作用域生效。 */
 .profile-page {
-  /* 造型变量已提升到 global.scss 的 :root（见「个人主页 / 装扮令牌」一节）：
-     输入层 --ci-profile-*（主题/装扮写它），消费层 --pf-*（这里只读这一层）。
-     提升原因：① 别的页面也能复用；② 扩展主题 manifest 的 profile 段能直接生效；
-     ③ 装扮系统只需 inline 覆盖 --ci-profile-*，不必回来改本文件。
-     令牌清单：client/src/core/profile-skin.js → TOKEN_SPEC。 */
-
-  height: 100vh;
-  display: flex;
-  flex-direction: column;
-  background: var(--bg-color);
-  overflow: hidden;
-}
-
-.profile-body {
-  flex: 1;
-  overflow-y: auto;
-  padding: 16px 16px 40px;
-}
-
-.profile-state {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  color: var(--text-tertiary);
-  font-size: var(--font-size-caption1);
-  padding: 48px 16px;
-}
-.profile-state i { font-size: 28px; }
-.profile-state--inline { padding: 36px 16px; }
-
-/* ---- 加载失败 / 无权限 ---- */
-.profile-state--error {
-  text-align: center;
-  color: var(--text-secondary);
-}
-.profile-state--error > i { color: var(--warning-color, #FF9500); }
-.profile-state--error > span {
-  font-size: var(--font-size-base);
-  font-weight: var(--font-weight-medium);
-  color: var(--text-primary);
-}
-
-.profile-state-hint {
-  margin: 0;
-  max-width: 380px;
-  font-size: var(--font-size-caption1);
-  color: var(--text-tertiary);
-  line-height: 1.6;
-}
-
-.profile-state-actions {
-  display: flex;
-  gap: 10px;
-  margin-top: 6px;
-}
-
-.profile-state-btn {
-  min-height: 38px;
-  padding: 0 18px;
-  border: 0;
-  border-radius: var(--pf-radius-sm);
-  background: var(--pf-accent);
-  color: #fff;
-  font-size: var(--font-size-footnote, 14px);
-  font-weight: var(--font-weight-medium);
-  cursor: pointer;
-  transition: opacity var(--duration-fast) var(--ease-standard);
-}
-.profile-state-btn:active { opacity: 0.85; }
-
-.profile-state-btn--ghost {
-  background: transparent;
-  border: 0.5px solid var(--pf-hairline);
-  color: var(--text-secondary);
-}
-
-/* 大屏上别拉满整行：760px 是读完一行文字不费眼的宽度 */
-.profile-card,
-.profile-panel {
-  max-width: 760px;
-  margin: 0 auto;
-}
-
-/* ══════════ 主卡片 ══════════ */
-.profile-card {
-  position: relative;
-  border-radius: var(--pf-radius);
-  background: var(--pf-card-bg);
-  /* 1px 描边比投影像素更"贵"：暗色下也能把卡片从背景里拎出来 */
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.06), 0 8px 28px -12px rgba(0, 0, 0, 0.18);
-  overflow: hidden;
-  animation: pfEnter 0.32s cubic-bezier(0.2, 0.8, 0.3, 1);
-}
-
-@keyframes pfEnter {
-  from { opacity: 0; transform: translateY(10px); }
-  to { opacity: 1; transform: none; }
-}
-
-/* ══════════ 封面 ══════════ */
-.profile-hero-shell { position: relative; }
-
-.profile-cover {
-  position: relative;
-  width: 100%;
-  overflow: hidden;
-  background: var(--pf-surface);
-  cursor: pointer;
-}
-
-/* 图与卡片之间加一道极淡的内阴影，接缝不"糊" */
-.profile-cover::after {
-  content: '';
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 1px;
-  background: rgba(0, 0, 0, 0.06);
-  pointer-events: none;
-}
-
-.profile-cover-img {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  max-width: none;
-  transform-origin: center center;
-  transition: opacity var(--duration-normal) var(--ease-standard);
-  pointer-events: none;
-}
-
-/* ---- 没设封面时的默认底：按 userId 取一条确定性渐变 ---- */
-.profile-cover-fallback {
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  overflow: hidden;
-}
-
-/* 左上角一团柔光，让纯渐变有"打光"的层次 */
-.profile-cover-glow {
-  position: absolute;
-  left: -6%;
-  top: -40%;
-  width: 62%;
-  height: 180%;
-  border-radius: 50%;
-  background: radial-gradient(circle at 50% 50%, rgba(255, 255, 255, 0.32), rgba(255, 255, 255, 0) 62%);
-  pointer-events: none;
-}
-
-/* 细斜纹：极低对比，只做质感，不抢主体 */
-.profile-cover-mesh {
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  background-image: repeating-linear-gradient(
-    115deg,
-    rgba(255, 255, 255, 0.055) 0,
-    rgba(255, 255, 255, 0.055) 1px,
-    transparent 1px,
-    transparent 9px
-  );
-  pointer-events: none;
-}
-
-.profile-cover-scrim {
-  position: absolute;
-  left: 0;
-  right: 0;
-  bottom: 0;
-  height: 62px;
-  /* 上面那层来自装扮（--pf-cover-overlay，默认 transparent 等于不加）；
-     底下这层基础渐隐必须保留 —— 没有它，浅色封面上「更换封面」按钮就不可读。 */
-  background:
-    var(--pf-cover-overlay),
-    linear-gradient(to top, rgba(0, 0, 0, 0.3), transparent);
-  pointer-events: none;
-}
-
-.profile-cover-hint {
-  position: absolute;
-  left: 50%;
-  top: 50%;
-  transform: translate(-50%, -50%);
-  color: rgba(255, 255, 255, 0.92);
-  font-size: var(--font-size-caption1);
-  letter-spacing: 0.02em;
-  text-shadow: 0 1px 6px rgba(0, 0, 0, 0.28);
-  pointer-events: none;
-}
-
-.profile-cover-edit {
-  position: absolute;
-  right: 12px;
-  bottom: 12px;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 32px;
-  padding: 0 12px;
-  border: 1px solid rgba(255, 255, 255, 0.22);
-  border-radius: var(--radius-pill, 999px);
-  background: rgba(0, 0, 0, 0.42);
-  color: #fff;
-  font-size: var(--font-size-caption1);
-  font-weight: var(--font-weight-medium);
-  cursor: pointer;
-  /* 毛玻璃让按钮在任意封面上都能读 */
-  -webkit-backdrop-filter: blur(8px);
-  backdrop-filter: blur(8px);
-  transition: background var(--duration-fast) var(--ease-standard);
-}
-.profile-cover-edit:hover { background: rgba(0, 0, 0, 0.6); }
-
-/* ══════════ 头像 ══════════ */
-.profile-avatar-slot {
-  position: absolute;
-  left: 20px;
-  bottom: 0;
-  /* 骑跨封面下沿：一半压在封面上，一半落在卡片白底上 */
-  transform: translateY(50%);
-  width: calc(var(--pf-avatar) + 12px);
-  height: calc(var(--pf-avatar) + 12px);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  background: var(--pf-card-bg);
-  /* 双环：内圈是卡片底色，外圈一道发丝线，头像在任何封面上都有边界 */
-  box-shadow: 0 0 0 1px var(--pf-hairline), 0 4px 14px -4px rgba(0, 0, 0, 0.24);
-  cursor: zoom-in;
-  z-index: 1;
-  transition: transform var(--duration-fast) var(--ease-standard);
-}
-.profile-avatar-slot:active { transform: translateY(50%) scale(0.97); }
-
-.profile-avatar-zoom {
-  position: absolute;
-  right: 2px;
-  bottom: 2px;
-  width: 26px;
-  height: 26px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 50%;
-  background: rgba(0, 0, 0, 0.55);
-  border: 2px solid var(--pf-card-bg);
-  color: #fff;
-  font-size: 10px;
-  pointer-events: none;
-  /* 常驻的深色小圆压在头像边角上像块污渍：悬停才浮出。
-     触摸设备没有 hover，但整块可点 + 按压缩放已经足够表达。 */
-  opacity: 0;
-  transition: opacity var(--duration-fast) var(--ease-standard);
-}
-.profile-avatar-slot:hover .profile-avatar-zoom { opacity: 1; }
-
-/* ══════════ 身份 ══════════ */
-.profile-identity {
-  padding: 60px 20px 6px;
-}
-
-.profile-identity-head {
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.profile-name-block { min-width: 0; flex: 1; }
-
-.profile-name-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  flex-wrap: wrap;
-}
-
-.profile-name {
-  margin: 0;
-  font-size: var(--font-size-title2, 22px);
-  font-weight: var(--font-weight-semibold);
-  letter-spacing: -0.01em;
-  color: var(--text-primary);
-  word-break: break-all;
-}
-
+  position: relative; --profile-content-fill: var(--card-bg); --profile-rule: var(--ci-divider); --profile-control-fill: rgba(118, 118, 128, .10); --profile-emphasis: var(--text-primary); display: flex; flex-direction: column; height: 100%; min-height: 0; overflow: hidden; background: var(--profile-content-fill); color: var(--text-primary); font-size: 15px; line-height: 24px; letter-spacing: 0; }
+.profile-custom-skin { --profile-content-fill: var(--pf-card-bg); --profile-rule: var(--pf-hairline); --profile-control-fill: var(--pf-surface); --profile-emphasis: var(--pf-accent); }
+.profile-page button { min-height: 44px; font-family: inherit; cursor: pointer; box-sizing: border-box; }
+.profile-page button:disabled { opacity: .55; cursor: default; }
+.profile-page button:focus, .profile-page [tabindex='0']:focus { outline: 2px solid var(--text-primary); outline-offset: -2px; }
+.profile-body { display: block; flex: 1; min-height: 0; overflow-y: auto; padding: 12px 24px 32px; box-sizing: border-box; -webkit-overflow-scrolling: touch; }
+.profile-header { width: 100%; max-width: 1040px; margin: 0 auto; }
+.profile-cover { position: relative; width: 100%; overflow: hidden; border-radius: var(--ci-radius-group); background: var(--profile-control-fill); cursor: zoom-in; }
+.profile-cover-img { position: absolute; top: 50%; left: 50%; max-width: none; transform-origin: center center; pointer-events: none; }
+.profile-cover-fallback { position: absolute; top: 0; right: 0; bottom: 0; left: 0; }
+.profile-cover-scrim { position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: var(--pf-cover-overlay), linear-gradient(to top, rgba(0, 0, 0, .22), transparent 65%); pointer-events: none; }
+.profile-cover-hint { position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%); max-width: calc(100% - 48px); color: #fff; text-shadow: 0 1px 6px rgba(0, 0, 0, .5); font-size: 13px; text-align: center; }
+.profile-cover-preview { position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 1; width: 100%; height: 100%; padding: 0; border: 0; border-radius: inherit; background: transparent; cursor: zoom-in; }
+.profile-cover-edit { position: absolute; right: 12px; bottom: 12px; z-index: 2; display: inline-flex; align-items: center; min-height: 44px; padding: 8px 12px; border: 0; border-radius: var(--ci-radius-row); background: rgba(0, 0, 0, .64); color: #fff; font-size: 13px; }
+.profile-cover-edit i { margin-right: 6px; }
+.profile-summary { position: relative; display: flex; align-items: flex-start; padding: 16px 12px 8px; }
+.profile-avatar-slot { position: relative; display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: calc(var(--pf-avatar) + 8px); height: calc(var(--pf-avatar) + 8px); min-width: 104px; min-height: 104px; margin: -44px 20px 0 0; border-radius: 50%; background: var(--profile-content-fill); cursor: zoom-in; }
+.profile-avatar-zoom { position: absolute; right: 4px; bottom: 4px; display: flex; align-items: center; justify-content: center; width: 26px; height: 26px; border-radius: 50%; background: rgba(0, 0, 0, .64); color: #fff; font-size: 13px; opacity: 0; pointer-events: none; }
+.profile-avatar-slot:hover .profile-avatar-zoom, .profile-avatar-slot:focus .profile-avatar-zoom { opacity: 1; }
+.profile-identity { flex: 1; min-width: 0; }
+.profile-identity-head { display: flex; align-items: flex-start; justify-content: space-between; }
+.profile-name-block { flex: 1; min-width: 0; margin-right: 16px; }
+.profile-name-row { display: flex; align-items: center; flex-wrap: wrap; }
+.profile-name-row > * + * { margin-left: 8px; }
+.profile-name { margin: 0; color: var(--text-primary); font-size: 26px; line-height: 34px; font-weight: 700; overflow-wrap: anywhere; }
 .profile-level { height: 18px; width: auto; }
-
-/* 徽章统一走"淡底 + 同色字"，比实心色块更克制，也更容易和装扮配色共存 */
-.profile-badge {
-  padding: 1px 7px;
-  border-radius: var(--radius-xs, 4px);
-  font-size: var(--font-size-caption2);
-  font-weight: var(--font-weight-medium);
-  line-height: 1.5;
-  color: var(--danger-color);
-  background: rgba(255, 59, 48, 0.12);
-  flex-shrink: 0;
-}
-.profile-badge-officer {
-  color: var(--pf-accent);
-  background: rgba(0, 122, 255, 0.12);
-}
-.profile-badge-self {
-  color: var(--text-tertiary);
-  background: var(--pf-surface);
-}
-
-.profile-realname {
-  margin-top: 6px;
-  font-size: var(--font-size-caption1);
-  color: var(--text-secondary);
-  display: flex;
-  align-items: center;
-  gap: 5px;
-}
-.profile-realname i { color: var(--text-tertiary); font-size: 11px; }
-
-.profile-signature {
-  margin: 12px 0 0;
-  font-size: var(--font-size-caption1);
-  color: var(--text-secondary);
-  line-height: 1.65;
-  word-break: break-word;
-}
-.profile-signature--muted { color: var(--text-tertiary); }
-
-/* ══════════ 操作按钮 ══════════ */
-.profile-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-}
-
-.profile-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-height: 36px;
-  padding: 0 14px;
-  border: 0.5px solid var(--pf-hairline);
-  border-radius: var(--pf-radius-sm);
-  background: var(--pf-card-bg);
-  color: var(--text-secondary);
-  font-size: var(--font-size-footnote, 14px);
-  font-weight: var(--font-weight-medium);
-  cursor: pointer;
-  white-space: nowrap;
-  transition: opacity var(--duration-fast) var(--ease-standard),
-              transform var(--duration-fast) var(--ease-standard),
-              border-color var(--duration-fast) var(--ease-standard);
-}
-.profile-btn:active { transform: scale(0.97); opacity: 0.85; }
-.profile-btn:disabled { opacity: 0.55; cursor: default; }
-
-.profile-btn.liked { color: var(--danger-color); border-color: rgba(255, 59, 48, 0.35); }
-.profile-btn.followed { color: var(--text-secondary); }
-
-.profile-btn-count { font-variant-numeric: tabular-nums; opacity: 0.75; }
-
-.profile-btn-primary {
-  background: var(--pf-accent);
-  border-color: var(--pf-accent);
-  color: #fff;
-}
-
-/* ══════════ 统计（发丝线分栏，不再用色块）══════════ */
-.profile-stats {
-  display: flex;
-  margin: 18px 0 0;
-  border-top: 0.5px solid var(--pf-hairline);
-  border-bottom: 0.5px solid var(--pf-hairline);
-  background: transparent;
-}
-
-.profile-stat {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 3px;
-  padding: 12px 0;
-  border: 0;
-  border-right: 0.5px solid var(--pf-hairline);
-  background: transparent;
-  cursor: default;
-  transition: background var(--duration-fast) var(--ease-standard);
-}
-.profile-stat:last-child { border-right: 0; }
-
-.profile-stat--action { cursor: pointer; }
-.profile-stat--action:hover { background: var(--pf-surface); }
-.profile-stat--action:active { background: rgba(0, 122, 255, 0.12); }
-
-.profile-stat-value {
-  font-size: var(--font-size-title3, 20px);
-  font-weight: var(--font-weight-semibold);
-  color: var(--text-primary);
-  font-variant-numeric: tabular-nums;
-  line-height: 1.2;
-  letter-spacing: -0.01em;
-}
-
-.profile-stat-label {
-  font-size: var(--font-size-caption2);
-  color: var(--text-tertiary);
-  display: inline-flex;
-  align-items: center;
-}
-
-.profile-stat-arrow {
-  margin-left: 3px;
-  font-size: 8px;
-  opacity: 0.6;
-}
-
-/* ══════════ 分栏 ══════════ */
-.profile-tabs {
-  display: flex;
-  gap: 4px;
-  padding: 0 20px;
-}
-
-.profile-tab {
-  position: relative;
-  padding: 12px 14px 13px;
-  border: 0;
-  background: transparent;
-  color: var(--text-tertiary);
-  font-size: var(--font-size-footnote, 14px);
-  font-weight: var(--font-weight-medium);
-  cursor: pointer;
-  transition: color var(--duration-fast) var(--ease-standard);
-}
-.profile-tab.active { color: var(--pf-accent); }
-.profile-tab.active::after {
-  content: '';
-  position: absolute;
-  left: 14px;
-  right: 14px;
-  bottom: 6px;
-  height: 2px;
-  border-radius: var(--radius-xs, 2px);
-  background: var(--pf-accent);
-}
-
-.profile-panel { margin-top: 10px; }
-
-/* ══════════ 分类筛选 ══════════ */
-.profile-filters {
-  display: flex;
-  gap: 8px;
-  padding: 0 2px 10px;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
-.profile-filters::-webkit-scrollbar { display: none; }
-
-.profile-filter {
-  flex-shrink: 0;
-  height: 30px;
-  padding: 0 14px;
-  border: 0.5px solid var(--pf-hairline);
-  border-radius: var(--radius-pill, 999px);
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: var(--font-size-caption1);
-  font-weight: var(--font-weight-medium);
-  cursor: pointer;
-  transition: background var(--duration-fast) var(--ease-standard),
-              color var(--duration-fast) var(--ease-standard),
-              border-color var(--duration-fast) var(--ease-standard);
-}
-.profile-filter.active {
-  background: var(--pf-accent);
-  border-color: var(--pf-accent);
-  color: #fff;
-}
-
-/* ══════════ 帖子列表 ══════════ */
-.profile-post-list { display: flex; flex-direction: column; gap: 8px; }
-
-.profile-post {
-  display: flex;
-  gap: 12px;
-  padding: 14px 16px;
-  border: 0.5px solid transparent;
-  border-radius: var(--pf-radius);
-  background: var(--pf-card-bg);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
-  cursor: pointer;
-  transition: transform var(--duration-fast) var(--ease-standard),
-              box-shadow var(--duration-fast) var(--ease-standard),
-              border-color var(--duration-fast) var(--ease-standard);
-}
-.profile-post:hover {
-  border-color: var(--pf-hairline);
-  box-shadow: 0 6px 20px -10px rgba(0, 0, 0, 0.22);
-}
-.profile-post:active { transform: scale(0.995); }
-
-.profile-post-tag {
-  flex-shrink: 0;
-  align-self: flex-start;
-  padding: 2px 8px;
-  border-radius: var(--radius-xs, 4px);
-  font-size: var(--font-size-caption2);
-  font-weight: var(--font-weight-medium);
-  line-height: 1.5;
-  color: #fff;
-  background: var(--pf-accent);
-}
-.profile-post-tag.tag-food { background: #D98218; }
-.profile-post-tag.tag-hot { background: #D9433F; }
-.profile-post-tag.tag-poll { background: #6E56CF; }
-.profile-post-tag.tag-survey { background: #2F8F63; }
-
+.profile-badge { color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; white-space: nowrap; }
+.profile-realname { display: flex; align-items: center; margin-top: 2px; color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; }
+.profile-realname i { margin-right: 6px; }
+.profile-signature { margin: 4px 0 0; color: var(--text-primary); font-size: 15px; line-height: 24px; white-space: pre-wrap; overflow-wrap: anywhere; }
+.profile-signature--muted { color: var(--ci-secondary-text); }
+.profile-actions { display: flex; align-items: center; flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end; }
+.profile-actions > * + * { margin-left: 8px; }
+.profile-btn { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; max-width: 100%; padding: 8px 12px; border: 0; border-radius: var(--ci-radius-row); background: var(--profile-control-fill); color: var(--text-primary); font-size: 15px; line-height: 24px; white-space: nowrap; }
+.profile-btn > * + * { margin-left: 6px; }
+.profile-btn.liked { color: var(--ci-danger-text, var(--danger-color)); }
+.profile-btn.followed { color: var(--ci-secondary-text); }
+.profile-btn-count { color: var(--ci-secondary-text); font-size: 13px; font-variant-numeric: tabular-nums; }
+.profile-btn-primary { background: var(--ci-action-fill); color: #fff; font-weight: 600; }
+.profile-custom-skin .profile-btn-primary { background: var(--pf-accent); }
+.profile-stats { display: flex; align-items: center; flex-wrap: wrap; margin: 4px 0 0 -8px; }
+.profile-stat { display: flex; flex-direction: row; align-items: center; min-width: 0; min-height: 44px; padding: 8px; margin-right: 12px; border: 0; border-radius: var(--ci-radius-row); background: transparent; }
+.profile-stat-value { margin-right: 6px; color: var(--text-primary); font-size: 16px; line-height: 24px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.profile-stat-label { display: inline-flex; align-items: center; color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; }
+.profile-stat-arrow { margin-left: 4px; font-size: 13px; }
+.profile-stat--action:hover { background: var(--profile-control-fill); }
+/* 导航与分类同处一条平面工具带，没有两层胶囊。 */
+.profile-navigation { display: flex; align-items: center; flex-wrap: wrap; max-width: 1040px; margin: 0 auto; border-bottom: .5px solid var(--profile-rule); }
+.profile-tabs { display: flex; align-items: center; margin-right: auto; }
+.profile-tab { position: relative; min-height: 48px; padding: 12px 20px; border: 0; background: transparent; color: var(--ci-secondary-text); font-size: 16px; line-height: 24px; }
+.profile-tab.active { color: var(--text-primary); background: transparent; font-weight: 600; }
+.profile-tab.active::after { position: absolute; right: 12px; bottom: 0; left: 12px; height: 2px; border-radius: var(--ci-radius-row); background: var(--profile-emphasis); content: ''; }
+.profile-filters { display: flex; align-items: center; flex-shrink: 0; overflow-x: auto; }
+.profile-filter { min-height: 44px; padding: 10px 12px; border: 0; background: transparent; color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; white-space: nowrap; }
+.profile-filter.active { color: var(--text-primary); background: transparent; font-weight: 600; }
+.profile-custom-skin .profile-tab.active, .profile-custom-skin .profile-filter.active { color: var(--profile-emphasis); }
+.profile-panel { width: 100%; max-width: 1040px; min-width: 0; margin: 0 auto; padding: 0 12px; box-sizing: border-box; }
+.profile-post-list { display: block; padding: 0; border: 0; background: transparent; }
+.profile-post { display: flex; align-items: flex-start; margin: 0; padding: 20px 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; cursor: pointer; }
+.profile-post + .profile-post { border-top: .5px solid var(--profile-rule); }
+.profile-post:hover .profile-post-title { text-decoration: underline; text-underline-offset: 3px; }
 .profile-post-body { flex: 1; min-width: 0; }
-
-.profile-post-title {
-  margin: 0 0 4px;
-  font-size: var(--font-size-footnote, 14px);
-  font-weight: var(--font-weight-semibold);
-  color: var(--text-primary);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.profile-post-content {
-  margin: 0;
-  font-size: var(--font-size-caption1);
-  color: var(--text-secondary);
-  line-height: 1.65;
-  word-break: break-word;
-}
-
-.profile-post-meta {
-  display: flex;
-  align-items: center;
-  gap: 14px;
-  margin-top: 9px;
-  font-size: var(--font-size-caption2);
-  color: var(--text-tertiary);
-  font-variant-numeric: tabular-nums;
-}
-.profile-post-meta i { margin-right: 4px; }
-
-.profile-post-anon {
-  padding: 0 6px;
-  border-radius: var(--radius-xs, 4px);
-  background: var(--pf-surface);
-  color: var(--text-secondary);
-}
-
-.profile-post-time { margin-left: auto; }
-
-/* ══════════ 无限滚动哨兵 ══════════ */
-.profile-sentinel {
-  padding: 16px 0 4px;
-  text-align: center;
-  font-size: var(--font-size-caption2);
-  color: var(--text-tertiary);
-}
+.profile-post-heading { display: flex; align-items: center; margin-bottom: 6px; }
+.profile-post-tag { padding: 0; border: 0; background: transparent; color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; }
+.profile-post-time { margin-left: auto; color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; font-variant-numeric: tabular-nums; }
+.profile-post-title { margin: 0 0 6px; color: var(--text-primary); font-size: 20px; line-height: 28px; font-weight: 600; overflow-wrap: anywhere; }
+.profile-post-content { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; margin: 0; color: var(--text-primary); font-size: 16px; line-height: 26px; overflow-wrap: anywhere; }
+.profile-post-meta { display: flex; align-items: center; flex-wrap: wrap; margin-top: 12px; color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; font-variant-numeric: tabular-nums; }
+.profile-post-meta > * { margin-right: 16px; }
+.profile-post-meta i { margin-right: 6px; }
+.profile-post-anon { color: var(--ci-secondary-text); }
+.profile-sentinel { padding: 20px 0; color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; text-align: center; }
 .profile-sentinel i { margin-right: 6px; }
-
-/* ══════════ 资料 ══════════ */
-.profile-info {
-  border-radius: var(--pf-radius);
-  background: var(--pf-card-bg);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
-  overflow: hidden;
-}
-
-.profile-info-row {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 14px 16px;
-  border-bottom: 0.5px solid var(--pf-hairline);
-  font-size: var(--font-size-footnote, 14px);
-  transition: background var(--duration-fast) var(--ease-standard);
-}
-.profile-info-row:last-child { border-bottom: 0; }
-
-.profile-info-row i {
-  width: 18px;
-  text-align: center;
-  color: var(--text-tertiary);
-  flex-shrink: 0;
-}
-.profile-info-row .k { width: 44px; color: var(--text-tertiary); flex-shrink: 0; }
-.profile-info-row .v {
-  flex: 1;
-  color: var(--text-primary);
-  word-break: break-all;
-  user-select: text;
-  -webkit-user-select: text;
-}
-
+.profile-info { max-width: 800px; padding: 8px 0; background: transparent; }
+.profile-info-row { display: flex; align-items: center; min-height: 60px; padding: 16px 0; border-bottom: .5px solid var(--profile-rule); font-size: 15px; line-height: 24px; box-sizing: border-box; }
+.profile-info-row > i { flex-shrink: 0; width: 24px; margin-right: 12px; color: var(--ci-secondary-text); text-align: center; }
+.profile-info-row .k { flex-shrink: 0; width: 64px; margin-right: 16px; color: var(--ci-secondary-text); }
+.profile-info-row .v { flex: 1; min-width: 0; color: var(--text-primary); overflow-wrap: anywhere; -webkit-user-select: text; user-select: text; }
 .profile-info-row--copy { cursor: pointer; }
-.profile-info-row--copy:active { background: var(--pf-surface); }
-
-.profile-copy-btn {
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 3px 9px;
-  border-radius: var(--radius-sm, 8px);
-  background: var(--pf-surface);
-  color: var(--pf-accent);
-  font-size: var(--font-size-caption2);
+.profile-copy-btn { display: inline-flex; align-items: center; flex-shrink: 0; min-height: 44px; margin-left: 16px; padding: 8px 0 8px 12px; background: transparent; color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; }
+.profile-copy-btn i { margin-right: 6px; }
+.profile-info-row--copy:hover .profile-copy-btn { color: var(--text-primary); }
+.profile-state { display: flex; flex: 1; flex-direction: column; align-items: center; justify-content: center; min-height: 0; overflow-y: auto; padding: 32px 24px; color: var(--ci-secondary-text); font-size: 15px; text-align: center; }
+.profile-state > i, .profile-empty > i { margin-bottom: 16px; font-size: 32px; }
+.profile-state > span { color: var(--text-primary); font-size: 17px; line-height: 24px; font-weight: 600; }
+.profile-state-hint { max-width: 420px; margin: 8px 0 0; color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; overflow-wrap: anywhere; }
+.profile-state-actions { display: flex; align-items: center; flex-wrap: wrap; margin-top: 20px; }
+.profile-state-actions > * + * { margin-left: 8px; }
+.profile-state-btn { min-height: 44px; padding: 8px 16px; border: 0; border-radius: var(--ci-radius-row); background: var(--profile-control-fill); color: var(--text-primary); font-size: 15px; }
+.profile-state-btn--ghost { background: transparent; }
+.profile-empty { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 160px; padding: 32px 16px; color: var(--ci-secondary-text); font-size: 15px; line-height: 24px; text-align: center; }
+.profile-empty .profile-state-btn { margin-top: 16px; }
+.profile-lightbox { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: var(--z-overlay, 10000); display: flex; flex-direction: column; align-items: center; justify-content: center; overflow-y: auto; padding: 64px 20px 24px; background: rgba(0, 0, 0, .84); box-sizing: border-box; }
+.profile-lightbox-close { position: absolute; top: 12px; right: 16px; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: var(--ci-radius-control); background: rgba(0, 0, 0, .6); color: #fff; font-size: 20px; }
+.profile-lightbox-avatar { border-radius: 50%; }
+.profile-lightbox-name { max-width: 100%; margin: 20px 0 0; color: #fff; font-size: 16px; line-height: 24px; text-align: center; overflow-wrap: anywhere; }
+.profile-lightbox-cover { display: flex; justify-content: center; width: 100%; max-width: 760px; }
+.profile-lightbox-cover-inner { position: relative; overflow: hidden; border-radius: var(--ci-radius-group); background: rgba(255, 255, 255, .06); }
+.profile-skeleton { flex: 1; min-height: 0; overflow: hidden; padding: 12px 24px 32px; }
+.sk-shimmer { background: var(--profile-control-fill); animation: profile-pulse 1.4s ease-in-out infinite alternate; }
+.sk-cover { height: 150px; max-width: 1040px; margin: 0 auto; border-radius: var(--ci-radius-group); }
+.sk-body { position: relative; max-width: 1040px; margin: 16px auto 0; padding: 0 12px; box-sizing: border-box; }
+.sk-avatar { position: absolute; top: -44px; left: 12px; width: 104px; height: 104px; border: 4px solid var(--profile-content-fill); border-radius: 50%; box-sizing: border-box; }
+.sk-line { max-width: calc(100% - 124px); height: 16px; margin: 0 0 12px 124px; border-radius: var(--ci-radius-row); }
+.sk-line--lg { width: 180px; height: 28px; }
+.sk-line--sm { width: 320px; }
+.sk-stats { width: 280px; max-width: calc(100% - 124px); height: 24px; margin: 0 0 44px 124px; border-radius: var(--ci-radius-row); }
+.sk-post { height: 112px; margin-bottom: 16px; border-radius: var(--ci-radius-row); }
+.profile-post-skeletons { padding-top: 20px; }
+.scrollbar-thin::-webkit-scrollbar { width: 4px; }
+.scrollbar-thin::-webkit-scrollbar-thumb { border-radius: var(--ci-radius-control); background: var(--ci-divider); }
+@keyframes profile-pulse { from { opacity: .5; } to { opacity: 1; } }
+@media (max-width: 759px) {
+  .profile-body, .profile-skeleton { padding: 12px 16px 24px; }
+  .profile-summary { padding: 16px 0 8px; }
+  .profile-avatar-slot { margin-right: 16px; }
+  .profile-identity-head { flex-wrap: wrap; }
+  .profile-actions { justify-content: flex-start; margin-top: 8px; }
+  .profile-name-block { flex-basis: 100%; margin-right: 0; }
+  .profile-panel { padding: 0; }
+  .profile-tab { padding-right: 16px; padding-left: 16px; }
+  .profile-filter { padding-right: 10px; padding-left: 10px; }
 }
-
-/* ══════════ 空态 ══════════ */
-.profile-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 10px;
-  padding: 48px 20px;
-  color: var(--text-tertiary);
-  font-size: var(--font-size-caption1);
-  text-align: center;
+@media (max-width: 460px) {
+  .profile-summary { display: block; }
+  .profile-avatar-slot { margin-bottom: 8px; }
+  .profile-name { font-size: 24px; line-height: 32px; }
+  .profile-actions { margin-top: 12px; }
+  .profile-stats { flex-wrap: wrap; }
+  .profile-stat { margin-right: 4px; }
+  .profile-navigation { display: block; }
+  .profile-tabs { margin: 0; border-bottom: .5px solid var(--profile-rule); }
+  .profile-filters { margin: 0 -8px; padding: 4px 0; }
+  .profile-post-title { font-size: 18px; line-height: 26px; }
+  .profile-info-row .k { width: 40px; margin-right: 12px; }
+  .profile-copy-btn { margin-left: 8px; }
+  .sk-body { padding: 0; }
+  .sk-avatar { position: relative; top: -44px; left: 0; margin-bottom: -32px; }
+  .sk-line, .sk-stats { max-width: 100%; margin-left: 0; }
 }
-.profile-empty i { font-size: 26px; opacity: 0.8; }
-.profile-empty--boxed {
-  border-radius: var(--pf-radius);
-  background: var(--pf-card-bg);
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
-  padding: 32px 16px;
+@media (max-height: 450px) {
+  .profile-body { padding-top: 8px; }
+  .profile-lightbox { justify-content: flex-start; padding-top: 56px; }
 }
+@media (prefers-reduced-motion: reduce) { .profile-page *, .profile-page *::before, .profile-page *::after { animation: none; transition: none; scroll-behavior: auto; } }
 
-.profile-empty--error > i { color: var(--warning-color, #FF9500); opacity: 1; }
-.profile-empty--error .profile-state-btn { margin-top: 4px; }
-
-/* ══════════ 放大查看 ══════════ */
-.profile-lightbox {
-  position: fixed;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  z-index: var(--z-overlay, 10000);
-  background: rgba(0, 0, 0, 0.84);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 18px;
-  padding: 24px;
-  animation: pfFade 0.2s ease;
-}
-
-@keyframes pfFade {
-  from { opacity: 0; }
-  to { opacity: 1; }
-}
-
-.profile-lightbox-avatar {
-  border-radius: 50%;
-  box-shadow: 0 12px 48px rgba(0, 0, 0, 0.55);
-}
-
-.profile-lightbox-name {
-  margin: 0;
-  color: rgba(255, 255, 255, 0.92);
-  font-size: var(--font-size-base);
-  font-weight: var(--font-weight-medium);
-  letter-spacing: 0.01em;
-}
-
-.profile-lightbox-cover {
-  width: 100%;
-  max-width: 760px;
-  display: flex;
-  justify-content: center;
-}
-
-.profile-lightbox-cover-inner {
-  position: relative;
-  width: 100%;
-  overflow: hidden;
-  border-radius: var(--pf-radius);
-  background: rgba(255, 255, 255, 0.06);
-}
-
-/* ══════════ 骨架屏 ══════════ */
-.profile-skeleton {
-  flex: 1;
-  overflow: hidden;
-  padding: 16px 16px 32px;
-}
-
-.sk-shimmer {
-  position: relative;
-  overflow: hidden;
-  background: var(--pf-surface);
-}
-.sk-shimmer::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  transform: translateX(-100%);
-  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.35), transparent);
-  animation: skSweep 1.3s ease-in-out infinite;
-}
-
-@keyframes skSweep {
-  to { transform: translateX(100%); }
-}
-
-.profile-skeleton .sk-cover {
-  height: 180px;
-  border-radius: var(--pf-radius);
-  max-width: 760px;
-  margin: 0 auto;
-}
-
-.sk-body {
-  max-width: 760px;
-  margin: -34px auto 0;
-  padding: 0 20px;
-}
-
-.sk-avatar {
-  width: var(--pf-avatar);
-  height: var(--pf-avatar);
-  border-radius: 50%;
-  border: 4px solid var(--bg-color);
-  margin-bottom: 12px;
-}
-
-.sk-line {
-  height: 14px;
-  border-radius: var(--radius-xs, 4px);
-  margin-bottom: 10px;
-}
-.sk-line--lg { width: 42%; height: 20px; }
-.sk-line--sm { width: 68%; }
-
-.sk-stats {
-  height: 62px;
-  border-radius: var(--pf-radius-sm);
-  margin: 18px 0;
-}
-
-.sk-post {
-  height: 82px;
-  border-radius: var(--pf-radius);
-  margin-bottom: 10px;
-  max-width: 760px;
-  margin-left: auto;
-  margin-right: auto;
-}
-
-.profile-post-skeletons .sk-post { max-width: none; }
-
-/* ══════════ 无障碍：尊重"减少动态效果" ══════════ */
-@media (prefers-reduced-motion: reduce) {
-  .profile-card,
-  .profile-lightbox { animation: none; }
-  .sk-shimmer::after { animation: none; }
-  .profile-avatar-slot,
-  .profile-stat,
-  .profile-filter,
-  .profile-post,
-  .profile-btn { transition: none; }
-}
+/* 封面延伸到页面顶边，悬浮返回实际采样封面，不再留空顶带。 */
+.profile-body { padding-top: 0; }
 
 </style>

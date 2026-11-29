@@ -1,7 +1,10 @@
 <template>
   <div class="browser-page" :class="{ 'browser-fullscreen': isFullscreen }">
-    <!-- iPadOS 顶部工具栏：毛玻璃 + 44pt 高度 + capsule 地址栏 + 图标按钮 -->
-    <div v-if="!isFullscreen" class="browser-toolbar">
+    <!-- 顶栏独立成行：导航、地址与工具占用自己的高度，网页从顶栏下方开始。
+         参考 Safari：chrome 不压在网页上，站点自己的吸顶导航不会被按钮遮住。
+         窄屏仍两行排列，所有工具可横向访问。 -->
+    <div v-if="!isFullscreen" class="browser-toolbar" :class="{ 'browser-toolbar--no-address': hideAddressBar }" role="toolbar" aria-label="浏览器工具栏">
+      <div v-floating-controls class="browser-navigation">
       <button class="icon-btn browser-btn" @click="goBack" title="返回" aria-label="返回">
         <i class="fa-solid fa-chevron-left"></i>
       </button>
@@ -27,10 +30,13 @@
         <i class="fa-solid fa-shield-halved"></i>
         <span>兼容</span>
       </span>
-      <div v-if="!hideAddressBar" class="browser-url-wrap">
+      </div>
+      <div v-if="!hideAddressBar" v-optical-glass class="browser-address">
+      <div class="browser-url-wrap">
         <i class="fa-solid fa-globe browser-url-icon"></i>
         <input
           ref="urlInput"
+          aria-label="网址或搜索关键词"
           v-model="urlText"
           class="browser-url-input"
           placeholder="输入网址或搜索..."
@@ -40,9 +46,12 @@
           <i class="fa-solid fa-xmark"></i>
         </button>
       </div>
-      <button v-if="!hideAddressBar" class="capsule-btn browser-go-btn" @click="onCompatGo" :disabled="!urlText.trim()" :title="compatReloadMode ? '刷新' : '转到'">
+      <button v-if="!hideAddressBar" class="capsule-btn browser-go-btn" @click="onCompatGo" :disabled="!urlText.trim()" :title="compatReloadMode ? '刷新' : '转到'" :aria-label="compatReloadMode ? '刷新网页' : '转到网址'">
         <i :class="compatReloadMode ? 'fa-solid fa-rotate-right' : 'fa-solid fa-arrow-right'"></i>
       </button>
+      </div>
+      <div v-floating-controls class="browser-tools" role="group" aria-label="网页工具">
+      <div class="browser-tools-scroll">
       <button v-if="!hideAddressBar" class="icon-btn browser-btn browser-bookmark-btn" :class="{ bookmarked: isBookmarked }" @click="toggleBookmark" title="收藏" aria-label="收藏">
         <i :class="isBookmarked ? 'fa-solid fa-star' : 'fa-regular fa-star'"></i>
       </button>
@@ -59,37 +68,46 @@
       <button v-if="compatMode" class="icon-btn browser-btn browser-audio-btn" :class="{ active: compatAudio, pulsing: compatAudioActive }" :disabled="!compatAudioSupported" @click="toggleCompatAudio" :title="compatAudioSupported ? (compatAudio ? '关闭声音' : '开启声音') : '当前页面无法采集声音'" :aria-label="compatAudio ? '关闭声音' : '开启声音'" :aria-pressed="compatAudio ? 'true' : 'false'">
         <i :class="compatAudio ? 'fa-solid fa-volume-high' : 'fa-solid fa-volume-xmark'"></i>
       </button>
-      <!-- 云游戏画质：高分辨率 / 高码率 / 恒 60fps，适合串流游戏与视频。
-           默认关闭（编码 CPU 与带宽开销明显更大） -->
-      <button v-if="compatMode" class="icon-btn browser-btn browser-game-btn" :class="{ active: compatGame }" :disabled="compatGameBusy" @click="toggleCompatGame" :title="compatGame ? '退出云游戏画质' : '云游戏画质（高分辨率 / 高码率 / 60fps）'" :aria-label="compatGame ? '退出云游戏画质' : '云游戏画质'" :aria-pressed="compatGame ? 'true' : 'false'">
+      <!-- 云游戏：帧率优先，自适应分辨率与码率，开启时自动全屏 -->
+      <button v-if="compatMode" class="icon-btn browser-btn browser-game-btn" :class="{ active: compatGame }" :disabled="compatGameBusy" @click="toggleCompatGame" :title="compatGame ? '退出云游戏模式' : '云游戏模式（优先 60fps，自动全屏）'" :aria-label="compatGame ? '退出云游戏模式' : '云游戏模式'" :aria-pressed="compatGame ? 'true' : 'false'">
         <i class="fa-solid fa-gauge-high"></i>
       </button>
       <button class="icon-btn browser-btn" @click="toggleFullscreen" :title="isFullscreen ? '退出全屏' : '全屏'" :aria-label="isFullscreen ? '退出全屏' : '全屏'">
         <i :class="isFullscreen ? 'fa-solid fa-compress' : 'fa-solid fa-expand'"></i>
       </button>
+      <!-- 性能面板开关：显示帧率 / 延迟 / 编码解码耗时，纯诊断，不参与渲染逻辑 -->
+      <button v-if="compatMode" class="icon-btn browser-btn browser-stats-btn" :class="{ active: showCompatStats }" @click="showCompatStats = !showCompatStats" :title="showCompatStats ? '隐藏性能信息' : '性能信息'" :aria-label="showCompatStats ? '隐藏性能信息' : '性能信息'" :aria-pressed="showCompatStats ? 'true' : 'false'">
+        <i class="fa-solid fa-chart-simple"></i>
+      </button>
+      </div>
     </div>
 
-    <!-- 分享胶囊：快捷分享当前链接到聊天/社区 -->
-    <transition name="capsule-slide">
-      <div v-if="showShareCapsule && currentUrl" class="share-capsule" @click.self="showShareCapsule = false">
-        <div class="capsule-inner">
-          <div class="capsule-url" :title="currentUrl">{{ currentUrl }}</div>
-          <div class="capsule-actions">
-            <button class="capsule-btn capsule-to-chat" @click="shareToChat">
-              <i class="fa-solid fa-comment-dots"></i>
-              <span>分享到聊天</span>
-            </button>
-            <button class="capsule-btn capsule-to-community" @click="shareToCommunity">
-              <i class="fa-solid fa-users"></i>
-              <span>分享到社区</span>
-            </button>
+      <!-- 分享面板：锚定在顶栏下方，展开时也不再压住网页正文 -->
+      <transition name="capsule-slide">
+        <div v-if="showShareCapsule && currentUrl" class="share-capsule" @click.self="showShareCapsule = false">
+          <div class="capsule-inner">
+            <div class="capsule-url" :title="currentUrl">{{ currentUrl }}</div>
+            <div class="capsule-actions">
+              <button class="capsule-btn capsule-to-chat" @click="shareToChat">
+                <i class="fa-solid fa-comment-dots"></i>
+                <span>分享到聊天</span>
+              </button>
+              <button class="capsule-btn capsule-to-community" @click="shareToCommunity">
+                <i class="fa-solid fa-users"></i>
+                <span>分享到社区</span>
+              </button>
+            </div>
           </div>
         </div>
-      </div>
-    </transition>
+      </transition>
+    </div>
 
     <!-- 主内容区 -->
     <div v-if="currentUrl" ref="browserContent" class="browser-content">
+      <!-- 快页硬性入口：所有活动页都由宿主兜一个「返回公告」，页面自身没有导航也能退出 -->
+      <button v-if="isQuickpageView" type="button" class="quickpage-back" @click="backToAnnouncements" title="返回公告" aria-label="返回公告">
+        <i class="fa-solid fa-chevron-left" aria-hidden="true"></i>
+      </button>
       <!-- 兼容模式：服务器端无头浏览器渲染的画面流（canvas 承载，输入回灌） -->
       <canvas
         v-if="compatMode"
@@ -101,17 +119,46 @@
         @mouseup="onCompatMouseUp"
         @wheel.prevent="onCompatWheel"
         @keydown="onCompatKeyDown"
+        @keyup="onCompatKeyUp"
         @touchstart.prevent="onCompatTouchStart"
         @touchmove.prevent="onCompatTouchMove"
         @touchend.prevent="onCompatTouchEnd"
         @touchcancel.prevent="onCompatTouchCancel"
       ></canvas>
+      <!-- 全屏时的退出入口：顶栏在全屏下整条隐藏，游戏里必须有一个摸得到的出口。
+           尺寸压到 36px、半透明，尽量不挡游戏 HUD -->
+      <button
+        v-if="compatMode && isFullscreen"
+        type="button"
+        class="browser-compat-fullscreen-exit"
+        title="退出全屏"
+        aria-label="退出全屏"
+        @click="toggleFullscreen"
+      >
+        <i class="fa-solid fa-compress" aria-hidden="true"></i>
+      </button>
+      <!-- 性能面板：帧率 / 估算延迟 / 各段耗时。pointer-events:none，完全不挡页面与游戏操作 -->
+      <div
+        v-if="compatMode && showCompatStats"
+        class="browser-compat-stats"
+        :class="'tone-' + compatLatencyTone"
+      >
+        <div class="stats-row stats-main">
+          <span class="stats-fps">{{ compatStats.fps.toFixed(0) }}fps</span>
+          <span class="stats-dim">{{ compatStats.width }}×{{ compatStats.height }}</span>
+        </div>
+        <div class="stats-row stats-latency">延迟 ≈ {{ compatLatency }}ms</div>
+        <div class="stats-row stats-detail">
+          网络 {{ Math.round((compatRtt || 0) / 2) }} · 编码 {{ compatStats.encodeMs.toFixed(0) }} · 解码 {{ compatStats.decodeMs.toFixed(0) }} · 响应 {{ compatStats.inputMs.toFixed(0) }}
+        </div>
+      </div>
       <!-- 正在浏览：iframe -->
       <iframe
-        v-else
+        v-if="!compatMode"
         ref="browserFrame"
         :src="frameSrc || currentUrl"
         class="browser-iframe"
+        title="网页内容"
         sandbox="allow-scripts allow-forms allow-same-origin allow-popups allow-modals allow-popups-to-escape-sandbox"
         allow="clipboard-read; clipboard-write"
         @load="onIframeLoad"
@@ -128,8 +175,9 @@
         <i class="fa-solid fa-gauge-high"></i>
         <span>{{ compatGameTip }}</span>
       </div>
-      <!-- 移动端文字输入：画面流无法唤起系统键盘，用悬浮按钮 + 输入条代劳 -->
-      <template v-if="compatMode && compatTouch">
+      <!-- 移动端文字输入：画面流无法唤起系统键盘，用悬浮按钮 + 输入条代劳。
+           云游戏模式下隐藏这个按钮：它压在手势区 / 技能键上，误触代价太高 -->
+      <template v-if="compatMode && compatTouch && !compatGame">
         <button
           v-if="!compatKeyboardOpen"
           class="browser-compat-kbd-btn"
@@ -229,7 +277,7 @@
           <div
             v-for="(item, idx) in history"
             :key="'h-' + idx"
-            class="browser-list-item pressable"
+            class="browser-list-item pressable" role="button" tabindex="0" @keydown.enter.self="navigateTo(item.url)" @keydown.space.self.prevent="navigateTo(item.url)"
             @click="navigateTo(item.url)"
           >
             <div class="browser-item-icon">
@@ -254,7 +302,7 @@
           <div
             v-for="(item, idx) in bookmarks"
             :key="'b-' + idx"
-            class="browser-list-item pressable"
+            class="browser-list-item pressable" role="button" tabindex="0" @keydown.enter.self="navigateTo(item.url)" @keydown.space.self.prevent="navigateTo(item.url)"
             @click="navigateTo(item.url)"
           >
             <div class="browser-item-icon browser-item-icon--star">
@@ -284,6 +332,8 @@ import {
   ACTIONS_CHILD_TO_PARENT as WEB_PROXY_ACTIONS,
   WEB_PROXY_BRIDGE_AVAILABLE
 } from '@/integrations/web-proxy-client';
+// 云游戏视频通道（H.264 + WebCodecs）：服务端 video-channel.js 的 TS 字节流在这里解码上屏
+import { H264TsPlayer, isVideoDecoderSupported } from '@/utils/ts-h264-player';
 
 // 旧版本把历史/收藏/主页存在全局键上，同一台设备切换账号后会互相看到记录。
 // 现改为按账号命名空间存储；旧数据在首次读取时迁移给当前登录账号后删除旧键。
@@ -494,11 +544,24 @@ export default {
       compatGameBusy: false,
       // 画质切换的临时回执（实际编码尺寸 / 帧率 / 失败提示），几秒后自动消失
       compatGameTip: '',
+      // 性能面板：默认关闭，纯诊断/观感用。数据全部来自服务端实测，不做本地猜测
+      showCompatStats: false,
+      compatStats: { fps: 0, encodeMs: 0, inputMs: 0, decodeMs: 0, width: 0, height: 0, scale: 0, quality: 0, level: 0 },
+      // 视频通道（H.264）：true 表示画面当前由 WebCodecs 解码上屏，JPEG 帧流已被服务端停掉
+      compatVideoMode: false,
+      // 网络往返（EWMA，ms）：ping/pong 只用本机时钟计算
+      compatRtt: 0,
       // 移动端边缘滑动手势状态（左边缘右滑返回）
       swipeState: null
     };
   },
   computed: {
+    // 快页/活动页硬性规则：由宿主统一提供「返回公告」按钮。
+    // 页面本身可能没有导航，不能依赖作者自觉，否则进入后无路可退。
+    isQuickpageView: function() {
+      var url = this.currentUrl || (this.$route && this.$route.query && this.$route.query.url) || '';
+      return /\/resources\/quickpages\//i.test(url);
+    },
     isBookmarked: function() {
       var self = this;
       if (!self.currentUrl) return false;
@@ -541,6 +604,22 @@ export default {
       } catch (e) {
         return false;
       }
+    },
+    // 估算「操作 → 看到新画面」的端到端延迟：
+    //   输入响应（服务端）+ 截图编码（服务端）+ 单程网络（RTT/2）+ 客户端解码 + 一次合成（约 6ms）
+    // 各部分都是实测值，不是拍脑袋的常数；RTT 未测到时按 0 处理。
+    compatLatency: function() {
+      var s = this.compatStats || {};
+      var net = (this.compatRtt || 0) / 2;
+      var total = (s.inputMs || 0) + (s.encodeMs || 0) + net + (s.decodeMs || 0) + 6;
+      return Math.max(0, Math.round(total));
+    },
+    // 延迟分级：用于面板底色（绿 / 黄 / 红）
+    compatLatencyTone: function() {
+      var ms = this.compatLatency;
+      if (ms <= 60) return 'good';
+      if (ms <= 120) return 'fair';
+      return 'poor';
     }
   },
   watch: {
@@ -612,6 +691,11 @@ export default {
       self.syncBrowserData();
     };
     window.addEventListener('focus', self._onWindowFocus);
+    // 切走窗口时补发 keyup：否则回来后页面会以为按键还按着（游戏角色自己跑）
+    self._onWindowBlur = function() {
+      if (self.compatMode) self.releaseCompatKeys();
+    };
+    window.addEventListener('blur', self._onWindowBlur);
   },
   beforeDestroy: function() {
     // 清理加载指示器定时器
@@ -620,6 +704,12 @@ export default {
     clearInterval(this._tickTimer);
     // 关闭兼容模式渲染会话（否则服务端标签页会一直占用内存）
     this.disconnectCompat();
+    // 心跳 / 探活定时器随组件一起释放
+    this.stopCompatHeartbeat();
+    clearTimeout(this._compatProbeTimer);
+    this._compatProbeTimer = null;
+    this._compatRectCache = null;
+    this._compatCtx = null;
     // 释放音频上下文（suspend 只是暂停，close 后才真正释放音频线程资源）
     if (this._audioCtx) {
       try { this._audioCtx.close(); } catch (e) {}
@@ -655,6 +745,10 @@ export default {
       window.removeEventListener('focus', this._onWindowFocus);
       this._onWindowFocus = null;
     }
+    if (this._onWindowBlur) {
+      window.removeEventListener('blur', this._onWindowBlur);
+      this._onWindowBlur = null;
+    }
     // 清理浏览器数据同步的待发送队列
     clearTimeout(this._browserDataTimer);
     this._browserDataTimer = null;
@@ -664,6 +758,17 @@ export default {
     if (this._wheelRaf) { cancelAnimationFrame(this._wheelRaf); this._wheelRaf = 0; }
   },
   methods: {
+    // 活动页统一出口：回公告中心，而不是回退到可能不存在的上一页。
+    // 从公告进入（from=announcements）时用 go(-1) 复用栈里已有的那条公告，
+    // 不要再 push —— 否则栈里出现两条公告，公告的返回（回桌面）之外，
+    // 系统返回手势还会先撞上快页，看起来像「退出去又弹回来」。
+    backToAnnouncements: function() {
+      if (this.$route.query.from === 'announcements') {
+        this.$router.go(-1);
+        return;
+      }
+      this.$router.push('/announcements').catch(function() {});
+    },
     // 开始加载：立刻显示指示器，5 秒后升级为慢速提示，60 秒兜底收起
     // （iframe 因网络层错误不触发 load 时，避免指示器永久转圈）
     startLoading: function() {
@@ -775,6 +880,22 @@ export default {
       var self = this;
       var raw = (url || '').trim();
       if (!raw) return;
+      // 相对路径（活动页/快页）按当前站点 origin 解析，避免被补成 https:// 导致
+      // ERR_NAME_NOT_RESOLVED（注册表里的 url 可能是 `resources/quickpages/x.html`
+      // 这种不带前导斜杠的相对路径）。
+      if (!/^[a-z][a-z0-9+.-]*:/i.test(raw)) {
+        var firstSeg = raw.split('/')[0];
+        var isRelativePath = raw.charAt(0) === '/' || raw.charAt(0) === '.' ||
+          (raw.indexOf('/') !== -1 && firstSeg.indexOf('.') === -1);
+        if (isRelativePath) {
+          try {
+            var base = window.location.origin + '/';
+            raw = new URL(raw, base).href;
+          } catch (e) {
+            raw = window.location.origin + '/' + raw.replace(/^\.?\//, '');
+          }
+        }
+      }
       // 自动补全 https://
       if (!/^https?:\/\//i.test(raw)) {
         raw = 'https://' + raw;
@@ -818,8 +939,10 @@ export default {
       self.currentUrl = raw;
       self.frameSrc = nextFrameSrc;
       self.urlText = raw;
-      // 添加到历史记录
-      self.addHistory(raw);
+      // 快页/活动页是由公告进入的内嵌页面，不属于用户主动浏览，
+      // 记进历史会让「超能岛 → 浏览器 → 历史记录」混入大量活动入口。
+      var isQuickpage = /\/resources\/quickpages\//i.test(raw);
+      if (!isQuickpage) self.addHistory(raw);
       // 聚焦输入框
       self.$nextTick(function() {
         if (self.$refs.urlInput) self.$refs.urlInput.blur();
@@ -873,11 +996,23 @@ export default {
       self.compatGameBusy = true;
       self.compatGame = next;
       try { localStorage.setItem(scopedKey('compat-game'), next ? '1' : '0'); } catch (e) {}
-      // 云游戏的清晰度来自服务端 2 倍合成表面（帧像素翻倍），页面排版宽度保持不变；
-      // dpr 只影响站点是否用 2 倍图，上限 2
+      // 帧像素按 dpr 上限 2 给（服务端再按档位收敛），页面排版宽度保持不变
       var dpr = Math.min(window.devicePixelRatio || 1, 2);
       self.flashCompatGameTip(next ? '正在切换云游戏画质…' : '正在恢复普通画质…', 8000);
-      self.sendCompatInput({ type: 'mode', game: next, dpr: dpr });
+      // 运行中切换不重建通道：视频通道能力随 mode 消息一起告知服务端
+      // （连接时是普通模式的话 wantsVideo=false，服务端不会主动开视频）
+      self.sendCompatInput({
+        type: 'mode',
+        game: next,
+        dpr: dpr,
+        video: next && isVideoDecoderSupported() && self._compatVideoCapable !== false ? 1 : 0
+      });
+      // 打开云游戏时自动进全屏：顶栏占掉 60px（约 10% 可视高度），游戏里这块空间很值钱。
+      // 退出全屏：右上角小按钮或从屏幕顶端下滑（画布上的手势已专门放行）。
+      if (next && !self.isFullscreen) {
+        self.isFullscreen = true;
+        self.flashCompatGameTip('已进入全屏 · 右上角按钮或顶部下滑可退出', 3200);
+      }
       // 回执迟迟不来时解除按钮禁用，避免一直卡在禁用态
       clearTimeout(self._compatGameTimer);
       self._compatGameTimer = setTimeout(function() {
@@ -893,6 +1028,8 @@ export default {
       // 先通知服务端停止采集，再断开通道
       this.stopCompatAudio();
       this.disconnectCompat();
+      // 主动退出：会话不做续接，清掉 id 避免下次进入时误续上一个页面
+      this._compatSessionId = '';
       this.stopLoading();
       // 退出兼容模式后回到普通 iframe：按当前代理开关重新计算 frameSrc
       var url = this.currentUrl;
@@ -920,9 +1057,13 @@ export default {
       self.startLoading();
       self.sendCompatInput({ type: 'reload' });
     },
-    // 建立渲染通道；失败只影响兼容模式，不影响普通浏览
-    connectCompat: function(url) {
+    // 建立渲染通道；失败只影响兼容模式，不影响普通浏览。
+    // options.resume = 服务端会话 id：断线重连时优先原地续接（保留页面与滚动位置），
+    // 续接失败时服务端会按 url 新建会话，前端无感。
+    connectCompat: function(url, options) {
       var self = this;
+      var opts = options || {};
+      var resume = opts.resume ? String(opts.resume) : '';
       var info = getWebProxyInfo();
       if (!info || !info.render || !info.render.available) {
         self.compatError = '服务端未启用兼容模式';
@@ -933,16 +1074,23 @@ export default {
       // disconnectCompat 会把通道标记为「主动关闭」，这里建立新通道后解除，
       // 否则后续真正的异常断开不会触发自动重连
       self._compatClosing = false;
+      // 新通道给视频通道一次重试机会（上次连接若解码失败，换会话可能就正常了）
+      self._compatVideoCapable = true;
       self.compatError = '';
       self._compatFrameShown = false;
       self.compatKeyboardOpen = false;
       self.compatText = '';
-      self.compatCanBack = false;
-      self.compatCanForward = false;
+      // 续接时页面历史仍在服务端，清掉会闪一下返回按钮状态，这里按需保留
+      if (!resume) {
+        self.compatCanBack = false;
+        self.compatCanForward = false;
+      }
       // 新会话从「音频关闭」开始（ready 后会按用户偏好重新申请开启）
       self.compatAudioSupported = true;
       self.compatAudioActive = false;
       self._audioNext = 0;
+      self._compatRectCache = null;
+      self._compatCtx = null;
       // 视口按当前可用区域下发：移动端用窄视口 + 触摸仿真 + 移动 UA，
       // 否则服务端仍按 1280×800 桌面视口渲染，手机上只能看到缩小后的桌面版。
       var box = self.$refs.browserContent;
@@ -965,7 +1113,11 @@ export default {
         + '&uid=' + encodeURIComponent(user.user_id || user.id || '')
         + '&uname=' + encodeURIComponent(uname)
         + '&token=' + encodeURIComponent(token)
-        + '&mode=' + (self.compatGame ? 'game' : 'normal');
+        + '&mode=' + (self.compatGame ? 'game' : 'normal')
+        // 视频通道能力声明：只有云游戏 + 本机支持 WebCodecs 才向服务端要 H.264 串流。
+        // 不声明时服务端一律走 JPEG（不会出现「服务端切了视频、前端解不了」的冻结画面）
+        + (self.compatGame && isVideoDecoderSupported() && self._compatVideoCapable !== false ? '&video=1' : '')
+        + (resume ? '&resume=' + encodeURIComponent(resume) : '');
       var ws;
       try {
         ws = new WebSocket(wsUrl);
@@ -975,10 +1127,27 @@ export default {
         return;
       }
       self._compatWs = ws;
+      self._compatLastMsgAt = Date.now();
       // 画面帧为二进制 JPEG：省掉 JSON.parse 与 base64 转换
       ws.binaryType = 'arraybuffer';
       ws.onmessage = function(ev) {
+        // 任何一条消息都说明链路是活的：心跳超时判定以此为准
+        self._compatLastMsgAt = Date.now();
         if (typeof ev.data !== 'string') {
+          // 首字节分流（服务端 video-channel 约定）：
+          //   0xFF = JPEG SOI → 原有 canvas 绘制
+          //   0x03 = MPEG-TS 视频块 → 视频通道解码器（WebCodecs）
+          //   其余（老服务器不带标记的裸 JPEG）→ 直接按 JPEG 绘制
+          var u8 = null;
+          try { u8 = new Uint8Array(ev.data); } catch (e) { u8 = null; }
+          if (u8 && u8.length > 4 && u8[0] === 0x03) {
+            // 视频块：去掉 1 字节标记后喂给解复用器
+            if (self._compatVideo) self._compatVideo.push(u8.subarray(1));
+            return;
+          }
+          // 视频通道接管期间忽略 JPEG：服务端停帧流有一小段生效延迟，
+          // 这期间残留的 JPEG 会改写画布尺寸、与视频帧互相覆盖
+          if (self.compatVideoMode) return;
           self.drawCompatFrame({ buffer: ev.data });
           return;
         }
@@ -995,6 +1164,7 @@ export default {
         self._compatWs = null;
         self._compatBusy = false;
         self._compatPending = null;
+        self.stopCompatHeartbeat();
         self.stopLoading();
         // 非主动断开（网络抖动 / 切网 / 服务端回收）时自动重建会话，
         // 避免画面停在最后一帧、还要用户手动刷新。最多连续重试两次。
@@ -1009,7 +1179,7 @@ export default {
           if (!self.compatMode || !self.currentUrl || self._compatWs) return;
           self._compatFrameShown = false;
           self.startLoading();
-          self.connectCompat(self.currentUrl);
+          self.connectCompat(self.currentUrl, { resume: self._compatSessionId });
         }, delay);
       };
     },
@@ -1022,6 +1192,9 @@ export default {
       this._compatClosing = true;
       clearTimeout(this._compatRetryTimer);
       this._compatRetryTimer = null;
+      this.stopCompatHeartbeat();
+      clearTimeout(this._compatProbeTimer);
+      this._compatProbeTimer = null;
       this.compatCanBack = false;
       this.compatCanForward = false;
       // 取消尚未发出的输入合并帧，避免断开后还往废弃通道发消息
@@ -1035,12 +1208,17 @@ export default {
       clearTimeout(this._compatGameTipTimer);
       this._compatGameTipTimer = null;
       this.compatGameTip = '';
+      // 视频通道随会话一起释放：解码器持有 VideoFrame 与显存，不能等 GC
+      this.stopCompatVideo();
       this._compatTouch = null;
       this._compatPinch = null;
       this._compatMulti = false;
       this._compatTouchCount = 0;
       this._compatTouchDown = false;
       this._compatBusyAt = 0;
+      this._compatFsSwipe = null;
+      // 通道关闭前补发 keyup：否则服务端页面会以为按键一直按着
+      this.releaseCompatKeys();
       // 通道关闭后声音必然中断：停掉本地播放，但保留用户的开关偏好（重连时恢复）
       this.haltCompatAudio();
       this.teardownCompatResize();
@@ -1056,6 +1234,8 @@ export default {
       var box = self.$refs.browserContent;
       if (!box) return;
       self._compatResizeObs = new ResizeObserver(function() {
+        // 尺寸一变，坐标缓存立即作废（不等防抖结束），避免旋转后头几下手势坐标错位
+        self._compatRectCache = null;
         clearTimeout(self._compatResizeTimer);
         // 旋转/拖拽会产生连续回调，防抖后再下发，避免频繁重开 screencast
         self._compatResizeTimer = setTimeout(function() {
@@ -1093,13 +1273,14 @@ export default {
       var self = this;
       if (!self.compatMode) return;
       var ws = self._compatWs;
+      self._compatRectCache = null;
       if (!ws || ws.readyState > 1) {
         // 后台停留过久被服务端回收、或通道已断：回到前台立即重建会话，
         // 而不是把最后一帧冻在屏幕上等用户手动刷新
         if (!document.hidden && self.currentUrl && !self._compatRetryTimer) {
           self._compatFrameShown = false;
           self.startLoading();
-          self.connectCompat(self.currentUrl);
+          self.connectCompat(self.currentUrl, { resume: self._compatSessionId });
         }
         return;
       }
@@ -1107,6 +1288,9 @@ export default {
       if (ws.readyState !== 1) return;
       if (document.hidden) {
         self.sendCompatInput({ type: 'pause' });
+        // 页面在后台时视频通道已停（服务端 pause 分支），本地解码器同步释放；
+        // 回到前台服务端会重新发 video-start，这里重建
+        self.stopCompatVideo();
         self.compatAudioActive = false;
         self._audioNext = 0;
         if (self._audioCtx) {
@@ -1118,6 +1302,20 @@ export default {
           try { self._audioCtx.resume(); } catch (e) {}
           self._audioNext = 0;
         }
+        // 回到前台先探活：后台期间定时器被节流，链路可能已经半开（切网 / NAT 超时）。
+        // 2 秒内收不到任何消息就主动断开重连，避免「回来了但画面永远不动」。
+        self.sendCompatInput({ type: 'ping', t: Date.now() });
+        clearTimeout(self._compatProbeTimer);
+        self._compatProbeTimer = setTimeout(function() {
+          self._compatProbeTimer = null;
+          if (document.hidden || !self.compatMode) return;
+          // 只有确认过「服务端会心跳」时才敢按无响应判死：老服务端不回 ping，
+          // 拿它当依据会导致每次切回前台都重连一次
+          if (self._compatServerPingSeen &&
+              Date.now() - (self._compatLastMsgAt || 0) > 1600) {
+            try { if (self._compatWs) self._compatWs.close(); } catch (e) {}
+          }
+        }, 2000);
       }
     },
     onCompatMessage: function(ev) {
@@ -1133,13 +1331,18 @@ export default {
         self.compatFrameW = Number(msg.frameWidth) || self.compatViewW;
         self.compatFrameH = Number(msg.frameHeight) || self.compatViewH;
         self.compatTouch = !!msg.touch;
+        // 记下会话 id：异常断开时带它重连，服务端可以原地续接（保留页面与滚动位置）
+        if (msg.session) self._compatSessionId = String(msg.session);
         // 服务端回传的画质模式：重连后与本地偏好对齐（避免显示与实际不一致）
         if (typeof msg.game === 'boolean') self.compatGame = msg.game;
+        if (msg.game && !self.isFullscreen) self.isFullscreen = true;
         self.compatGameBusy = false;
         // 通道就绪后再挂视口监听：此时容器尺寸才是最终可用区域
         self.setupCompatResize();
         // 通道恢复正常：重置自动重连计数，下次异常断开重新从第一次开始
         self._compatRetry = 0;
+        // 心跳 + 解码耗时上报：服务端据此判断「这台设备解不动当前画质」并自动降档
+        self.startCompatHeartbeat();
         // 会话重建（刷新 / 重连）后恢复用户的声音偏好
         if (self.compatAudio && self.compatAudioSupported) {
           self._audioNext = 0;
@@ -1147,6 +1350,74 @@ export default {
         }
         // 后台自动重建的会话要立刻暂停，避免屏幕没亮着却还在跑帧流
         if (document.hidden) self.sendCompatInput({ type: 'pause' });
+        return;
+      }
+      if (msg.type === 'ping') {
+        // 服务端保活：立刻回 pong，让它知道链路仍然是活的。
+        // 同时记下「这个服务端会发心跳」——老版本服务端不发，前端就不能拿超时去重连，
+        // 否则会变成每 40 秒刷新一次页面。
+        self._compatServerPingSeen = true;
+        self.sendCompatInput({ type: 'pong', t: msg.t || Date.now() });
+        return;
+      }
+      if (msg.type === 'pong') {
+        // 用本机发出的 t 算 RTT（只用客户端时钟，不受两端时钟偏差影响）；
+        // 取 EWMA 平滑，避免偶发一次抖动让面板数字乱跳
+        var sentAt = Number(msg.t) || 0;
+        if (sentAt > 0) {
+          var rtt = Date.now() - sentAt;
+          if (rtt >= 0 && rtt < 10000) {
+            self.compatRtt = self.compatRtt
+              ? Math.round(self.compatRtt * 0.6 + rtt * 0.4)
+              : rtt;
+          }
+        }
+        return;
+      }
+      // 服务端性能数据：帧率 / 编码耗时 / 输入响应耗时 / 帧尺寸 / 当前档位
+      if (msg.type === 'stats') {
+        self.compatStats = {
+          fps: Number(msg.fps) || 0,
+          encodeMs: Number(msg.encodeMs) || 0,
+          inputMs: Number(msg.inputMs) || 0,
+          decodeMs: Number(msg.decodeMs) || 0,
+          width: Number(msg.width) || 0,
+          height: Number(msg.height) || 0,
+          scale: Number(msg.scale) || 0,
+          quality: Number(msg.quality) || 0,
+          level: Number(msg.level) || 0
+        };
+        return;
+      }
+      // 画质档位自适应回执：仅用于诊断（画质会自己升降，不打扰用户）
+      if (msg.type === 'quality') return;
+      // 视频通道就绪：服务端已停掉 JPEG 帧流，后续画面全部来自 0x03 TS 块
+      if (msg.type === 'video-start') {
+        self.startCompatVideo(msg);
+        return;
+      }
+      // 视频通道结束（服务端回落 JPEG / 暂停 / 关闭）：立刻释放解码器，等 JPEG 帧恢复
+      if (msg.type === 'video-stop') {
+        self.stopCompatVideo();
+        return;
+      }
+      // 视频通道的编码侧统计（服务端每 2 秒一条）：只更新性能面板
+      if (msg.type === 'video-stats') {
+        self.onCompatVideoStats(msg);
+        return;
+      }
+      // 页面加载失败（DNS 解析失败 / 连接被拒 / 证书错误）：服务端拿到 unreachableUrl 时下发，
+      // 避免前端一直转圈到 60 秒兜底
+      if (msg.type === 'load-error') {
+        self.stopLoading();
+        self.compatError = '页面加载失败：' + (msg.url || '目标站点不可达');
+        return;
+      }
+      // 渲染进程崩溃：服务端已在原地重载页面，这里只提示并恢复加载态
+      if (msg.type === 'crashed') {
+        self.compatError = msg.message || '页面渲染进程已崩溃，正在自动恢复…';
+        self._compatFrameShown = false;
+        self.startLoading();
         return;
       }
       if (msg.type === 'history') {
@@ -1201,7 +1472,7 @@ export default {
         var fw = self.compatFrameW || self.compatViewW;
         var fh = self.compatFrameH || self.compatViewH;
         self.flashCompatGameTip(msg.game
-          ? '云游戏画质已开启 · 帧 ' + fw + '×' + fh + ' · 60fps'
+          ? '云游戏画质已开启 · 帧 ' + fw + '×' + fh + ' · 最高 60fps'
           : '已恢复普通画质 · 帧 ' + fw + '×' + fh);
         return;
       }
@@ -1226,7 +1497,8 @@ export default {
         return;
       }
       if (msg.type === 'frame') {
-        this.drawCompatFrame(msg);
+        // 视频通道接管期间不再接受 JPEG 帧（老协议 base64 帧同理）
+        if (!this.compatVideoMode) this.drawCompatFrame(msg);
         return;
       }
       if (msg.type === 'loaded') {
@@ -1267,6 +1539,8 @@ export default {
       if (self._compatBusy) {
         // 只保留最新一帧：解码跟不上时旧帧没有价值
         self._compatPending = msg;
+        // 计数：客户端解不动时由 perf 上报给服务端，触发自动降档
+        self._compatDroppedWindow = (self._compatDroppedWindow || 0) + 1;
         // 解码看门狗：个别内核上 createImageBitmap 可能迟迟不回调，
         // 忙标志一旦卡住，画面会永久停在上一帧（表现为「卡住、滑不动」）。
         if (Date.now() - (self._compatBusyAt || 0) > 1200) {
@@ -1278,20 +1552,32 @@ export default {
       }
       self._compatBusy = true;
       self._compatBusyAt = Date.now();
-      // 画布尺寸按图片真实像素设置（含 dpr），坐标换算另用 viewWidth/viewHeight
+      // 解码 + 绘制的端到端耗时（含解码线程排队）：这是「设备能不能吃下当前画质」的唯一可信指标，
+      // 服务端发送缓冲看不出来，只能由前端测量后上报
+      var startedAt = (window.performance && performance.now) ? performance.now() : Date.now();
+      // 画布尺寸按图片真实像素设置（含帧像素倍数），坐标换算另用 viewWidth/viewHeight
       var paint = function(source, cw, ch) {
         try {
           cw = cw || source.naturalWidth || source.videoWidth;
           ch = ch || source.naturalHeight || source.videoHeight;
           if (canvas.width !== cw) canvas.width = cw;
           if (canvas.height !== ch) canvas.height = ch;
-          canvas.getContext('2d').drawImage(source, 0, 0);
+          var ctx = self.compatCanvasContext(canvas);
+          if (ctx) ctx.drawImage(source, 0, 0);
         } catch (e) {}
         // 收到首帧即视为「已经能看了」：收起加载遮罩，否则页面迟迟不触发 load
         // 时会一直盖在画布上，导致触摸和点击全部被遮罩吞掉。
         if (!self._compatFrameShown) {
           self._compatFrameShown = true;
           self.stopLoading();
+        }
+        var now = (window.performance && performance.now) ? performance.now() : Date.now();
+        var cost = now - startedAt;
+        if (cost >= 0 && cost < 3000) {
+          self._compatDecodeEwma = self._compatDecodeEwma
+            ? self._compatDecodeEwma * 0.6 + cost * 0.4
+            : cost;
+          self._compatDrawnWindow = (self._compatDrawnWindow || 0) + 1;
         }
       };
       var next = function() {
@@ -1319,18 +1605,28 @@ export default {
       if (!self._compatUseImg && window.createImageBitmap) {
         var blob = makeBlob();
         if (blob) {
-          createImageBitmap(blob).then(function(bmp) {
-            paint(bmp, bmp.width, bmp.height);
-            try { if (bmp.close) bmp.close(); } catch (e) {}
-            next();
-          }).catch(function() {
-            // 个别内核的解码器不接受 Blob JPEG：回退并记住，后续直接走 Image
-            self._compatUseImg = true;
-            self._compatBusy = false;
-            self._compatBusyAt = 0;
-            self.drawCompatFrame(msg);
-          });
-          return;
+          var options = { imageOrientation: 'none', premultiplyAlpha: 'none', colorSpaceConversion: 'none' };
+          var task;
+          try {
+            task = createImageBitmap(blob, options);
+          } catch (e) {
+            // 老内核不认第三个参数：退回两参数调用
+            try { task = createImageBitmap(blob); } catch (e2) { task = null; }
+          }
+          if (task) {
+            task.then(function(bmp) {
+              paint(bmp, bmp.width, bmp.height);
+              try { if (bmp.close) bmp.close(); } catch (e) {}
+              next();
+            }).catch(function() {
+              // 个别内核的解码器不接受 Blob JPEG：回退并记住，后续直接走 Image
+              self._compatUseImg = true;
+              self._compatBusy = false;
+              self._compatBusyAt = 0;
+              self.drawCompatFrame(msg);
+            });
+            return;
+          }
         }
       }
       var img = new Image();
@@ -1361,6 +1657,133 @@ export default {
         next();
       };
       img.src = url;
+    },
+    // 画布 2D 上下文只创建一次：
+    //   · 每帧 getContext('2d') 是一次带参数解析的属性查找，高频绘制时纯属浪费
+    //   · alpha:false 让合成器跳过透明通道混合；desynchronized 提示浏览器走低延迟呈现路径，
+    //     触摸拖动时画面更跟手（不支持这两个选项的老内核会自动忽略 / 回退）
+    compatCanvasContext: function(canvas) {
+      if (this._compatCtx) return this._compatCtx;
+      if (!canvas) return null;
+      var ctx = null;
+      try { ctx = canvas.getContext('2d', { alpha: false, desynchronized: true }); } catch (e) { ctx = null; }
+      if (!ctx) {
+        try { ctx = canvas.getContext('2d', { alpha: false }); } catch (e) { ctx = null; }
+      }
+      if (!ctx) {
+        try { ctx = canvas.getContext('2d'); } catch (e) { ctx = null; }
+      }
+      this._compatCtx = ctx;
+      return ctx;
+    },
+    // ===== 视频通道（H.264 + WebCodecs）=====
+    // 服务端 video-start 后建立解码器；video-stop / 断开 / 解码失败时释放并回落 JPEG。
+    startCompatVideo: function(msg) {
+      var self = this;
+      self.stopCompatVideo();
+      var canvas = self.$refs.compatCanvas;
+      if (!canvas) return;
+      self._compatVideo = new H264TsPlayer(canvas, {
+        onFrame: function() {
+          // 首帧上屏即收起加载遮罩（与 JPEG 通道的 _compatFrameShown 同一语义）
+          if (!self._compatFrameShown) {
+            self._compatFrameShown = true;
+            self.stopLoading();
+          }
+          // 视频解码耗时也计入 EWMA：服务端降档逻辑用它判断设备能力
+          var st = self._compatVideo.stats();
+          if (st.decodeMs > 0) {
+            self._compatDecodeEwma = self._compatDecodeEwma
+              ? self._compatDecodeEwma * 0.6 + st.decodeMs * 0.4
+              : st.decodeMs;
+          }
+          self._compatDrawnWindow = (self._compatDrawnWindow || 0) + 1;
+        },
+        onError: function(message) {
+          // 解码失败（内核不支持 / 参数集异常）：释放解码器并让服务端停掉视频通道，
+          // 回到 JPEG。本会话内不再尝试视频（能力标记置否，重连也不再声明 video=1）
+          self._compatVideoCapable = false;
+          self.stopCompatVideo();
+          self.sendCompatInput({ type: 'video-off' });
+          self.flashCompatGameTip('视频通道已停止（' + (message || '解码失败') + '），已恢复普通画质');
+        }
+      });
+      self.compatVideoMode = true;
+      self._compatFrameShown = false;
+      self.startLoading();
+      self.flashCompatGameTip('视频通道已开启 · H.264 ' +
+        (msg.width || '?') + '×' + (msg.height || '?') + ' · 60fps');
+    },
+    stopCompatVideo: function() {
+      var v = this._compatVideo;
+      if (v) {
+        try { v.stop(); } catch (e) {}
+        this._compatVideo = null;
+      }
+      // 解码器已清空，画布上残留最后一帧没关系：JPEG 帧恢复后会被覆盖
+      this.compatVideoMode = false;
+    },
+    // 服务端编码侧统计：fps/frames/dropped 每 2 秒一条。
+    // 视频模式下 JPEG 的 stats 消息不再产生，性能面板的数据由这里接管。
+    onCompatVideoStats: function(msg) {
+      this._compatVideoStatsAt = Date.now();
+      this._compatVideoStats = {
+        fps: Number(msg.fps) || 0,
+        frames: Number(msg.frames) || 0,
+        dropped: Number(msg.dropped) || 0
+      };
+      var decodeMs = 0;
+      if (this._compatVideo) {
+        var st = this._compatVideo.stats();
+        decodeMs = st.decodeMs;
+      }
+      this.compatStats = Object.assign({}, this.compatStats, {
+        fps: this._compatVideoStats.fps,
+        width: this.compatFrameW || this.compatStats.width,
+        height: this.compatFrameH || this.compatStats.height,
+        decodeMs: decodeMs
+      });
+    },
+    // 兼容模式心跳：
+    //   · 每 2 秒发一次应用层 ping，既当保活也算网络 RTT（性能面板里的「网络」）
+    //   · 每 3 秒上报一次解码耗时，供服务端按设备能力降档
+    //   · 40 秒一条消息都没收到说明链路已半开（切网 / NAT 超时），主动断开触发重连
+    startCompatHeartbeat: function() {
+      var self = this;
+      self.stopCompatHeartbeat();
+      self._compatLastMsgAt = Date.now();
+      self._compatLastPingAt = 0;
+      self._compatPingTimer = setInterval(function() {
+        var ws = self._compatWs;
+        if (!self.compatMode || !ws || ws.readyState !== 1) return;
+        var now = Date.now();
+        if (self._compatServerPingSeen && !document.hidden &&
+            now - (self._compatLastMsgAt || now) > 40000) {
+          try { ws.close(); } catch (e) {}
+          return;
+        }
+        if (now - (self._compatLastPingAt || 0) >= 2000) {
+          self._compatLastPingAt = now;
+          self.sendCompatInput({ type: 'ping', t: now });
+        }
+        self.reportCompatPerf();
+      }, 1000);
+    },
+    stopCompatHeartbeat: function() {
+      if (this._compatPingTimer) {
+        clearInterval(this._compatPingTimer);
+        this._compatPingTimer = null;
+      }
+    },
+    reportCompatPerf: function() {
+      var drawn = this._compatDrawnWindow || 0;
+      var dropped = this._compatDroppedWindow || 0;
+      this._compatDrawnWindow = 0;
+      this._compatDroppedWindow = 0;
+      // 没有出过帧（页面静止）时不上报解码耗时：陈旧值会让服务端误判为「设备解不动」
+      if (!drawn && !dropped) return;
+      var decodeMs = drawn ? Math.round((this._compatDecodeEwma || 0) * 10) / 10 : 0;
+      this.sendCompatInput({ type: 'perf', decodeMs: decodeMs, dropped: dropped, drawn: drawn });
     },
     sendCompatInput: function(msg) {
       var ws = this._compatWs;
@@ -1446,7 +1869,7 @@ export default {
       var now = ctx.currentTime;
       // 缓冲区断档（页面静音 / 切后台 / 网络抖动）后重新对齐，避免声音越拖越晚
       if (!self._audioNext || self._audioNext < now - 0.1 || self._audioNext > now + 1.2) {
-        self._audioNext = now + 0.06;
+        self._audioNext = now + 0.04;
       }
       try { src.start(self._audioNext); } catch (e) { return; }
       // 记录在播音源：静音时逐个 stop()，保证已排期的声音立刻中断
@@ -1461,14 +1884,34 @@ export default {
       clearTimeout(self._audioPulseTimer);
       self._audioPulseTimer = setTimeout(function() { self.compatAudioActive = false; }, 600);
     },
+    // 画布在视口内的位置与尺寸缓存：
+    // getBoundingClientRect 会触发布局信息回读（强制 flush 样式），
+    // 触摸滑动的每个 touchmove 都要调用一次的话，60–120Hz 下这段开销直接压在输入链路上。
+    // 画布本身不可滚动、位置只随窗口 / 顶栏尺寸变化，因此缓存 400ms 并主动失效即可。
+    compatRect: function() {
+      var canvas = this.$refs.compatCanvas;
+      if (!canvas) return null;
+      var now = Date.now();
+      var cached = this._compatRectCache;
+      if (cached && now - cached.at < 400) return cached;
+      var rect = canvas.getBoundingClientRect();
+      var entry = {
+        at: now,
+        left: rect.left,
+        top: rect.top,
+        width: rect.width,
+        height: rect.height
+      };
+      this._compatRectCache = entry;
+      return entry;
+    },
     // 把画布内的 CSS 坐标换算成无头浏览器的视口坐标（CSS 像素）
     // 画布以 object-fit: contain 居中缩放，两侧/上下可能有留白，需要按实际绘制区域换算。
-    // 注意：canvas.width/height 是物理像素（含 dpr），Input.* 需要 CSS 像素，
+    // 注意：canvas.width/height 是物理像素（含帧像素倍数），Input.* 需要 CSS 像素，
     // 所以必须用服务端下发的 viewWidth/viewHeight 换算，否则高 dpr 下坐标会偏移一倍。
     compatPointFromClient: function(clientX, clientY) {
-      var canvas = this.$refs.compatCanvas;
-      if (!canvas) return { x: 0, y: 0 };
-      var rect = canvas.getBoundingClientRect();
+      var rect = this.compatRect();
+      if (!rect) return { x: 0, y: 0 };
       var vw = this.compatViewW || 1280;
       var vh = this.compatViewH || 800;
       var scale = Math.min(rect.width / vw, rect.height / vh);
@@ -1590,8 +2033,24 @@ export default {
     onCompatTouchStart: function(e) {
       var self = this;
       if (!e.touches || !e.touches.length) return;
+      // 点画面就让画布拿到焦点：外接键盘（平板 + 蓝牙键盘）的按键事件才有地方落
+      var canvasEl = self.$refs.compatCanvas;
+      if (canvasEl && document.activeElement !== canvasEl) {
+        try { canvasEl.focus(); } catch (err) {}
+      }
       // 点画面即收起输入条，避免系统键盘一直占着半屏
       if (self.compatKeyboardOpen) self.compatKeyboardOpen = false;
+      // 全屏时顶部下滑退出全屏：画布吃掉了全部触摸，文档级的边缘手势在画布上收不到，
+      // 这里在画布上截住最顶部 26px 的单指下滑，不转发给页面（游戏里几乎不会在顶边操作）
+      if (self.isFullscreen && !self._compatPinch && e.touches.length === 1) {
+        var rect = self.compatRect();
+        var first = e.touches[0];
+        if (rect && first && (first.clientY - rect.top) <= 26) {
+          // 这段手势完全由本机处理，不下发、也不计入触摸状态（避免抬手时误发 cancel）
+          self._compatFsSwipe = { y0: first.clientY };
+          return;
+        }
+      }
       self._compatTouchCount = e.touches.length;
       self._compatTouchDown = true;
       // 3 指及以上才是页面缩放。2 指以内必须原样转发：
@@ -1627,6 +2086,16 @@ export default {
     // 重载页面上帧回调迟迟不来，慢速小位移就发不出去，表现就是「手指在滑、页面不动」。
     onCompatTouchMove: function(e) {
       var self = this;
+      // 顶部下滑退出全屏：这段手势没有下发给页面，只在本机判定
+      if (self._compatFsSwipe) {
+        var fsTouch = e.touches && e.touches[0];
+        if (!fsTouch) return;
+        if (fsTouch.clientY - self._compatFsSwipe.y0 > 60) {
+          self._compatFsSwipe = null;
+          self.isFullscreen = false;
+        }
+        return;
+      }
       if (!e.touches || !e.touches.length) return;
       if (self._compatPinch) {
         if (e.touches.length >= 3) self.moveCompatPinch(e);
@@ -1698,6 +2167,13 @@ export default {
     },
     onCompatTouchEnd: function(e) {
       var self = this;
+      // 顶部下滑手势：从未下发给页面，抬手不需要收尾
+      if (self._compatFsSwipe) {
+        self._compatFsSwipe = null;
+        self._compatTouchCount = 0;
+        self._compatTouchDown = false;
+        return;
+      }
       var left = e && e.touches ? e.touches.length : 0;
       // 缩放过程中：仍有三指以上就继续；降到两指以内则结束缩放，剩下的手指接着用
       if (self._compatPinch) {
@@ -1763,6 +2239,7 @@ export default {
       self.sendCompatInput({ type: 'touch', event: fired ? 'cancel' : 'end', points: [] });
     },
     onCompatTouchCancel: function() {
+      this._compatFsSwipe = null;
       this.clearCompatLongPress();
       this._compatHoldPending = false;
       this._compatHoldFired = false;
@@ -1828,23 +2305,64 @@ export default {
         this.sendCompatInput({ type: 'key', key: 'Backspace', event: 'down' });
       }
     },
-    // 键盘：功能键走 key 事件，可打印字符走 insertText（避免输入法与组合键问题）
-    onCompatKeyDown: function(e) {
-      var key = e.key;
-      if (!key) return;
-      // 组合键交给浏览器自身处理（复制粘贴等），不转发以免与服务端状态错乱
-      if (e.ctrlKey || e.metaKey || e.altKey) return;
+    // 键盘事件里哪些键要转发给页面：功能键 + 单字符（字母 / 数字 / 空格 / 标点）。
+    // 云游戏靠 WASD / 空格 / 数字键操作，只发 insertText 是没有 keydown 的，游戏收不到。
+    compatForwardableKey: function(key) {
+      if (!key) return false;
       if (key === 'Enter' || key === 'Backspace' || key === 'Tab' || key === 'Escape' ||
           key === 'Delete' || key === 'ArrowUp' || key === 'ArrowDown' || key === 'ArrowLeft' ||
           key === 'ArrowRight' || key === 'Home' || key === 'End' || key === 'PageUp' || key === 'PageDown') {
-        e.preventDefault();
-        this.sendCompatInput({ type: 'key', key: key, event: 'down' });
-        return;
+        return true;
       }
-      if (key.length === 1) {
-        e.preventDefault();
-        this.sendCompatInput({ type: 'text', text: key });
+      return key.length === 1;
+    },
+    // 修饰键位掩码（CDP 定义：Alt=1 / Ctrl=2 / Meta=4 / Shift=8）
+    compatKeyModifiers: function(e) {
+      return (e.altKey ? 1 : 0) | (e.ctrlKey ? 2 : 0) | (e.metaKey ? 4 : 0) | (e.shiftKey ? 8 : 0);
+    },
+    // 键盘按下：功能键与可打印字符统一走 keydown，页面能同时收到 keydown 与字符输入
+    onCompatKeyDown: function(e) {
+      var key = e.key;
+      if (!this.compatForwardableKey(key)) return;
+      // 组合键交给浏览器自身处理（复制粘贴 / 开发者快捷键等），不转发以免与服务端状态错乱
+      if (e.ctrlKey || e.metaKey || e.altKey) return;
+      e.preventDefault();
+      if (!this._compatKeysDown) this._compatKeysDown = {};
+      // 按住不放时浏览器会持续发 keydown：只转发第一次，抬起时再发 keyup，
+      // 否则游戏里每帧都会收到一次「按下」，移动会一顿一顿
+      if (e.repeat || this._compatKeysDown[key]) return;
+      this._compatKeysDown[key] = true;
+      this.sendCompatInput({
+        type: 'key',
+        key: key,
+        event: 'down',
+        modifiers: this.compatKeyModifiers(e)
+      });
+    },
+    // 键盘抬起：游戏靠它停下角色（只发 keydown 不写 keyup，角色会一直往前跑）
+    onCompatKeyUp: function(e) {
+      var key = e.key;
+      if (!this.compatForwardableKey(key)) return;
+      var down = this._compatKeysDown;
+      if (!down || !down[key]) return;
+      delete down[key];
+      e.preventDefault();
+      this.sendCompatInput({
+        type: 'key',
+        key: key,
+        event: 'up',
+        modifiers: this.compatKeyModifiers(e)
+      });
+    },
+    // 通道断开 / 失焦时补发所有 keyup：否则页面会以为按键一直按着（角色自动跑、开火不停）
+    releaseCompatKeys: function() {
+      var down = this._compatKeysDown || {};
+      for (var k in down) {
+        if (Object.prototype.hasOwnProperty.call(down, k)) {
+          this.sendCompatInput({ type: 'key', key: k, event: 'up', modifiers: 0 });
+        }
       }
+      this._compatKeysDown = {};
     },
     // 从服务端拉取当前账号的浏览器数据，与本地合并后写回（多设备同步的核心）。
     // 本地还有未上传改动时跳过本次拉取，避免刚加的历史被远端旧数据覆盖。
@@ -2025,6 +2543,8 @@ export default {
     },
     toggleFullscreen: function() {
       this.isFullscreen = !this.isFullscreen;
+      // 全屏时顶栏隐藏，分享面板随顶栏一起收起，避免退出全屏后又突然展开
+      if (this.isFullscreen) this.showShareCapsule = false;
     },
     // ===== 分享胶囊（需求9）：快捷分享当前链接到聊天/社区 =====
     toggleShareCapsule: function() {
@@ -2099,33 +2619,50 @@ export default {
 /* ========== 页面容器 ========== */
 .browser-page {
   position: fixed;
-  top: 0; left: 0; right: 0; bottom: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
   display: flex;
   flex-direction: column;
-  background: var(--card-bg);
+  background: var(--bg-color);
   z-index: 9999;
+  font-size: 16px;
+  line-height: 24px;
+  color: var(--text-primary);
 }
 
-/* ========== iPadOS 顶部工具栏（毛玻璃 + 44pt 高度 + 0.5px 分隔） ========== */
+/* 顶栏是流内元素：它占用自己的高度，网页内容从它下方开始，
+   任何按钮都不会再压在网页上（对齐 Safari 的面板式布局）。 */
 .browser-toolbar {
+  position: relative;
+  z-index: 10;
+  pointer-events: none;
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: calc(env(safe-area-inset-top, 0px) + 6px) 12px 6px;
-  background: var(--nav-bg);
-  -webkit-backdrop-filter: var(--glass-blur-nav);
-  backdrop-filter: var(--glass-blur-nav);
-  border-bottom: 0.5px solid var(--nav-border);
   flex-shrink: 0;
-  min-height: 52px;  /* 44pt 内容 + 上下 padding */
+  gap: 10px;
+  padding: 6px 12px;
+  background: transparent;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+  border-bottom: 0.5px solid var(--ci-divider);
+  min-height: 60px;
 }
+.browser-navigation { pointer-events: none; }
+.browser-address { pointer-events: auto; }
+.browser-tools { pointer-events: none; }
 
 /* 浏览器内 .browser-btn 复用全局 .icon-btn：仅在此处覆盖浏览器特定样式 */
 .browser-btn {
   /* toolbar 内按钮密度更紧（toolbar 高度有限），用 --sm 尺寸 */
-  width: 36px;
-  height: 36px;
+  width: 44px;
+  height: 44px;
   font-size: 15px;
+  min-width: 44px;
+  min-height: 44px;
+  flex-shrink: 0;
+  border-radius: var(--ci-radius-control);
 }
 .browser-btn:active {
   transform: scale(0.94);  /* emil-design：图标按钮按压至 0.94-0.95 */
@@ -2135,24 +2672,26 @@ export default {
 .browser-proxy-chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
   flex-shrink: 0;
-  height: 24px;
+  height: 44px;
   padding: 0 9px;
-  border-radius: 12px;
+  border-radius: var(--ci-radius-control);
   border: 1px solid var(--border-color);
-  font-size: 12px;
+  font-size: 13px;
   line-height: 1;
   color: var(--primary-color);
   white-space: nowrap;
+}
+.browser-proxy-chip > * + * {
+  margin-left: 4px;
 }
 .browser-proxy-chip i {
   font-size: 11px;
 }
 /* 兼容模式标识：用警示色区分「已切到服务端渲染」 */
 .browser-compat-chip {
-  color: var(--warning-color);
-  border-color: var(--warning-color);
+  color: var(--ci-warning-text);
+  border-color: var(--ci-divider);
 }
 /* 兼容模式开关按钮 */
 .browser-compat-btn.active {
@@ -2185,24 +2724,27 @@ export default {
 /* 窄屏下只保留闪电图标并压缩按钮密度：兼容模式会多出声音按钮，
    手机上地址栏可用宽度有限，不收紧间距会挤出可视区 */
 @media (max-width: 560px) {
-  .browser-toolbar { gap: 4px; padding-left: 8px; padding-right: 8px; }
-  .browser-btn { width: 32px; height: 32px; font-size: 14px; }
+  .browser-toolbar { padding-left: 12px; padding-right: 12px; }
+  .browser-btn { width: 44px; height: 44px; font-size: 14px; min-width: 44px; min-height: 44px; flex-shrink: 0; border-radius: var(--ci-radius-control); }
   .browser-proxy-chip { padding: 0 8px; }
   .browser-proxy-chip span { display: none; }
 }
 
 /* 转到按钮：胶囊形主色按钮（capsule-btn 已处理大部分样式，仅覆盖尺寸） */
 .browser-go-btn {
-  width: 36px;
-  height: 32px;
+  width: 44px;
+  height: 44px;
   padding: 0;
   font-size: 13px;
+  min-height: 44px;
+  flex-shrink: 0;
+  border-radius: var(--ci-radius-control);
+  flex: 0 0 44px;
 }
 
 /* 收藏按钮 */
-.browser-bookmark-btn {
-  margin-left: auto;  /* 推到右侧 */
-  color: var(--text-tertiary);
+.browser-bookmark-btn {  /* 推到右侧 */
+  color: var(--ci-secondary-text);
 }
 .browser-bookmark-btn.bookmarked {
   color: var(--warning-color);
@@ -2222,22 +2764,21 @@ export default {
   flex: 1;
   display: flex;
   align-items: center;
-  gap: 8px;
-  background: var(--bg-color);
-  padding: 0 12px;
+  background: var(--card-bg);
+  padding: 0 4px 0 14px;
   border-radius: var(--radius-pill);
-  height: 36px;
+  height: 46px;
   min-width: 0;
   border: 1px solid transparent;
   transition: border-color var(--duration-fast) var(--ease-standard),
               box-shadow var(--duration-fast) var(--ease-standard),
               background-color var(--duration-fast) var(--ease-standard);
+  border-color: var(--ci-divider);
 }
-.browser-url-wrap:focus-within {
-  border-color: var(--primary-color);
-  background: var(--card-bg);
-  box-shadow: 0 0 0 3px rgba(var(--primary-rgb, 0, 122, 255), 0.12);
+.browser-url-wrap > * + * {
+  margin-left: 8px;
 }
+
 
 .browser-url-icon {
   color: var(--text-tertiary);
@@ -2248,30 +2789,31 @@ export default {
   flex: 1;
   border: none;
   background: transparent;
-  font-size: 14px;
+  font-size: 16px;
   color: var(--text-primary);
   outline: none;
   min-width: 0;
   font-feature-settings: 'tnum';  /* URL 等宽数字观感 */
+  height: 44px;
 }
 .browser-url-input::placeholder {
-  color: var(--text-tertiary);
-  font-size: 13px;
+  color: var(--ci-secondary-text);
+  font-size: 15px;
 }
 .browser-url-clear {
-  width: 20px;
-  height: 20px;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
-  background: var(--text-tertiary);
-  color: #fff;
-  font-size: 9px;
+  background: transparent;
+  color: var(--ci-secondary-text);
+  font-size: 13px;
   display: flex;
   align-items: center;
   justify-content: center;
   border: none;
   cursor: pointer;
   flex-shrink: 0;
-  opacity: 0.5;
+  opacity: 1;
   transition: opacity var(--duration-fast) var(--ease-standard),
               transform var(--duration-fast) var(--ease-emphasized);
 }
@@ -2290,7 +2832,37 @@ export default {
   flex: 1;
   display: flex;
   overflow: hidden;
+  min-height: 0;
 }
+/* 活动页统一返回入口：纯箭头小圆钮，贴在安全区左上角，不抢页面内容。
+   尺寸按 44pt 触控最小面放宽到 40px，快页自身负责在左上角留出同等安全区。 */
+.quickpage-back {
+  position: absolute;
+  z-index: 6;
+  top: calc(12px + env(safe-area-inset-top, 0px));
+  left: calc(12px + env(safe-area-inset-left, 0px));
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 40px;
+  height: 40px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 50%;
+  background: rgba(28, 28, 30, 0.62);
+  color: #fff;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 500;
+  cursor: pointer;
+  -webkit-backdrop-filter: blur(12px) saturate(160%);
+  backdrop-filter: blur(12px) saturate(160%);
+  box-shadow: 0 4px 16px rgba(0, 0, 0, 0.22);
+}
+.quickpage-back i { font-size: 14px; }
+.quickpage-back:active { transform: scale(0.96); background: rgba(28, 28, 30, 0.78); }
+.quickpage-back:focus-visible { outline: 2px solid #fff; outline-offset: 2px; }
+[data-no-motion="true"] .quickpage-back { transition: none; }
 .browser-iframe {
   flex: 1;
   width: 100%;
@@ -2305,6 +2877,10 @@ export default {
 
 /* 兼容模式画布：等比缩放显示服务端渲染画面（留白居中，不拉伸变形） */
 .browser-compat-canvas {
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
   object-fit: contain;
   object-position: center center;
   background: #fff;
@@ -2318,6 +2894,81 @@ export default {
   -webkit-user-select: none;
   user-select: none;
 }
+/* 全屏兼容模式的退出按钮：半透明小圆角钮，浮在右上角，不拦截画布输入 */
+.browser-compat-fullscreen-exit {
+  position: absolute;
+  top: calc(8px + env(safe-area-inset-top, 0px));
+  right: calc(8px + env(safe-area-inset-right, 0px));
+  z-index: 5;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 36px;
+  height: 36px;
+  padding: 0;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  border-radius: calc(var(--radius-md) - 2px);
+  background: rgba(15, 17, 21, 0.42);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  color: rgba(255, 255, 255, 0.78);
+  font-size: 13px;
+  opacity: 0.72;
+  transition: opacity 0.2s ease;
+}
+.browser-compat-fullscreen-exit:active {
+  opacity: 1;
+  transform: scale(0.94);
+}
+/* 性能面板：左上角极简玻璃片，等宽数字，颜色只表达「延迟等级」 */
+.browser-compat-stats {
+  position: absolute;
+  top: calc(8px + env(safe-area-inset-top, 0px));
+  left: calc(8px + env(safe-area-inset-left, 0px));
+  z-index: 5;
+  pointer-events: none;
+  padding: 7px 10px;
+  border-radius: calc(var(--radius-md) - 2px);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(15, 17, 21, 0.52);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  color: rgba(255, 255, 255, 0.86);
+  font: 11px/1.5 ui-monospace, SFMono-Regular, Menlo, monospace;
+  font-feature-settings: 'tnum';
+  white-space: nowrap;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.22);
+}
+.browser-compat-stats .stats-row + .stats-row {
+  margin-top: 1px;
+}
+.browser-compat-stats .stats-main {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+.browser-compat-stats .stats-fps {
+  font-size: 13px;
+  font-weight: 600;
+  letter-spacing: 0.2px;
+}
+.browser-compat-stats .stats-dim,
+.browser-compat-stats .stats-detail {
+  color: rgba(255, 255, 255, 0.62);
+}
+.browser-compat-stats .stats-latency {
+  font-weight: 600;
+}
+.browser-compat-stats.tone-good .stats-latency { color: #4ade80; }
+.browser-compat-stats.tone-fair .stats-latency { color: #fbbf24; }
+.browser-compat-stats.tone-poor .stats-latency { color: #f87171; }
+/* 性能面板开关：关闭态用次级色，打开用主色 */
+.browser-stats-btn {
+  color: var(--text-tertiary);
+}
+.browser-stats-btn.active {
+  color: var(--primary-color);
+}
 /* 兼容模式异常提示：底部悬浮条，避免整页被错误态占满 */
 .browser-compat-error {
   position: absolute;
@@ -2326,16 +2977,18 @@ export default {
   transform: translateX(-50%);
   display: flex;
   align-items: center;
-  gap: 10px;
   max-width: calc(100% - 32px);
   padding: 10px 14px;
-  border-radius: 12px;
+  border-radius: var(--ci-radius-group);
   background: var(--card-bg);
   border: 1px solid var(--border-color);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.16);
   font-size: 13px;
   color: var(--text-secondary);
   z-index: 3;
+}
+.browser-compat-error > * + * {
+  margin-left: 10px;
 }
 .browser-compat-error i {
   color: var(--warning-color);
@@ -2357,8 +3010,8 @@ export default {
   right: 14px;
   bottom: calc(14px + env(safe-area-inset-bottom, 0px));
   z-index: 3;
-  width: 42px;
-  height: 42px;
+  width: 44px;
+  height: 44px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2381,28 +3034,30 @@ export default {
   z-index: 4;
   display: flex;
   align-items: center;
-  gap: 8px;
   padding: 6px 6px 6px 12px;
   border: 1px solid var(--border-color);
-  border-radius: 22px;
+  border-radius: calc(var(--radius-2xl) - 2px);
   background: var(--card-bg);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+}
+.browser-compat-inputbar > * + * {
+  margin-left: 8px;
 }
 .browser-compat-text {
   flex: 1;
   min-width: 0;
-  height: 32px;
+  height: 44px;
   border: none;
   outline: none;
   background: transparent;
   color: var(--text-primary);
-  font-size: 14px;
+  font-size: 16px;
 }
 .browser-compat-kbd-send,
 .browser-compat-kbd-close {
   flex-shrink: 0;
-  width: 32px;
-  height: 32px;
+  width: 44px;
+  height: 44px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -2420,15 +3075,20 @@ export default {
 /* ========== 加载指示器（覆盖在 iframe 之上，避免加载期白屏无反馈） ========== */
 .browser-loading {
   position: absolute;
-  top: 0; left: 0; right: 0; bottom: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 14px;
   padding: 24px;
   background: var(--card-bg);
   z-index: 3;
+}
+.browser-loading > * + * {
+  margin-top: 14px;
 }
 .browser-loading-spinner {
   width: 32px;
@@ -2469,25 +3129,35 @@ export default {
   display: flex;
   flex-direction: column;
   overflow: hidden;
+  min-height: 0;
 }
 
 /* Segmented Control 容器 */
 .browser-tabs {
   display: flex;
-  padding: 12px 16px;
+  padding: 8px 20px;
   flex-shrink: 0;
-  border-bottom: 0.5px solid var(--separator-color);
 }
 .browser-segmented {
   width: 100%;
   justify-content: stretch;
+  max-width: 720px;
+  margin: 0 auto;
+  background: var(--ci-sidebar-bg);
+  border-radius: var(--ci-radius-row);
+  padding: 3px;
 }
 .browser-segmented .segmented-control-item {
   flex: 1;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
+  min-height: 44px;
+  border-radius: calc(var(--radius-md) - 2px);
+  font-size: 15px;
+}
+.browser-segmented .segmented-control-item > * + * {
+  margin-left: 6px;
 }
 .browser-segmented .segmented-control-item i {
   font-size: 13px;
@@ -2498,10 +3168,13 @@ export default {
   flex: 1;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
-  padding: 8px 12px;
+  padding: 8px 20px 20px;
+  min-height: 0;
 }
 .browser-list-content {
   padding: 4px 0;
+  max-width: 720px;
+  margin: 0 auto;
 }
 
 .browser-empty {
@@ -2509,10 +3182,14 @@ export default {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 12px;
   padding: 56px 24px;
-  color: var(--text-tertiary);
-  font-size: 14px;
+  color: var(--ci-secondary-text);
+  font-size: 15px;
+  text-align: center;
+}
+
+.browser-empty > * + * {
+  margin-top: 12px;
 }
 .browser-empty i {
   font-size: 40px;
@@ -2523,21 +3200,25 @@ export default {
 .browser-list-item {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 12px var(--spacing-md);
+  padding: 12px 16px;
   cursor: pointer;
   background: var(--card-bg);
   border-bottom: 0.5px solid var(--separator-color);
+  border-color: var(--ci-divider);
+  min-height: 68px;
+}
+.browser-list-item > * + * {
+  margin-left: 12px;
 }
 .browser-list-item:first-child {
-  border-radius: var(--radius-md) var(--radius-md) 0 0;
+  border-radius: var(--ci-radius-group) var(--ci-radius-group) 0 0;
 }
 .browser-list-item:last-child {
   border-bottom: none;
-  border-radius: 0 0 var(--radius-md) var(--radius-md);
+  border-radius: 0 0 var(--ci-radius-group) var(--ci-radius-group);
 }
 .browser-list-item:only-child {
-  border-radius: var(--radius-md);
+  border-radius: var(--ci-radius-group);
 }
 .browser-list-item:hover {
   background: var(--bg-color);
@@ -2550,7 +3231,7 @@ export default {
 .browser-item-icon {
   width: 36px;
   height: 36px;
-  border-radius: var(--radius-md);
+  border-radius: var(--ci-radius-row);
   background: var(--bg-color);
   display: flex;
   align-items: center;
@@ -2569,28 +3250,32 @@ export default {
   min-width: 0;
 }
 .browser-item-title {
-  font-size: 14px;
+  font-size: 16px;
   color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   font-weight: var(--font-weight-medium, 500);
+  line-height: 24px;
 }
 .browser-item-url {
-  font-size: 12px;
-  color: var(--text-tertiary);
+  font-size: 13px;
+  color: var(--ci-secondary-text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   margin-top: 2px;
   font-feature-settings: 'tnum';
+  line-height: 20px;
 }
 .browser-item-del {
   /* 复用全局 .icon-btn.icon-btn--sm，此处仅覆盖大小 */
-  width: 28px;
-  height: 28px;
-  font-size: 11px;
+  width: 44px;
+  height: 44px;
+  font-size: 13px;
   margin-right: -4px;  /* 视觉对齐右侧 */
+  min-width: 44px;
+  flex-shrink: 0;
 }
 
 .browser-clear-btn {
@@ -2598,12 +3283,13 @@ export default {
   width: calc(100% - 24px);
   margin: 16px auto 8px;
   padding: 0 14px;
-  height: 36px;
+  height: 44px;
   background: transparent;
   color: var(--danger-color);
   border: 1px solid var(--border-color);
-  font-size: 13px;
+  font-size: 15px;
   font-weight: var(--font-weight-medium, 500);
+  border-radius: var(--ci-radius-control);
 }
 .browser-clear-btn:hover {
   background: rgba(255, 59, 48, 0.06);
@@ -2623,9 +3309,11 @@ export default {
 .homepage-left {
   display: flex;
   align-items: center;
-  gap: 8px;
   min-width: 0;
   flex: 1;
+}
+.homepage-left > * + * {
+  margin-left: 8px;
 }
 .homepage-left i {
   color: var(--primary-color);
@@ -2646,40 +3334,51 @@ export default {
 }
 .homepage-actions {
   display: flex;
-  gap: 2px;
   flex-shrink: 0;
   margin-left: 8px;
 }
+.homepage-actions > * + * {
+  margin-left: 2px;
+}
 .homepage-btn {
-  width: 30px;
-  height: 30px;
+  width: 44px;
+  height: 44px;
   font-size: 12px;
+  min-width: 44px;
 }
 
 .homepage-input-row {
   display: flex;
-  gap: 8px;
   padding: 8px 16px;
   background: var(--bg-color);
   border-bottom: 0.5px solid var(--separator-color);
   flex-shrink: 0;
 }
+
+.homepage-input-row > * + * {
+  margin-left: 8px;
+}
 .homepage-input {
   flex: 1;
-  border-radius: var(--radius-md);
-  font-size: 13px;
+  border-radius: var(--ci-radius-row);
+  font-size: 16px;
   min-width: 0;
+  min-height: 44px;
 }
 .homepage-save-btn {
   white-space: nowrap;
-  height: 36px;
+  height: 44px;
   padding: 0 16px;
+  border-radius: var(--ci-radius-control);
 }
 
 /* ========== CSS 全屏模式 ========== */
 .browser-fullscreen .browser-content {
   position: fixed;
-  top: 0; left: 0; right: 0; bottom: 0;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
   z-index: 10000;
   background: #000;
 }
@@ -2688,52 +3387,51 @@ export default {
   height: 100%;
 }
 
-/* ========== 分享胶囊（iPadOS Sheet 风格） ========== */
+/* ========== 分享面板（iPadOS Sheet 风格，锚定在顶栏下方） ========== */
 .share-capsule {
-  position: fixed;
-  top: 52px;
-  right: 0;
-  bottom: 0;
-  width: 100%;
-  max-width: 340px;
-  background: rgba(0, 0, 0, 0.25);
-  z-index: 9998;
-  -webkit-backdrop-filter: blur(4px) saturate(150%);
-  backdrop-filter: blur(4px) saturate(150%);
+  position: absolute;
+  top: calc(100% + 6px);
+  right: 8px;
+  bottom: auto;
+  width: 340px;
+  max-width: calc(100vw - 24px);
+  background: transparent;
+  z-index: 30;
+  max-height: calc(100vh - 140px);
+  overflow-y: auto;
+  /* 顶栏容器本身不接收指针，分享面板需要单独恢复 */
+  pointer-events: auto;
 }
 
 .capsule-inner {
   margin: 12px;
   padding: 16px;
-  background: var(--surface-elevated);
-  -webkit-backdrop-filter: var(--glass-blur-thick);
-  backdrop-filter: var(--glass-blur-thick);
-  border-radius: var(--radius-xl);
+  background: var(--card-bg);
+  border-radius: var(--ci-radius-panel);
   box-shadow: 0 20px 48px rgba(0, 0, 0, 0.28), 0 4px 12px rgba(0, 0, 0, 0.12);
   animation: capsule-pop 0.32s var(--ease-spring);
   transform-origin: top right;
+  border: 1px solid var(--ci-divider);
 }
 
 @keyframes capsule-pop {
   from {
-    opacity: 0;
     transform: translateY(-8px) scale(0.95);  /* emil-design: never from scale(0)，从 0.95 起步 */
   }
   to {
-    opacity: 1;
     transform: translateY(0) scale(1);
   }
 }
 
 .capsule-url {
-  font-size: 12px;
-  color: var(--text-tertiary);
+  font-size: 13px;
+  color: var(--ci-secondary-text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
   padding: 8px 12px;
   background: var(--bg-color);
-  border-radius: var(--radius-md);
+  border-radius: var(--ci-radius-row);
   margin-bottom: 12px;
   font-family: -apple-system, BlinkMacSystemFont, sans-serif;
   font-feature-settings: 'tnum';
@@ -2742,7 +3440,10 @@ export default {
 .capsule-actions {
   display: flex;
   flex-direction: column;
-  gap: 8px;
+}
+
+.capsule-actions > * + * {
+  margin-top: 8px;
 }
 
 /* 分享胶囊内的动作按钮（覆盖全局 .capsule-btn 的主色，使用各自语义色） */
@@ -2750,14 +3451,17 @@ export default {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  padding: 12px;
+  padding: 10px 12px;
   height: auto;
-  border-radius: var(--radius-md);
-  font-size: 14px;
+  border-radius: var(--ci-radius-control);
+  font-size: 15px;
   font-weight: var(--font-weight-medium, 500);
   color: #fff;
   box-shadow: none;
+  min-height: 44px;
+}
+.capsule-btn > * + * {
+  margin-left: 8px;
 }
 .capsule-btn:hover {
   transform: none;  /* 分享按钮是动作按钮，不需要 lift 效果 */
@@ -2773,13 +3477,15 @@ export default {
 }
 
 .capsule-to-chat {
-  background: var(--primary-color);
+  background: transparent;
+  color: var(--text-primary);
 }
 .capsule-to-chat:hover {
   background: var(--primary-hover);
 }
 .capsule-to-community {
-  background: var(--success-color);
+  background: transparent;
+  color: var(--text-primary);
 }
 .capsule-to-community:hover {
   background: var(--success-color);
@@ -2832,4 +3538,30 @@ export default {
     transform: none;
   }
 }
+.browser-navigation, .browser-address, .browser-tools { position: relative; display: flex; align-items: center; min-width: 0; }
+.browser-navigation { flex: 0 0 auto; padding: 2px; border-radius: var(--ci-radius-control); border: .5px solid var(--ci-glass-border); }
+.browser-address { flex: 1 1 auto; max-width: none; margin-left: 12px; margin-right: 12px; padding: 2px 4px 2px 12px; border-radius: var(--ci-radius-control); border: .5px solid var(--ci-glass-border); }
+.browser-tools { flex: 0 1 auto; padding: 2px; border-radius: var(--ci-radius-control); border: .5px solid var(--ci-glass-border); overflow-x: visible; }
+.browser-tools-scroll { display: flex; align-items: center; min-width: 0; max-width: calc(100% + 32px); padding: 16px; margin: -16px; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.browser-tools-scroll::-webkit-scrollbar { display: none; }
+.browser-tools-scroll .browser-btn + .browser-btn { margin-left: 8px; }
+.browser-navigation .browser-btn, .browser-tools .browser-btn { background: transparent; color: var(--text-primary); box-shadow: none; border: 0; }
+/* 隐藏地址栏时（社区内嵌浏览）把工具组推到右侧，保持「返回在左、工具在右」。 */
+.browser-toolbar--no-address .browser-tools { margin-left: auto; }
+.browser-address .browser-url-wrap { min-width: 0; border: 0; background: transparent; box-shadow: none; }
+.browser-address .browser-url-wrap:focus-within { border: 0; }
+.browser-navigation > * + *, .browser-tools > * + * { margin-left: 8px; }
+.browser-address > * + * { margin-left: 4px; }
+@media (max-width: 700px) { .browser-toolbar { flex-wrap: wrap; row-gap: 8px; } .browser-address { order: -1; flex: 1 0 100%; margin-bottom: 0; } .browser-tools { flex: 0 1 auto; margin-left: auto; } .browser-list, .browser-tabs { padding-left: 12px; padding-right: 12px; } .browser-compat-error { flex-wrap: wrap; width: calc(100% - 24px); } }
+.browser-page button:focus, .browser-page [role="button"]:focus, .browser-page input:focus, .browser-page textarea:focus, .browser-page a:focus { outline: 2px solid var(--ci-link-text, #0057b8); outline-offset: 2px; }
+[data-perf="low"] .browser-page, [data-no-motion="true"] .browser-page { --duration-fast: 0s; --duration-normal: 0s; }
+@media (prefers-reduced-motion: reduce) { .browser-page { --duration-fast: 0s; --duration-normal: 0s; } .browser-loading-spinner { animation: none; } .capsule-inner { animation: none; } }
+.browser-toolbar .browser-go-btn { width: 44px; height: 44px; min-height: 44px; padding: 0; border-radius: var(--ci-radius-control); }
+@media (min-width: 701px) { .browser-address { min-width: 240px; } .browser-tools { flex-shrink: 1; } }
+
+/* 地址输入是功能性输入框；返回和网页操作各自悬浮，绝不串成长条。 */
+.browser-navigation, .browser-tools { padding: 0; border: 0; border-radius: 0; background: transparent; box-shadow: none; -webkit-backdrop-filter: none; backdrop-filter: none; }
+.browser-tools .browser-btn, .browser-navigation .browser-btn { position: relative; }
+/* 首页内容从顶栏下方开始，不再需要为悬浮顶栏预留内边距。 */
+.browser-homepage-bar { margin: 0 12px; min-height: 44px; background: transparent; }
 </style>

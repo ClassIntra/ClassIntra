@@ -6,6 +6,7 @@
         <i class="fas fa-search search-icon" aria-hidden="true"></i>
         <input
           ref="input"
+          aria-label="搜索应用与命令"
           v-model="query"
           type="text"
           class="search-input"
@@ -18,7 +19,7 @@
         <button v-if="query" class="clear-btn" @click="clearQuery" aria-label="清空">
           <i class="fas fa-times" aria-hidden="true"></i>
         </button>
-        <kbd class="esc-hint">ESC</kbd>
+        <button class="esc-hint" @click="close" aria-label="关闭搜索">ESC</button>
       </div>
 
       <!-- 搜索结果 / 最近搜索 -->
@@ -178,7 +179,7 @@ export default {
       var self = this;
       this.$nextTick(function() {
         if (self.$refs.input) {
-          self.$refs.input.focus();
+          self.$refs.input.focus({ preventScroll: true });
         }
       });
     },
@@ -194,7 +195,7 @@ export default {
       this.groups = [];
       this.selectedIndex = 0;
       if (this.$refs.input) {
-        this.$refs.input.focus();
+        this.$refs.input.focus({ preventScroll: true });
       }
     },
     onInput: function() {
@@ -307,9 +308,7 @@ export default {
 
 <style scoped>
 /* ============================================================
-   全局搜索（Ctrl+K）：系统浮层面板配方
-   --surface-elevated + --glass-blur-thick + --radius-2xl + --shadow-xl
-   深浅主题由令牌随 data-theme 自动跟随，不再手写 is-dark 覆写副本
+   全局搜索（Ctrl+K）：单一实底内容面，搜索与结果均可独立滚动
    ============================================================ */
 .global-search-overlay {
   position: fixed;
@@ -318,14 +317,14 @@ export default {
   right: 0;
   bottom: 0;
   background: rgba(0, 0, 0, 0.35);
-  backdrop-filter: var(--glass-blur-thin);
-  -webkit-backdrop-filter: var(--glass-blur-thin);
   z-index: var(--z-modal);
   display: flex;
   align-items: flex-start;
   justify-content: center;
   padding-top: 12vh;
   animation: gs-fade-in 0.18s ease-out;
+  padding: 12px 16px;
+  box-sizing: border-box;
 }
 
 @keyframes gs-fade-in {
@@ -334,19 +333,21 @@ export default {
 }
 
 .global-search-modal {
-  width: 90%;
+  width: 100%;
   max-width: 640px;
-  max-height: 70vh;
-  background: var(--surface-elevated);
-  backdrop-filter: var(--glass-blur-thick);
-  -webkit-backdrop-filter: var(--glass-blur-thick);
-  border: 1px solid var(--glass-border);
-  border-radius: var(--radius-2xl);
+  max-height: calc(100% - 24px);
+  background: var(--card-bg);
+  border: 1px solid var(--ci-divider);
+  border-radius: var(--ci-radius-panel);
   box-shadow: var(--shadow-xl);
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  animation: gs-slide-in 0.22s var(--motion-spring-snappy, cubic-bezier(0.32, 1.28, 0.5, 1));
+  animation: gs-slide-in .18s ease-out;
+  margin-top: 48px;
+  color: var(--text-primary);
+  font-size: 16px;
+  line-height: 24px;
 }
 
 @keyframes gs-slide-in {
@@ -358,9 +359,13 @@ export default {
 .search-input-wrap {
   display: flex;
   align-items: center;
-  padding: 16px 20px;
+  padding: 12px 16px;
   border-bottom: 1px solid var(--border-color);
-  gap: 12px;
+  flex-shrink: 0;
+  border-color: var(--ci-divider);
+}
+.search-input-wrap > * + * {
+  margin-left: 12px;
 }
 
 .search-icon {
@@ -374,29 +379,34 @@ export default {
   border: none;
   outline: none;
   background: transparent;
-  font-size: var(--font-size-md);
+  font-size: 16px;
   color: var(--text-primary);
   font-family: inherit;
+  min-width: 0;
+  height: 44px;
+  line-height: 24px;
 }
 
 .search-input::placeholder {
-  color: var(--text-tertiary);
+  color: var(--ci-secondary-text);
 }
 
 /* iOS systemFill：无对应令牌，全站统一使用该字面量（与 Settings 一致） */
 .clear-btn {
   border: none;
   background: rgba(120, 120, 128, 0.12);
-  width: 24px;
-  height: 24px;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
   cursor: pointer;
-  color: var(--text-tertiary);
-  font-size: var(--font-size-caption2);
+  color: var(--ci-secondary-text);
+  font-size: 13px;
   transition: background var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard);
+  min-width: 44px;
+  flex-shrink: 0;
 }
 
 .clear-btn:hover {
@@ -405,13 +415,18 @@ export default {
 }
 
 .esc-hint {
-  font-size: var(--font-size-caption2);
+  font-size: 13px;
   padding: 3px 7px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--ci-radius-control);
   background: rgba(120, 120, 128, 0.12);
   color: var(--text-secondary);
   font-family: ui-monospace, monospace;
   flex-shrink: 0;
+  min-width: 44px;
+  min-height: 44px;
+  line-height: 20px;
+  border: 0;
+  cursor: pointer;
 }
 
 /* ========== 搜索主体 ========== */
@@ -419,16 +434,20 @@ export default {
   flex: 1;
   overflow-y: auto;
   padding: 8px 0;
+  min-height: 0;
 }
 
 .search-loading {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 10px;
   padding: 32px;
   color: var(--text-secondary);
   font-size: var(--font-size-body);
+}
+
+.search-loading > * + * {
+  margin-left: 10px;
 }
 
 /* ========== 最近搜索 ========== */
@@ -445,22 +464,24 @@ export default {
 }
 
 .section-title {
-  font-size: var(--font-size-caption1);
+  font-size: 13px;
   font-weight: var(--font-weight-semibold);
   color: var(--text-secondary);
   text-transform: uppercase;
   letter-spacing: 0.5px;
+  line-height: 20px;
 }
 
 .clear-recent-btn {
   border: none;
   background: transparent;
-  color: var(--primary-color);
-  font-size: var(--font-size-caption1);
+  color: var(--ci-link-text);
+  font-size: 15px;
   cursor: pointer;
-  padding: 2px 6px;
+  padding: 8px 12px;
   border-radius: var(--radius-xs);
   transition: background var(--duration-fast) var(--ease-standard);
+  min-height: 44px;
 }
 
 .clear-recent-btn:hover {
@@ -470,23 +491,31 @@ export default {
 .recent-list {
   display: flex;
   flex-direction: column;
-  gap: 2px;
+}
+
+.recent-list > * + * {
+  margin-top: 2px;
 }
 
 .recent-item {
   display: flex;
   align-items: center;
-  gap: 12px;
   padding: 8px 12px;
   border: none;
   background: transparent;
-  border-radius: var(--radius-sm);
+  border-radius: var(--ci-radius-row);
   cursor: pointer;
   color: var(--text-primary);
-  font-size: var(--font-size-body);
+  font-size: 16px;
   text-align: left;
   width: 100%;
   transition: background var(--duration-fast) var(--ease-standard);
+  min-height: 52px;
+  line-height: 24px;
+}
+
+.recent-item > * + * {
+  margin-left: 12px;
 }
 
 .recent-item.active,
@@ -518,27 +547,34 @@ export default {
 }
 
 .group-header {
-  font-size: var(--font-size-caption1);
+  font-size: 13px;
   font-weight: var(--font-weight-semibold);
   color: var(--text-secondary);
   text-transform: uppercase;
   letter-spacing: 0.5px;
   padding: 6px 8px 4px;
+  line-height: 20px;
 }
 
 .result-item {
   display: flex;
   align-items: center;
-  gap: 12px;
   padding: 8px 12px;
   border: none;
   background: transparent;
-  border-radius: var(--radius-sm);
+  border-radius: var(--ci-radius-row);
   cursor: pointer;
   color: var(--text-primary);
   text-align: left;
   width: 100%;
   transition: background var(--duration-fast) var(--ease-standard);
+  min-height: 52px;
+  font-size: 16px;
+  line-height: 24px;
+}
+
+.result-item > * + * {
+  margin-left: 12px;
 }
 
 .result-item.active,
@@ -547,9 +583,9 @@ export default {
 }
 
 .result-icon-wrap {
-  width: 32px;
-  height: 32px;
-  border-radius: var(--radius-sm);
+  width: 40px;
+  height: 40px;
+  border-radius: var(--ci-radius-row);
   background: rgba(120, 120, 128, 0.12);
   display: flex;
   align-items: center;
@@ -567,7 +603,7 @@ export default {
 
 .result-icon-fa {
   font-size: var(--font-size-footnote);
-  color: var(--text-tertiary);
+  color: var(--text-primary);
 }
 
 .result-content {
@@ -576,20 +612,22 @@ export default {
 }
 
 .result-title {
-  font-size: var(--font-size-body);
+  font-size: 16px;
   font-weight: var(--font-weight-medium);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  line-height: 24px;
 }
 
 .result-desc {
-  font-size: var(--font-size-caption1);
+  font-size: 13px;
   color: var(--text-secondary);
   margin-top: 2px;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  line-height: 20px;
 }
 
 /* ========== 空状态 ========== */
@@ -598,10 +636,15 @@ export default {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 12px;
   padding: 48px 20px;
   color: var(--text-secondary);
-  font-size: var(--font-size-body);
+  font-size: 15px;
+  line-height: 24px;
+  text-align: center;
+  overflow-wrap: break-word;
+}
+.empty-hint > * + * {
+  margin-top: 12px;
 }
 
 .hint-icon {
@@ -614,16 +657,23 @@ export default {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 8px 20px;
+  padding: 12px 16px;
   border-top: 1px solid var(--border-color);
-  font-size: var(--font-size-caption2);
+  font-size: 13px;
   color: var(--text-secondary);
+  line-height: 20px;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  border-color: var(--ci-divider);
 }
 
 .footer-hint {
   display: flex;
   align-items: center;
-  gap: 4px;
+}
+
+.footer-hint > * + * {
+  margin-left: 4px;
 }
 
 .footer-hint kbd {
@@ -638,6 +688,8 @@ export default {
 
 .footer-count {
   font-weight: var(--font-weight-medium);
+  font-size: 13px;
+  line-height: 20px;
 }
 
 /* ========== 滚动条：中性灰，深浅主题通用 ========== */
@@ -653,4 +705,18 @@ export default {
 .search-body::-webkit-scrollbar-track {
   background: transparent;
 }
+
+@media (max-height: 450px) { .global-search-modal { margin-top: 0; max-height: 100%; } .empty-hint { padding-top: 24px; padding-bottom: 24px; } }
+
+@media (max-width: 480px) { .global-search-modal { margin-top: 0; max-height: 100%; } .search-input-wrap { padding: 8px 12px; } .search-input-wrap > * + * { margin-left: 6px; } .search-footer { padding: 8px 12px; } }
+
+[data-perf="low"] .global-search-overlay, [data-perf="low"] .global-search-modal, [data-no-motion="true"] .global-search-overlay, [data-no-motion="true"] .global-search-modal { animation: none; }
+
+@media (prefers-reduced-motion: reduce) { .global-search-overlay, .global-search-modal { animation: none; } }
+
+.global-search-modal button:focus, .global-search-modal [role="button"]:focus, .global-search-modal input:focus, .global-search-modal textarea:focus, .global-search-modal a:focus { outline: 2px solid var(--ci-link-text, #0057b8); outline-offset: 2px; }
+
+[data-perf="low"] .global-search-modal, [data-no-motion="true"] .global-search-modal { --duration-fast: 0s; --duration-normal: 0s; }
+
+@media (prefers-reduced-motion: reduce) { .global-search-modal { --duration-fast: 0s; --duration-normal: 0s; }  }
 </style>

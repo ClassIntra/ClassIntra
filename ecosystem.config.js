@@ -227,5 +227,31 @@ module.exports = {
         PCAGENT_CWD: 'D:\\NetWork\\noVNC\\pcagent'
       }
     }
-  ]
+  ].concat(
+    // 浏览器探测服务（HTTPS 7998）：依赖 server/certs 下的证书与 Resources/Pages。
+    // 默认不启用；在 server/.env 设 DETECT_ENABLED=1 才纳入 PM2，
+    // 避免证书缺失时 PM2 无限重启。需要时再显式打开。
+    envVars.DETECT_ENABLED === '1' ? [{
+      name: 'classintra-detect',
+      script: 'src/detect-server.js',
+      cwd: serverDir,
+      exec_mode: 'fork',
+      exec_interpreter: nodeInterpreter,
+      autorestart: true,
+      max_restarts: 3,
+      restart_delay: 5000,
+      min_uptime: '30s',
+      watch: false,
+      log_date_format: 'YYYY-MM-DD HH:mm:ss',
+      error_file: path.join(__dirname, 'logs', 'detect-error.log'),
+      out_file: path.join(__dirname, 'logs', 'detect-out.log'),
+      merge_logs: true,
+      env: {
+        NODE_ENV: 'production',
+        NODE_PATH: path.join(serverDir, 'node_modules'),
+        DETECT_PORT: envVars.DETECT_PORT || '7998',
+        NODE_OPTIONS: ''
+      }
+    }] : []
+  )
 };

@@ -23,23 +23,28 @@ var crypto = require('crypto');
 var axios = require('axios');
 var manifestLoader = require('./manifest-loader');
 var validateManifest = require('./manifest-schema').validateManifest;
+var edition = require('./edition');
 var CURRENT_SDK_VERSION = require('./manifest-schema').CURRENT_SDK_VERSION;
 var KNOWN_ROLES = require('./manifest-schema').KNOWN_ROLES;
 var LAYOUT_MODES = require('./manifest-schema').LAYOUT_MODES;
+var NAVBAR_MODES = require('./manifest-schema').NAVBAR_MODES;
 var rateLimitLib = require('../middleware/rate-limit').createRateLimiter;
 var appConfig = require('../utils/app-config');
 var marketProcess = require('./market-process');
 
 var rootDir = path.resolve(__dirname, '../../../');
 var marketAppsDir = manifestLoader.marketAppsDir;
-var marketThemesDir = path.join(rootDir, 'market-themes'); // 市场主题运行时目录（主题包：manifest.json + tokens.json + 合成的 pack.json）
+// MARKET_THEMES_DIR 与 MARKET_APPS_DIR 同口径：测试/多实例隔离运行时安装目录。
+var marketThemesDir = process.env.MARKET_THEMES_DIR
+  ? path.resolve(process.env.MARKET_THEMES_DIR)
+  : path.join(rootDir, 'market-themes'); // 市场主题运行时目录（主题包：manifest.json + tokens.json + 合成的 pack.json）
 var runtimePluginsDir = manifestLoader.pluginsDir; // 插件运行时目录（rootDir/plugins，源码维护于 market 仓库）
 
 // ========== 安装限制 ==========
 // 安装上限（可用环境变量覆盖：大型项目部署按需放宽）
 var MAX_FILES = Number(process.env.MARKET_MAX_FILES) || 300;                 // 单应用最大文件数
-var MAX_FILE_BYTES = (Number(process.env.MARKET_MAX_FILE_MB) || 60) * 1024 * 1024;   // 单文件上限（60MB：容纳 48.4MB 的 NNUE 权重）
-var MAX_TOTAL_BYTES = (Number(process.env.MARKET_MAX_TOTAL_MB) || 80) * 1024 * 1024; // 单应用总大小上限
+var MAX_FILE_BYTES = (Number(process.env.MARKET_MAX_FILE_MB) || 110) * 1024 * 1024;  // 单文件上限（110MB：容纳围棋 98MB 的 KataGo 主模型）
+var MAX_TOTAL_BYTES = (Number(process.env.MARKET_MAX_TOTAL_MB) || 160) * 1024 * 1024; // 单应用总大小上限（引擎 + 模型自包含）
 // 文件扩展名白名单：Web 资源 + 多语言源码（独立端口服务可携带任意语言实现，
 // 宿主运行时由部署者预装——市场信任模型与插件后端一致）
 var ALLOWED_EXTS = [
@@ -54,11 +59,33 @@ var ALLOWED_EXTS = [
   // 2026-10 起随应用包分发，使 market 更新清目录后引擎能自动装回。
   // ⚠️ 放开此白名单意味着任何市场应用均可携带二进制，只在受信市场源下使用。
   '.exe', '.nnue',
+  // 棋类模型权重：围棋 KataGo 的 model.bin.gz 随包分发（象棋 NNUE 走 .nnue）
+  '.gz', '.bin', '.dll',
   // 多语言源码与工程文件（进程形态 backend.process 可为任意语言）
   '.py', '.rb', '.go', '.java', '.rs', '.php', '.sh', '.bat', '.ps1',
   '.toml', '.yaml', '.yml', '.xml', '.csv', '.ini', '.cfg', '.lock',
   '.c', '.h', '.cpp', '.cs', '.kt', '.sql', '.wasm', '.map'
 ];
+// 无扩展名文件：只放行常见的合规/工程文本（如 GPL 引擎的 AUTHORS、LICENSE、COPYING）。
+// 这些文件过去被白名单误拦，导致「象棋」整包装不上；放行仍限定文件名 + 下载后必须是
+// 纯文本（无 NUL 字节、不超过 512KB），避免借无扩展名夹带可执行文件。
+var ALLOWED_NOEXT_NAMES = ['AUTHORS', 'LICENSE', 'COPYING', 'NOTICE', 'README', 'CHANGELOG', 'Makefile', 'Dockerfile', 'MANIFEST', 'INSTALL'];
+var MAX_TEXT_FILE_BYTES = 512 * 1024;
+
+function isAllowedMarketFile(rel) {
+  var ext = path.extname(rel).toLowerCase();
+  if (ALLOWED_EXTS.indexOf(ext) !== -1) return true;
+  return ALLOWED_NOEXT_NAMES.indexOf(path.basename(rel)) !== -1;
+}
+
+function isSafeBundledText(buf) {
+  if (!buf || buf.length > MAX_TEXT_FILE_BYTES) return false;
+  for (var i = 0; i < buf.length; i++) {
+    if (buf[i] === 0) return false; // 含 NUL 视为二进制，拒绝
+  }
+  return true;
+}
+
 var CATALOG_CACHE_MS = 60000; // 目录缓存 60s
 
 // ========== 市场源 ==========
@@ -258,6 +285,18 @@ function getSourceFallbacks(sourceId) {
 // 之后安装/卸载/更新只改 mounts 表，无需再次 app.use → 支持真正的运行时插拔
 var _mounts = {};
 var _removedMountPaths = {};
+// 单写者模式（setProxyAll）：https 入口等第二个网关进程不再本进程加载应用后端，
+// dispatcher 把命中 mounts 的请求原样反代到主实例 —— 应用后端里的内存状态
+// （玩家缓存 / 游戏 sim / 农场日历）只能有一份，否则两个进程各自 5 秒落库一次，
+// 互相用陈旧缓存覆盖对方的新值（表现为物品回档、农场日历分叉、双份怪物）。
+var _proxyAllTo = 0;
+
+function setProxyAll(port) {
+  var p = Number(port);
+  if (!p || p <= 0 || p > 65535) return false;
+  _proxyAllTo = p;
+  return true;
+}
 
 function _clearRequireCache(appDir) {
   Object.keys(require.cache).forEach(function(k) {
@@ -292,6 +331,12 @@ function _loadRouter(manifest, baseDir) {
 // 设置挂载（安装/更新共用）：热替换 router
 function _setMount(manifest, baseDir) {
   if (!manifest.backend || !manifest.backend.mountPath || !manifest.backend.entry) return false;
+  // 单写者模式：只登记路径，绝不 require 应用后端（require 的副作用是启动 sim / 缓存 / 定时器）
+  if (_proxyAllTo) {
+    _mounts[manifest.backend.mountPath] = { appName: manifest.name, layers: [], proxyAll: 1, processPort: null };
+    delete _removedMountPaths[manifest.backend.mountPath];
+    return true;
+  }
   var router = _loadRouter(manifest, baseDir);
   if (!router) {
     console.error('[market] 后端入口不存在:', manifest.name, manifest.backend.entry);
@@ -345,6 +390,35 @@ function isAppEnabled(appName) {
   }
 }
 
+// ===== EDITION=edu 有效启用（最小合规模式：只作用于应用市场，spec docs/atrium-edition-spec.md §4/§5）=====
+// 已装但未过审（eduVisible 缺省 false）的应用运行时禁用：
+//   桌面描述符报 enabled=false、后端挂载/独立进程闸门拒绝、应用 API 与实时通道拒绝。
+// 非破坏式：不写 app_control 行，切回 standard 立即恢复；老师端仍可见以便管理（「待处理」）。
+var _eduBlockedCache = null;
+function invalidateEduBlockedCache() {
+  _eduBlockedCache = null;
+}
+function getEduBlockedSet() {
+  if (_eduBlockedCache) return _eduBlockedCache;
+  var set = {};
+  if (edition.isEdu()) {
+    var list = _scanInstalledRaw();
+    for (var i = 0; i < list.length; i++) {
+      if (list[i] && list[i].eduVisible !== true) set[list[i].name] = true;
+    }
+  }
+  _eduBlockedCache = set;
+  return set;
+}
+// 有效启用 = app_control enabled 且（非 edu 或已过审）。
+// market-service 内部闸门与外部路由（app-permissions / realtime）共享同一语义；
+// 安装/卸载会调用 invalidateEduBlockedCache 保持缓存新鲜。
+function isAppEffectivelyEnabled(appName) {
+  if (!isAppEnabled(appName)) return false;
+  if (!edition.isEdu()) return true;
+  return !getEduBlockedSet()[appName];
+}
+
 function dispatcher() {
   return function(req, res, next) {
     var keys = Object.keys(_mounts);
@@ -365,12 +439,16 @@ function dispatcher() {
       return next();
     }
     var mount = _mounts[matched];
-    if (!isAppEnabled(mount.appName)) {
+    if (!isAppEffectivelyEnabled(mount.appName)) {
       return res.status(404).json({ code: 404, message: '应用未启用' });
     }
     // 独立端口型：反代到子进程（127.0.0.1:port，仅 HTTP；进程由 market-process 托管）
     if (mount.processPort) {
       return _proxyToLocalPort(req, res, mount.processPort);
+    }
+    // 单写者模式：本网关不加载应用后端，全部反代到主实例
+    if (mount.proxyAll || _proxyAllTo) {
+      return _proxyToLocalPort(req, res, _proxyAllTo);
     }
     var originalUrl = req.url;
     var originalBaseUrl = req.baseUrl;
@@ -441,8 +519,9 @@ function init() {
     var count = 0;
     manifests.forEach(function(m) {
       if (m.backend && _setMount(m)) count++;
-      // 独立端口型：拉起子进程（停用状态的除外——请求期闸门也会拦）
-      if (m.backend && m.backend.process && isAppEnabled(m.name)) {
+      // 独立端口型：拉起子进程（停用状态的除外——请求期闸门也会拦）。
+      // 单写者模式下子进程归主实例托管，本网关只反代，不再拉起（否则同端口撞车/双份状态）。
+      if (m.backend && m.backend.process && !_proxyAllTo && isAppEffectivelyEnabled(m.name)) {
         try { marketProcess.startApp(m, path.join(marketAppsDir, m.name)); } catch (e) {
           console.error('[market] 进程型应用启动失败:', m.name, e.message);
         }
@@ -552,11 +631,15 @@ function _clientDescriptor(m, staticBase, source, enabled, atMs) {
     // 能力披露：安装前告知用户「这个应用会用到什么」。
     // 非拦截（开放模型），仅用于 UI 展示与市场审核参考。
     capabilities: Array.isArray(m.capabilities) ? m.capabilities : [],
-    // 布局偏好透传（如 navbar: 'custom' 让应用自绘标题栏）
+    // 布局偏好透传（如 navbar: 'custom' / 'none' 由应用自行提供导航与返回）
     layout: m.layout || null,
     route: m.frontend && m.frontend.route ? m.frontend.route : '',
     frontendEntry: m.frontend && m.frontend.entry ? m.frontend.entry : '',
     frontendStyle: m.frontend && m.frontend.style ? m.frontend.style : '',
+    // 悬浮层专用样式（可选）：应用页面与悬浮层共用一张大样式表时，可另外声明
+    // 只服务悬浮层的子集，宿主优先用它，省掉首屏几百 KB 无关规则。
+    // 缺省为空 → 宿主回退到 frontendStyle，老应用零改动。
+    overlayStyle: m.frontend && m.frontend.overlayStyle ? m.frontend.overlayStyle : '',
     // 静态站点迁入（iframe 形态）：首页相对路径
     frontendStatic: m.frontend && m.frontend.static ? m.frontend.static : '',
     // 独立端口型后端：主服务 spawn 子进程并把 mountPath 反代到 127.0.0.1:port
@@ -585,6 +668,10 @@ function _clientDescriptor(m, staticBase, source, enabled, atMs) {
     }),
     hasBackend: !!(m.backend && m.backend.mountPath),
     enabled: enabled,
+    // 合规版（Atrium）市场准入标记：选入制，manifest 缺省 false。
+    // EDITION=edu 时服务端/客户端据此对学生隐藏未过审应用；老师端展示「合规」列。
+    eduVisible: m.eduVisible === true,
+    eduNote: typeof m.eduNote === 'string' ? m.eduNote : '',
     // 是否声明了配置项（决定管理端是否显示「配置」按钮）
     hasConfig: Array.isArray(m.config) && m.config.length > 0,
     // 配置状态：required 声明中三级回退（DB → env → default）后仍缺失的项，
@@ -599,7 +686,7 @@ function listInstalled() {
   return _scanInstalledRaw().map(function(m) {
     var stat = null;
     try { stat = fs.statSync(path.join(marketAppsDir, m.name, 'manifest.json')); } catch (e) {}
-    return _clientDescriptor(m, '/market-static/' + m.name + '/', 'market', isAppEnabled(m.name), stat ? stat.mtimeMs : 0);
+    return _clientDescriptor(m, '/market-static/' + m.name + '/', 'market', isAppEffectivelyEnabled(m.name), stat ? stat.mtimeMs : 0);
   });
 }
 
@@ -999,6 +1086,10 @@ function _validateMarketManifest(m, expectedName) {
       errors.push('layout 应为对象类型');
     } else if (m.layout.mode !== undefined && LAYOUT_MODES.indexOf(m.layout.mode) === -1) {
       errors.push('layout.mode "' + m.layout.mode + '" 不在枚举中（' + LAYOUT_MODES.join(' / ') + '）');
+    } else if (m.layout.navbar !== undefined && m.layout.navbar !== 'default' && NAVBAR_MODES.indexOf(m.layout.navbar) === -1) {
+      // navbar 三选一：provided 宿主提供 / custom 应用自绘 / none 不显示（应用自行提供返回）。
+      // 'default' 是 devkit 早期类型里的历史别名，与 'provided' 等价，放行。
+      errors.push('layout.navbar "' + m.layout.navbar + '" 不在枚举中（' + NAVBAR_MODES.join(' / ') + '，历史别名 default）');
     }
   }
 
@@ -1172,12 +1263,12 @@ function installAppFromSource(appName, sourceId) {
         if (typeof rel !== 'string' || rel.indexOf(prefix) !== 0) {
           return Promise.reject(new Error('文件路径必须在 ' + prefix + ' 下: ' + rel));
         }
-        var ext = path.extname(rel).toLowerCase();
-        if (ALLOWED_EXTS.indexOf(ext) === -1) {
+        if (!isAllowedMarketFile(rel)) {
           return Promise.reject(new Error('不支持的文件类型: ' + rel));
         }
         return _fetchFile(source, rel).then(function(buf) {
           if (buf.length > MAX_FILE_BYTES) throw new Error('文件过大: ' + rel);
+          if (path.extname(rel) === '' && !isSafeBundledText(buf)) throw new Error('无扩展名文件必须是纯文本: ' + rel);
           total += buf.length;
           if (total > MAX_TOTAL_BYTES) throw new Error('应用总大小超过上限');
           downloads.push({ rel: rel, buf: buf });
@@ -1206,6 +1297,14 @@ function installAppFromSource(appName, sourceId) {
     ctx.manifest = result.manifest;
     // 最低宿主版本闸门（声明 minHostVersion 且宿主过旧 → 拒装）
     _checkMinHostVersion(ctx.manifest);
+    // Atrium 合规版闸门（EDITION=edu）：未过审（eduVisible 缺省 false）的应用不可安装。
+    // 任何角色都拦（老师也不例外），防绕过市场目录直接指定应用名；
+    // 本地已存在目录 = 更新链路，放行（安全修复优先，见 docs/atrium-edition-spec.md §5）。
+    if (edition.isEdu() && ctx.manifest.eduVisible !== true && !fs.existsSync(path.join(marketAppsDir, appName))) {
+      var eduErr = new Error('应用 "' + appName + '" 未加入合规版白名单（eduVisible），合规版不可安装');
+      eduErr.code = 'EDU_APP_NOT_APPROVED';
+      throw eduErr;
+    }
     // 冲突检测（安装前）
     var conflicts = _detectConflicts(ctx.manifest);
     if (conflicts.length) throw new Error(conflicts.join('; '));
@@ -1267,6 +1366,8 @@ function installAppFromSource(appName, sourceId) {
 // 安装收尾：注册 app_control、热挂载、拉起进程。失败抛出（由调用方回滚）。
 function _finishInstall(ctx) {
   var manifest = ctx.manifest;
+  // edu 有效启用集合可能变化（新装/更新后 manifest 的 eduVisible 可能翻转）
+  invalidateEduBlockedCache();
   // app_control 注册（保留原启用状态；未注册过则默认启用）
   try {
     var db = require('../utils/db');
@@ -1443,7 +1544,7 @@ function getAppHealth(name) {
     label: manifest.label || name,
     version: manifest.version || '0.0.0',
     installed: true,
-    enabled: isAppEnabled(name),
+    enabled: isAppEffectivelyEnabled(name),
     metrics: null,
     usage: { users: 0, opens: 0, lastSeenAt: 0 },
     errors: { total: 0, last24h: 0, lastAt: 0, lastMessage: '' },
@@ -1558,6 +1659,8 @@ function uninstallApp(appName) {
   //    之前把它声明在第一个 then 里，第二个 then 引用时抛 ReferenceError 并被空 catch 吞掉，
   //    结果「进程型应用卸载后子进程一直在跑」。
   var manifest = {};
+  // edu 有效启用集合可能变化（该应用将从已装列表消失）
+  invalidateEduBlockedCache();
   return Promise.resolve().then(function() {
     if (!/^[a-z][a-z0-9-]*$/.test(appName || '')) throw new Error('应用名非法');
     var manifestPath = path.join(marketAppsDir, appName, 'manifest.json');
@@ -1770,12 +1873,12 @@ function installPluginFromSource(pluginName, sourceId) {
         if (typeof rel !== 'string' || rel.indexOf(prefix) !== 0) {
           return Promise.reject(new Error('文件路径必须在 ' + prefix + ' 下: ' + rel));
         }
-        var ext = path.extname(rel).toLowerCase();
-        if (ALLOWED_EXTS.indexOf(ext) === -1) {
+        if (!isAllowedMarketFile(rel)) {
           return Promise.reject(new Error('不支持的文件类型: ' + rel));
         }
         return _fetchFile(source, rel).then(function(buf) {
           if (buf.length > MAX_FILE_BYTES) throw new Error('文件过大: ' + rel);
+          if (path.extname(rel) === '' && !isSafeBundledText(buf)) throw new Error('无扩展名文件必须是纯文本: ' + rel);
           total += buf.length;
           if (total > MAX_TOTAL_BYTES) throw new Error('插件总大小超过上限');
           downloads.push({ rel: rel, buf: buf });
@@ -1992,12 +2095,12 @@ function installThemeFromSource(themeId, sourceId) {
         if (typeof rel !== 'string' || rel.indexOf(prefix) !== 0) {
           return Promise.reject(new Error('文件路径必须在 ' + prefix + ' 下: ' + rel));
         }
-        var ext = path.extname(rel).toLowerCase();
-        if (ALLOWED_EXTS.indexOf(ext) === -1) {
+        if (!isAllowedMarketFile(rel)) {
           return Promise.reject(new Error('不支持的文件类型: ' + rel));
         }
         return _fetchFile(source, rel).then(function(buf) {
           if (buf.length > MAX_FILE_BYTES) throw new Error('文件过大: ' + rel);
+          if (path.extname(rel) === '' && !isSafeBundledText(buf)) throw new Error('无扩展名文件必须是纯文本: ' + rel);
           total += buf.length;
           if (total > MAX_TOTAL_BYTES) throw new Error('主题总大小超过上限');
           downloads.push({ rel: rel, buf: buf });
@@ -2260,8 +2363,7 @@ function servePreviewStatic(req, res) {
     res.status(400).json({ code: 400, message: '路径编码非法' });
     return true;
   }
-  var ext = path.extname(rel).toLowerCase();
-  if (!rel || ALLOWED_EXTS.indexOf(ext) === -1) {
+  if (!rel || !isAllowedMarketFile(rel)) {
     res.status(404).json({ code: 404, message: '资源类型不在白名单: ' + rel });
     return true;
   }
@@ -2285,7 +2387,11 @@ function servePreviewStatic(req, res) {
 module.exports = {
   init: init,
   dispatcher: dispatcher,
+  // 单写者模式（见 _proxyAllTo）：第二个网关进程（app-https）在 init() 之前调用
+  setProxyAll: setProxyAll,
   listInstalled: listInstalled,
+  isAppEffectivelyEnabled: isAppEffectivelyEnabled,
+  invalidateEduBlockedCache: invalidateEduBlockedCache,
   // 市场应用 manifest 校验器（与安装时同一份）：供 scripts/diag.js market 做装前预检
   validateMarketManifest: _validateMarketManifest,
   getInstalledManifest: getInstalledManifest,

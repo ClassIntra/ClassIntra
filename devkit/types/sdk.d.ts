@@ -11,7 +11,7 @@
  * 命名空间总览：
  *   context.ui      —— 预制 iOS 风格 DOM 片段（返回 UiFragment，不是裸 DOM）
  *   context.data    —— 数据能力（api / realtime / websocket / channels / storage / store）
- *   context.system  —— 系统能力（user / role / can / router / toast / modal / clipboard / share / 搜索收录）
+ *   context.system  —— 系统能力（user / role / can / router / toast / modal / clipboard / share / shareCard / 搜索收录）
  *   context.device  —— 设备能力（info / filePicker / camera / recordAudio / recordVideo / vibrate / network / screen）
  *   context.theme   —— 主题便捷层（current / getToken / subscribe）
  *   context.app     —— 应用自身（name / version / manifest / config / assetUrl / log / onDestroy / onPause / onResume）
@@ -85,13 +85,24 @@ export interface AppManifest {
   order?: number;
   defaultEnabled?: boolean;
   canDisable?: boolean;
+  /**
+   * 合规版（ClassIntra Atrium）市场准入标记。选入制：缺省 false = 未过审，
+   * 合规版（EDITION=edu）目录不显示、不可安装（任何角色都拦）；主版行为不变。
+   */
+  eduVisible?: boolean;
+  /** 合规说明（≤100 字）：主仓审核参考 + 合规版老师端「合规」列展示 */
+  eduNote?: string;
   /** 能力披露清单（安装前告知用户） */
   capabilities?: string[];
   /**
    * 版式：fullscreen / sheet / window
-   * navbar: 'custom' 表示隐藏宿主导航栏（此时 context.ui.hostNavbar 无效）
+   * navbar（三选一）：
+   *   'provided'（缺省）宿主提供统一导航栏，可用 context.ui.hostNavbar 注入标题/状态/动作；
+   *   'custom'   应用自绘导航栏，宿主隐藏自己的（hostNavbar 不可用，应用自行提供返回）；
+   *   'none'     不显示任何导航栏（全屏沉浸），应用自行提供返回/退出入口（hostNavbar 不可用）。
+   * 历史别名 'default' 与 'provided' 等价。
    */
-  layout?: { mode?: 'fullscreen' | 'sheet' | 'window'; navbar?: 'default' | 'custom'; [key: string]: unknown };
+  layout?: { mode?: 'fullscreen' | 'sheet' | 'window'; navbar?: 'provided' | 'custom' | 'none' | 'default'; [key: string]: unknown };
   frontend?: {
     route: string;
     routeName?: string;
@@ -184,8 +195,79 @@ export interface UiSheetFragment {
 
 export interface UiAction { label?: string; icon?: string; onClick?: (event: MouseEvent) => void; }
 export interface UiButtonOptions extends UiAction { variant?: 'filled' | 'tinted' | 'plain' | 'destructive'; size?: 'sm' | 'md' | 'lg'; disabled?: boolean; }
+/**
+ * 应用卡片（system.shareCard）：聊天 / 社区里的通用卡片。
+ * 宿主按 app 名从已装清单取名称、图标、路由；payload 只提供文案与参数。
+ */
+export interface AppCardInput {
+  /** 主标题（必填，≤80 字） */
+  title: string;
+  /** 副标题（≤120 字） */
+  subtitle?: string;
+  /** 类型角标，如「对局邀请」（≤24 字） */
+  badge?: string;
+  /** 动作文案，缺省「点击查看」（≤16 字） */
+  actionLabel?: string;
+  /** 站内跳转地址；缺省由 manifest.frontend.route + params 生成，且必须落在本应用路由下 */
+  action?: string;
+  /** 追加到路由上的 query 参数（最多 12 个键） */
+  params?: Record<string, string | number | boolean>;
+  /** 过期时间（ISO 8601）；过期后卡片仍展示但不可点击 */
+  expiresAt?: string;
+}
+
 export interface UiNavbarOptions { title?: string; subtitle?: string; back?: UiAction; actions?: UiAction[]; }
 export interface UiSheetOptions { title?: string; message?: string; content?: Node | string; actions?: Array<{ label: string; variant?: 'destructive' | 'plain'; onClick?: () => boolean | void }>; onClose?: () => void; }
+/** 文本输入（1.8.0）：返回值比 UiFragment 多 value()/focus() */
+export interface UiInputFragment extends UiFragment {
+  /** 当前输入值 */
+  value(): string;
+  /** 聚焦输入框 */
+  focus(): void;
+}
+export interface UiInputOptions {
+  label?: string;
+  value?: string | number;
+  placeholder?: string;
+  type?: 'text' | 'password' | 'number' | 'email' | 'tel';
+  /** 多行（textarea） */
+  multiline?: boolean;
+  rows?: number;
+  maxLength?: number;
+  disabled?: boolean;
+  readonly?: boolean;
+  autofocus?: boolean;
+  onChange?: (value: string) => void;
+  onInput?: (value: string) => void;
+  /** 单行时按 Enter 触发 */
+  onEnter?: (value: string, event: KeyboardEvent) => void;
+}
+export interface UiProgressOptions {
+  /** 0-100；缺省或 NaN 为不确定动画 */
+  value?: number;
+  label?: string;
+  showValue?: boolean;
+}
+export interface UiSkeletonOptions { lines?: number; avatar?: boolean; title?: boolean; }
+export interface UiAvatarOptions {
+  /** 首字（src 缺失或加载失败时的回退） */
+  name?: string;
+  src?: string;
+  /** 像素，默认 40 */
+  size?: number;
+  shape?: 'circle' | 'rounded' | 'square';
+  /** 右下角数字角标 */
+  badge?: string | number;
+}
+export interface UiBannerOptions {
+  title?: string;
+  message?: string;
+  /** Font Awesome 类名 */
+  icon?: string;
+  variant?: 'default' | 'info' | 'success' | 'warning' | 'danger';
+  actionLabel?: string;
+  onAction?: (event: MouseEvent) => void;
+}
 
 /** 应用内上下文（mount 的第二个参数） */
 export interface MarketContext {
@@ -208,6 +290,16 @@ export interface MarketContext {
     toast(options?: { text?: string; variant?: 'default' | 'success' | 'warning' | 'danger' }): UiFragment;
     sectionTitle(options?: { text?: string }): UiFragment;
     toolbar(options?: { items?: Array<UiAction & { active?: boolean }> }): UiFragment;
+    /** 文本输入（1.8.0）：fragment.value() 读值 */
+    input(options?: UiInputOptions): UiInputFragment;
+    /** 进度条（1.8.0）：value 缺省为不确定动画 */
+    progress(options?: UiProgressOptions): UiFragment;
+    /** 骨架屏（1.8.0）：加载占位 */
+    skeleton(options?: UiSkeletonOptions): UiFragment;
+    /** 头像（1.8.0）：首字色块回退 */
+    avatar(options?: UiAvatarOptions): UiFragment;
+    /** 通知横幅（1.8.0） */
+    banner(options?: UiBannerOptions): UiFragment;
     /** 应用自己页面里的顶部导航栏 */
     navbar(options?: UiNavbarOptions): { root: HTMLElement; destroy(): void; update(fn: (value: { title: string; subtitle: string }) => { title?: string; subtitle?: string }): void };
     /** 底部抽屉（对标 UIBottomSheet） */
@@ -218,13 +310,21 @@ export interface MarketContext {
     ensureStyles(): void;
     /**
      * 把内容注入「宿主」的统一导航栏（区别于 ui.navbar——那是在应用自己页面里画）。
-     * 前提：manifest.layout.navbar 不是 'custom'。卸载时宿主自动 clear。
+     * 仅当 manifest.layout.navbar 为 'provided'（缺省）时生效；'custom' / 'none'
+     * 下宿主栏隐藏，set* 一律返回 false 且不会搬走应用自己的节点。
+     * 卸载时宿主自动 clear。
      */
     hostNavbar: {
-      setTitle(title: string): void;
-      /** 状态段 DOM 注入标题右侧（如「轮到黑方 · 红方」），节点仍归应用所有 */
-      setStatus(element: HTMLElement | null): void;
-      setActions(actions: Array<{ id?: string; label?: string; icon?: string; variant?: 'plain' | 'tinted' | 'danger'; disabled?: boolean; element?: HTMLElement; onClick?: () => void }>): void;
+      /** 宿主按 manifest 归一化后的导航栏模式（'default' 视为 'provided'） */
+      readonly mode: 'provided' | 'custom' | 'none';
+      /** 当前能否注入（mode 为 provided 且宿主栏归属本应用） */
+      isAvailable(): boolean;
+      /** 返回是否注入成功；custom/none 下为 false */
+      setTitle(title: string): boolean;
+      /** 状态段 DOM 注入标题右侧（如「轮到黑方 · 红方」），节点仍归应用所有；返回是否注入成功 */
+      setStatus(element: HTMLElement | null): boolean;
+      /** 右侧动作（最多 6 个）；返回是否注入成功 */
+      setActions(actions: Array<{ id?: string; label?: string; icon?: string; variant?: 'plain' | 'tinted' | 'danger'; disabled?: boolean; element?: HTMLElement; onClick?: () => void }>): boolean;
       clear(): void;
     };
   };
@@ -339,6 +439,12 @@ export interface MarketContext {
     };
     /** 分享（capability: system.share）：系统面板 → 宿主应用面板 → 复制，逐级降级 */
     share(data: { text?: string; url?: string; title?: string }): Promise<{ channel: 'share' | 'app' | 'clipboard' | 'none' | 'cancelled'; app?: string; error?: string }>;
+    /**
+     * 应用卡片（1.8.0）：把房间邀请 / 内容摘要发到聊天或社区。
+     * target='chat'（缺省）打开聊天转发弹窗；target='community' 打开社区发帖并预填卡片。
+     * 旧宿主没有此方法，先 `context.host.supports('system.shareCard')` 探测。
+     */
+    shareCard(card: AppCardInput, options?: { target?: 'chat' | 'community'; intro?: string }): Promise<{ ok: boolean; target: 'chat' | 'community' }>;
     /** 桌面角标（capability: system.badge），传 0 / '' / null 清除 */
     setBadge(value: number | string | null): boolean;
     /** 打开另一个应用（capability: system.openApp），params 作为 query 传给目标 */
@@ -356,6 +462,18 @@ export interface MarketContext {
     goDesktop(): void;
     /** 跳转路由（等价 router.push，router 缺失时安全 no-op） */
     navigate(location: RouteLocation): Promise<void>;
+    /**
+     * 全屏（1.8.0）：游戏 / 沉浸场景。enter 需用户手势；
+     * enter/exit 一律 resolve 布尔（不支持 / 被拒绝时为 false），不会 reject。
+     */
+    fullscreen: {
+      isSupported(): boolean;
+      isFullscreen(): boolean;
+      /** 进入全屏（整个宿主页面）；返回是否成功 */
+      enter(): Promise<boolean>;
+      /** 退出全屏；返回是否成功 */
+      exit(): Promise<boolean>;
+    };
   };
 
   // ---- context.device：设备能力 ----
@@ -388,6 +506,24 @@ export interface MarketContext {
     };
     /** 屏幕信息 */
     screen(): { width: number; height: number; dpr: number; orientation: 'portrait' | 'landscape' | 'unknown' };
+    /**
+     * 图片压缩（1.8.0）：canvas 等比缩放并重编码，永不放大。
+     * options.quality 0.1-1（缺省 0.82）；mimeType 缺省 'auto'（PNG 源保 PNG，其余 JPEG）。
+     * 解码失败 reject；环境不支持时原样返回原文件。
+     */
+    compressImage(file: Blob | File, options?: { maxWidth?: number; maxHeight?: number; quality?: number; mimeType?: 'auto' | 'image/jpeg' | 'image/webp' | 'image/png' }): Promise<Blob>;
+    /** 图片信息（1.8.0）：上传前预检尺寸/体积 */
+    imageInfo(file: Blob | File): Promise<{ width: number; height: number; type: string; size: number; name: string }>;
+    /** 视口变化订阅（1.8.0）：回调收到 { width, height }；返回退订函数，销毁时自动退订 */
+    onResize(handler: (viewport: { width: number; height: number }) => void): () => void;
+    /** 网络变化订阅（1.8.0）：回调收到与 network() 相同的快照；返回退订函数 */
+    onNetworkChange(handler: (state: { online: boolean; type: string; downlinkMbps: number | null; rttMs: number | null; saveData: boolean }) => void): () => void;
+    /**
+     * 屏幕常亮（1.8.0，Screen Wake Lock）：返回 { release() }；
+     * 浏览器不支持时 resolve null（不是失败）。context 销毁时自动释放；
+     * 页面切后台浏览器会自行释放，回前台后需要应用重新申请。
+     */
+    keepAwake(): Promise<{ release(): void } | null>;
   };
 
   // ---- context.theme：主题便捷层 ----

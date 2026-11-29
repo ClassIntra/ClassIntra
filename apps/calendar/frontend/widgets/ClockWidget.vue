@@ -90,70 +90,15 @@ export default {
 </script>
 
 <style scoped>
-.clock-widget {
-  height: 100%;
-  border-radius: var(--radius-2xl);
-  overflow: hidden;
-  background: var(--card-bg);
-  border: 1px solid var(--separator-color);
-  box-shadow: var(--shadow-sm);
-}
-
-.ck-content {
-  height: 100%;
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 10px 16px;
-}
-
-.ck-time {
-  font-size: 34px;
-  font-weight: 700;
-  color: var(--text-primary);
-  font-variant-numeric: tabular-nums;
-  line-height: 1;
-  letter-spacing: 1px;
-  white-space: nowrap;
-}
-
-.ck-date {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-
-.ck-date-main {
-  font-size: var(--font-size-body);
-  font-weight: var(--font-weight-medium);
-  color: var(--text-primary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.ck-week {
-  font-size: var(--font-size-caption);
-  color: var(--text-secondary);
-  white-space: nowrap;
-}
-
-/* 加宽（4×2）：居中大字 */
-.ck-content--wide {
-  flex-direction: column;
-  justify-content: center;
-  gap: 4px;
-  text-align: center;
-}
-
-.ck-content--wide .ck-time {
-  font-size: 52px;
-}
-
-.ck-content--wide .ck-date {
-  flex-direction: row;
-  gap: 8px;
-  align-items: baseline;
-}
+.clock-widget, .clock-widget * { box-sizing: border-box; }
+.clock-widget { height: 100%; min-width: 0; overflow: hidden; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-group, 20px); background: var(--card-bg); color: var(--text-primary); box-shadow: 0 3px 12px rgba(25, 35, 50, .04); letter-spacing: 0; }
+.ck-content { height: 100%; min-width: 0; display: flex; align-items: center; justify-content: center; padding: 12px 16px; }
+.ck-time { flex-shrink: 0; font-size: 34px; line-height: 42px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.ck-date { min-width: 0; margin-left: 12px; display: flex; flex-direction: column; }
+.ck-date-main { font-size: 15px; line-height: 24px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ck-week { margin-top: 2px; color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; white-space: nowrap; }
+.ck-content--wide { flex-direction: column; text-align: center; }
+.ck-content--wide .ck-time { font-size: 52px; line-height: 60px; }
+.ck-content--wide .ck-date { flex-direction: row; align-items: baseline; margin: 4px 0 0; }
+.ck-content--wide .ck-week { margin: 0 0 0 8px; }
 </style>

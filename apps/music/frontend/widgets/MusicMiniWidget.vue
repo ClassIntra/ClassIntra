@@ -1,8 +1,8 @@
 <template>
   <div class="music-mini-widget">
     <!-- 空态：未在播放 -->
-    <div v-if="!currentSong" class="mm-state">
-      <i class="fa-solid fa-music"></i>
+    <div v-if="!currentSong" class="mm-state" role="status">
+      <i class="fa-solid fa-music" aria-hidden="true"></i>
       <span>打开音乐应用选首歌</span>
     </div>
     <!-- 播控 -->
@@ -18,18 +18,18 @@
       <div class="mm-info">
         <div class="mm-title">{{ currentSong.title }}</div>
         <div class="mm-artist">{{ currentSong.artist || '未知歌手' }}</div>
-        <div class="mm-progress">
+        <div class="mm-progress" role="progressbar" aria-label="播放进度" :aria-valuenow="Math.round(progressPercent)" aria-valuemin="0" aria-valuemax="100">
           <div class="mm-progress-fill" :style="{ transform: 'scaleX(' + progressPercent / 100 + ')' }"></div>
         </div>
       </div>
       <div class="mm-controls">
-        <button class="mm-btn" aria-label="上一首" @click.stop="doPrev">
+        <button type="button" class="mm-btn" aria-label="上一首" @click.stop="doPrev">
           <i class="fa-solid fa-backward-step"></i>
         </button>
-        <button class="mm-btn mm-btn--main" :aria-label="isPlaying ? '暂停' : '播放'" @click.stop="doToggle">
+        <button type="button" class="mm-btn mm-btn--main" :aria-label="isPlaying ? '暂停' : '播放'" :aria-pressed="isPlaying ? 'true' : 'false'" @click.stop="doToggle">
           <i class="fa-solid" :class="isPlaying ? 'fa-pause' : 'fa-play'"></i>
         </button>
-        <button class="mm-btn" aria-label="下一首" @click.stop="doNext">
+        <button type="button" class="mm-btn" aria-label="下一首" @click.stop="doNext">
           <i class="fa-solid fa-forward-step"></i>
         </button>
       </div>
@@ -103,11 +103,13 @@ export default {
 <style scoped>
 .music-mini-widget {
   height: 100%;
-  border-radius: var(--radius-2xl);
+  box-sizing: border-box;
+  border-radius: var(--ci-radius-group, 20px);
   overflow: hidden;
   background: var(--card-bg);
-  border: 1px solid var(--separator-color);
-  box-shadow: var(--shadow-sm);
+  border: 1px solid var(--ci-divider);
+  color: var(--text-primary);
+  box-shadow: 0 3px 12px rgba(24, 32, 48, 0.06);
 }
 
 .mm-state {
@@ -116,133 +118,111 @@ export default {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 8px;
-  color: var(--text-tertiary);
-  font-size: var(--font-size-caption);
+  padding: 12px;
+  box-sizing: border-box;
+  color: var(--ci-secondary-text);
+  font-size: 13px;
+  line-height: 20px;
+  text-align: center;
 }
+.mm-state i { font-size: 26px; color: var(--ci-link-text); margin-bottom: 8px; }
 
-.mm-state i { font-size: 24px; }
-
+/* 紧凑组件分为信息行和播控行，44px 触控不挤压歌曲名。 */
 .mm-content {
   height: 100%;
-  display: flex;
+  display: grid;
+  grid-template-columns: 48px minmax(0, 1fr);
+  grid-template-rows: minmax(48px, 1fr) 44px;
   align-items: center;
-  gap: 10px;
-  padding: 10px 14px;
+  padding: 10px 12px;
+  box-sizing: border-box;
   overflow: hidden;
 }
-
 .mm-cover {
   width: 48px;
   height: 48px;
-  border-radius: var(--radius-md);
+  border-radius: var(--ci-radius-row, 12px);
   object-fit: cover;
-  flex-shrink: 0;
 }
-
 .mm-cover--ph {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 20px;
-  color: var(--primary-color);
-  background: rgba(var(--primary-rgb), 0.12);
+  font-size: 22px;
+  color: var(--ci-link-text);
+  background: var(--ci-sidebar-selected);
 }
-
-.mm-info {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-}
-
+.mm-info { min-width: 0; padding-left: 10px; }
 .mm-title {
-  font-size: var(--font-size-body);
-  font-weight: var(--font-weight-semibold);
+  font-size: 15px;
+  line-height: 22px;
+  font-weight: 600;
   color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-
 .mm-artist {
-  font-size: var(--font-size-caption);
-  color: var(--text-secondary);
+  margin-top: 2px;
+  font-size: 13px;
+  line-height: 18px;
+  color: var(--ci-secondary-text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
-
 .mm-progress {
   height: 3px;
-  border-radius: var(--radius-pill);
-  background: var(--separator-color);
+  margin-top: 7px;
+  border-radius: var(--ci-radius-control, 999px);
+  background: var(--ci-divider);
   overflow: hidden;
 }
-
 .mm-progress-fill {
   height: 100%;
-  border-radius: var(--radius-pill);
-  background: var(--primary-color);
+  border-radius: inherit;
+  background: var(--ci-action-fill);
   transform-origin: left center;
-  transition: transform var(--duration-normal) var(--ease-standard);
+  transition: transform 0.2s ease-out;
 }
-
 .mm-controls {
+  grid-column: 1 / -1;
   display: flex;
   align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
+  justify-content: center;
 }
-
+.mm-controls > * + * { margin-left: 8px; }
 .mm-btn {
-  width: 30px;
-  height: 30px;
-  border-radius: 50%;
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
+  padding: 0;
+  border-radius: var(--ci-radius-control, 999px);
   border: none;
   background: transparent;
-  color: var(--text-secondary);
-  font-size: 13px;
+  color: var(--text-primary);
+  font-size: 16px;
   cursor: pointer;
   display: flex;
   align-items: center;
   justify-content: center;
   -webkit-tap-highlight-color: transparent;
-  transition: background var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard);
+  transition: transform 0.18s ease-out, opacity 0.18s ease-out;
 }
+.mm-btn:active { transform: scale(0.94); background: var(--ci-sidebar-selected); }
+.mm-btn:focus { outline: 2px solid var(--ci-link-text); outline-offset: -2px; }
+.mm-btn--main { background: var(--ci-action-fill); color: #fff; }
+.mm-btn--main:active { background: var(--ci-action-fill); opacity: 0.8; }
 
-.mm-btn:active {
-  transform: scale(0.9);
-  background: var(--separator-color);
+/* 加宽组件保持一行，封面和播控使用同一组系统尺寸。 */
+.mm-content--wide {
+  grid-template-columns: 56px minmax(0, 1fr) auto;
+  grid-template-rows: 1fr;
 }
-
-.mm-btn--main {
-  width: 38px;
-  height: 38px;
-  background: var(--primary-color);
-  color: #fff;
-  font-size: 15px;
-}
-
-.mm-btn--main:active {
-  background: var(--primary-color);
-  opacity: 0.85;
-}
-
-/* 加宽（4×2）：封面加大，控制区右移 */
-.mm-content--wide .mm-cover {
-  width: 64px;
-  height: 64px;
-}
-
-.mm-content--wide .mm-controls {
-  margin-left: auto;
-  gap: 10px;
-}
-
-.mm-content--wide .mm-btn--main {
-  width: 44px;
-  height: 44px;
+.mm-content--wide .mm-cover { width: 56px; height: 56px; }
+.mm-content--wide .mm-controls { grid-column: auto; margin-left: 8px; }
+.mm-content--wide .mm-controls > * + * { margin-left: 0; }
+@media (prefers-reduced-motion: reduce) {
+  .mm-btn, .mm-progress-fill { transition: none; }
 }
 </style>

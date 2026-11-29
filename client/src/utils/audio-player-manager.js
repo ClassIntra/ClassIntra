@@ -13,6 +13,8 @@
  *   manager.togglePlay(url, barEl);    // 切换播放
  *   manager.cleanup();                 // 组件销毁时调用
  */
+import { withToken } from './media-auth';
+
 export default class AudioPlayerManager {
   constructor() {
     // Audio 对象池，key = 媒体 URL
@@ -46,7 +48,11 @@ export default class AudioPlayerManager {
 
     // 创建 Audio 对象（复用池）
     if (!self.players[url]) {
-      var audio = new Audio(url);
+      // ⚠️ new Audio() 创建的元素不在文档树里，media-auth 的 document 捕获层
+      // 收不到它的 error 事件 → 兜底无效，必须构造时就带 token（跨站 iframe
+      // 里语音请求同样不带 SameSite=Lax cookie）。池的 key 仍用裸 url，
+      // togglePlay / 选择器都用 data-media-url 原值查找。
+      var audio = new Audio(withToken(url));
       audio.preload = 'metadata';
 
       audio.addEventListener('loadedmetadata', function() {

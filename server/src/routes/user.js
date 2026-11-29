@@ -90,6 +90,7 @@ router.patch('/profile', function(req, res) {
     profileStmt.run.apply(profileStmt, params);
 
     db.prepare('UPDATE users SET updated_at = datetime(\'now\') WHERE user_id = ?').run(req.user.user_id);
+    auth.invalidateUserAuthCache(req.user.user_id);
 
     try {
       var relayBus = require('../utils/relay-bus');
@@ -205,6 +206,7 @@ router.get('/settings', function(req, res) {
       avatar_color: settings.avatar_color || '',
       notifications: JSON.parse(settings.notifications_json || '{}'),
       desktop_layout: desktopLayout,
+      glass_transparency: settings.glass_transparency || '',
       updated_at: time.toISOString(settings.updated_at)
     };
 
@@ -246,6 +248,17 @@ router.post('/settings', function(req, res) {
     if (avatarColor !== undefined) {
       updates.push('avatar_color = ?');
       params.push(avatarColor);
+    }
+
+    // iOS 27 Liquid Glass 透明度档位（五档，见 migrations/047）
+    var glassTransparency = req.body.glass_transparency;
+    if (glassTransparency) {
+      var GLASS_TIERS = ['fully-tinted', 'tinted', 'default', 'clear', 'ultra-clear'];
+      if (GLASS_TIERS.indexOf(glassTransparency) === -1) {
+        return res.status(400).json({ code: 400, message: 'glass_transparency 档位无效', data: null });
+      }
+      updates.push('glass_transparency = ?');
+      params.push(glassTransparency);
     }
 
     // 桌面布局持久化：校验结构后序列化存储
@@ -300,6 +313,7 @@ router.post('/settings', function(req, res) {
       avatar_color: settings.avatar_color || '',
       notifications: JSON.parse(settings.notifications_json || '{}'),
       desktop_layout: updatedDesktopLayout,
+      glass_transparency: settings.glass_transparency || '',
       updated_at: time.toISOString(settings.updated_at)
     };
 

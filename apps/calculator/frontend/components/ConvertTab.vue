@@ -1,12 +1,13 @@
 <template>
   <div class="convert-tab">
     <!-- 类别胶囊 -->
-    <div class="category-row scrollbar-thin">
+    <div class="category-row scrollbar-thin" role="group" aria-label="换算类别">
       <button
         v-for="cat in unitCategories"
         :key="cat.value"
         class="cat-pill"
         :class="{ active: converter.category === cat.value }"
+        :aria-pressed="converter.category === cat.value ? 'true' : 'false'"
         @click="switchCategory(cat.value)"
       >{{ cat.label }}</button>
     </div>
@@ -23,8 +24,10 @@
             placeholder="数值或表达式，如 1/3"
             spellcheck="false"
             autocomplete="off"
+            aria-label="待换算数值或表达式"
+            :aria-invalid="inputError ? 'true' : 'false'"
           />
-          <select v-model="converter.fromUnit" class="cc-select">
+          <select v-model="converter.fromUnit" class="cc-select" aria-label="原单位">
             <option v-for="u in currentUnits" :key="u.value" :value="u.value">{{ u.label }}</option>
           </select>
         </div>
@@ -43,7 +46,7 @@
         <div class="cc-label">结果</div>
         <div class="cc-row">
           <div class="cc-output" :class="{ 'cc-output-long': (converterResult || '').length > 14 }">{{ converterResult || '—' }}</div>
-          <select v-model="converter.toUnit" class="cc-select">
+          <select v-model="converter.toUnit" class="cc-select" aria-label="目标单位">
             <option v-for="u in currentUnits" :key="u.value" :value="u.value">{{ u.label }}</option>
           </select>
         </div>
@@ -370,158 +373,38 @@ export default {
 </script>
 
 <style scoped>
-.convert-tab {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  background: var(--bg-color);
-  overflow: hidden;
+.convert-tab, .convert-tab * { box-sizing: border-box; }
+.convert-tab { width: 100%; height: 100%; display: flex; flex-direction: column; overflow: hidden; background: var(--bg-primary, var(--bg-color)); color: var(--text-primary); letter-spacing: 0; }
+.convert-tab button { min-height: 44px; font-family: inherit; cursor: pointer; transition: transform .16s ease, opacity .16s ease; }
+.convert-tab button:focus, .convert-tab input:focus, .convert-tab select:focus { outline: 2px solid var(--ci-link-text); outline-offset: -2px; }
+.convert-tab button:disabled { opacity: .5; cursor: default; }
+.category-row { display: flex; flex-shrink: 0; overflow-x: auto; padding: 4px 20px 12px; }
+.cat-pill { flex-shrink: 0; min-width: 64px; padding: 8px 16px; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-control, 999px); background: var(--card-bg); color: var(--ci-secondary-text); font-size: 15px; font-weight: 500; }
+.cat-pill + .cat-pill { margin-left: 8px; }
+.cat-pill.active { background: var(--ci-sidebar-selected); color: var(--ci-link-text); border-color: transparent; font-weight: 600; }
+/* 换算保持清晰的输入、方向、结果顺序，结果面不叠玻璃。 */
+.convert-body { flex: 1; min-height: 0; width: 100%; max-width: 760px; margin: 0 auto; padding: 4px 20px 20px; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.convert-card { position: relative; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-group, 20px); padding: 16px 20px; background: var(--card-bg); }
+.convert-card.output { border-left: 3px solid var(--primary-color); }
+.cc-label { font-size: 13px; line-height: 20px; color: var(--ci-secondary-text); font-weight: 600; margin-bottom: 8px; }
+.cc-row { display: flex; align-items: stretch; min-width: 0; }
+.cc-input { flex: 1; min-width: 0; min-height: 56px; padding: 10px 12px; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-row, 12px); background: var(--bg-secondary, var(--bg-color)); color: var(--text-primary); font: 22px/28px 'SF Mono', 'Menlo', 'Consolas', monospace; }
+.cc-output { flex: 1; min-width: 0; min-height: 56px; display: flex; align-items: center; padding: 10px 12px; color: var(--ci-link-text); font: 24px/32px 'SF Mono', 'Menlo', 'Consolas', monospace; font-weight: 600; word-break: break-all; }
+.cc-output-long { font-size: 18px; line-height: 28px; }
+.cc-select { width: 176px; min-width: 0; min-height: 44px; margin-left: 12px; padding: 8px 12px; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-row, 12px); background: var(--bg-secondary, var(--bg-color)); color: var(--text-primary); font-family: inherit; font-size: 15px; cursor: pointer; }
+.cc-error { margin-top: 8px; font-size: 13px; line-height: 20px; color: var(--danger-color); }
+.cc-copy { display: inline-flex; align-items: center; margin-top: 8px; padding: 8px 16px; border: 0; border-radius: var(--ci-radius-control, 999px); background: var(--ci-sidebar-selected); color: var(--ci-link-text); font-size: 15px; font-weight: 600; }
+.cc-copy i { margin-right: 8px; }
+.convert-swap-row { display: flex; justify-content: center; padding: 8px 0; }
+.convert-swap { width: 44px; min-width: 44px; border: 1px solid var(--ci-divider); border-radius: 50%; background: var(--card-bg); color: var(--ci-link-text); font-size: 17px; }
+.convert-swap:active { transform: rotate(180deg); }
+.cc-hint { padding: 12px 4px; color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; text-align: center; overflow-wrap: break-word; }
+@media (max-width: 600px) {
+  .category-row { padding: 4px 12px 12px; }
+  .convert-body { padding: 4px 12px 16px; }
+  .convert-card { padding: 14px; }
+  .cc-row { flex-direction: column; }
+  .cc-select { width: 100%; margin: 8px 0 0; }
 }
-.category-row {
-  display: flex;
-  gap: 8px;
-  overflow-x: auto;
-  padding: 12px 16px 8px;
-  flex-shrink: 0;
-}
-.cat-pill {
-  flex-shrink: 0;
-  padding: 6px 16px;
-  border-radius: var(--radius-pill);
-  border: 1px solid var(--border-color);
-  background: var(--card-bg);
-  color: var(--text-secondary);
-  font-size: 13px;
-  cursor: pointer;
-  transition: background var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
-}
-.cat-pill:hover { background: var(--surface-elevated); }
-.cat-pill.active {
-  background: var(--primary-color);
-  color: #fff;
-  border-color: var(--primary-color);
-}
-
-.convert-body {
-  flex: 1;
-  overflow-y: auto;
-  padding: 8px 16px 20px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  max-width: 560px;
-  width: 100%;
-  margin: 0 auto;
-}
-.convert-card {
-  background: var(--card-bg);
-  border-radius: var(--radius-xl);
-  border: 1px solid var(--separator-color);
-  padding: 14px 16px;
-  box-shadow: var(--shadow-sm);
-}
-.convert-card.output {
-  background: var(--primary-light, rgba(var(--primary-rgb), 0.06));
-  border-color: rgba(var(--primary-rgb), 0.2);
-}
-.cc-label {
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--text-tertiary);
-  margin-bottom: 8px;
-}
-.cc-row {
-  display: flex;
-  gap: 10px;
-  align-items: stretch;
-}
-.cc-input {
-  flex: 1;
-  min-width: 0;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  padding: 12px 14px;
-  font-size: 20px;
-  font-weight: 600;
-  color: var(--text-primary);
-  background: var(--bg-color);
-  outline: none;
-  font-family: 'SF Mono', 'Menlo', 'Consolas', monospace;
-  transition: border-color var(--duration-fast) var(--ease-standard);
-}
-.cc-input:focus { border-color: var(--primary-color); }
-.cc-output {
-  flex: 1;
-  min-width: 0;
-  padding: 12px 14px;
-  font-size: 20px;
-  font-weight: 600;
-  color: var(--primary-color);
-  word-break: break-all;
-  font-family: 'SF Mono', 'Menlo', 'Consolas', monospace;
-  display: flex;
-  align-items: center;
-}
-.cc-output-long { font-size: 15px; }
-.cc-select {
-  width: 128px;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  padding: 0 10px;
-  font-size: 14px;
-  color: var(--text-primary);
-  background: var(--bg-color);
-  outline: none;
-  cursor: pointer;
-}
-.cc-error {
-  margin-top: 8px;
-  font-size: 12px;
-  color: var(--danger-color);
-}
-.cc-copy {
-  margin-top: 10px;
-  border: none;
-  background: rgba(var(--primary-rgb), 0.1);
-  color: var(--primary-color);
-  font-size: 12px;
-  padding: 5px 12px;
-  border-radius: var(--radius-md);
-  cursor: pointer;
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  transition: background var(--duration-fast) var(--ease-standard);
-}
-.cc-copy:hover { background: rgba(var(--primary-rgb), 0.18); }
-
-.convert-swap-row {
-  display: flex;
-  justify-content: center;
-}
-.convert-swap {
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  border: none;
-  background: var(--primary-light, rgba(var(--primary-rgb), 0.12));
-  color: var(--primary-color);
-  font-size: 15px;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: transform var(--duration-normal) var(--ease-standard), background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
-}
-.convert-swap:hover { transform: rotate(180deg); background: var(--primary-color); color: #fff; }
-
-.cc-hint {
-  padding: 10px 14px;
-  border-radius: var(--radius-md);
-  background: var(--card-bg);
-  color: var(--text-tertiary);
-  font-size: 12px;
-  text-align: center;
-}
+@media (prefers-reduced-motion: reduce) { .convert-tab button { transition: none; } .convert-swap:active { transform: none; } }
 </style>

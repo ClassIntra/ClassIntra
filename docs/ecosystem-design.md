@@ -928,9 +928,11 @@ iOS HIG 的核心节奏原则。用户点击展开时期待看到内容（愿意
 ```
 
 `layout.navbar` 的取值决定 AppShell 行为：
-- `"provided"`（推荐）：AppShell 提供标准导航栏，第三方只需填内容区；
-- `"custom"`：第三方自绘导航栏（如需沉浸式体验，如画板、视频）；
-- `"none"`：无导航栏（如全屏游戏）。
+- `"provided"`（推荐，缺省）：AppShell 提供标准导航栏，第三方只需填内容区；需要标题/状态/右侧动作时用 `context.ui.hostNavbar` 注入；
+- `"custom"`：第三方自绘导航栏（如需沉浸式体验，如画板、视频），宿主隐藏自己的导航栏，应用必须自行提供返回入口（`ui.navbar()` + `system.goDesktop()`）；
+- `"none"`：不显示任何导航栏（如全屏游戏），应用必须自行提供返回/退出入口；应用加载失败时宿主错误页仍保留「返回桌面」兜底。
+
+`context.ui.hostNavbar` 仅在 `provided` 下生效：`setTitle` / `setStatus` / `setActions` 返回布尔值，`custom` / `none` 下返回 `false` 且不接管应用节点；`hostNavbar.mode` / `isAvailable()` 可提前判断。历史别名 `"default"` 与 `"provided"` 等价。
 
 ---
 
@@ -1494,7 +1496,7 @@ if (this.islandMode === 'notification') {
 
 1. **脚手架的发布形式**：独立 npm 包（需 npm 账号与发布流程），还是 market 仓库内的 `template/` 目录（零依赖，复制即用）？后者更契合项目的离线优先定位。
 
-2. **`layout.navbar: "custom"` 的适用范围**：是否允许第三方隐藏系统导航栏？完全隐藏会让用户「出不去」（需依赖手势返回），建议强制保留返回能力。
+2. **`layout.navbar` 的适用范围**（已定）：`provided`（缺省，宿主提供）/ `custom`（应用自绘）/ `none`（不显示）三种方案均已实现；`custom` / `none` 下宿主隐藏导航栏，应用必须自行提供可见的返回/退出入口，宿主错误页仍保留「返回桌面」兜底（见 §6.2）。
 
 3. **数据保留策略**：卸载第三方应用时，其 `ci:app:<name>:*` 存储数据是清除还是保留（便于重装恢复）？
 
