@@ -23,6 +23,7 @@ server/config/pre-records*.json
 # 日志
 *.log
 logs/
+!logs/README.md
 
 # 密钥文件
 *.pem
@@ -50,6 +51,7 @@ server/config/zxw-boot.json
 
 # 第三方市场应用（运行时安装的热插拔目录，同 node_modules 性质，不提交）
 # 安装源：官方市场 gitee/github + 本地 ../market；应用内容以市场仓库为准
+# 说明写在根 README（本目录是独立的运行时 git 工作区，无法在父仓跟踪内部文件）
 market-apps/
 
 # Resources 目录（含音乐、视频、启动器等版权/私有内容）
@@ -61,6 +63,10 @@ Resources/public/*
 !Resources/public/level/
 !Resources/public/icons/
 !Resources/public/brand/
+# 自定义天气图标（文件名即图标名）；占位说明入库，图标本身由部署方放置
+!Resources/public/weather-icons/
+Resources/public/weather-icons/*
+!Resources/public/weather-icons/README.md
 # 保留壁纸目录结构（空文件夹，壁纸内容不提交）
 !Resources/public/wallpaper/
 Resources/public/wallpaper/*
@@ -80,6 +86,10 @@ Resources/public/wallpaper/*
 !Resources/public/wallpaper/thumbs/
 Resources/public/wallpaper/thumbs/*
 !Resources/public/wallpaper/thumbs/*.webp
+# 占位说明入库，方便部署者知道这里放什么（实际壁纸仍不提交）
+!Resources/public/wallpaper/README.md
+# 视频壁纸的默认封面：/assets/wallpapers 会引用它，缺了全新部署的视频壁纸无封面
+!Resources/public/wallpaper/Default.png
 # 保留媒体目录结构（空文件夹，实际内容不提交）
 !Resources/cloud/
 !Resources/music/
@@ -93,6 +103,31 @@ Resources/photos/*
 !Resources/photos/.gitkeep
 Resources/videos/*
 !Resources/videos/.gitkeep
+!Resources/music/README.md
+!Resources/photos/README.md
+!Resources/videos/README.md
+
+# 棋类引擎目录：占位说明入库，引擎/权重由各机器按需安装（不提交二进制）
+!Resources/engines/
+Resources/engines/*
+!Resources/engines/README.md
+!Resources/engines/katago/
+Resources/engines/katago/*
+!Resources/engines/katago/README.md
+!Resources/engines/pikafish/
+Resources/engines/pikafish/*
+!Resources/engines/pikafish/README.md
+# 机器人媒体缓存：占位说明入库，媒体文件不提交
+!Resources/cloud/botmedia/
+Resources/cloud/botmedia/*
+!Resources/cloud/botmedia/README.md
+!Resources/cloud/shared/
+Resources/cloud/shared/*
+!Resources/cloud/shared/README.md
+# 市场主题安装目录（此前无规则，安装后可能被误提交）
+!market-themes/
+market-themes/*
+!market-themes/README.md
 
 # Syncthing
 *sync-conflict*
@@ -150,6 +185,7 @@ server/.git/
 # 注意：单数 backup/ 与复数 backups/ 都要忽略——历史上 backups/ 漏网，
 # 曾把 29.59MB 的 4K 壁纸视频和 11 个 0 字节 mp4 提交进仓库。
 backup/
+!backup/README.md
 backups/
 
 # 本地预览/截图产物（不入库）
