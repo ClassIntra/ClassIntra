@@ -1712,8 +1712,12 @@ export default {
         }
       });
       self.compatVideoMode = true;
-      self._compatFrameShown = false;
-      self.startLoading();
+      // 画布上已经有一帧画面（JPEG 通道在视频接管前一直在放）时不要盖加载遮罩：
+      // 视频首帧通常 40–60ms 就到，遮罩盖上去再撤掉就是一次无意义的闪屏。
+      // 只有「本来就没画面」时（例如冷启动直接走视频）才需要遮罩。
+      var hadFrame = !!self._compatFrameShown;
+      self._compatFrameShown = !!hadFrame;
+      if (!hadFrame) self.startLoading();
       // 首帧超时兜底（改动前先读）：个别内核（尤其 Safari）的 VideoDecoder
       // 存在「配置成功但静默不出帧」的情况——不报错、也没有 onError。
       // 没有这层兜底时加载遮罩会一直盖在画布上，触摸全部被遮罩吃掉，
