@@ -30,7 +30,7 @@
 
 | # | 事项 | 状态 | 交付物 / 说明 |
 |---|---|---|---|
-| 12 | `RELAY_SECRET` 换强随机串 | 🟡 脚本已备，待执行 | `scripts/rotate-relay-secret.mjs --dry-run` 已验证；执行后**必须同步另一台服务器与 Cluss 再重启**，否则跨班功能全断 |
+| 12 | `RELAY_SECRET` 换强随机串 | ✅ 已执行 | `scripts/rotate-relay-secret-8i.mjs` 通过 SSH 同步本机与 8i，两端 .env 均为 43 位、进程 `--update-env` 重载；健康检查与跨班中继已验证。Cluss 当前未在 8i 运行，其 `CI_BRIDGE_SECRET` 待启用时再同步 |
 | 13 | `detect-server` 纳入 PM2 | ✅ | `ecosystem.config.js` 增加可选进程，仅 `DETECT_ENABLED=1` 时纳入（避免证书缺失时重启循环）；`.env.example` 补开关 |
 | 14 | pm2-logrotate 保留策略 | ✅ 已本机执行 | `pm2 set pm2-logrotate:retain 7` / `max_size 10M` / `compress true` 已生效并验证 |
 | 15 | mesh 内容并入发布说明 | ✅ | `docs/releases/2.0.0.md` 补统一市场/资金桥/银行政策/杠杆期权；`version.json` changelog 已含相关提交 |
