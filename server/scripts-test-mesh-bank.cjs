@@ -5,7 +5,7 @@
 //   1) 主班 bank_state 暴露的聚合口径正确（含政策/银行/准备金/可贷）；
 //   2) 从班镜像主班政策：get()/describe() 都用主班值，标记 source=mesh；
 //   3) 从班本地直接改政策被拒；从班班管经中间件也被拒（政策唯一写入口=主班）；
-//   4) 主班班管放行，从班班管/学生都拒绝；
+//   4) 写政策只有主班班管放行，从班班管写被拒（但读放行），学生/未登录拒绝；
 //   5) 从班放款受主班下发配额约束，不会两个班同时借空合并资金池。
 
 var fs = require('fs');
@@ -141,13 +141,14 @@ async function main() {
   eq('审计从主班读取', audit.length, 1);
   eq('审计记录来源班级', audit[0].origin_class, '18');
 
-  console.log('\n=== 5. 鉴权：只有主班班管能改，从班班管/学生都不行 ===');
-  eq('从班班管被拒绝(只读)', resStatus({ user: { user_id: PEER_ADMIN, is_class_admin: true } }), 403);
-  eq('普通学生拒绝', resStatus({ user: { user_id: STUDENT, is_class_admin: false, is_admin: 0 } }), 403);
-  eq('未登录拒绝', resStatus({}), 401);
+  console.log('\n=== 5. 鉴权：只有主班班管能写政策，从班只读；读全部班管可看 ===');
+  eq('从班班管写被拒绝(只读)', resStatus({ method: 'POST', user: { user_id: PEER_ADMIN, is_class_admin: true } }), 403);
+  eq('从班班管读放行', nextCalled({ method: 'GET', user: { user_id: PEER_ADMIN, is_class_admin: true } }), true);
+  eq('普通学生拒绝', resStatus({ method: 'POST', user: { user_id: STUDENT, is_class_admin: false, is_admin: 0 } }), 403);
+  eq('未登录拒绝', resStatus({ method: 'POST' }), 401);
   // 切回主班：本班班管放行
   xyMesh.saveConfig({ role: 'master', peers: [{ class: '08', base: 'http://127.0.0.1:19998' }] });
-  eq('主班班管放行', nextCalled({ user: { user_id: ADMIN, is_class_admin: true } }), true);
+  eq('主班班管写放行', nextCalled({ method: 'POST', user: { user_id: ADMIN, is_class_admin: true } }), true);
   xyMesh.saveConfig({ role: 'member', peers: [{ class: '18', base: 'http://127.0.0.1:' + port }] });
 
   console.log('\n=== 6. 配额约束：从班不能借空合并池 ===');
