@@ -163,6 +163,16 @@ app.use('/resources', function(req, res, next) {
   if (RESOURCE_INTERNAL_SEGMENTS.indexOf(seg1) !== -1) {
     return res.status(403).json({ code: 403, message: '禁止访问' });
   }
+  // 组网媒体回源（2026-11-29）：对端用共享中继密钥拉取 botmedia 字节。
+  // 回源 token 签的是虚拟账号 __peer_media__，过不了 requireAuth 的
+  // 「账号不存在或已注销」检查 → 401，导致跨班生图/视频永远回源失败。
+  // 只放行 botmedia 子路径 + 密钥必须匹配（与 /api/cloud/peer-fetch 同一信任模型），
+  // 不放宽任何普通用户资源。
+  if (seg1 === 'cloud' && /^\/cloud\/botmedia\//.test(req.path)) {
+    var relaySecret = (config.relay && config.relay.secret) || '';
+    var suppliedSecret = req.get('X-Relay-Secret') || '';
+    if (relaySecret && suppliedSecret === relaySecret) return next();
+  }
   if (seg1 === 'cloud' || seg1 === 'private') {
     return require('./middleware/auth').requireAuth(req, res, function() {
       // private 是班管私有区（不让学生看的内容 + 上线前过目）：

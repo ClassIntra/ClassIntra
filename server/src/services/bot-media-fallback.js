@@ -78,9 +78,16 @@ function fetchPeerMedia(url, dest, cb) {
     try { if (fs.existsSync(tmp)) fs.unlinkSync(tmp); } catch (e2) {}
     cb(err);
   }
+  // 对端 /resources/cloud/botmedia 段已加护栏：虚拟账号 __peer_media__ 过不了
+  // requireAuth 的「账号不存在」检查。附共享中继密钥走 peer 专用放行分支
+  // （与 /api/cloud/peer-fetch 同一信任模型），Bearer 头保留给旧入口兼容。
+  var relaySecret = (config.relay && config.relay.secret) || '';
   var req = mod.get(url, {
     timeout: 20000,
-    headers: { Authorization: 'Bearer ' + peerMediaToken() }
+    headers: {
+      Authorization: 'Bearer ' + peerMediaToken(),
+      'X-Relay-Secret': relaySecret
+    }
   }, function(resp) {
     if (resp.statusCode !== 200) { resp.resume(); return fail(new Error('HTTP ' + resp.statusCode)); }
     var ctype = String(resp.headers['content-type'] || '');
@@ -119,6 +126,27 @@ function fetchPeerMedia(url, dest, cb) {
   req.on('timeout', function() { req.destroy(new Error('timeout')); });
 }
 
+// 回源成功后必须自己把字节发出去：本中间件挂在 /resources 静态之后，
+// 再 next() 不会回头重跑静态，请求会掉进 SPA fallback 拿到 index.html ——
+// 表现就是「文件明明回源成功，浏览器却拿到 HTML，视频/图片照样加载失败」。
+function serveMedia(req, res, dest) {
+  try {
+    var stat = fs.statSync(dest);
+    res.setHeader('Accept-Ranges', 'bytes');
+    res.setHeader('Cache-Control', 'public, max-age=86400, stale-while-revalidate=86400, stale-if-error=86400');
+    res.removeHeader('Pragma');
+    res.removeHeader('Expires');
+    if (req.method === 'HEAD') {
+      res.setHeader('Content-Length', stat.size);
+      return res.status(200).end();
+    }
+    // sendFile 按扩展名设 Content-Type，并原生支持 Range（视频拖动进度条必需）
+    return res.sendFile(dest);
+  } catch (e) {
+    return res.status(500).json({ code: 500, message: '媒体读取失败' });
+  }
+}
+
 // 挂载在静态之后：只有静态没命中（=本地缺文件）才会走到这里
 function botMediaFallback(prefix, remotePrefix) {
   return function(req, res, next) {
@@ -132,25 +160,33 @@ function botMediaFallback(prefix, remotePrefix) {
     var bases = botMediaPeerBases();
     if (!bases.length) return next();
 
-    // 同一文件的并发请求合并成一次回源，完成后统一交给静态处理
+    // 同一文件的并发请求合并成一次回源，完成后各自把字节发给自己的响应
+    var waiter = { req: req, res: res, next: next };
     if (_botMediaInflight[rel]) {
-      _botMediaInflight[rel].push(next);
+      _botMediaInflight[rel].push(waiter);
       return;
     }
-    _botMediaInflight[rel] = [next];
-    function settle() {
+    _botMediaInflight[rel] = [waiter];
+    function settle(ok) {
       var waiters = _botMediaInflight[rel] || [];
       delete _botMediaInflight[rel];
-      waiters.forEach(function(fn) { try { fn(); } catch (e) {} });
+      waiters.forEach(function(w) {
+        try {
+          if (ok && fs.existsSync(dest)) serveMedia(w.req, w.res, dest);
+          else w.next();
+        } catch (e) {
+          try { w.next(); } catch (e2) { /* 响应已结束 */ }
+        }
+      });
     }
     var idx = 0;
     (function tryNext() {
-      if (idx >= bases.length) return settle();
+      if (idx >= bases.length) return settle(false);
       var base = bases[idx++];
       fetchPeerMedia(base + remotePrefix + rel, dest, function(err) {
         if (err) return tryNext();
         console.log('[BotMedia] 跨机回源成功: ' + rel + ' ← ' + base);
-        settle();
+        settle(true);
       });
     })();
   };

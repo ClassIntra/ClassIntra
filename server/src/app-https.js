@@ -171,6 +171,12 @@ app.use('/resources', function(req, res, next) {
   if (RESOURCE_INTERNAL_SEGMENTS.indexOf(seg1) !== -1) {
     return res.status(403).json({ code: 403, message: '禁止访问' });
   }
+  // 组网媒体回源：与 9001 入口同口径（botmedia 子路径 + 共享中继密钥）。
+  if (seg1 === 'cloud' && /^\/cloud\/botmedia\//.test(req.path)) {
+    var relaySecret = (config.relay && config.relay.secret) || '';
+    var suppliedSecret = req.get('X-Relay-Secret') || '';
+    if (relaySecret && suppliedSecret === relaySecret) return next();
+  }
   if (seg1 === 'cloud' || seg1 === 'private') {
     return require('./middleware/auth').requireAuth(req, res, function() {
       // private 是班管私有区（不让学生看的内容 + 上线前过目）：
