@@ -213,185 +213,35 @@ export default {
 </script>
 
 <style scoped>
-.timetable-widget {
-  width: 100%;
-  height: 100%;
-  background: var(--card-bg, rgba(255,255,255,0.7));
-  backdrop-filter: blur(30px) saturate(180%);
-  -webkit-backdrop-filter: blur(30px) saturate(180%);
-  border-radius: var(--radius-2xl);
-  padding: 14px;
-  box-sizing: border-box;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  color: var(--text-primary);
-  overflow: hidden;
-  box-shadow: var(--shadow-sm);
-}
-
-/* 加载/错误状态 */
-.tw-loading, .tw-error {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  opacity: 0.5;
-}
-.tw-spinner {
-  width: 20px;
-  height: 20px;
-  border: 2px solid var(--separator-color);
-  border-top-color: var(--primary-color);
-  border-radius: 50%;
-  animation: twSpin 0.8s linear infinite;
-}
-@keyframes twSpin { to { transform: rotate(360deg); } }
-.tw-error i { font-size: 20px; }
-.tw-error span { font-size: 12px; }
-
-/* 节假日 */
-.tw-holiday {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  color: var(--danger-color);
-}
-.tw-holiday i { font-size: 28px; }
-.tw-holiday-text {
-  display: flex;
-  flex-direction: column;
-}
-.tw-holiday-name {
-  font-size: 18px;
-  font-weight: 700;
-}
-.tw-holiday-label {
-  font-size: 11px;
-  opacity: 0.7;
-}
-
-/* 内容区 */
-.tw-content {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-/* 头部 */
-.tw-header {
-  display: flex;
-  justify-content: space-between;
-  align-items: center;
-}
-.tw-date {
-  font-size: 13px;
-  font-weight: 600;
-  opacity: 0.8;
-}
-.tw-week-type {
-  font-size: 11px;
-  font-weight: 700;
-  padding: 2px 8px;
-  border-radius: var(--radius-sm);
-}
-.tw-week-type.odd {
-  background: rgba(var(--danger-rgb), 0.15);
-  color: var(--danger-color);
-}
-.tw-week-type.even {
-  background: rgba(var(--primary-rgb), 0.15);
-  color: var(--primary-color);
-}
-
-/* 下节课 */
-.tw-next {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 10px;
-  border-radius: var(--radius-lg);
-  background: var(--surface-elevated);
-  transition: background-color var(--duration-slow) var(--ease-standard), border-color var(--duration-slow) var(--ease-standard), color var(--duration-slow) var(--ease-standard), transform var(--duration-slow) var(--ease-standard), opacity var(--duration-slow) var(--ease-standard), box-shadow var(--duration-slow) var(--ease-standard);
-}
-.tw-next.upcoming {
-  background: rgba(var(--primary-rgb), 0.08);
-  box-shadow: 0 0 0 1px rgba(var(--primary-rgb), 0.2);
-}
-.tw-next.ongoing {
-  background: rgba(var(--success-rgb), 0.1);
-  box-shadow: 0 0 0 1px var(--success-color);
-}
-.tw-next-subject {
-  width: 40px;
-  height: 40px;
-  border-radius: var(--radius-md);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 18px;
-  font-weight: 700;
-  color: #fff;
-  flex-shrink: 0;
-}
-.tw-next-info {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  min-width: 0;
-}
-.tw-next-name {
-  font-size: 14px;
-  font-weight: 700;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.tw-next-time {
-  font-size: 11px;
-  opacity: 0.6;
-}
-.tw-next-countdown {
-  font-size: 12px;
-  font-weight: 700;
-  color: var(--primary-color);
-  white-space: nowrap;
-}
-.tw-next-countdown.ongoing {
-  color: var(--success-color);
-}
-.tw-next-done {
-  color: var(--success-color);
-  font-size: 13px;
-  font-weight: 600;
-  justify-content: center;
-}
-.tw-next-done i { font-size: 18px; }
-
-/* 今日课节缩略条 */
-.tw-classes {
-  display: flex;
-  gap: 3px;
-  flex-wrap: wrap;
-  align-items: center;
-}
-.tw-class-dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  opacity: 0.5;
-  transition: background-color var(--duration-normal) var(--ease-standard), border-color var(--duration-normal) var(--ease-standard), color var(--duration-normal) var(--ease-standard), transform var(--duration-normal) var(--ease-standard), opacity var(--duration-normal) var(--ease-standard), box-shadow var(--duration-normal) var(--ease-standard);
-}
-.tw-class-dot.ongoing {
-  opacity: 1;
-  transform: scale(1.3);
-  box-shadow: 0 0 0 2px rgba(255, 255, 255, 0.5);
-}
-.tw-class-dot.ended {
-  opacity: 0.25;
-}
+.timetable-widget, .timetable-widget * { box-sizing: border-box; }
+.timetable-widget { width: 100%; height: 100%; min-width: 0; display: flex; flex-direction: column; overflow: hidden; padding: 12px 14px; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-group, 20px); background: var(--card-bg); color: var(--text-primary); box-shadow: 0 3px 12px rgba(25, 35, 50, .04); letter-spacing: 0; }
+.tw-loading, .tw-error { flex: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; }
+.tw-spinner { width: 24px; height: 24px; border: 2px solid var(--ci-divider); border-top-color: var(--ci-link-text); border-radius: 50%; animation: tw-spin .9s linear infinite; }
+@keyframes tw-spin { to { transform: rotate(360deg); } }
+.tw-error i { margin-bottom: 8px; font-size: 24px; color: var(--ci-link-text); }
+.tw-holiday { flex: 1; display: flex; align-items: center; color: var(--text-primary); }
+.tw-holiday i { margin-right: 12px; font-size: 28px; color: var(--ci-link-text); }
+.tw-holiday-text { min-width: 0; display: flex; flex-direction: column; }
+.tw-holiday-name { font-size: 18px; line-height: 26px; font-weight: 600; overflow-wrap: break-word; }
+.tw-holiday-label { margin-top: 2px; color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; }
+.tw-content { flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; overflow-y: auto; }
+.tw-header { display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; padding-bottom: 8px; }
+.tw-date { color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; font-weight: 600; }
+.tw-week-type { margin-left: 8px; padding: 2px 8px; border-radius: var(--ci-radius-control, 999px); background: var(--ci-sidebar-bg); color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; font-weight: 600; }
+.tw-week-type.even { background: var(--ci-sidebar-selected); color: var(--ci-link-text); }
+.tw-next { display: flex; flex-wrap: wrap; align-items: center; flex-shrink: 0; padding: 8px; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-row, 12px); background: var(--ci-sidebar-bg); }
+.tw-next.ongoing { border-color: var(--success-color); }
+.tw-next.upcoming { border-color: var(--ci-link-text); }
+.tw-next-subject { width: 36px; height: 36px; margin-right: 8px; border-radius: calc(var(--radius-md) - 2px); display: flex; align-items: center; justify-content: center; font-size: 17px; line-height: 24px; font-weight: 600; color: #fff; flex-shrink: 0; }
+.tw-next-info { flex: 1; min-width: 44px; display: flex; flex-direction: column; }
+.tw-next-name { font-size: 15px; line-height: 22px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tw-next-time { color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; font-variant-numeric: tabular-nums; }
+.tw-next-countdown { margin-left: 6px; color: var(--ci-link-text); font-size: 13px; line-height: 20px; font-weight: 600; white-space: nowrap; }
+.tw-next-done { justify-content: center; color: var(--ci-secondary-text); font-size: 15px; line-height: 24px; }
+.tw-next-done i { margin-right: 8px; color: var(--ci-link-text); font-size: 20px; }
+.tw-classes { display: flex; flex-wrap: wrap; align-items: center; flex-shrink: 0; margin: 6px -2px 0; }
+.tw-class-dot { width: 10px; height: 10px; margin: 2px; border-radius: 50%; }
+.tw-class-dot.ongoing { box-shadow: 0 0 0 2px var(--card-bg), 0 0 0 3px var(--ci-link-text); }
+.tw-class-dot.ended { opacity: .5; }
+@media (prefers-reduced-motion: reduce) { .tw-spinner { animation: none; } }
 </style>

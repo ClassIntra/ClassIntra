@@ -27,6 +27,11 @@
 | `ui.toast` | v1 | |
 | `ui.sectionTitle` | v1 | |
 | `ui.toolbar` | v1 | |
+| `ui.input` | 1.8.0 | 单行/多行文本输入；片段额外提供 value()/focus() 读取与聚焦 |
+| `ui.progress` | 1.8.0 | 进度条（确定值 / 不确定动画），update 可改 value |
+| `ui.skeleton` | 1.8.0 | 骨架屏加载占位（lines/avatar/title） |
+| `ui.avatar` | 1.8.0 | 头像：首字色块回退 + src 加载失败回退 + 角标 |
+| `ui.banner` | 1.8.0 | 通知横幅（info/success/warning/danger + 动作按钮） |
 | `ui.navbar` | v1 | |
 | `ui.sheet` | v1 | |
 | `ui.el` | v1 | |
@@ -35,6 +40,8 @@
 | `ui.hostNavbar.setStatus` | v1 | |
 | `ui.hostNavbar.setActions` | v1 | |
 | `ui.hostNavbar.clear` | v1 | |
+| `ui.hostNavbar.mode` | 1.8.0 | 值成员（provided/custom/none；历史别名 default 归一为 provided） |
+| `ui.hostNavbar.isAvailable` | 1.8.0 | custom/none 下为 false；set* 同步返回布尔值 |
 | `data.request` | v1 | 解包业务值 + 统一错误；旧宿主先 `supports('data.request')` |
 | `data.channels.join` | v1 | |
 | `data.channels.leave` | v1 | |
@@ -66,11 +73,13 @@
 | `system.getToken` | v1 | |
 | `system.notify` | v1 | |
 | `system.share` | v1 | |
+| `system.shareCard` | 1.8.0 | 应用卡片：打开聊天转发弹窗（target=chat）或社区发帖预填（target=community） |
 | `system.setBadge` | v1 | |
 | `system.openApp` | v1 | |
 | `system.registerSearchProvider` | v1 | |
 | `system.goDesktop` | v1 | |
 | `system.navigate` | v1 | |
+| `system.fullscreen` | 1.8.0 | 全屏对象（isSupported/enter/exit/isFullscreen）；enter 需用户手势，一律以布尔分辨率返回 |
 | `system.clipboard.write` | v1 | |
 | `system.clipboard.read` | v1 | |
 | `system.toast.alert` | v1 | |
@@ -92,6 +101,11 @@
 | `device.vibrate` | v1 | |
 | `device.network` | v1 | |
 | `device.screen` | v1 | |
+| `device.compressImage` | 1.8.0 | canvas 等比压缩，永不放大；PNG 缺省保 PNG，其余缺省 JPEG |
+| `device.imageInfo` | 1.8.0 | 图片尺寸/类型/体积预检 |
+| `device.onResize` | 1.8.0 | 视口变化订阅，返回退订函数，销毁时自动退订 |
+| `device.onNetworkChange` | 1.8.0 | 在线状态/网络类型变化订阅，返回退订函数 |
+| `device.keepAwake` | 1.8.0 | 屏幕常亮（Screen Wake Lock）；不支持时 resolve null |
 | `theme.getToken` | v1 | |
 | `theme.subscribe` | v1 | |
 | `app.onDestroy` | v1 | |

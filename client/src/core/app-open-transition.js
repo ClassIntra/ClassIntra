@@ -20,12 +20,20 @@
 // 编码约定：var / function / 单引号（Chrome 80 基线）
 
 import { getPerfPolicy } from '@/core/perf-policy';
+import experimental from '@/core/experimental-features';
 
-// ===== 临时总开关（性能救急，2026-11-01）=====
-// true = 不播应用打开/关闭的容器变换动画（回退普通 page-fade），
-// 且 Desktop.vue 的 launchApp 读 enabled() 同步跳过图标脉冲的 250ms 等待——点下即进应用。
-// 恢复动画：改回 false 即可，两条消费路径（App.vue 路由 watcher / launchApp）自动跟随。
-var DISABLED = true;
+// ===== 实验性功能（默认关闭）=====
+// 真机（Chrome 80 WebView）上整页缩放/侧移的每一帧都要重绘整屏内容，
+// 与「滑动要跟手」直接冲突。自 2026-11-23 起收敛为实验性功能，
+// 由使用者在「设置 → 个性化 → 实验性功能」显式开启；部署方亦可通过
+// window.__CI_EXPERIMENTAL__ 统一覆盖。导航本身不受开关影响。
+// kind: open=打开 / home=关闭 / push|pop=应用切换；不传时任一开启即可。
+function _featureOf(kind) {
+  if (kind === 'open') return 'appOpen';
+  if (kind === 'home') return 'appClose';
+  if (kind === 'push' || kind === 'pop') return 'appSwitch';
+  return null;
+}
 
 var _pendingOrigin = null; // 本次打开的图标 rect（enter 时消费）
 var _lastOrigin = null;    // 最近一次打开的图标 rect（返回收缩用）
@@ -64,9 +72,22 @@ function clearLast() {
   _lastAppRoute = '';
 }
 
-// 是否允许播放（临时总开关 + 用户偏好 + 性能档位）
-function enabled() {
-  if (DISABLED) return false;
+// 是否允许播放（实验性开关 + 用户偏好 + 性能档位）
+function enabled(kind) {
+  var feature = _featureOf(kind);
+  if (feature) {
+    if (!experimental.isEnabled(feature)) return false;
+  } else if (!experimental.isEnabled('appOpen') &&
+             !experimental.isEnabled('appClose') &&
+             !experimental.isEnabled('appSwitch')) {
+    return false;
+  }
+  // 用户主动关闭动效（ThemeEngine.setMotionEnabled(false)）。CSS 侧靠 [data-no-motion]
+  // 全局降级，但 WAAPI 的 element.animate() 不受 CSS 规则约束——必须在这里显式挡掉，
+  // 否则「关了动画」后容器缩放/滑入照播。
+  try {
+    if (document.documentElement && document.documentElement.getAttribute('data-no-motion') === 'true') return false;
+  } catch (e) {}
   try {
     if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return false;
   } catch (e) {}

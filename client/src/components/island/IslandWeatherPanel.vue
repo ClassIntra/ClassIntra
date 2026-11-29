@@ -11,7 +11,7 @@
       </div>
 
       <!-- 后方感叹号：仅当前方是天气 SVG 图标时 -->
-      <i v-if="weatherCode" class="fa-solid fa-circle-exclamation iw-end" :style="{ color: alertColor }"></i>
+      <span class="iw-state" aria-hidden="true"><i v-if="weatherCode" class="fa-solid fa-circle-exclamation iw-end" :style="{ color: alertColor }"></i></span>
     </div>
   </div>
 </template>
@@ -73,14 +73,14 @@ export default {
   computed: {
     alertColor: function() {
       var w = this.alert;
-      if (!w) return 'var(--warning-color)';
+      if (!w) return 'var(--island-black-warning, #f4c57d)';
       if (w.color) {
         var c = w.color;
         return 'rgba(' + c.red + ',' + c.green + ',' + c.blue + ',' + (c.alpha != null ? c.alpha : 1) + ')';
       }
-      // minor=蓝色  moderate=黄色  severe=橙色  extreme=红色
-      var sevMap = { minor: 'var(--info-color)', moderate: 'var(--warning-color)', severe: 'var(--warning-color)', extreme: 'var(--danger-color)' };
-      return sevMap[w.severity] || 'var(--warning-color)';
+      // 保留预警级别的语义，回退色不随全局浅色主题改变。
+      var sevMap = { minor: 'var(--island-black-secondary, #b8b8bf)', moderate: 'var(--island-black-warning, #f4c57d)', severe: 'var(--island-black-warning, #f4c57d)', extreme: 'var(--island-black-urgent, #ffb4ab)' };
+      return sevMap[w.severity] || 'var(--island-black-warning, #f4c57d)';
     },
 
     // 天气图标代码：根据事件类型匹配，无匹配返回 null → 用感叹号
@@ -132,12 +132,13 @@ export default {
 
 <style scoped>
 .weather-compact-content {
-  display: flex;
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) 20px;
+  grid-column-gap: 8px;
   align-items: center;
-  gap: 6px;
   overflow: hidden;
   width: 100%;
-  height: 100%;
+  height: 44px;
 }
 
 /* 天气 SVG 图标 */
@@ -156,6 +157,7 @@ export default {
   flex-shrink: 0;
   font-size: 14px;
 }
+.iw-state { display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; }
 
 /* 单行滚动 */
 .iw-scroll-wrap {
@@ -167,11 +169,11 @@ export default {
 
 .iw-scroll-text {
   display: inline-block;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 500;
-  color: rgba(255, 255, 255, 0.85);
+  color: var(--island-black-text, #f5f5f7);
   white-space: nowrap;
-  line-height: 40px;
+  line-height: 44px;
   animation: iw-marquee var(--scroll-duration, 12s) linear forwards;
 }
 

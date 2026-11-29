@@ -80,6 +80,11 @@ function scanSection(sectionRoot, kind) {
       capabilities: Array.isArray(manifest.capabilities) && manifest.capabilities.length
         ? manifest.capabilities.slice()
         : undefined,
+      // 合规版（Atrium）市场准入标记：从 manifest 原样带入（选入制）。
+      // 未声明 = undefined → JSON 序列化后字段消失 → 消费端按 false 处理；
+      // manifest 是唯一真源，在 index.json 里手工补标记会被下次扫描冲掉。
+      eduVisible: manifest.eduVisible === true ? true : undefined,
+      eduNote: typeof manifest.eduNote === 'string' && manifest.eduNote ? manifest.eduNote : undefined,
       files,
       hashes
     });

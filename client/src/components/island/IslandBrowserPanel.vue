@@ -1,20 +1,33 @@
 <template>
   <div class="island-body">
+    <div class="panel-head">
+      <span class="panel-title">浏览器</span>
+      <button type="button" class="panel-close" aria-label="收起浏览器" @click.stop="$emit('cancel')">
+        <i class="fa-solid fa-xmark" aria-hidden="true"></i>
+      </button>
+    </div>
     <div class="browser-row">
-      <i class="fa-solid fa-globe browser-globe"></i>
+      <i class="fa-solid fa-globe browser-globe" aria-hidden="true"></i>
       <input
         ref="input"
         :value="url"
         class="browser-input"
-        placeholder="输入网址..."
+        type="text"
+        inputmode="url"
+        aria-label="输入网址"
+        placeholder="输入网址"
+        autocomplete="off"
+        autocapitalize="none"
+        :spellcheck="false"
         @input="$emit('update:url', $event.target.value)"
-        @keydown.enter="$emit('submit')"
-        @keydown.escape="$emit('cancel')"
+        @keydown.enter.prevent="$emit('submit')"
+        @keydown.escape.stop.prevent="$emit('cancel')"
       />
-      <button class="browser-go" :disabled="!url.trim()" @click.stop="$emit('submit')">
-        <i class="fa-solid fa-arrow-right"></i>
+      <button type="button" class="browser-go" aria-label="前往网址" :disabled="!url.trim()" @click.stop="$emit('submit')">
+        <i class="fa-solid fa-arrow-right" aria-hidden="true"></i>
       </button>
     </div>
+    <button type="button" class="browser-home" @click.stop="$emit('open-home')">打开浏览器首页<i class="fa-solid fa-chevron-right" aria-hidden="true"></i></button>
   </div>
 </template>
 
@@ -26,70 +39,82 @@ export default {
   },
   methods: {
     focus: function() {
-      if (this.$refs.input) this.$refs.input.focus();
+      if (this.$refs.input) this.$refs.input.focus({ preventScroll: true });
     }
   }
 };
 </script>
 
 <style scoped>
-.browser-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  height: 50px;
-}
-
-.browser-globe {
-  color: rgba(255, 255, 255, 0.4);
-  font-size: 13px;
-  flex-shrink: 0;
-  transition: color var(--duration-fast) var(--ease-standard);
-}
-
-.browser-row:focus-within .browser-globe {
-  color: rgba(255, 255, 255, 0.7);
-}
-
-.browser-input {
-  flex: 1;
-  border: none;
-  background: transparent;
-  padding: 0;
-  font-size: 13px;
-  color: #fff;
-  outline: none;
-  min-width: 0;
-  caret-color: #fff;
-}
-
-.browser-input::placeholder {
-  color: rgba(255, 255, 255, 0.3);
-}
-
-.browser-go {
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.12);
-  color: #fff;
+.panel-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; padding-left: 12px; }
+.panel-title { font-size: 13px; font-weight: 600; line-height: 20px; color: var(--island-black-secondary, #b8b8bf); }
+.panel-close {
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: 11px;
-  flex-shrink: 0;
-  cursor: pointer;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
   border: none;
-  transition: background var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard);
+  border-radius: var(--island-black-pill, 9999px);
+  background: transparent;
+  color: var(--island-black-secondary, #b8b8bf);
+  font-size: 16px;
+  cursor: pointer;
 }
-
-.browser-go:hover:not(:disabled) {
-  background: rgba(255, 255, 255, 0.22);
-  transform: scale(1.06);
+.browser-row {
+  display: flex;
+  align-items: center;
+  min-height: 48px;
+  padding: 4px 4px 4px 12px;
+  border-radius: var(--island-black-inner-radius, 16px);
+  background: var(--island-black-control, #121214);
+  box-shadow: 0 0 0 1px var(--island-black-line, #303034) inset;
 }
-
-.browser-go:disabled {
-  opacity: 0.3;
-  cursor: not-allowed;
+.browser-globe { flex-shrink: 0; margin-right: 10px; font-size: 17px; color: var(--island-black-secondary, #b8b8bf); }
+.browser-input {
+  flex: 1;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0;
+  border: none;
+  border-radius: var(--radius-xs);
+  background: transparent;
+  font-size: 14px;
+  line-height: 20px;
+  color: var(--island-black-text, #f5f5f7);
+  caret-color: var(--island-black-text, #f5f5f7);
+  user-select: text;
+  -webkit-user-select: text;
 }
+.browser-input::placeholder { color: var(--island-black-muted, #98989f); opacity: 1; }
+.browser-go {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  min-width: 44px;
+  min-height: 44px;
+  margin-left: 8px;
+  padding: 0;
+  border: none;
+  border-radius: var(--island-black-inner-radius, 16px);
+  background: var(--island-black-hover, #202023);
+  color: var(--island-black-text, #f5f5f7);
+  font-size: 16px;
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease-standard);
+}
+.browser-go:hover:not(:disabled),
+.panel-close:hover { background: var(--island-black-pressed, #2a2a2e); }
+.browser-go:disabled { color: var(--island-black-muted, #98989f); background: transparent; cursor: default; }
+/* 地址栏容器不再画焦点框：保留常态 1px 发丝线，聚焦时不加亮（全站无焦点框，见 _no-focus-ring.scss） */
+.browser-input:focus,
+.browser-go:focus,
+.panel-close:focus { outline: 2px solid var(--island-black-text, #f5f5f7); outline-offset: -3px; }
+/* 地址栏在黑色岛内独立呈现，覆盖共享输入框的蓝色聚焦阴影。 */
+.browser-input:focus { outline: none; }
+.browser-home { display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 44px; margin-top: 8px; padding: 8px 12px; border: 0; border-radius: var(--island-black-inner-radius, 16px); color: var(--island-black-secondary, #c7c7cc); background: transparent; font: inherit; font-size: 13px; cursor: pointer; }
+.browser-home:hover { background: var(--island-black-hover, #242426); color: #fff; }
+.browser-home:focus { outline: 2px solid #f5f5f7; outline-offset: -3px; }
 </style>

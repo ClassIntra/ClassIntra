@@ -22,22 +22,21 @@ export default {
 .ios-list {
   margin: 0 var(--spacing-md);
   background: var(--card-bg);
-  border-radius: var(--radius-xl);
+  border-radius: var(--ci-radius-group);
   overflow: hidden;
 }
 
 .ios-list-header {
   padding: var(--spacing-sm) var(--spacing-md) var(--spacing-xs);
-  font-size: var(--font-size-caption);
+  font-size: 13px;
   font-weight: var(--font-weight-regular);
   color: var(--text-secondary);
-  text-transform: uppercase;
-  letter-spacing: 0.4px;
+  letter-spacing: 0;
 }
 
 .ios-list-footer {
   padding: var(--spacing-xs) var(--spacing-md) var(--spacing-sm);
-  font-size: var(--font-size-caption);
+  font-size: 13px;
   color: var(--text-secondary);
 }
 

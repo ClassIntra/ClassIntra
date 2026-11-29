@@ -17,6 +17,14 @@ var auth = require('../middleware/auth');
 //     应用市场本身只对班管可见（manifest.visibleRoles=["classAdmin"]），
 //     商品目录与自建源地址属市场内部信息，学生没有必要也不应该拉到。
 var marketService = require('../core/market-service');
+var edition = require('../core/edition');
+
+// 市场管理面鉴权：standard 保持 requireAdmin（班干放行，历史行为不变）；
+// edu 收紧到 requireTeacher（老师层，班干走 requirePermission 细粒度）——spec §6.2
+function requireMarketAdmin(req, res, next) {
+  if (edition.isEdu()) return auth.requireTeacher(req, res, next);
+  return auth.requireAdmin(req, res, next);
+}
 var integrationEvents = require('../integrations/emit');
 
 function broadcastMarketChange(action, appName, result) {
@@ -34,13 +42,13 @@ function broadcastMarketChange(action, appName, result) {
 }
 
 // 可用市场源列表
-router.get('/sources', auth.requireAuth, auth.requireAdmin, function(req, res) {
+router.get('/sources', auth.requireAuth, requireMarketAdmin, function(req, res) {
   res.json({ code: 200, data: { sources: marketService.getSources() } });
 });
 
 // 添加自定义市场源（管理员）
 // 场景：第三方开发者自建一个 market 仓，班级想直接接入，而不必等官方合仓。
-router.post('/sources', auth.requireAuth, auth.requireAdmin, function(req, res) {
+router.post('/sources', auth.requireAuth, requireMarketAdmin, function(req, res) {
   var body = req.body || {};
   try {
     var source = marketService.addSource({
@@ -56,7 +64,7 @@ router.post('/sources', auth.requireAuth, auth.requireAdmin, function(req, res) 
 });
 
 // 删除自定义市场源（管理员；内置源与环境变量源不可删）
-router.delete('/sources/:id', auth.requireAuth, auth.requireAdmin, function(req, res) {
+router.delete('/sources/:id', auth.requireAuth, requireMarketAdmin, function(req, res) {
   try {
     var result = marketService.removeSource(req.params.id);
     console.log('[market] 已删除自定义源:', result.id);
@@ -78,6 +86,11 @@ router.get('/installed', auth.requireAuth, function(req, res) {
     );
     if (!isAdmin) {
       apps = apps.filter(function(app) { return app.enabled; });
+      // Atrium 合规版（EDITION=edu）：对学生再过滤一层未过审应用（老师可见以便管理，
+      // 客户端桌面合并处另有兜底，见 docs/atrium-edition-spec.md §5 F2/F4）
+      if (edition.isEdu()) {
+        apps = apps.filter(function(app) { return app.eduVisible === true; });
+      }
     }
     res.json({ code: 200, data: { apps: apps } });
   } catch (e) {
@@ -86,15 +99,26 @@ router.get('/installed', auth.requireAuth, function(req, res) {
 });
 
 // 市场目录（支持 ?source=gitee|github|local，默认 gitee）
-router.get('/catalog', auth.requireAuth, auth.requireAdmin, function(req, res) {
+router.get('/catalog', auth.requireAuth, requireMarketAdmin, function(req, res) {
   var sourceId = req.query.source || 'gitee';
   marketService.getCatalogWithFallback(sourceId).then(function(result) {
     res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+    // Atrium 合规版（EDITION=edu）：目录只下发过审应用（eduVisible 选入制）。
+    // getCatalog 有缓存，必须浅拷贝过滤，不得改动缓存对象本体（spec §5 F1）。
+    var catalog = result.catalog;
+    var eduFiltered = false;
+    if (edition.isEdu()) {
+      catalog = Object.assign({}, catalog, {
+        apps: (catalog.apps || []).filter(function(a) { return a && a.eduVisible === true; })
+      });
+      eduFiltered = true;
+    }
     res.json({ code: 200, data: {
       source: result.source.id,
+      eduFiltered: eduFiltered,
       // 目录验签状态：true=已验签 / 'unsigned'=未启用验签 / 'local'=本地源免验
       verified: result.catalog._verified === undefined ? 'unsigned' : result.catalog._verified,
-      catalog: result.catalog
+      catalog: catalog
     } });
   }).catch(function(e) {
     res.status(502).json({ code: 502, message: e.message || '获取市场目录失败' });
@@ -119,7 +143,7 @@ router.get('/asset', function(req, res) {
 });
 
 // 安装应用
-router.post('/install', auth.requireAuth, auth.requireAdmin, function(req, res) {
+router.post('/install', auth.requireAuth, requireMarketAdmin, function(req, res) {
   var name = req.body && req.body.name;
   var source = (req.body && req.body.source) || 'gitee';
   if (!name) return res.status(400).json({ code: 400, message: '缺少应用名' });
@@ -129,12 +153,13 @@ router.post('/install', auth.requireAuth, auth.requireAdmin, function(req, res) 
     res.json({ code: 200, data: result, message: '安装成功' });
   }).catch(function(e) {
     console.error('[market] 安装失败:', name, e.message);
-    res.status(400).json({ code: 400, message: e.message || '安装失败' });
+    // errorCode：机器可读的业务错误码（如 EDU_APP_NOT_APPROVED），客户端据此做专门提示
+    res.status(400).json({ code: 400, message: e.message || '安装失败', errorCode: e.code || undefined });
   });
 });
 
 // 更新应用
-router.post('/update', auth.requireAuth, auth.requireAdmin, function(req, res) {
+router.post('/update', auth.requireAuth, requireMarketAdmin, function(req, res) {
   var name = req.body && req.body.name;
   var source = (req.body && req.body.source) || 'gitee';
   if (!name) return res.status(400).json({ code: 400, message: '缺少应用名' });
@@ -149,7 +174,7 @@ router.post('/update', auth.requireAuth, auth.requireAdmin, function(req, res) {
 });
 
 // 卸载应用
-router.post('/uninstall', auth.requireAuth, auth.requireAdmin, function(req, res) {
+router.post('/uninstall', auth.requireAuth, requireMarketAdmin, function(req, res) {
   var name = req.body && req.body.name;
   if (!name) return res.status(400).json({ code: 400, message: '缺少应用名' });
   marketService.uninstallApp(name).then(function(result) {
@@ -165,12 +190,12 @@ router.post('/uninstall', auth.requireAuth, auth.requireAdmin, function(req, res
 // ========== 插件市场 ==========
 
 // 已安装插件列表
-router.get('/plugins-installed', auth.requireAuth, auth.requireAdmin, function(req, res) {
+router.get('/plugins-installed', auth.requireAuth, requireMarketAdmin, function(req, res) {
   res.json({ code: 200, data: marketService.listInstalledPlugins() });
 });
 
 // 安装插件（管理员）
-router.post('/install-plugin', auth.requireAuth, auth.requireAdmin, function(req, res) {
+router.post('/install-plugin', auth.requireAuth, requireMarketAdmin, function(req, res) {
   var name = req.body && req.body.name;
   var source = (req.body && req.body.source) || 'gitee';
   if (!name) return res.status(400).json({ code: 400, message: '缺少插件名' });
@@ -185,7 +210,7 @@ router.post('/install-plugin', auth.requireAuth, auth.requireAdmin, function(req
 });
 
 // 卸载插件（管理员）
-router.post('/uninstall-plugin', auth.requireAuth, auth.requireAdmin, function(req, res) {
+router.post('/uninstall-plugin', auth.requireAuth, requireMarketAdmin, function(req, res) {
   var name = req.body && req.body.name;
   if (!name) return res.status(400).json({ code: 400, message: '缺少插件名' });
   marketService.uninstallPlugin(name).then(function(result) {
@@ -199,7 +224,7 @@ router.post('/uninstall-plugin', auth.requireAuth, auth.requireAdmin, function(r
 });
 
 // 启用/暂停插件（管理员）：暂停后插件后端接口即时下线（请求期闸门），无需重启
-router.post('/plugin-toggle', auth.requireAuth, auth.requireAdmin, function(req, res) {
+router.post('/plugin-toggle', auth.requireAuth, requireMarketAdmin, function(req, res) {
   var name = req.body && req.body.name;
   if (!name) return res.status(400).json({ code: 400, message: '缺少插件名' });
   var enabled = !!(req.body && req.body.enabled);
@@ -233,12 +258,12 @@ function broadcastThemeChange(action, themeId, result) {
 }
 
 // 已安装主题列表（需登录：所有用户都要能取到，用于主题选择 UI）
-router.get('/themes-installed', auth.requireAuth, auth.requireAdmin, function(req, res) {
+router.get('/themes-installed', auth.requireAuth, requireMarketAdmin, function(req, res) {
   res.json({ code: 200, data: { themes: marketService.listInstalledThemes() } });
 });
 
 // 安装主题（管理员/班管）
-router.post('/install-theme', auth.requireAuth, auth.requireAdmin, function(req, res) {
+router.post('/install-theme', auth.requireAuth, requireMarketAdmin, function(req, res) {
   var name = req.body && req.body.name;
   var source = (req.body && req.body.source) || 'gitee';
   if (!name) return res.status(400).json({ code: 400, message: '缺少主题 id' });
@@ -253,7 +278,7 @@ router.post('/install-theme', auth.requireAuth, auth.requireAdmin, function(req,
 });
 
 // 卸载主题（管理员/班管）
-router.post('/uninstall-theme', auth.requireAuth, auth.requireAdmin, function(req, res) {
+router.post('/uninstall-theme', auth.requireAuth, requireMarketAdmin, function(req, res) {
   var name = req.body && req.body.name;
   if (!name) return res.status(400).json({ code: 400, message: '缺少主题 id' });
   marketService.uninstallTheme(name).then(function(result) {
@@ -269,7 +294,7 @@ router.post('/uninstall-theme', auth.requireAuth, auth.requireAdmin, function(re
 // ========== 应用/插件配置（manifest.config 声明 → 安装时引导填写，值存数据库 app_config 表） ==========
 
 // 读取配置状态（管理员）：schema + 已存值（secret 不回显明文，只回 configured 布尔）+ required 缺失项
-router.get('/app-config', auth.requireAuth, auth.requireAdmin, function(req, res) {
+router.get('/app-config', auth.requireAuth, requireMarketAdmin, function(req, res) {
   var name = String(req.query.name || '');
   if (!name) return res.status(400).json({ code: 400, message: '缺少应用名' });
   var manifest = marketService.getConfigurableManifest(name);
@@ -292,7 +317,7 @@ router.get('/app-config', auth.requireAuth, auth.requireAdmin, function(req, res
 });
 
 // 保存配置（管理员）：secret 传空字符串表示保持原值不变；保存后即时生效（无需重启）
-router.post('/app-config', auth.requireAuth, auth.requireAdmin, function(req, res) {
+router.post('/app-config', auth.requireAuth, requireMarketAdmin, function(req, res) {
   var body = req.body || {};
   var name = String(body.name || '');
   var values = body.values;
@@ -332,7 +357,7 @@ router.post('/app-config', auth.requireAuth, auth.requireAdmin, function(req, re
 // ========== 定时任务（manifest.backend.jobs） ==========
 
 // 已注册任务与最近一次执行结果（管理员/班管）
-router.get('/app-jobs', auth.requireAuth, auth.requireAdmin, function(req, res) {
+router.get('/app-jobs', auth.requireAuth, requireMarketAdmin, function(req, res) {
   try {
     var scheduler = require('../core/app-scheduler');
     res.json({ code: 200, data: { jobs: scheduler.getStatus() } });
@@ -344,7 +369,7 @@ router.get('/app-jobs', auth.requireAuth, auth.requireAdmin, function(req, res) 
 // ========== 应用级存储用量 / 彻底清理（管理员） ==========
 
 // 查看某个应用（或全部）占用的服务端存储
-router.get('/app-data-usage', auth.requireAuth, auth.requireAdmin, function(req, res) {
+router.get('/app-data-usage', auth.requireAuth, requireMarketAdmin, function(req, res) {
   try {
     var appData = require('../core/app-data');
     var name = String(req.query.name || '');
@@ -358,7 +383,7 @@ router.get('/app-data-usage', auth.requireAuth, auth.requireAdmin, function(req,
 
 // 彻底清除某应用的全部服务端数据（KV + 文件）。
 // 默认卸载不清数据；只有班管主动清或部署者设置环境变量时才删。
-router.post('/app-data-purge', auth.requireAuth, auth.requireAdmin, function(req, res) {
+router.post('/app-data-purge', auth.requireAuth, requireMarketAdmin, function(req, res) {
   var name = String((req.body && req.body.name) || '');
   if (!/^[a-z][a-z0-9-]*$/.test(name)) return res.status(400).json({ code: 400, message: '应用名非法' });
   try {
@@ -403,7 +428,7 @@ router.post('/app-error', auth.requireAuth, function(req, res) {
 });
 
 // 应用健康面板（管理员/班管）：安装指标 + 使用活跃度 + 错误数 + 进程状态
-router.get('/app-health', auth.requireAuth, auth.requireAdmin, function(req, res) {
+router.get('/app-health', auth.requireAuth, requireMarketAdmin, function(req, res) {
   var name = String(req.query.name || '');
   try {
     if (name) {
@@ -447,6 +472,11 @@ router.post('/dev-preview', auth.requireAuth, auth.requireAdmin, function(req, r
 
 // 当前预览列表（客户端仅班管会话拉取，用于把预览应用并入桌面/路由）
 router.get('/dev-preview', auth.requireAuth, auth.requireAdmin, function(req, res) {
+  // 开发预览未开启时给空列表而不是 403：客户端每次进聊天都会拉一次预览应用，
+  // 403 会在控制台刷错误、也会让管理员误以为自己没权限。
+  if (!marketService.devPreviewEnabled()) {
+    return res.json({ code: 200, message: 'ok', data: { apps: [] } });
+  }
   if (!_devPreviewGate(res)) return;
   res.json({ code: 200, data: { apps: marketService.listPreviews() } });
 });

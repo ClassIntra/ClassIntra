@@ -4,41 +4,54 @@ LightningCtrl.create = function(opts) {
   opts = opts || {};
   return {
     active: false,
+    paused: false,
+    destroyed: false,
+    epoch: 0,
     minInterval: opts.minInterval || 3000,
     maxInterval: opts.maxInterval || 8000,
     doubleStrike: opts.doubleStrike !== undefined ? opts.doubleStrike : 0.3,
     onFlash: opts.onFlash || function() {},
     onBolt: opts.onBolt || function() {},
-    timer: null
+    timer: null,
+    doubleTimers: []
   };
 };
 
 LightningCtrl.start = function(ctrl) {
+  if (ctrl.active || ctrl.destroyed) return;
   ctrl.active = true;
   LightningCtrl.schedule(ctrl);
 };
 
 LightningCtrl.schedule = function(ctrl) {
-  if (!ctrl.active) return;
+  if (!ctrl.active || ctrl.paused || ctrl.destroyed || ctrl.timer !== null) return;
+  var epoch = ctrl.epoch;
   var delay = ctrl.minInterval + Math.random() * (ctrl.maxInterval - ctrl.minInterval);
   ctrl.timer = setTimeout(function() {
-    if (!ctrl.active) return;
+    if (!ctrl.active || ctrl.paused || ctrl.destroyed || epoch !== ctrl.epoch) return;
+    ctrl.timer = null;
     LightningCtrl.strike(ctrl);
     LightningCtrl.schedule(ctrl);
   }, delay);
 };
 
 LightningCtrl.strike = function(ctrl) {
+  if (!ctrl.active || ctrl.paused || ctrl.destroyed) return;
+  var epoch = ctrl.epoch;
   var bolt = LightningCtrl.generateBolt();
   ctrl.onBolt(bolt);
+  if (!ctrl.active || ctrl.paused || ctrl.destroyed || epoch !== ctrl.epoch) return;
   ctrl.onFlash();
-  if (Math.random() < ctrl.doubleStrike) {
-    setTimeout(function() {
-      if (!ctrl.active) return;
+  if (ctrl.active && !ctrl.paused && !ctrl.destroyed && epoch === ctrl.epoch && Math.random() < ctrl.doubleStrike) {
+    var timer = setTimeout(function() {
+      var index = ctrl.doubleTimers.indexOf(timer);
+      if (index !== -1) ctrl.doubleTimers.splice(index, 1);
+      if (!ctrl.active || ctrl.paused || ctrl.destroyed || epoch !== ctrl.epoch) return;
       var bolt2 = LightningCtrl.generateBolt();
       ctrl.onBolt(bolt2);
-      ctrl.onFlash();
+      if (ctrl.active && !ctrl.paused && !ctrl.destroyed && epoch === ctrl.epoch) ctrl.onFlash();
     }, 80 + Math.random() * 200);
+    ctrl.doubleTimers.push(timer);
   }
 };
 
@@ -100,15 +113,31 @@ LightningCtrl.boltToPaths = function(bolt) {
   return paths;
 };
 
-LightningCtrl.stop = function(ctrl) {
-  ctrl.active = false;
-  if (ctrl.timer) {
+// 主闪电与双击的第二次闪电必须成组清理，失效回调由 epoch 再兜底。
+LightningCtrl.clearTimers = function(ctrl) {
+  ctrl.epoch++;
+  if (ctrl.timer !== null) {
     clearTimeout(ctrl.timer);
     ctrl.timer = null;
   }
+  for (var i = 0; i < ctrl.doubleTimers.length; i++) clearTimeout(ctrl.doubleTimers[i]);
+  ctrl.doubleTimers = [];
+};
+
+LightningCtrl.setPaused = function(ctrl, paused) {
+  if (!ctrl || ctrl.destroyed || ctrl.paused === !!paused) return;
+  ctrl.paused = !!paused;
+  if (ctrl.paused) LightningCtrl.clearTimers(ctrl);
+  else if (ctrl.active) LightningCtrl.schedule(ctrl);
+};
+
+LightningCtrl.stop = function(ctrl) {
+  ctrl.active = false;
+  LightningCtrl.clearTimers(ctrl);
 };
 
 LightningCtrl.destroy = function(ctrl) {
+  ctrl.destroyed = true;
   LightningCtrl.stop(ctrl);
 };
 

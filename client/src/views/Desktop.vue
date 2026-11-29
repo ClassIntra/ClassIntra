@@ -11,26 +11,28 @@
     @wheel="onDesktopWheel"
     @contextmenu.prevent="onDesktopContextMenu"
   >
-    <template v-if="videoWallpaperSrc && !videoWallpaperFailed">
-      <video
-        ref="videoA"
-        class="desktop-video-wallpaper"
-        :class="{ 'video-active': activeVideo === 'A' }"
-        :src="videoWallpaperSrc"
-        preload="none"
-        autoplay
-        muted
-        playsinline
-        loop
-        disablePictureInPicture
-        @loadedmetadata="onVideoMeta"
-        @waiting="onVideoWaiting"
-        @playing="onVideoPlaying"
-        @canplay="onVideoCanPlay"
-        @error="onVideoError"
-      ></video>
-    </template>
-    <div v-else class="desktop-static-wallpaper" :style="staticWallpaperStyle"></div>
+    <!-- 静态层永远垫底：视频壁纸解码失败/慢速加载/文件缺失时不会出现纯黑板，
+         视频一旦真正开始播放再由 .video-active 淡入覆盖（18i 上曾整屏黑 12s） -->
+    <div class="desktop-static-wallpaper" :style="staticWallpaperStyle"></div>
+    <!-- preload=auto：进桌面就开始缓冲，不等 play() —— 这是「过一会才动」的第一段等待 -->
+    <video
+      v-if="videoWallpaperSrc && !videoWallpaperFailed"
+      ref="videoA"
+      class="desktop-video-wallpaper"
+      :class="{ 'video-active': activeVideo === 'A' }"
+      :src="videoWallpaperSrc"
+      preload="auto"
+      autoplay
+      muted
+      playsinline
+      loop
+      disablePictureInPicture
+      @loadedmetadata="onVideoMeta"
+      @waiting="onVideoWaiting"
+      @playing="onVideoPlaying"
+      @canplay="onVideoCanPlay"
+      @error="onVideoError"
+    ></video>
 
     <transition name="announcement-float">
       <div
@@ -106,9 +108,6 @@
       </button>
     </transition>
 
-    <!-- 首屏钩子：把「今天为什么回来」直接摆到桌面上，不用学生自己找到钱包 -->
-    <TodayXueyuanBar v-if="isLoaded" />
-
     <!-- iPad 桌面模式：多页面容器 + 4×6 网格 -->
     <div
       v-if="isGridLayout && isLoaded"
@@ -121,7 +120,7 @@
         :key="page.id"
         class="desktop-page"
       >
-        <div class="desktop-grid" :style="{ gridTemplateRows: 'repeat(' + gridRows + ', 1fr)', maxHeight: gridMaxHeight }">
+        <div class="desktop-grid" :style="gridPresentationStyle">
           <!-- 小组件（与 app 图标共用同一网格，grid-auto-flow: dense 实现环绕分布） -->
           <div
             v-for="w in ((pagesView[pageIndex] && pagesView[pageIndex].widgets) || [])"
@@ -136,41 +135,53 @@
             <component :is="resolveWidget(w.type)" :config="w.config || {}" :refresh-key="widgetRefreshKey" />
             <template v-if="isEditMode">
               <button
+                type="button"
                 class="widget-remove-btn"
                 @click.stop="removeWidgetFromPage(page.id, w.id)"
                 title="移除"
+                aria-label="移除小组件"
               >
                 <i class="fa-solid fa-xmark"></i>
               </button>
+              <div class="widget-edit-controls" role="group" aria-label="小组件操作">
               <button
+                type="button"
                 class="widget-ctrl-btn widget-resize-minus"
                 @click.stop="resizeWidget(page.id, w, -1, 0)"
                 title="缩小宽度"
+                aria-label="缩小小组件宽度"
               >
                 <i class="fa-solid fa-minus"></i>
               </button>
               <button
+                type="button"
                 class="widget-ctrl-btn widget-resize-plus"
                 @click.stop="resizeWidget(page.id, w, 1, 0)"
                 title="加宽"
+                aria-label="加宽小组件"
               >
                 <i class="fa-solid fa-plus"></i>
               </button>
               <button
                 v-if="hasWidgetConfig(w.type)"
+                type="button"
                 class="widget-ctrl-btn widget-config-btn"
                 @click.stop="openWidgetConfig(page.id, w)"
                 title="配置"
+                aria-label="配置小组件"
               >
                 <i class="fa-solid fa-gear"></i>
               </button>
               <button
+                type="button"
                 class="widget-ctrl-btn widget-refresh-btn"
                 @click.stop="refreshAllWidgets"
                 title="刷新"
+                aria-label="刷新小组件"
               >
                 <i class="fa-solid fa-rotate"></i>
               </button>
+              </div>
             </template>
           </div>
           <div
@@ -207,6 +218,7 @@
                 v-else-if="item.slot.type === 'folder'"
                 :folder="folderById(item.slot.id) || { id: item.slot.id, name: '文件夹', apps: [] }"
                 :editing="isEditMode"
+                :show-label="showIconLabels"
                 :data-src-type="'page'"
                 :data-src-page="pageIndex"
                 :data-src-idx="item.index"
@@ -244,9 +256,8 @@
     <!-- Dock 栏（transition-group 实现图标进出动画 + 自动扩展/缩减） -->
     <!-- dock-bar 本身作为 "append" 追加落点（拖到 Dock 空白处即追加到末尾） -->
     <!-- 空 Dock 在非编辑态隐藏；编辑态显示占位便于拖入图标 -->
-    <transition-group
-      name="dock-slot"
-      tag="div"
+    <div
+      v-optical-glass="{ variant: 'clear' }"
       class="dock-bar"
       :class="{
         'dock-bar--editing': isEditMode,
@@ -258,6 +269,7 @@
       :data-dst-type="isGridLayout ? 'dock' : null"
       :data-dst-dock="isGridLayout ? 'append' : null"
     >
+    <transition-group name="dock-slot" tag="div" class="dock-items">
       <div v-if="effectiveDockApps.length === 0" key="dock-empty" class="dock-empty-hint">
         拖入应用添加到 Dock
       </div>
@@ -274,22 +286,36 @@
         :data-flip-key="'dock-' + name"
         @click="onDockClick($event, name)"
       >
-        <div class="dock-icon">
-          <img :src="dockIconUrl(name)" :alt="dockAppMeta(name).label" loading="eager">
-        </div>
+        <button type="button" class="dock-launch" :aria-label="'打开' + dockAppMeta(name).label">
+        <span class="dock-icon">
+          <!-- 加载中先用中性占位，不露文字；只有最终加载失败才回退字标 -->
+          <span
+            v-if="dockIconUrl(name) && !dockIconState(name).failed"
+            class="dock-icon-placeholder"
+            :class="{ 'dock-icon-placeholder--hidden': dockIconState(name).loaded }"
+            aria-hidden="true"
+          ></span>
+          <span v-if="!dockIconUrl(name) || dockIconState(name).failed" class="dock-icon-fallback" aria-hidden="true">{{ dockFallbackLabel(name) }}</span>
+          <img v-if="dockIconUrl(name)" :key="dockIconUrl(name)" :src="dockIconUrl(name)" alt="" :class="{ 'dock-icon-image--ready': dockIconState(name).loaded }" loading="eager" decoding="async" draggable="false" @load="onDockIconLoad(name)" @error="onDockIconError(name)">
+        </span>
+        </button>
         <span v-if="appBadges[name]" class="dock-badge" :class="{ 'dock-badge-dot': appBadges[name] === '●' }">{{ appBadges[name] === '●' ? '' : appBadges[name] }}</span>
         <!-- 编辑态删除徽章：从 Dock 移除（固定图标不可移除） -->
         <span
           v-if="isEditMode && pinnedAppNames.indexOf(name) === -1"
           class="dock-remove-btn"
           role="button"
+          tabindex="0"
           :aria-label="'从 Dock 移除' + dockAppMeta(name).label"
           @click.stop="onRemoveDockApp(i)"
+          @keydown.enter.stop.prevent="onRemoveDockApp(i)"
+          @keydown.space.stop.prevent="onRemoveDockApp(i)"
         >
           <i class="fa-solid fa-minus"></i>
         </span>
       </div>
     </transition-group>
+    </div>
 
     <!-- 文件夹展开层 -->
     <transition name="folder-expand">
@@ -337,21 +363,22 @@
 
     <!-- Widget 配置弹窗（支持多字段、select/text/bool/number 类型） -->
     <div v-if="widgetConfigEditor.open" class="widget-config-mask" @click.self="closeWidgetConfig">
-      <div class="widget-config-dialog">
+      <div v-optical-glass="{ variant: 'regular' }" class="widget-config-dialog" role="dialog" aria-modal="true" aria-label="配置小组件">
         <div class="wc-header">
           <span class="wc-title">配置 · {{ widgetConfigEditor.widgetName }}</span>
-          <button class="wc-close" @click="closeWidgetConfig"><i class="fa-solid fa-xmark"></i></button>
+          <button type="button" class="wc-close" @click="closeWidgetConfig" aria-label="关闭小组件配置"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
         </div>
         <div class="wc-body">
           <div v-for="f in widgetConfigEditor.fields" :key="f.key" class="wc-field">
-            <label class="wc-label">{{ f.label }}</label>
+            <label class="wc-label" :for="'widget-config-' + f.key">{{ f.label }}</label>
             <!-- select 类型 -->
-            <select v-if="f.type === 'select'" class="wc-select" v-model="widgetConfigEditor.form[f.key]">
+            <select v-if="f.type === 'select'" :id="'widget-config-' + f.key" class="wc-select" v-model="widgetConfigEditor.form[f.key]">
               <option v-for="opt in f.options" :key="opt.value" :value="opt.value">{{ opt.label }}</option>
             </select>
             <!-- text 类型 -->
             <input
               v-else-if="f.type === 'text'"
+              :id="'widget-config-' + f.key"
               type="text"
               class="wc-input"
               v-model="widgetConfigEditor.form[f.key]"
@@ -360,6 +387,7 @@
             <!-- number 类型 -->
             <input
               v-else-if="f.type === 'number'"
+              :id="'widget-config-' + f.key"
               type="number"
               class="wc-input"
               v-model.number="widgetConfigEditor.form[f.key]"
@@ -368,6 +396,11 @@
             <!-- bool 类型（开关） -->
             <div v-else-if="f.type === 'bool'" class="wc-switch-wrap">
               <button
+                type="button"
+                role="switch"
+                :id="'widget-config-' + f.key"
+                :aria-label="f.label"
+                :aria-checked="!!widgetConfigEditor.form[f.key]"
                 class="wc-switch"
                 :class="{ on: !!widgetConfigEditor.form[f.key] }"
                 @click="widgetConfigEditor.form[f.key] = !widgetConfigEditor.form[f.key]"
@@ -379,8 +412,8 @@
           <div v-if="!widgetConfigEditor.fields.length" class="wc-empty">暂无可配置项</div>
         </div>
         <div class="wc-actions">
-          <button class="wc-btn wc-btn-cancel" @click="closeWidgetConfig">取消</button>
-          <button class="wc-btn wc-btn-save" @click="saveWidgetConfig">保存</button>
+          <button type="button" class="wc-btn wc-btn-cancel" @click="closeWidgetConfig">取消</button>
+          <button type="button" class="wc-btn wc-btn-save" @click="saveWidgetConfig">保存</button>
         </div>
       </div>
     </div>
@@ -398,48 +431,52 @@ import DesktopPageIndicator from '@/components/DesktopPageIndicator.vue';
 import DesktopSettingsPanel from '@/components/DesktopSettingsPanel.vue';
 import DesktopContextMenu from '@/components/DesktopContextMenu.vue';
 import BirthdayCelebration from '@/components/BirthdayCelebration.vue';
-// 今日学元钩子：独立组件，不往 4000+ 行的 Desktop.vue 里堆逻辑
-import TodayXueyuanBar from '@/components/TodayXueyuanBar.vue';
 import desktopDrag from '@/mixins/desktop-drag.js';
 import desktopGestures from '@/mixins/desktop-gestures.js';
 import { APP_REGISTRY } from '@/store/modules/desktop.js';
 import { mergeMarketApps } from '@/core/app-registry';
 import { marketRegistry } from '@/core/market-registry';
+import { isEdu } from '@/core/edition';
 import { getWidget } from '@/core/widget-aggregator';
 import appOpenTransition from '@/core/app-open-transition';
 import { resolveAppIcon } from '@/utils/icon-resolver.js';
 import { prefetchRoutes } from '@/core/route-prefetch';
 import { ROUTE_APP_MAP } from '@/core/router-aggregator';
+import { isVideoWallpaper, resolveStaticWallpaper, resolveVideoWallpaperUrl } from '@/utils/wallpaper-bg';
 
-// 渐变壁纸预设：多层合成（主渐变 + radial 光晕），与 utils/wallpaper-bg.js
-// 的 GRADIENT_MAP 保持一致，两边若调整需同步。
-var WALLPAPER_MAP = {
-  'default': 'radial-gradient(90% 70% at 82% 8%, rgba(191,238,255,0.85) 0%, rgba(191,238,255,0) 55%), radial-gradient(110% 85% at 8% 96%, rgba(0,61,122,0.55) 0%, rgba(0,61,122,0) 60%), linear-gradient(135deg, #0A84FF 0%, #2E7CF6 48%, #4FB3F9 100%)',
-  'ocean': 'radial-gradient(100% 75% at 80% 12%, rgba(90,200,250,0.5) 0%, rgba(90,200,250,0) 55%), linear-gradient(140deg, #001D45 0%, #003D7A 40%, #0055B8 75%, #007AFF 100%)',
-  'sky': 'radial-gradient(90% 70% at 85% 6%, rgba(255,255,255,0.75) 0%, rgba(255,255,255,0) 55%), linear-gradient(135deg, #0A84FF 0%, #3FA1F8 45%, #5AC8FA 75%, #BFEEFF 100%)',
-  'night': 'linear-gradient(135deg, #000000 0%, #1C1C1E 50%, #2C2C2E 100%)',
-  'dawn': 'radial-gradient(90% 70% at 80% 10%, rgba(255,204,0,0.55) 0%, rgba(255,204,0,0) 55%), linear-gradient(135deg, #FF2D55 0%, #FF9500 55%, #FFCC00 100%)',
-  'arctic': 'radial-gradient(90% 70% at 82% 10%, rgba(255,255,255,0.8) 0%, rgba(255,255,255,0) 55%), linear-gradient(135deg, #90CAF9 0%, #BBDEFB 50%, #E3F2FD 100%)'
-};
+// 壁纸解析统一走 utils/wallpaper-bg（应用打开/返回转场要在页面背后露出同一套壁纸）
 
-var VIDEO_EXTS = ['.mp4', '.webm', '.mov'];
-var IMAGE_EXTS = ['.png', '.jpg', '.jpeg', '.webp', '.gif', '.bmp'];
+// 本次会话是否已经完成过一次桌面入场（首次启动淡入，之后不再重复）
+var _desktopEnteredOnce = false;
 
-function isVideoWallpaper(wp) {
-  if (!wp) return false;
-  for (var i = 0; i < VIDEO_EXTS.length; i++) {
-    if (wp.endsWith(VIDEO_EXTS[i])) return true;
-  }
-  return false;
+// ===== 视频壁纸首帧快照 =====
+// 视频壁纸的兜底层原本是一张与壁纸无关的渐变（WALLPAPER_MAP.default）——
+// 从应用返回桌面、视频还没重新解码时，用户看到的是「壁纸没了」。
+// 这里在视频播放时抓一帧存起来，之后每次进桌面先显示这张快照，
+// 视频就绪后再淡入，看起来就是「壁纸一直在」。
+function _strHash(s) {
+  var h = 5381;
+  for (var i = 0; i < s.length; i++) h = ((h << 5) + h + s.charCodeAt(i)) | 0;
+  return (h >>> 0).toString(36);
 }
 
-function isImageFile(wp) {
-  if (!wp) return false;
-  for (var i = 0; i < IMAGE_EXTS.length; i++) {
-    if (wp.endsWith(IMAGE_EXTS[i])) return true;
-  }
-  return false;
+function _posterKeyFor(wallpaper) {
+  return 'ci_wp_poster_v2_' + _strHash(String(wallpaper || ''));
 }
+
+function _readVideoPoster(wallpaper) {
+  try {
+    return localStorage.getItem(_posterKeyFor(wallpaper)) || '';
+  } catch (e) {
+    return '';
+  }
+}
+
+// 快照尺寸：480 宽在平板上铺满会明显发糊（2048 宽屏放大 4 倍），
+// 提到 1280（仍够兜底，JPEG 0.82 下约 120~200KB）。
+// key 带 _v2：旧的低清快照自然失效，重新抓一张。
+var POSTER_WIDTH = 1280;
+var POSTER_QUALITY = 0.82;
 
 export default {
   name: 'Desktop',
@@ -450,13 +487,14 @@ export default {
     DesktopPageIndicator: DesktopPageIndicator,
     DesktopSettingsPanel: DesktopSettingsPanel,
     DesktopContextMenu: DesktopContextMenu,
-    BirthdayCelebration: BirthdayCelebration,
-    TodayXueyuanBar: TodayXueyuanBar
+    BirthdayCelebration: BirthdayCelebration
   },
   mixins: [desktopDrag, desktopGestures],
   data: function() {
     return {
       entered: false,
+      // 屏幕实测能完整显示的网格行数（0=未测量）：短屏收窄可视行数，溢出图标顺延到下一页
+      viewRows: 0,
       launchingApp: '',
       // 公告浮窗横滑关闭的跟手位移（0 = 未拖动；负左正右）
       announceSwipeX: 0,
@@ -471,7 +509,12 @@ export default {
       videoLastStallTime: 0,
       videoRetryCount: 0,
       performanceCheckTimer: null,
-      activeVideo: 'A',
+      // 空串 = 视频层透明（露出静态壁纸），等 canplay/playing（首帧可用）再置 'A'。
+      // 之前默认 'A'：video 元素一挂载就 opacity:1，零帧的合成层直接铺满全屏 ——
+      // 慢网/弱解码设备上返回桌面会看到整屏空黑（实测 readyState=0 时已 video-active）。
+      activeVideo: '',
+      // 视频壁纸的首帧快照（dataURL）：进桌面立刻铺上，视频就绪后淡入覆盖
+      videoPosterUrl: '',
       unreadAnnouncements: [],
       showAnnouncementFloat: false,
       currentAnnouncementIndex: 0,
@@ -479,6 +522,8 @@ export default {
       latestVersion: '',
       // 应用元数据（从 APP_REGISTRY 引用，作为降级备份）
       dockApps: APP_REGISTRY,
+      // 图标加载状态只用于当前渲染，绝不写回布局和设置。
+      dockIconStates: {},
       enabledApps: null,  // null=未加载，数组=已加载的启用应用名列表
       // 生日庆祝
       showBirthdayCelebration: false,
@@ -500,34 +545,21 @@ export default {
       return this.$store.state.settings.wallpaper;
     },
     videoWallpaperSrc: function() {
-      var wp = this.wallpaper;
-      if (!wp) return '';
-      if (isVideoWallpaper(wp)) {
-        if (wp.startsWith('/') || wp.startsWith('http')) return wp;
-        return '/resources/public/wallpaper/' + wp;
-      }
-      return '';
+      return resolveVideoWallpaperUrl(this.wallpaper);
     },
     staticWallpaperStyle: function() {
-      var wp = this.wallpaper || 'default';
-      if (wp.startsWith('/') || wp.startsWith('http')) {
+      // 视频壁纸：优先用首帧快照 —— 从应用返回时立刻有画面，
+      // 而不是露出与壁纸无关的渐变（用户会以为「壁纸没加载出来」）。
+      // 注意必须校验当前仍是视频壁纸：切到静态壁纸后残留的快照会盖住新壁纸。
+      if (this.videoPosterUrl && isVideoWallpaper(this.wallpaper)) {
         return {
-          backgroundImage: 'url(' + wp + ')',
+          backgroundImage: 'url(' + this.videoPosterUrl + ')',
           backgroundSize: 'cover',
-          backgroundPosition: 'center'
+          backgroundPosition: 'center',
+          backgroundRepeat: 'no-repeat'
         };
       }
-      if (isImageFile(wp)) {
-        return {
-          backgroundImage: 'url(/resources/public/wallpaper/' + wp + ')',
-          backgroundSize: 'cover',
-          backgroundPosition: 'center'
-        };
-      }
-      if (WALLPAPER_MAP[wp]) {
-        return { background: WALLPAPER_MAP[wp] };
-      }
-      return { background: WALLPAPER_MAP['default'] };
+      return resolveStaticWallpaper(this.wallpaper);
     },
     appBadges: function() {
       var badges = {};
@@ -603,12 +635,19 @@ export default {
     gridRows: function() {
       return this.$store.getters['desktop/gridRows'];
     },
-    // 网格最大高度：随行数放宽，且不超过视口可用高度
-    gridMaxHeight: function() {
-      var rows = this.gridRows;
-      var byRows = 440 + (rows - 4) * 113;
-      var byViewport = (window.innerHeight || 787) - 245;
-      return Math.max(300, Math.min(byRows, byViewport)) + 'px';
+    // 实际渲染行数：屏幕实测行数不够时收窄网格，放不下的图标交给 reflowOverflow 顺延到下一页
+    renderRows: function() {
+      var rows = this.gridRows || 4;
+      var view = this.viewRows || 0;
+      return (view > 0 && view < rows) ? view : rows;
+    },
+    // 保留用户行数和图标尺寸；短屏通过可视行数收窄（溢出分页），不压进 Dock、也不靠滚动找图标。
+    gridPresentationStyle: function() {
+      var rows = this.renderRows || 4;
+      return {
+        gridTemplateRows: 'repeat(' + rows + ', minmax(calc(var(--app-icon-size, 60px) + 24px), 1fr))',
+        minHeight: 'calc(' + rows + ' * (var(--app-icon-size, 60px) + 24px) + ' + (rows - 1) + ' * var(--desktop-grid-gap, 12px))'
+      };
     },
     // 桌宠是否应让位：设置面板/文件夹展开/widget 配置/编辑态任一打开
     uiOverlayBusy: function() {
@@ -630,23 +669,24 @@ export default {
     // 收敛成 computed 后由 Vue 缓存，仅在 pages / 权限变化时重算。
     pagesView: function() {
       var self = this;
-      var rows = this.gridRows;
+      var rows = this.renderRows;
       var slotCount = 6 * rows;
       return (this.pages || []).map(function(page, pageIndex) {
         var widgets = self.visibleWidgetsByPage(page.id);
+        // 可视行数以外的槽位不渲染。小组件与图标共用同一网格：先把小组件占的格子
+        // 从槽位渲染数里扣掉，否则 24 槽 + 组件格 > 容量，dense 流会撑出隐式第 5 行
+        // （图标页出现一条幽灵空行、页面凭空可滚动）。
         var widgetCells = 0;
-        for (var i = 0; i < widgets.length; i++) {
-          var w = widgets[i];
-          widgetCells += ((w.w || 2) * (w.h || 2));
+        for (var wi = 0; wi < widgets.length; wi++) {
+          widgetCells += Math.max(1, (widgets[wi].w || 2) * (widgets[wi].h || 1));
         }
-        var maxSlots = slotCount - widgetCells;
-        if (maxSlots < 0) maxSlots = 0;
+        var slots = page.slots || [];
+        var renderCount = Math.max(0, Math.min(slotCount - widgetCells, slots.length));
         // 大文件夹：跨度与覆盖格（covered 索引跳过渲染，span 由 slot div 承载）
         var layoutFolders = (self.$store.state.desktop.layout || {}).folders || {};
         var covered = {};
         var spans = {};
-        var slots = page.slots || [];
-        for (var j = 0; j < slots.length && j < slotCount; j++) {
+        for (var j = 0; j < slots.length && j < renderCount; j++) {
           var s = slots[j];
           if (!s || s.type !== 'folder') continue;
           var f = layoutFolders[s.id];
@@ -656,7 +696,7 @@ export default {
           var c0 = j % 6;
           var r0 = Math.floor(j / 6);
           if (c0 + w2 > 6 || r0 + 2 > rows) continue;
-          spans[j] = size;
+          spans[j] = { w: w2, h: 2 };
           for (var dr = 0; dr < 2; dr++) {
             for (var dc = 0; dc < w2; dc++) {
               if (dr === 0 && dc === 0) continue;
@@ -664,7 +704,7 @@ export default {
             }
           }
         }
-        return { widgets: widgets, slots: (page.slots || []).slice(0, maxSlots), covered: covered, spans: spans };
+        return { widgets: widgets, slots: slots.slice(0, renderCount), covered: covered, spans: spans };
       });
     },
     // 应用可见性查找表：把「注册表元数据 + 角色过滤 + 管控过滤」一次性归并。
@@ -687,6 +727,7 @@ export default {
             if (role === 'classAdmin' && this.isClassAdmin) { roleOk = true; break; }
             if (role === 'admin' && this.isAdminOrOfficer) { roleOk = true; break; }
             if (role === 'officer' && this.currentUser.role === 'officer') { roleOk = true; break; }
+            if (role === 'teacher' && (this.currentUser.role === 'teacher' || this.isClassAdmin)) { roleOk = true; break; }
           }
           if (!roleOk) continue;
         }
@@ -783,6 +824,11 @@ export default {
     var self = this;
     // PC 键盘：方向键翻页 / Esc 分层收起（组件级监听随路由自动隔离在桌面页）
     document.addEventListener('keydown', this._onPcKeyDown);
+    // 屏幕尺寸 / 横竖屏变化：重算可视行数，放不下的图标顺延到下一页
+    self._onViewportResize = function() { self._scheduleCapacitySync(); };
+    window.addEventListener('resize', self._onViewportResize);
+    window.addEventListener('orientationchange', self._onViewportResize);
+    self._scheduleCapacitySync(0);
     // 悬空引用守卫：打开中的文件夹被解散（拖出最后一个应用/管控清空）时自动收起，
     // 避免 folder=null 渲染崩溃（拖出定住/禁用后打开报错的共同根因）
     self._unwatchFolderGone = self.$store.watch(
@@ -809,24 +855,41 @@ export default {
       }
     );
     self.detectPerformanceLevel();
+    // 进桌面立刻把上次抓的视频首帧铺到静态层（没有就用渐变兜底），
+    // 这样从应用返回时壁纸区域不会先空一下。
+    self.videoPosterUrl = isVideoWallpaper(self.wallpaper) ? _readVideoPoster(self.wallpaper) : '';
     self.$nextTick(function() {
-      self.entered = true;
-      self.playVideoWallpaper();
+      // 只在本次会话第一次进桌面时淡入；从应用返回时由容器缩放转场主导，
+      // 再叠一层整屏淡入会让返回看起来「闪一下」。
+      if (!_desktopEnteredOnce) {
+        _desktopEnteredOnce = true;
+        self.entered = true;
+        self.playVideoWallpaper();
+      } else {
+        // 从应用返回：立即播放。视频已转码到 1080p（几 MB 级），
+        // 不再需要防「77MB 抢带宽饿死图标」的延迟。
+        self.playVideoWallpaper();
+      }
     });
     self.loadUnreadAnnouncements();
+    // 公告实时变更：后端广播 announcements_changed 时刷新未读公告列表
+    self._announceRealtimeHandler = function() { self.loadUnreadAnnouncements(); };
+    window.addEventListener('classintra:announcements-changed', self._announceRealtimeHandler);
     // 空闲预取常用应用的懒加载 chunk：把「点开才下载+解析」的等待前移到桌面空闲期。
-    // 延迟 1.2s 触发（等 enabledApps 落地再筛名单），模块内部再等 2.6s 空闲才开拉。
+    // 延迟 600ms 触发（等 enabledApps 落地再筛名单），模块内部再等 0.5s 空闲就开拉，
+    // 启动屏淡出期间首块已开始，用户看清桌面后点应用基本只剩挂载开销。
     self._prefetchTimer = setTimeout(function() {
       self._prefetchTimer = null;
       if (self._isDestroyed) return;
       prefetchRoutes(self.$router, self._buildPrefetchPaths());
-    }, 1200);
-    mergeMarketApps(marketRegistry.getInstalledApps());
+    }, 600);
+    mergeMarketApps(self.eduFilterApps(marketRegistry.getInstalledApps()));
     self.dockApps = APP_REGISTRY.slice();
     self._marketUnsubscribe = marketRegistry.onChange(function(apps) {
-      mergeMarketApps(apps);
+      var filteredApps = self.eduFilterApps(apps);
+      mergeMarketApps(filteredApps);
       self.dockApps = APP_REGISTRY.slice();
-      if (self.$router && self.$router.registerMarketApps) self.$router.registerMarketApps(apps);
+      if (self.$router && self.$router.registerMarketApps) self.$router.registerMarketApps(filteredApps);
       self.loadEnabledApps();
     });
     // 首次加载不强制：复用路由守卫在导航阶段已发起的同一次 /system/app-control 请求
@@ -844,6 +907,15 @@ export default {
   },
   beforeDestroy: function() {
     document.removeEventListener('keydown', this._onPcKeyDown);
+    if (this._onViewportResize) {
+      window.removeEventListener('resize', this._onViewportResize);
+      window.removeEventListener('orientationchange', this._onViewportResize);
+      this._onViewportResize = null;
+    }
+    if (this._capacityTimer) {
+      clearTimeout(this._capacityTimer);
+      this._capacityTimer = null;
+    }
     if (this._unwatchFolderGone) {
       this._unwatchFolderGone();
       this._unwatchFolderGone = null;
@@ -855,6 +927,10 @@ export default {
     if (this._marketUnsubscribe) {
       this._marketUnsubscribe();
       this._marketUnsubscribe = null;
+    }
+    if (this._announceRealtimeHandler) {
+      window.removeEventListener('classintra:announcements-changed', this._announceRealtimeHandler);
+      this._announceRealtimeHandler = null;
     }
     if (this._updateUnsubscribe) {
       this._updateUnsubscribe();
@@ -876,6 +952,22 @@ export default {
     if (this._retryTimer) {
       clearTimeout(this._retryTimer);
       this._retryTimer = null;
+    }
+    if (this._videoStartTimer) {
+      clearTimeout(this._videoStartTimer);
+      this._videoStartTimer = null;
+    }
+    if (this._posterTimer) {
+      clearTimeout(this._posterTimer);
+      this._posterTimer = null;
+    }
+    if (this._loadTimeoutTimer) {
+      clearTimeout(this._loadTimeoutTimer);
+      this._loadTimeoutTimer = null;
+    }
+    if (this._failedRetryTimer) {
+      clearTimeout(this._failedRetryTimer);
+      this._failedRetryTimer = null;
     }
     if (this._launchTimer) {
       clearTimeout(this._launchTimer);
@@ -904,6 +996,12 @@ export default {
       },
       immediate: true
     },
+    // 以下变化都会影响「一屏能放几行」或布局内容，统一重算可视行数并顺延溢出图标
+    isLoaded: function(val) { if (val) this._scheduleCapacitySync(0); },
+    gridRows: function() { this._scheduleCapacitySync(0); },
+    iconSize: function() { this._scheduleCapacitySync(0); },
+    isGridLayout: function() { this._scheduleCapacitySync(0); },
+    pages: function() { this._scheduleCapacitySync(0); },
     videoWallpaperSrc: function() {
       var self = this;
       // 换壁纸：重置降级状态——此前源的视频播放失败不代表新源也会失败，
@@ -911,6 +1009,9 @@ export default {
       self.videoWallpaperFailed = false;
       self.videoRetryCount = 0;
       self.videoStallCount = 0;
+      // 首帧快照跟着壁纸走：换到新视频时先读它的快照（没有就渐变），
+      // 切到静态壁纸时清空，避免旧视频的快照盖住新壁纸。
+      self.videoPosterUrl = isVideoWallpaper(self.wallpaper) ? _readVideoPoster(self.wallpaper) : '';
       self.$nextTick(function() {
         self.playVideoWallpaper();
       });
@@ -965,8 +1066,12 @@ export default {
         gridRow: 'span ' + rowSpan
       };
       if (w && w.col && w.row) {
-        style.gridColumn = w.col + ' / span ' + colSpan;
-        style.gridRow = w.row + ' / span ' + rowSpan;
+        // 短屏可视行数变少时夹住显式坐标，避免 widget 越出可视行、重新撑出隐式行
+        var maxRow = Math.max(1, this.renderRows - rowSpan + 1);
+        var col = Math.max(1, Math.min(w.col, 7 - colSpan));
+        var row = Math.max(1, Math.min(w.row, maxRow));
+        style.gridColumn = col + ' / span ' + colSpan;
+        style.gridRow = row + ' / span ' + rowSpan;
       }
       return style;
     },
@@ -1041,6 +1146,50 @@ export default {
     // 刷新所有 widget
     refreshAllWidgets: function() {
       this.$store.dispatch('desktop/refreshAllWidgets');
+    },
+    // ===== 短屏溢出分页 =====
+    // 用桌面可视区高度反推能完整显示几行（行高基线 = 图标 + 24px，间距取 CSS 变量），
+    // 行数不足时收窄网格，放不下的图标由 desktop/reflowOverflow 顺延到下一页。
+    _scheduleCapacitySync: function(delayMs) {
+      var self = this;
+      if (self._capacityTimer) clearTimeout(self._capacityTimer);
+      var delay = typeof delayMs === 'number' ? delayMs : 200;
+      self._capacityTimer = setTimeout(function() {
+        self._capacityTimer = null;
+        self.$nextTick(function() {
+          if (!self._isDestroyed) self._syncCapacity();
+        });
+      }, delay);
+    },
+    _syncCapacity: function() {
+      var self = this;
+      if (self._isDestroyed || !self.isGridLayout || !self.isLoaded) return;
+      var pagesEl = self.$refs.pagesEl;
+      if (!pagesEl) return;
+      var available = pagesEl.clientHeight || 0;
+      if (available <= 0) return;
+      var iconSize = 60;
+      var gap = 12;
+      var padTop = 8;
+      try {
+        var elStyle = window.getComputedStyle(self.$el);
+        iconSize = parseFloat(elStyle.getPropertyValue('--app-icon-size')) || iconSize;
+        gap = parseFloat(elStyle.getPropertyValue('--desktop-grid-gap')) || gap;
+        var pageEl = pagesEl.querySelector('.desktop-page');
+        if (pageEl) {
+          padTop = parseFloat(window.getComputedStyle(pageEl).paddingTop) || 0;
+        }
+      } catch (e) {}
+      var contentH = Math.max(0, available - padTop);
+      var rowMin = iconSize + 24;  // 与 gridTemplateRows 的 minmax 基线一致
+      var rows = Math.floor((contentH + gap) / (rowMin + gap));
+      var configured = self.gridRows || 4;
+      if (rows > configured) rows = configured;
+      if (rows < 1) rows = 1;
+      // 亚像素保护：刚好差一点点时不硬撑一行，否则又会挤出可滚动内容
+      if (rows > 1 && rows * rowMin + (rows - 1) * gap > contentH + 0.5) rows--;
+      if (rows !== self.viewRows) self.viewRows = rows;
+      self.$store.dispatch('desktop/reflowOverflow', rows);
     },
     detectPerformanceLevel: function() {
       var self = this;
@@ -1138,8 +1287,43 @@ export default {
         video.style.maxHeight = '1080px';
       }
     },
+    // 视频有可显示帧才淡入（0.8s）：静态壁纸是有内容的渐变，比「黑/空」体面得多。
+    // 这是 iPadOS 壁纸切换的语义——新壁纸准备好才交叉淡入。
+    markVideoVisible: function() {
+      if (this.activeVideo !== 'A') this.activeVideo = 'A';
+      // 画面已起来，撤销「卡住自愈」计时
+      if (this._loadTimeoutTimer) {
+        clearTimeout(this._loadTimeoutTimer);
+        this._loadTimeoutTimer = null;
+      }
+    },
+    // 抓当前帧存成快照。只在有真实画面时抓（readyState>=2 且有尺寸）；
+    // 跨域源会污染 canvas，toDataURL 抛错 → 直接放弃，保留渐变兜底，不影响播放。
+    captureVideoPoster: function() {
+      var self = this;
+      if (self.videoPosterUrl) return;
+      var video = self.$refs.videoA;
+      if (!video || video.readyState < 2 || !video.videoWidth || !video.videoHeight) return;
+      try {
+        var w = POSTER_WIDTH;
+        var h = Math.max(1, Math.round(w * video.videoHeight / video.videoWidth));
+        var canvas = document.createElement('canvas');
+        canvas.width = w;
+        canvas.height = h;
+        var ctx = canvas.getContext('2d');
+        if (!ctx) return;
+        ctx.drawImage(video, 0, 0, w, h);
+        var dataUrl = canvas.toDataURL('image/jpeg', POSTER_QUALITY);
+        if (!dataUrl || dataUrl.length < 1024) return;
+        self.videoPosterUrl = dataUrl;
+        try { localStorage.setItem(_posterKeyFor(self.wallpaper), dataUrl); } catch (e) {}
+      } catch (e) {
+        // canvas 被跨域内容污染 / 内存不足：静默放弃
+      }
+    },
     onVideoCanPlay: function() {
-      // 视频就绪，无需额外处理
+      // canplay = 已有可播放帧，此时淡入不会露黑
+      this.markVideoVisible();
     },
     onVideoWaiting: function() {
       var self = this;
@@ -1158,6 +1342,16 @@ export default {
     onVideoPlaying: function() {
       this.videoBuffering = false;
       this.videoRetryCount = 0;
+      this.markVideoVisible();
+      // 播放 600ms 后再抓快照：避开视频开头的黑帧/淡入帧，
+      // 抓到的这一帧要作为下次进桌面的兜底壁纸。
+      var self = this;
+      if (!self.videoPosterUrl && !self._posterTimer) {
+        self._posterTimer = setTimeout(function() {
+          self._posterTimer = null;
+          if (!self._isDestroyed) self.captureVideoPoster();
+        }, 600);
+      }
     },
     onVideoError: function() {
       var self = this;
@@ -1169,9 +1363,21 @@ export default {
           self._retryTimer = null;
           self.retryVideoPlayback();
         }, 2000 * self.videoRetryCount);
-      } else {
-        self.videoWallpaperFailed = true;
+        return;
       }
+      // 3 次内联重试都失败：先降级到首帧快照（不白屏），但不是永久降级 ——
+      // 60s 后自己再试一次。此前这里直接 videoWallpaperFailed = true 后就不再动，
+      // 导致「返回桌面卡在图片、必须刷新」。
+      self.videoWallpaperFailed = true;
+      if (self._failedRetryTimer) clearTimeout(self._failedRetryTimer);
+      self._failedRetryTimer = setTimeout(function() {
+        self._failedRetryTimer = null;
+        if (self._isDestroyed) return;
+        self.videoWallpaperFailed = false;
+        self.videoRetryCount = 0;
+        self.videoStallCount = 0;
+        self.$nextTick(function() { self.playVideoWallpaper(); });
+      }, 60000);
     },
     retryVideoPlayback: function() {
       var self = this;
@@ -1269,7 +1475,11 @@ export default {
     // 预取候选：重块优先（社区/聊天/音乐/日历），再补 Dock 与当前页图标（都是最短路径的高频入口）
     _buildPrefetchPaths: function() {
       var self = this;
-      var order = ['community', 'chat', 'music', 'calendar'];
+      // 优先级：Dock（用户最常点）→ 当前页图标 → 兜底名单（按体积从小到大）
+      // 旧的硬编码 ['community','chat','music','calendar'] 把 1.1MB 的 community
+      // 排在第一位，且 MAX_CHUNKS=4 会截掉 Dock 里第 5 个往后的应用
+      // → settings 这类高频应用永远冷启动（实测首开 585ms）。
+      var order = [];
       function push(name) {
         if (name && order.indexOf(name) === -1) order.push(name);
       }
@@ -1280,6 +1490,7 @@ export default {
           if (slot && slot.type === 'app') push(slot.name);
         });
       }
+      ['chat', 'settings', 'notes', 'calendar', 'music', 'community'].forEach(push);
       var enabled = self.enabledApps;  // null=清单未到，先不筛
       var paths = [];
       order.forEach(function(name) {
@@ -1299,7 +1510,25 @@ export default {
     },
     // Dock 图标 URL：走解析器（DPR≤2 取 120px 变体，与桌面图标同源）
     dockIconUrl: function(name) {
-      return resolveAppIcon(this.dockAppMeta(name));
+      var state = this.dockIconState(name);
+      if (state.failed) return '';
+      return state.fallback ? this.dockAppMeta(name).icon : resolveAppIcon(this.dockAppMeta(name));
+    },
+    dockIconState: function(name) {
+      return this.dockIconStates[this.dockAppMeta(name).icon] || {};
+    },
+    dockFallbackLabel: function(name) {
+      var app = this.dockAppMeta(name);
+      return Array.from(String(app.label || app.name || '应用'))[0];
+    },
+    onDockIconLoad: function(name) {
+      var key = this.dockAppMeta(name).icon;
+      this.$set(this.dockIconStates, key, Object.assign({}, this.dockIconState(name), { loaded: true }));
+    },
+    onDockIconError: function(name) {
+      var app = this.dockAppMeta(name);
+      var retry = !this.dockIconState(name).fallback && app.icon && this.dockIconUrl(name) !== app.icon;
+      this.$set(this.dockIconStates, app.icon, { loaded: false, fallback: !!retry, failed: !retry });
     },
     // 根据 id 查文件夹对象（委托 store getter，修复模板调用 folderById is not a function）
     folderById: function(fid) {
@@ -1411,9 +1640,9 @@ export default {
       var pv = this.pagesView[pageIndex];
       return !!(pv && pv.covered && pv.covered[index]);
     },
-    // 槽位附加样式：入场 stagger + 大文件夹跨格（grid span）
+    // 槽位附加样式：大文件夹跨格（grid span）
     slotExtraStyle: function(pageIndex, index, slot) {
-      var style = { '--stagger': ((pageIndex === this.currentPage ? index : 6 * this.gridRows) * 22) + 'ms' };
+      var style = {};
       var pv = this.pagesView[pageIndex];
       if (slot && slot.type === 'folder' && pv && pv.spans && pv.spans[index]) {
         style.gridColumn = 'span ' + pv.spans[index].w;
@@ -1680,6 +1909,9 @@ export default {
       var t = e.target;
       if (!t || !t.closest) return;
       if (t.closest('.dock-bar, .desktop-widget, .desktop-settings-overlay, .folder-expanded-overlay, .announcement-float, .widget-config-mask, .desktop-ctx-menu')) return;
+      // 内容因用户尺寸或行数而溢出时，纵向滚轮交还页面自身。
+      var page = t.closest('.desktop-page');
+      if (page && page.scrollHeight > page.clientHeight + 1 && Math.abs(e.deltaY) >= Math.abs(e.deltaX || 0)) return;
       if (!this.isGridLayout) return;
       if (this.$store.state.desktop.openFolderId || this.$store.state.desktop.settingsPanelOpen) return;
       var total = this.$store.getters['desktop/totalPages'];
@@ -1735,29 +1967,18 @@ export default {
       if (app.name === 'settings') {
         self.markVersionSeen();
       }
+      // 记下图标 rect：容器展开动画以它为起点（导航完成后由 App.vue 后置播放）
       if (sourceEl) {
         appOpenTransition.captureOrigin(sourceEl);
       }
-      // 打开动画关闭（性能救急）：立即导航，跳过图标脉冲的 250ms 等待
-      if (!appOpenTransition.enabled()) {
-        if (self._launchTimer) {
-          clearTimeout(self._launchTimer);
-          self._launchTimer = null;
-        }
-        self.launchingApp = '';
-        self.$router.push(app.route).catch(function() {});
-        return;
-      }
-      self.launchingApp = app.name;
-      // 重入保护：250ms 延迟内连点其他图标时以最后一次为准，旧计时作废
+      // 点下即进：不再等 250ms 图标脉冲（那段等待才是「点了没反应」的元凶）。
+      // 视觉反馈交给图标自身的 :active 即时缩放 + 页面展开动画。
       if (self._launchTimer) {
         clearTimeout(self._launchTimer);
-      }
-      self._launchTimer = setTimeout(function() {
         self._launchTimer = null;
-        self.launchingApp = '';
-        self.$router.push(app.route).catch(function() {});
-      }, 250);
+      }
+      self.launchingApp = '';
+      self.$router.push(app.route).catch(function() {});
     },
     // Dock 图标点击：编辑态下不启动应用（与 AppIcon 一致），仅非编辑态启动
     onDockClick: function(e, name) {
@@ -1772,18 +1993,47 @@ export default {
         this.launchApp(meta, sourceEl);
       }
     },
-    playVideoWallpaper: function() {
+    // delayMs：从应用返回桌面时传延迟，让图标/Dock 的图片请求先占住连接。
+    // 4K 视频壁纸是 77MB 级文件，一挂载就 autoplay 会把校园网带宽吃光，
+    // 图标 img 只能排队 —— 这正是「返回桌面后几秒空桌面」的另一半原因。
+    playVideoWallpaper: function(delayMs) {
       var self = this;
       var video = self.$refs.videoA;
       if (!video) return;
-      self.activeVideo = 'A';
+      // 不在这里激活视频层：置 'A' 交给 canplay/playing（有帧才淡入）
       self.applyPerformanceOptimizations();
-      video.play().catch(function() {
-        video.addEventListener('canplay', function onCanPlay() {
-          video.removeEventListener('canplay', onCanPlay);
-          video.play().catch(function() {});
+      var start = function() {
+        if (self._isDestroyed) return;
+        var v = self.$refs.videoA;
+        if (!v) return;
+        v.play().catch(function() {
+          v.addEventListener('canplay', function onCanPlay() {
+            v.removeEventListener('canplay', onCanPlay);
+            v.play().catch(function() {});
+          });
         });
-      });
+        // 大文件在弱网下容易长期卡在 waiting（不报错、只是一直没有画面），
+        // 15s 还没播起来就重新 load 一次，避免「永远停在首帧快照上」。
+        if (self._loadTimeoutTimer) clearTimeout(self._loadTimeoutTimer);
+        self._loadTimeoutTimer = setTimeout(function() {
+          self._loadTimeoutTimer = null;
+          if (self._isDestroyed || self.activeVideo === 'A') return;
+          var v2 = self.$refs.videoA;
+          if (!v2) return;
+          self.videoRetryCount = 0;
+          v2.load();
+          v2.play().catch(function() {});
+        }, 15000);
+      };
+      if (self._videoStartTimer) { clearTimeout(self._videoStartTimer); self._videoStartTimer = null; }
+      if (delayMs) {
+        self._videoStartTimer = setTimeout(function() {
+          self._videoStartTimer = null;
+          start();
+        }, delayMs);
+      } else {
+        start();
+      }
     },
     loadUnreadAnnouncements: function() {
       var self = this;
@@ -1811,6 +2061,16 @@ export default {
     // 0. 注册表过滤：不在 APP_REGISTRY 中的应用（如 hidden category 的 integration）一律不显示
     // 1. 角色过滤：visibleRoles 声明的应用仅对指定角色显示（如 admin 仅管理员/班干可见）
     // 2. 应用管控：enabledApps 加载后过滤禁用的应用
+    // Atrium 合规版（EDITION=edu）客户端兜底（spec §5 F4）：未过审应用不并入桌面/路由。
+    // 服务端 /installed（F2）已过滤，此处只防降级/缓存路径漏出。
+    eduFilterApps: function(apps) {
+      if (!isEdu()) return apps;
+      var out = [];
+      for (var i = 0; i < (apps || []).length; i++) {
+        if (apps[i] && apps[i].eduVisible === true) out.push(apps[i]);
+      }
+      return out;
+    },
     // 实现：直接命中预计算查找表 visibleAppMap（O(1)），语义与原先的三段判定完全一致——
     // 不在表内（含未注册 / 角色不符 / 被管控禁用）即返回 false。
     isVisibleForUser: function(name) {
@@ -2025,9 +2285,17 @@ export default {
           meta += ' · ' + (d.getMonth() + 1) + '月' + d.getDate() + '日';
         }
       }
+      // 纯卡片活动没有正文：弹窗不能只剩一行署名（看起来就是空白浮窗）。
+      // 这里给出活动说明与去处，不在浮窗里直接跳转，是否进入由用户决定。
+      var body = (item.content || '').trim();
+      if (!body) {
+        body = item.type === 'activity'
+          ? '这是一条活动公告。进入「公告中心」可查看活动详情并打开活动页。'
+          : '（暂无正文）';
+      }
       self.$modal.alert({
         title: item.title || '公告',
-        message: (item.content || '') + '\n\n—— ' + meta,
+        message: body + '\n\n—— ' + meta,
         wide: true,
         confirmText: '知道了'
       });
@@ -2047,25 +2315,22 @@ export default {
      同时关闭横向 overscroll，防止浏览器把右滑误当历史返回 */
   touch-action: pan-y;
   overscroll-behavior-x: none;
+  --app-icon-size: 60px;
+  --desktop-grid-gap: 12px;
+  /* 指示器贴着 Dock：横屏 Dock 顶边约在底部 118px（bottom 14 + padding 30 + 图标 66 + 内衬 8），
+     112px 下指示器点视觉中心距 Dock 约 13px，既紧凑又不互相吃点击区。
+     内容底线 164px = 指示器顶(112+44) + 9px 间隙 —— 960×600 可完整放下 4 行网格
+     （4×84 + 3×12 = 372，需 48 顶栏 + 8 页顶距 + 380 可用，600 高恰好够）。 */
+  --desktop-pager-bottom: 112px;
+  --desktop-content-bottom: 164px;
 }
 
 /* 图标尺寸三档（桌面设置→桌面外观）：属性选择器特异性高于 AppIcon 小屏媒体查询 */
 .desktop[data-icon-size="small"] { --app-icon-size: 52px; }
 .desktop[data-icon-size="large"] { --app-icon-size: 68px; }
 
-/* 入场编排：桌面挂载/返回时图标按序弹入（.desktop-enter 由 mounted 置位） */
-.desktop-enter .desktop-slot {
-  animation: slotIn var(--duration-normal) var(--ease-spring) both;
-  animation-delay: var(--stagger, 0ms);
-}
-@keyframes slotIn {
-  0% { opacity: 0; transform: scale(0.86) translateY(6px); }
-  100% { opacity: 1; transform: none; }
-}
-@media (prefers-reduced-motion: reduce) {
-  .desktop-enter .desktop-slot { animation: none; }
-}
-[data-no-motion="true"] .desktop-enter .desktop-slot { animation: none; }
+/* 桌面是稳定背景层，返回时不再淡化整屏玻璃祖先；导航已由路由层管理。 */
+.desktop-enter { animation: none; }
 
 .desktop-video-wallpaper {
   position: absolute;
@@ -2100,13 +2365,13 @@ export default {
 }
 
 /* ===== 多页面容器 ===== */
-/* bottom 需大于指示器顶边（124px+20px=144px）+ dock 顶部（124px），留充足间隙 → 170px */
+/* 图标、44px 页点与 Dock 各有独立空间，短屏内容在页面内滚动。 */
 .desktop-pages {
   position: absolute;
-  top: 60px;
+  top: 48px;
   left: 0;
   right: 0;
-  bottom: 170px;
+  bottom: calc(var(--desktop-content-bottom) + env(safe-area-inset-bottom, 0px));
   display: -webkit-flex;
   display: flex;
   z-index: 1;
@@ -2132,9 +2397,25 @@ export default {
   flex-direction: column;
   -webkit-align-items: center;
   align-items: center;
-  -webkit-justify-content: center;
-  justify-content: center;
-  padding: 0 32px;
+  -webkit-justify-content: flex-start;
+  justify-content: flex-start;
+  height: 100%;
+  min-height: 0;
+  box-sizing: border-box;
+  overflow-x: hidden;
+  overflow-y: auto;
+  overscroll-behavior-y: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 8px 32px 0;
+  /* 纵向滚动只服务短屏兜底（保留用户行数与图标尺寸），滚动条一律隐藏：
+     否则 960×564 这类边界分辨率下内容比可视区高几十像素，
+     右侧会露出灰色滑条，破坏整屏壁纸（与 Dock、页点同款处理）。 */
+  scrollbar-width: none;
+  -ms-overflow-style: none;
+}
+
+.desktop-page::-webkit-scrollbar {
+  display: none;
 }
 
 /* 编辑态：小组件占位溢出提示（浮在页面顶部，不挡拖拽落点判定） */
@@ -2180,12 +2461,13 @@ export default {
   transition: transform var(--duration-fast) var(--ease-standard);
   /* 兜底背景，避免 widget 内部组件未设背景时与壁纸融合看不清 */
   background: var(--card-bg, rgba(255, 255, 255, 0.7));
-  box-shadow: var(--shadow-sm, 0 1px 3px rgba(0, 0, 0, 0.08));
+  /* 内描边高光：让纯色卡片在壁纸上“立”起来（iPadOS 小组件的边缘光） */
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.07), var(--shadow-sm, 0 1px 3px rgba(0, 0, 0, 0.08));
 }
 .desktop-widget.widget-editing {
   /* 与图标 wiggle 统一节奏（±2deg alternate）——原 ±0.5deg 对称循环与图标三重不一致 */
   animation: widgetWiggle var(--duration-normal) var(--ease-standard) infinite alternate;
-  outline: 2px dashed rgba(var(--primary-rgb), 0.5);
+  outline: 1px solid var(--ci-divider);
   outline-offset: -2px;
 }
 /* 触屏无 hover 概念：sticky hover 会让点过的 widget 悬停在高处不落回，仅精确指针生效 */
@@ -2198,17 +2480,33 @@ export default {
   0% { transform: rotate(-2deg); }
   100% { transform: rotate(2deg); }
 }
-/* widget 编辑态控制按钮：iPadOS 摇晃编辑态的统一玻璃圆钮——
-   除「移除」外一律中性深玻璃，hover 只提亮不改色相，消除四种颜色的混搭感 */
+/* 控制组只有一个实色底面，44px 按钮不会相互覆盖，也不再叠玻璃。 */
+.widget-edit-controls {
+  position: absolute;
+  right: 4px;
+  bottom: 4px;
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  width: max-content;
+  max-width: calc(100% - 8px);
+  max-height: calc(100% - 8px);
+  overflow-y: auto;
+  border-radius: calc(var(--radius-lg) - 2px);
+  background: var(--card-bg);
+  box-shadow: 0 1px 6px rgba(0, 0, 0, 0.16);
+  z-index: 10;
+}
 .widget-remove-btn {
   position: absolute;
-  top: 6px;
-  right: 6px;
-  width: 22px;
-  height: 22px;
+  top: 0;
+  left: 0;
+  width: 44px;
+  height: 44px;
+  padding: 0;
   border-radius: 50%;
-  background: rgba(28, 28, 30, 0.68);
-  color: #fff;
+  background: transparent;
+  color: var(--text-primary);
   border: none;
   font-size: 12px;
   cursor: pointer;
@@ -2223,22 +2521,32 @@ export default {
   /* 编辑态进入时随 wiggle 一起弹入（keyframe 在 global.scss） */
   animation: ctrlPopIn var(--duration-normal) var(--ease-spring);
 }
+.widget-remove-btn i {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  background: var(--card-bg);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.18);
+}
 @media (hover: hover) and (pointer: fine) {
-  .widget-remove-btn:hover { transform: scale(1.15); background: var(--danger-color); }
+  .widget-remove-btn:hover { transform: scale(1.05); }
 }
 .widget-remove-btn:active { transform: scale(0.9); }
 
 /* widget 编辑态控制按钮（resize/config/refresh） */
 .widget-ctrl-btn {
-  position: absolute;
-  bottom: 6px;
-  width: 22px;
-  height: 22px;
-  border-radius: 50%;
-  background: rgba(28, 28, 30, 0.68);
-  color: #fff;
+  flex: 0 0 44px;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: var(--radius-md);
+  background: transparent;
+  color: var(--text-primary);
   border: none;
-  font-size: 11px;
+  font-size: 14px;
   cursor: pointer;
   display: -webkit-flex;
   display: flex;
@@ -2253,43 +2561,35 @@ export default {
   animation: ctrlPopIn var(--duration-normal) var(--ease-spring);
 }
 @media (hover: hover) and (pointer: fine) {
-  .widget-ctrl-btn:hover { transform: scale(1.15); }
+  .widget-ctrl-btn:hover { background: var(--ci-sidebar-bg); }
 }
 .widget-ctrl-btn:active { transform: scale(0.9); }
-.widget-resize-minus { right: 6px; }
-.widget-resize-plus { right: 32px; }
-.widget-config-btn { right: 58px; }
-.widget-refresh-btn { right: 84px; }
-/* 中性按钮统一 hover：提亮而不是换色相（触屏 sticky hover 防残留，仅精确指针生效） */
-@media (hover: hover) and (pointer: fine) {
-  .widget-resize-minus:hover,
-  .widget-resize-plus:hover,
-  .widget-config-btn:hover,
-  .widget-refresh-btn:hover { background: rgba(80, 80, 84, 0.85); }
+.widget-ctrl-btn:focus, .widget-remove-btn:focus, .widget-config-dialog button:focus, .widget-config-dialog input:focus, .widget-config-dialog select:focus {
+  outline: 2px solid var(--ios27-focus-ring-color, var(--text-primary));
+  outline-offset: -3px;
 }
 
 /* ===== 4×6 网格（widget + app icon 共用） ===== */
 .desktop-grid {
   width: 100%;
+  height: 100%;
   max-width: 760px;
-  -webkit-flex: 1;
-  flex: 1;
-  min-height: 0;
-  max-height: 440px;
+  -webkit-flex: 0 0 auto;
+  flex: 0 0 auto;
+  -webkit-align-content: start;
+  align-content: start;
   display: grid;
-  grid-template-columns: repeat(6, 1fr);
-  grid-template-rows: repeat(4, 1fr);
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  grid-auto-rows: minmax(calc(var(--app-icon-size, 60px) + 24px), 1fr);
   /* dense 模式：app icon 自动填充 widget 旁边的空位，实现环绕分布 */
   grid-auto-flow: row dense;
-  grid-gap: 12px;
+  grid-gap: var(--desktop-grid-gap);
 }
 
 /* 横屏平板（≥900px 宽）：网格放宽填满横向空间，行距同步放大 */
 @media (min-width: 900px) and (orientation: landscape) {
   .desktop-grid {
-    max-width: 940px;
-    grid-gap: 16px;
-    max-height: 480px;
+    max-width: 880px;
   }
 }
 
@@ -2354,7 +2654,7 @@ export default {
 /* 可滚动容器：图标少时 max-content + margin auto 居中；多时 max-width 限制 + overflow-x 滚动 */
 .dock-bar {
   position: fixed;
-  bottom: 12px;
+  bottom: calc(12px + env(safe-area-inset-bottom, 0px));
   left: 16px;
   right: 16px;
   width: -webkit-max-content;
@@ -2369,20 +2669,22 @@ export default {
   -webkit-justify-content: flex-start;
   justify-content: flex-start;
   padding: 14px 28px;
-  background: var(--dock-bg);
-  -webkit-backdrop-filter: var(--glass-blur-container);
-  backdrop-filter: var(--glass-blur-container);
-  border-radius: var(--radius-2xl);
+  /* Clear 的采样层由指令负责，壳体不再另画固定 70% 的底。 */
+  background: transparent;
+  border-radius: var(--ci-radius-dock);
   border: none;
-  -webkit-box-shadow: var(--shadow-lg);
-  box-shadow: var(--shadow-lg);
+  /* 内描边 = 玻璃边缘高光（iPadOS Dock 的关键细节）；外阴影沿用令牌。
+     不挂 box-shadow transition —— 每帧重绘大模糊阴影是掉帧源（红线） */
+  -webkit-box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.10), var(--shadow-lg);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.10), var(--shadow-lg);
   overflow-x: auto;
   overflow-y: hidden;
   scrollbar-width: none;
-  transition: background var(--duration-normal) var(--ease-standard), box-shadow var(--duration-normal) var(--ease-standard);
 }
 /* Chrome/Safari/Edge 隐藏滚动条 */
-.dock-bar::-webkit-scrollbar {  display: none;
+.dock-items { display: flex; align-items: center; width: max-content; max-width: 100%; min-width: 0; padding: 4px; box-sizing: border-box; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
+.dock-bar { overflow: visible; }
+.dock-items::-webkit-scrollbar, .dock-bar::-webkit-scrollbar { display: none;
 }
 
 /* Dock 空状态提示 */
@@ -2515,7 +2817,7 @@ export default {
 @media (min-width: 900px) and (orientation: landscape) {
   .dock-bar {
     padding: 15px 30px;
-    bottom: 14px;
+    bottom: calc(14px + env(safe-area-inset-bottom, 0px));
   }
   .dock-icon {
     width: 66px;
@@ -2549,6 +2851,7 @@ export default {
 }
 
 .dock-icon {
+  position: relative;
   width: 60px;
   height: 60px;
   border-radius: var(--radius-lg);
@@ -2562,34 +2865,81 @@ export default {
   /* 编辑态按压反馈作用于此子元素（wiggle 占用根元素 transform），过渡供按压缩放使用 */
   transition: transform var(--duration-fast) var(--ease-standard);
 }
+.dock-launch { display: inline-flex; min-width: 44px; min-height: 44px; padding: 0; margin: 0; border: 0; border-radius: var(--radius-lg); background: transparent; color: inherit; cursor: pointer; }
+.dock-launch:focus { outline: 2px solid var(--ios27-focus-ring-color); outline-offset: 3px; }
+@supports selector(:focus-visible) { .dock-launch:focus:not(:focus-visible) { outline: none; } }
 
 .dock-icon img {
+  position: absolute;
+  top: 0;
+  left: 0;
   width: 100%;
   height: 100%;
   display: block;
   object-fit: cover;
+  opacity: 0;
+}
+.dock-icon img.dock-icon-image--ready { opacity: 1; }
+/* Dock 图标加载中的中性占位：不再用文字顶位，图片就绪后淡出 */
+.dock-icon-placeholder {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: inherit;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.18), rgba(255, 255, 255, 0.06)),
+    rgba(120, 120, 128, 0.10);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.14);
+  opacity: 1;
+  pointer-events: none;
+  transition: opacity var(--duration-fast) var(--ease-standard);
+}
+.dock-icon-placeholder--hidden { opacity: 0; }
+.dock-icon-fallback {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: inherit;
+  color: var(--text-primary);
+  background: var(--card-bg);
+  font-size: 24px;
+  font-weight: 600;
 }
 
 /* Dock 编辑态删除徽章（与 AppIcon 删除徽章同语言） */
 .dock-remove-btn {
   position: absolute;
-  top: -6px;
-  left: -6px;
-  width: 22px;
-  height: 22px;
+  top: -4px;
+  left: -10px;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
-  background: rgba(28, 28, 30, 0.68);
-  color: #fff;
+  background: transparent;
+  color: var(--text-primary);
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: center;
   font-size: 11px;
   z-index: 2;
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.25);
   -webkit-tap-highlight-color: transparent;
   /* 编辑态进入时随 wiggle 一起弹入（keyframe 在 global.scss） */
   animation: ctrlPopIn var(--duration-normal) var(--ease-spring);
 }
+.dock-remove-btn i {
+  width: 22px;
+  height: 22px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--card-bg);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.22);
+}
+.dock-remove-btn:focus { outline: 2px solid var(--ios27-focus-ring-color, var(--text-primary)); outline-offset: -3px; }
 
 .dock-remove-btn:active {
   transform: scale(0.9);
@@ -2631,13 +2981,17 @@ export default {
 /* ===== 小屏适配 ===== */
 /* 小屏 dock 顶部约 84px + 指示器 92~112px，留充足间隙 → 130px */
 @media (max-height: 400px), (max-width: 520px) {
-  .desktop-pages {
-    top: 50px;
-    bottom: 130px;
+  .desktop {
+    --desktop-grid-gap: 8px;
+    --desktop-pager-bottom: 96px;
+    --desktop-content-bottom: 152px;
   }
+  .desktop-pages {
+    top: 48px;
+  }
+  .desktop-page { padding: 8px 16px 0; }
   .desktop-grid {
-    grid-gap: 8px;
-    max-height: 360px;
+    grid-gap: var(--desktop-grid-gap);
   }
   /* 小屏 widget 区域：减小行高和间距，避免占用过多空间 */
   .desktop-widgets {
@@ -2650,7 +3004,7 @@ export default {
     border-radius: var(--radius-xl);
   }
   .dock-bar {
-    bottom: 8px;
+    bottom: calc(8px + env(safe-area-inset-bottom, 0px));
     left: 8px;
     right: 8px;
     max-width: calc(100vw - 16px);
@@ -2680,10 +3034,7 @@ export default {
 /* ===== 横屏适配：避免 widget + grid 高度溢出 ===== */
 /* 横屏 dock 顶部约 84px + 指示器 92~112px，留充足间隙 → 130px */
 @media (orientation: landscape) and (max-height: 600px) {
-  .desktop-pages {
-    top: 50px;
-    bottom: 130px;
-  }
+  .desktop { --desktop-grid-gap: 8px; }
   .desktop-widgets {
     grid-auto-rows: 70px;
     grid-gap: 8px;
@@ -2693,9 +3044,18 @@ export default {
     min-height: 0;
   }
   .desktop-grid {
-    max-height: 320px;
-    grid-gap: 8px;
+    grid-gap: var(--desktop-grid-gap);
   }
+}
+
+/* 短横屏一页装下 4×6（960×600 物理屏、视口高 564）：
+   顶 42 + 页内边距 8 + 网格 360（4×84 + 3×8）+ 内容底 150 = 560 ≤ 564，留 4px 余量。
+   Dock 同步收紧（bottom 10、上下 padding 11），顶边抬到底部 100；
+   指示器 bottom 104 紧贴其上，命中区不与 Dock 重叠。 */
+@media (orientation: landscape) and (max-height: 600px) and (min-width: 700px) {
+  .desktop { --desktop-pager-bottom: 104px; --desktop-content-bottom: 150px; }
+  .desktop-pages { top: 42px; }
+  .dock-bar { bottom: calc(10px + env(safe-area-inset-bottom, 0px)); padding-top: 11px; padding-bottom: 11px; }
 }
 
 /* ===== Announcement Float ===== */
@@ -2706,11 +3066,15 @@ export default {
   max-width: 360px;
   width: calc(100vw - 48px);
   z-index: 900;
-  background: var(--nav-bg);
-  -webkit-backdrop-filter: var(--glass-blur-container);
-  backdrop-filter: var(--glass-blur-container);
-  border-radius: var(--radius-lg);
-  border: 1px solid rgba(255, 255, 255, 0.12);
+  /* kit 通知规格:radius 24 + liquid glass medium 材质 + rim 环 */
+  background: rgba(var(--ios27-glass-me-rgb, 255, 255, 255), calc(var(--ios27-glass-me-alpha, 0.7) * var(--ios27-glass-opacity-scale)));
+  -webkit-backdrop-filter: blur(var(--ios27-glass-blur)) saturate(var(--ios27-glass-saturate, 1.8));
+  backdrop-filter: blur(var(--ios27-glass-blur)) saturate(var(--ios27-glass-saturate, 1.8));
+  border-radius: var(--ios27-radius-notification, 24px);
+  border: none;
+  box-shadow:
+    var(--ios27-glass-me-shadow),
+    0 0 0 0.5px var(--ios27-glass-rim);
   -webkit-box-shadow: 0 12px 48px rgba(0, 0, 0, 0.3), 0 0 0 1px rgba(255, 255, 255, 0.05) inset;
   box-shadow: 0 12px 48px rgba(0, 0, 0, 0.3), 0 0 0 1px rgba(255, 255, 255, 0.05) inset;
   overflow: hidden;
@@ -2957,48 +3321,30 @@ export default {
 
 /* Announcement Float Transition */
 .announcement-float-enter-active {
-  -webkit-transition: opacity var(--duration-normal) var(--ease-standard), -webkit-transform var(--duration-normal) var(--ease-spring);
-  transition: opacity var(--duration-normal) var(--ease-standard), transform var(--duration-normal) var(--ease-spring);
+  -webkit-transition: -webkit-transform var(--duration-normal) var(--ease-spring);
+  transition: transform var(--duration-normal) var(--ease-spring);
 }
 
 .announcement-float-leave-active {
-  -webkit-transition: opacity var(--duration-normal) var(--ease-standard), -webkit-transform var(--duration-normal) var(--ease-accelerate);
-  transition: opacity var(--duration-normal) var(--ease-standard), transform var(--duration-normal) var(--ease-accelerate);
+  -webkit-transition: -webkit-transform var(--duration-normal) var(--ease-accelerate);
+  transition: transform var(--duration-normal) var(--ease-accelerate);
 }
 
 .announcement-float-enter {
-  opacity: 0;
   -webkit-transform: translateX(60px);
   transform: translateX(60px);
 }
 
 .announcement-float-leave-to {
-  opacity: 0;
   -webkit-transform: translateX(60px);
   transform: translateX(60px);
 }
 
-/* 文件夹展开过渡：打开淡入，关闭时遮罩纯淡出、仅卡片缩回 tile 原点
-   （原实现把 scale(0.92) 施加在 overlay 根上，毛玻璃遮罩跟着一起缩，不符合果风语义） */
-.folder-expand-enter-active {
-  -webkit-transition: opacity var(--duration-normal) var(--ease-standard);
-  transition: opacity var(--duration-normal) var(--ease-standard);
-}
-.folder-expand-leave-active {
-  -webkit-transition: opacity var(--duration-fast) var(--ease-accelerate);
-  transition: opacity var(--duration-fast) var(--ease-accelerate);
-}
-.folder-expand-enter, .folder-expand-leave-to {
-  opacity: 0;
-}
-/* 收起：卡片朝 transform-origin（tile 中心，父侧 openFolder 写入）缩回并淡出 */
-.folder-expand-leave-active .folder-expanded-card {
-  animation: folderCollapse var(--duration-fast) var(--ease-accelerate) forwards;
-}
-@keyframes folderCollapse {
-  0% { opacity: 1; transform: scale(1) translateY(0); }
-  100% { opacity: 0; transform: scale(0.92) translateY(8px); }
-}
+/* 遮罩不做祖先透明度动画，保证开合过程中玻璃持续取样。 */
+.folder-expand-enter-active { transition: transform var(--duration-normal) var(--ease-standard); }
+.folder-expand-leave-active { transition: transform var(--duration-fast) var(--ease-accelerate); }
+.folder-expand-leave-active .folder-expanded-card { animation: folderCollapse var(--duration-fast) var(--ease-accelerate) forwards; }
+@keyframes folderCollapse { from { transform: scale(1) translateY(0); } to { transform: scale(.92) translateY(8px); } }
 
 /* ========== Widget 配置弹窗（支持多字段、select/text/bool/number） ========== */
 .widget-config-mask {
@@ -3009,15 +3355,14 @@ export default {
   align-items: center;
   justify-content: center;
   z-index: 9999;
-  backdrop-filter: blur(8px);
-  -webkit-backdrop-filter: blur(8px);
 }
 .widget-config-dialog {
   width: 360px;
   max-width: 92vw;
   max-height: 80vh;
   background: var(--card-bg, #fff);
-  border-radius: var(--radius-xl);
+  border: 1px solid var(--ci-glass-border);
+  border-radius: var(--ci-radius-panel, 28px);
   box-shadow: var(--shadow-lg);
   display: flex;
   flex-direction: column;
@@ -3041,13 +3386,16 @@ export default {
   color: var(--text-primary);
 }
 .wc-close {
+  width: 44px;
+  height: 44px;
+  flex-shrink: 0;
   border: none;
   background: transparent;
   color: var(--text-secondary);
   font-size: 18px;
   cursor: pointer;
-  padding: 4px 8px;
-  border-radius: var(--radius-sm);
+  padding: 0;
+  border-radius: 50%;
   transition: background var(--duration-fast) var(--ease-standard);
 }
 .wc-close:hover {
@@ -3073,6 +3421,7 @@ export default {
 }
 .wc-select, .wc-input {
   width: 100%;
+  min-height: 44px;
   padding: 8px 12px;
   border: 1px solid var(--border-color, rgba(0,0,0,0.1));
   border-radius: var(--radius-md);
@@ -3082,10 +3431,7 @@ export default {
   box-sizing: border-box;
   transition: border-color var(--duration-fast) var(--ease-standard);
 }
-.wc-select:focus, .wc-input:focus {
-  outline: none;
-  border-color: var(--primary-color);
-}
+.wc-select:focus, .wc-input:focus { outline: none; }
 /* iOS 风格开关 */
 .wc-switch-wrap {
   display: flex;
@@ -3093,22 +3439,30 @@ export default {
 }
 .wc-switch {
   width: 44px;
-  height: 26px;
+  height: 44px;
   border-radius: var(--radius-pill);
   border: none;
-  background: rgba(120, 120, 128, 0.16);
+  background: transparent;
   position: relative;
   cursor: pointer;
   transition: background var(--duration-fast) var(--ease-standard);
   padding: 0;
   flex-shrink: 0;
 }
-.wc-switch.on {
-  background: var(--success-color, #34C759);
+.wc-switch::before {
+  content: '';
+  position: absolute;
+  top: 9px;
+  left: 0;
+  width: 44px;
+  height: 26px;
+  border-radius: inherit;
+  background: var(--separator-color);
 }
+.wc-switch.on::before { background: var(--text-primary); }
 .wc-switch-knob {
   position: absolute;
-  top: 2px;
+  top: 11px;
   left: 2px;
   width: 22px;
   height: 22px;
@@ -3141,7 +3495,7 @@ export default {
   font-weight: 600;
   cursor: pointer;
   transition: transform var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
-  min-height: 38px;
+  min-height: 44px;
 }
 .wc-btn:active {
   transform: scale(0.96);
@@ -3151,10 +3505,15 @@ export default {
   color: var(--text-primary);
 }
 .wc-btn-save {
-  background: var(--primary-color);
-  color: #fff;
+  background: var(--text-primary);
+  color: var(--card-bg);
 }
 .wc-btn-save:hover {
   opacity: 0.9;
+}
+[data-perf="low"] .desktop-widget.widget-editing, [data-no-motion="true"] .desktop-widget.widget-editing { animation: none; }
+@media (prefers-reduced-motion: reduce) {
+  .desktop-widget.widget-editing, .widget-remove-btn, .widget-ctrl-btn { animation: none; }
+  .widget-ctrl-btn, .widget-remove-btn, .desktop-widget, .dock-icon-placeholder { transition: none; }
 }
 </style>

@@ -9,13 +9,15 @@
           class="fn-row"
           :class="{ 'fn-error': fn.error, 'fn-hidden': !fn.visible }"
         >
-          <span class="fn-dot" :style="{ background: fn.visible ? fn.color : 'transparent', borderColor: fn.color }" @click="toggleVisible(fn)" :title="fn.visible ? '隐藏曲线' : '显示曲线'"></span>
-          <span class="fn-prefix" :style="{ color: fn.color }">f=</span>
+          <button class="fn-toggle" @click="toggleVisible(fn)" :aria-pressed="fn.visible ? 'true' : 'false'" :aria-label="(fn.visible ? '隐藏' : '显示') + '函数 ' + (idx + 1)" :title="fn.visible ? '隐藏曲线' : '显示曲线'"><span class="fn-dot" :style="{ background: fn.visible ? fn.color : 'transparent', borderColor: fn.color }"></span></button>
+          <span class="fn-prefix">f=</span>
           <input
             v-model="fn.expr"
             class="fn-input"
             placeholder="如 sin(x)、x^2-2x"
             spellcheck="false"
+            :aria-label="'函数 ' + (idx + 1)"
+            :aria-invalid="fn.error ? 'true' : 'false'"
             @input="onExprInput(fn)"
           />
           <span v-if="fn.error" class="fn-error-tip" :title="fn.error"><i class="fa-solid fa-triangle-exclamation"></i></span>
@@ -28,9 +30,9 @@
         </button>
       </div>
       <div class="plot-actions">
-        <span class="mode-badge" :class="{ active: angleMode === 'DEG' }" @click="setAngle('DEG')">DEG</span>
-        <span class="mode-badge" :class="{ active: angleMode === 'RAD' }" @click="setAngle('RAD')">RAD</span>
-        <button class="plot-btn" :class="{ active: traceMode }" @click="traceMode = !traceMode" title="描点：按住查看曲线上点的坐标">
+        <button class="mode-badge" :class="{ active: angleMode === 'DEG' }" :aria-pressed="angleMode === 'DEG' ? 'true' : 'false'" @click="setAngle('DEG')">DEG</button>
+        <button class="mode-badge" :class="{ active: angleMode === 'RAD' }" :aria-pressed="angleMode === 'RAD' ? 'true' : 'false'" @click="setAngle('RAD')">RAD</button>
+        <button class="plot-btn" :class="{ active: traceMode }" :aria-pressed="traceMode ? 'true' : 'false'" @click="traceMode = !traceMode" title="描点：按住查看曲线上点的坐标">
           <i class="fa-solid fa-crosshairs"></i> 描点
         </button>
         <button class="plot-btn icon" @click="zoomBy(1.25)" title="放大"><i class="fa-solid fa-magnifying-glass-plus"></i></button>
@@ -41,7 +43,7 @@
 
     <!-- 画布 -->
     <div class="plot-canvas-wrap" ref="wrap">
-      <canvas ref="canvas"></canvas>
+      <canvas ref="canvas" aria-label="函数坐标图，可拖动平移、双指缩放，开启描点查看坐标"></canvas>
       <div class="plot-empty" v-if="!hasVisibleCurve">
         <i class="fa-solid fa-chart-line"></i>
         <p>在上方输入函数开始绘图</p>
@@ -133,6 +135,11 @@ export default {
     self._setupCanvas();
     self._bindEvents();
     self.$nextTick(function() { self.draw(); });
+    // Canvas 不继承主题颜色，切换外观后显式重绘。
+    if (typeof MutationObserver !== 'undefined') {
+      self._themeObserver = new MutationObserver(function() { self.draw(); });
+      self._themeObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-theme', 'style'] });
+    }
     // 容器尺寸变化（含页签切换后重挂载、窗口旋转）
     if (typeof ResizeObserver !== 'undefined') {
       self._ro = new ResizeObserver(function() { self._resizeAndDraw(); });
@@ -145,6 +152,7 @@ export default {
   beforeDestroy: function() {
     var self = this;
     if (self._ro) self._ro.disconnect();
+    if (self._themeObserver) self._themeObserver.disconnect();
     if (self._winResize) window.removeEventListener('resize', self._winResize);
     var canvas = self.$refs.canvas;
     if (canvas) {
@@ -249,7 +257,7 @@ export default {
       var y1 = this.fromPy(0);
 
       ctx.lineWidth = 1;
-      ctx.strokeStyle = 'rgba(120, 120, 128, 0.14)';
+      ctx.strokeStyle = getComputedStyleColor('--ci-divider', 'rgba(120, 120, 128, 0.2)');
       ctx.beginPath();
       for (var gx = x0; gx <= x1; gx += stepX) {
         var px = Math.round(this.toPx(gx)) + 0.5;
@@ -266,7 +274,7 @@ export default {
       // 坐标轴
       var axisX = this.toPy(0);
       var axisY = this.toPx(0);
-      ctx.strokeStyle = 'rgba(60, 60, 67, 0.55)';
+      ctx.strokeStyle = getComputedStyleColor('--ci-secondary-text', '#62646e');
       ctx.lineWidth = 1.5;
       ctx.beginPath();
       if (axisX >= 0 && axisX <= h) { ctx.moveTo(0, axisX); ctx.lineTo(w, axisX); }
@@ -274,11 +282,11 @@ export default {
       ctx.stroke();
 
       // 刻度标签
-      ctx.fillStyle = 'rgba(60, 60, 67, 0.55)';
-      ctx.font = '10px -apple-system, system-ui, sans-serif';
+      ctx.fillStyle = getComputedStyleColor('--ci-secondary-text', '#62646e');
+      ctx.font = '13px -apple-system, system-ui, sans-serif';
       ctx.textAlign = 'center';
       ctx.textBaseline = 'top';
-      var labelY = Math.min(Math.max(axisX + 4, 2), h - 14);
+      var labelY = Math.min(Math.max(axisX + 4, 2), h - 18);
       for (var lx = x0; lx <= x1; lx += stepX) {
         if (Math.abs(lx) < stepX * 1e-6) continue;
         ctx.fillText(formatTick(lx, stepX), this.toPx(lx), labelY);
@@ -334,7 +342,7 @@ export default {
       var t = this.trace;
       if (!t || !isFinite(t.py)) return;
       ctx.save();
-      ctx.strokeStyle = 'rgba(60, 60, 67, 0.4)';
+      ctx.strokeStyle = getComputedStyleColor('--ci-secondary-text', '#62646e');
       ctx.lineWidth = 1;
       ctx.setLineDash([4, 4]);
       ctx.beginPath();
@@ -533,179 +541,45 @@ function getComputedStyleColor(varName, fallback) {
 </script>
 
 <style scoped>
-.plot-tab {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  background: var(--bg-color);
-  overflow: hidden;
+.plot-tab, .plot-tab * { box-sizing: border-box; }
+/* 编辑区与画布分栏；画布测量容器不加边框、内边距或变换，保持指针坐标一致。 */
+.plot-tab { width: 100%; height: 100%; min-height: 0; display: grid; grid-template-columns: 240px minmax(0, 1fr); padding: 4px 20px 16px; overflow: hidden; background: var(--bg-primary, var(--bg-color)); color: var(--text-primary); letter-spacing: 0; }
+.plot-tab button { min-height: 44px; min-width: 44px; font-family: inherit; cursor: pointer; transition: transform .16s ease, opacity .16s ease; }
+.plot-tab button:focus, .fn-input:focus { outline: 2px solid var(--ci-link-text); outline-offset: -2px; }
+.plot-tab button:disabled { opacity: .5; cursor: default; }
+.plot-toolbar { display: flex; flex-direction: column; min-height: 0; padding: 12px; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-group, 20px); background: var(--ci-sidebar-bg); overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.fn-list { flex-shrink: 0; min-width: 0; }
+.fn-row { display: flex; align-items: center; min-width: 0; padding: 2px; background: var(--card-bg); border-radius: var(--ci-radius-row, 12px); border: 1px solid var(--ci-divider); }
+.fn-row + .fn-row { margin-top: 8px; }
+.fn-row.fn-error { border-color: var(--danger-color); }
+.fn-hidden .fn-prefix { color: var(--ci-secondary-text); }
+.fn-toggle { flex-shrink: 0; width: 44px; display: flex; align-items: center; justify-content: center; padding: 0; border: 0; border-radius: var(--ci-radius-row, 12px); background: transparent; }
+.fn-dot { width: 14px; height: 14px; border: 2px solid transparent; border-radius: 50%; }
+.fn-prefix { flex-shrink: 0; font: 13px/20px 'SF Mono', 'Menlo', monospace; font-weight: 600; color: var(--text-primary); }
+.fn-input { flex: 1; min-width: 0; min-height: 44px; width: 100%; padding: 6px; border: 0; border-radius: var(--radius-sm); background: transparent; color: var(--text-primary); font: 15px/24px 'SF Mono', 'Menlo', 'Consolas', monospace; }
+.fn-input::placeholder { color: var(--ci-secondary-text); font-family: inherit; font-size: 13px; }
+.fn-error-tip { flex-shrink: 0; color: var(--danger-color); font-size: 13px; }
+.fn-del { flex-shrink: 0; width: 44px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--ci-secondary-text); font-size: 14px; }
+.fn-del:hover { background: rgba(var(--danger-rgb), .1); color: var(--danger-color); }
+.fn-add { width: 100%; margin-top: 8px; padding: 8px 12px; border: 1px dashed var(--ci-divider); border-radius: var(--ci-radius-row, 12px); background: transparent; color: var(--ci-link-text); font-size: 15px; font-weight: 600; }
+.fn-add i { margin-right: 6px; }
+.plot-actions { display: flex; flex-wrap: wrap; flex-shrink: 0; align-content: flex-start; margin: 12px -3px -3px; padding-top: 8px; border-top: 1px solid var(--ci-divider); }
+.mode-badge, .plot-btn { display: inline-flex; align-items: center; justify-content: center; margin: 3px; padding: 8px 12px; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-control, 999px); background: var(--card-bg); color: var(--ci-secondary-text); font-size: 13px; font-weight: 600; }
+.plot-btn i { margin-right: 6px; }
+.plot-btn.icon { width: 44px; padding: 0; }
+.plot-btn.icon i { margin: 0; }
+.mode-badge.active, .plot-btn.active { color: var(--ci-link-text); background: var(--ci-sidebar-selected); border-color: transparent; }
+.plot-canvas-wrap { position: relative; min-width: 0; min-height: 0; margin-left: 16px; border-radius: var(--ci-radius-group, 20px); overflow: hidden; background: var(--card-bg); box-shadow: 0 0 0 1px var(--ci-divider); touch-action: none; }
+.plot-canvas-wrap canvas { position: absolute; top: 0; left: 0; display: block; width: 100%; height: 100%; touch-action: none; }
+.plot-empty { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; padding: 20px; text-align: center; background: var(--card-bg); color: var(--ci-secondary-text); pointer-events: none; }
+.plot-empty i { margin-bottom: 12px; color: var(--ci-link-text); font-size: 32px; }
+.plot-empty p { margin: 0 0 6px; font-size: 15px; line-height: 24px; font-weight: 600; }
+.plot-empty span { font-size: 13px; line-height: 20px; }
+@media (max-width: 699px) {
+  .plot-tab { display: flex; flex-direction: column; padding: 4px 12px 16px; overflow-y: auto; }
+  .plot-toolbar { flex-shrink: 0; max-height: 240px; }
+  .plot-actions { margin-top: 8px; }
+  .plot-canvas-wrap { flex: 1 0 240px; min-height: 240px; margin: 12px 0 0; }
 }
-.plot-toolbar {
-  padding: 12px 16px 8px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-  flex-shrink: 0;
-}
-.fn-list {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-}
-.fn-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 10px;
-  background: var(--card-bg);
-  border-radius: var(--radius-lg);
-  border: 1px solid var(--separator-color);
-  box-shadow: var(--shadow-xs);
-}
-.fn-row.fn-error { border-color: rgba(var(--danger-rgb), 0.5); }
-.fn-row.fn-hidden { opacity: 0.45; }
-.fn-dot {
-  width: 14px;
-  height: 14px;
-  border-radius: 50%;
-  border: 2.5px solid transparent;
-  flex-shrink: 0;
-  cursor: pointer;
-  transition: transform var(--duration-fast) var(--ease-standard);
-}
-.fn-dot:hover { transform: scale(1.15); }
-.fn-prefix {
-  font-size: 13px;
-  font-weight: 700;
-  font-family: 'SF Mono', 'Menlo', monospace;
-  flex-shrink: 0;
-}
-.fn-input {
-  flex: 1;
-  min-width: 0;
-  border: none;
-  outline: none;
-  background: transparent;
-  color: var(--text-primary);
-  font-size: 15px;
-  font-family: 'SF Mono', 'Menlo', 'Consolas', monospace;
-}
-.fn-error-tip {
-  color: var(--danger-color);
-  font-size: 12px;
-  flex-shrink: 0;
-}
-.fn-del {
-  width: 26px;
-  height: 26px;
-  border: none;
-  border-radius: 50%;
-  background: transparent;
-  color: var(--text-tertiary);
-  font-size: 13px;
-  cursor: pointer;
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
-}
-.fn-del:hover { background: rgba(var(--danger-rgb), 0.12); color: var(--danger-color); }
-.fn-add {
-  align-self: flex-start;
-  border: 1px dashed var(--border-color);
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 13px;
-  padding: 6px 14px;
-  border-radius: var(--radius-lg);
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
-}
-.fn-add:hover { background: rgba(var(--primary-rgb), 0.06); color: var(--primary-color); }
-
-.plot-actions {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-.mode-badge {
-  padding: 2px 10px;
-  border-radius: var(--radius-pill);
-  background: rgba(120, 120, 128, 0.12);
-  color: var(--text-secondary);
-  font-size: 11px;
-  font-weight: 600;
-  letter-spacing: 0.5px;
-  cursor: pointer;
-  min-height: 24px;
-  display: inline-flex;
-  align-items: center;
-  user-select: none;
-}
-.mode-badge.active { background: var(--primary-color); color: #fff; }
-.plot-btn {
-  border: 1px solid var(--separator-color);
-  background: var(--card-bg);
-  color: var(--text-secondary);
-  font-size: 12px;
-  padding: 5px 12px;
-  border-radius: var(--radius-lg);
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 28px;
-  transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
-}
-.plot-btn:hover { background: var(--surface-elevated); color: var(--text-primary); }
-.plot-btn.active {
-  background: var(--primary-color);
-  border-color: var(--primary-color);
-  color: #fff;
-}
-.plot-btn.icon { width: 32px; justify-content: center; padding: 0; }
-
-.plot-canvas-wrap {
-  flex: 1;
-  margin: 0 16px 16px;
-  border-radius: var(--radius-xl);
-  overflow: hidden;
-  border: 0.5px solid var(--glass-border);
-  box-shadow: var(--shadow-sm);
-  min-height: 0;
-  touch-action: none;
-  position: relative;
-}
-.plot-empty {
-  position: absolute;
-  top: 0; left: 0; right: 0; bottom: 0;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  color: var(--text-tertiary);
-  pointer-events: none;
-  background: var(--card-bg);
-}
-.plot-empty i { font-size: 34px; opacity: 0.4; margin-bottom: 6px; }
-.plot-empty p { margin: 0; font-size: 15px; font-weight: 600; color: var(--text-secondary); }
-.plot-empty span { font-size: 12px; opacity: 0.7; }
-.plot-canvas-wrap canvas {
-  display: block;
-  width: 100%;
-  height: 100%;
-  touch-action: none;
-}
-
-@media (max-width: 480px) {
-  .plot-toolbar { padding: 10px 12px 6px; }
-  .plot-canvas-wrap { margin: 0 12px 12px; }
-}
+@media (prefers-reduced-motion: reduce) { .plot-tab button { transition: none; } }
 </style>

@@ -120,6 +120,18 @@ export function checkPackage(targetDir) {
     if (manifest.backend && manifest.backend.mountPath && String(manifest.backend.mountPath).indexOf('/api/') !== 0) {
       err('backend.mountPath 必须以 /api/ 开头');
     }
+    // layout.navbar 三选一：provided 宿主提供 / custom 应用自绘 / none 不显示
+    // （历史别名 default 等同 provided）
+    if (manifest.layout !== undefined) {
+      if (!manifest.layout || typeof manifest.layout !== 'object' || Array.isArray(manifest.layout)) {
+        err('layout 必须是对象');
+      } else {
+        const navbar = manifest.layout.navbar;
+        if (navbar !== undefined && ['provided', 'custom', 'none', 'default'].indexOf(navbar) === -1) {
+          err('layout.navbar 必须是 provided / custom / none（历史别名 default）: ' + navbar);
+        }
+      }
+    }
   }
 
   if (kind === 'plugin') {

@@ -14,14 +14,14 @@
         <div ref="host"></div>
       </AppShell>
   -->
-  <div class="app-shell" :data-app-name="appName" :data-shell-mode="shellMode">
+  <div class="app-shell" :class="{ 'app-shell--board': isBoardSurface, 'app-shell--edge': useFloatingNavigation }" :data-app-name="appName" :data-shell-mode="shellMode">
     <!-- 统一导航栏（可隐藏）：复用全局 AppNavBar，消除「标题居中 vs 左对齐」双导航栏分叉 -->
     <AppNavBar
       v-if="showNavbar"
       class="app-shell-nav"
       :title="title"
       :show-back="true"
-      back-text="返回"
+      :floating="useFloatingNavigation"
       :managed-back="true"
       @back="onNavBarBack"
     >
@@ -35,15 +35,23 @@
 
     <!-- 内容区 -->
     <div class="app-shell-body">
-      <!-- 装载中 -->
-      <div v-if="state === 'loading'" class="app-shell-state">
-        <div class="app-shell-spinner"></div>
-        <h2>正在打开应用</h2>
-        <p>正在准备应用界面，请稍候</p>
+      <!-- 装载中：骨架屏（iPadOS 语义——展示「内容即将出现」的轮廓，而不是转圈等待）。
+           延迟 90ms 才淡入：绝大多数应用在 100ms 内就绪，避免骨架闪一下反而更吵。 -->
+      <div v-if="state === 'loading'" class="app-shell-skeleton" role="status" aria-busy="true" aria-label="正在打开应用">
+        <div class="sk-group">
+          <div class="sk-line" style="width: 34%"></div>
+          <div class="sk-block sk-block--tall"></div>
+        </div>
+        <div class="sk-group">
+          <div class="sk-line" style="width: 24%"></div>
+          <div class="sk-block"></div>
+          <div class="sk-block"></div>
+          <div class="sk-block"></div>
+        </div>
       </div>
 
       <!-- 错误态 -->
-      <div v-else-if="state === 'error'" class="app-shell-state">
+      <div v-else-if="state === 'error'" class="app-shell-state" role="alert">
         <i class="fa-solid fa-circle-exclamation app-shell-error-icon"></i>
         <h2>应用暂时无法打开</h2>
         <p>{{ errorMessage }}</p>
@@ -92,6 +100,14 @@ export default {
       _injector: null,
       _unsubscribeTheme: null
     };
+  },
+  computed: {
+    useFloatingNavigation: function() {
+      return this.showNavbar && ['pet', 'shiguang'].indexOf(this.appName) === -1;
+    },
+    isBoardSurface: function() {
+      return this.showNavbar && ['chess', 'gomoku', 'weiqi'].indexOf(this.appName) !== -1;
+    }
   },
   mounted: function() {
     this.initTokenInjection();
@@ -169,6 +185,7 @@ export default {
 
 <style scoped>
 .app-shell {
+  position: relative;
   display: flex;
   flex-direction: column;
   width: 100%;
@@ -190,6 +207,7 @@ export default {
   position: relative;
   z-index: 9600;
 }
+.app-shell.app-shell--edge > .app-shell-nav { position: absolute; }
 
 /* 内容区 */
 .app-shell-body {
@@ -212,52 +230,135 @@ export default {
 }
 
 /* 状态页 */
+/* ===== 加载骨架（iPadOS：内容轮廓，不是转圈） =====
+   注意基线 Chrome 80：flex gap 不支持（Chrome 84+），间距一律用 margin。 */
+.app-shell-skeleton {
+  padding: 22px 20px;
+  opacity: 0;
+  animation: skAppear 160ms var(--ease-decelerate, ease-out) 90ms forwards;
+}
+.sk-group + .sk-group {
+  margin-top: 22px;
+}
+.sk-group > * + * {
+  margin-top: 10px;
+}
+.sk-line,
+.sk-block {
+  position: relative;
+  overflow: hidden;
+  background: var(--fill-quaternary, rgba(120, 120, 128, 0.12));
+  border-radius: var(--radius-sm, 8px);
+}
+.sk-line {
+  height: 12px;
+}
+.sk-block {
+  height: 64px;
+  border-radius: var(--radius-md, 12px);
+}
+.sk-block--tall {
+  height: 132px;
+}
+/* 微光走伪元素 translateX（合成层），不用 background-position（会整块重绘） */
+.sk-line::after,
+.sk-block::after {
+  content: '';
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  width: 34%;
+  background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.22), transparent);
+  transform: translateX(-120%);
+  animation: skShimmer 1.15s var(--ease-standard, ease) infinite;
+}
+@keyframes skAppear {
+  to { opacity: 1; }
+}
+@keyframes skShimmer {
+  to { transform: translateX(320%); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .app-shell-skeleton { animation: none; opacity: 1; }
+  .sk-line::after,
+  .sk-block::after { animation: none; }
+}
+[data-no-motion="true"] .app-shell-skeleton { animation: none; opacity: 1; }
+[data-no-motion="true"] .sk-line::after,
+[data-no-motion="true"] .sk-block::after { animation: none; }
+
 .app-shell-state {
   display: flex;
-  min-height: 60vh;
+  box-sizing: border-box;
+  min-height: 100%;
+  max-height: 100%;
+  overflow-y: auto;
+  padding: 24px 20px;
   align-items: center;
-  justify-content: center;
+  justify-content: flex-start;
   flex-direction: column;
-  gap: 12px;
-  color: var(--text-secondary, #8e8e93);
+  color: var(--ci-secondary-text);
+  text-align: center;
+  -webkit-overflow-scrolling: touch;
 }
 
+.app-shell-state > * + * { margin-top: 12px; }
+.app-shell-state > * { flex-shrink: 0; }
+
 .app-shell-state h2 {
-  color: var(--text-primary, #000);
-  font-size: var(--font-size-subheadline, 20px);
-  margin: 0;
+  color: var(--text-primary);
+  font-size: 22px;
+  line-height: 28px;
+  margin: 12px 0 0;
 }
 
 .app-shell-state p {
-  margin: 0;
-  font-size: var(--font-size-body, 17px);
+  max-width: 32em;
+  margin: 12px 0 0;
+  font-size: 15px;
+  line-height: 24px;
+  overflow-wrap: break-word;
 }
 
 .app-shell-error-icon {
+  margin-top: auto;
   color: var(--danger-color);
   font-size: 28px;
 }
 
 .app-shell-actions {
   display: flex;
-  gap: 10px;
+  flex-wrap: wrap;
+  justify-content: center;
   margin-top: 8px;
+  margin-bottom: auto;
 }
+
+.app-shell-actions > button { margin: 4px; }
 
 .app-shell-actions button {
+  box-sizing: border-box;
+  min-width: 44px;
+  min-height: 44px;
   border: 0;
-  border-radius: var(--radius-sm, 8px);
+  border-radius: var(--ci-radius-control);
   padding: 10px 16px;
   color: #fff;
-  background: var(--primary-color, #007aff);
+  background: var(--ci-action-fill);
   cursor: pointer;
   font-family: var(--font-family);
-  font-size: var(--font-size-body, 17px);
+  font-size: 15px;
+  line-height: 24px;
+  font-weight: 600;
 }
 
+.app-shell-actions button:focus { outline: 2px solid var(--ci-link-text); outline-offset: 2px; }
+.app-shell-actions button:active { opacity: .72; }
+
 .app-shell-actions .app-shell-secondary {
-  color: var(--text-primary, #000);
-  background: rgba(120, 120, 128, 0.12);
+  color: var(--text-primary);
+  background: var(--ci-sidebar-selected);
 }
 
 .app-shell-spinner {

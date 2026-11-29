@@ -14,7 +14,11 @@ var validateManifest = require('./manifest-schema').validateManifest;
 var rootDir = path.resolve(__dirname, '../../../');
 var appsDir = path.join(rootDir, 'apps');
 var pluginsDir = path.join(rootDir, 'plugins');
-var marketAppsDir = path.join(rootDir, 'market-apps');
+// MARKET_APPS_DIR 允许测试/多实例把「运行时安装目录」指向临时目录，
+// 避免集成测试清空开发者本机真实安装的应用（Windows 下运行中的服务还会锁住目录）。
+var marketAppsDir = process.env.MARKET_APPS_DIR
+  ? path.resolve(process.env.MARKET_APPS_DIR)
+  : path.join(rootDir, 'market-apps');
 
 // 扫描源定义：type 用于日志区分，dir 为绝对路径
 var SOURCE_DIRS = [

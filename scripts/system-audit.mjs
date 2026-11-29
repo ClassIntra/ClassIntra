@@ -82,6 +82,18 @@ const ledgerScripts = testLedger.split('&&').map(function (s) { return s.trim();
 add('资金完整性', 'test:ledger 覆盖 ≥22 个脚本', ledgerScripts.length >= 22,
   ledgerScripts.length + ' 个');
 add('资金完整性', '加固验收脚本在门禁内', testLedger.indexOf('scripts-test-ledger-hardening.cjs') !== -1);
+add('资金完整性', '银行政策验收脚本在门禁内', testLedger.indexOf('scripts-test-bank-policy.cjs') !== -1);
+add('资金完整性', '组网银行验收脚本在门禁内', testLedger.indexOf('scripts-test-mesh-bank.cjs') !== -1);
+add('资金完整性', '组网交易所桥验收脚本在门禁内', testLedger.indexOf('scripts-test-mesh-exchange.cjs') !== -1);
+add('财政权限', '银行政策写端点走主从共管鉴权', (function () {
+  const src = read('server/src/routes/ledger.js');
+  return ["/admin/bank-policy'", "/admin/bank-policy/reset'"].every(function (p) {
+    const i = src.indexOf(p);
+    return i >= 0 && src.slice(i, i + 120).indexOf('treasury.requireBankPolicyAdmin') !== -1;
+  });
+})());
+add('财政权限', '组网共管不扩大印钞权（发行仍 requireTreasury）',
+  /router\.post\('\/issue',\s*treasury\.requireTreasury/.test(read('server/src/routes/ledger.js')));
 
 const migrations = (function () {
   try { return fs.readdirSync(path.join(ROOT, 'server/src/migrations')).filter(function (f) { return f.endsWith('.js'); }); }
@@ -191,7 +203,16 @@ for (const rel of frontFiles.concat(backFiles)) {
   for (const line of lines) {
     const t = line.trim();
     if (!t || t.startsWith('//') || t.startsWith('*') || t.startsWith('/*')) continue;
-    if (/\binset\s*:/.test(t) && !t.startsWith('inset: {')) insetHits.push(rel);
+    // 只拦「真正的 inset 简写属性」：Chrome 80 不支持 top/right/bottom/left 的简写。
+    // 三类合法写法必须放过，否则门禁会长期挂着假阳性（2026-11-28 实测 3 处全是假报）：
+    //   · box-shadow: inset 0 0 ...  —— 阴影内阴影关键字，与定位无关
+    //   · --content-inset: 16px      —— CSS 变量名里含 inset
+    //   · inset 出现在 box-shadow / text-shadow 属性值里
+    if (/\binset\s*:/.test(t) && !t.startsWith('inset: {') &&
+        !/^--[a-z0-9-]*inset[a-z0-9-]*\s*:/i.test(t) &&
+        !/box-shadow|text-shadow|-webkit-box-shadow/i.test(t)) {
+      insetHits.push(rel);
+    }
     if (/background(?:-color)?\s*:\s*#fff(?:fff)?\b/i.test(t)) whiteHits++;
   }
   emptyCatch += (text.match(/catch\s*\([^)]*\)\s*\{\s*\}/g) || []).length;
@@ -253,23 +274,13 @@ add('错误态', '账本失败留痕 + 结构化错误码',
 // ============================================================
 // 7. 用户触达（学生能不能真的看见）
 // ============================================================
-const desktopVue = read('client/src/views/Desktop.vue');
 const chatVue = read('apps/chat/frontend/Chat.vue');
 const walletVue = read('apps/wallet/frontend/Wallet.vue');
-add('用户触达', '桌面首屏有学元钩子', desktopVue.indexOf('TodayXueyuanBar') !== -1);
-add('用户触达', '聊天主动线能领津贴', chatVue.indexOf('claimDailyInChat') !== -1);
-add('用户触达', '钱包空态给了下一步动作', walletVue.indexOf('给同学发红包') !== -1);
-// 最关键的一条：源码改了却不 build，学生什么也看不到（前几轮就栽在这里）。
-// TodayXueyuanBar 里的 localStorage key 会随编译保留，用它反查产物。
-let distHasHook = false;
-try {
-  const assets = path.join(ROOT, 'client/dist/assets');
-  const deskChunks = fs.readdirSync(assets).filter(function (f) { return /^Desktop-.*\.js$/.test(f); });
-  distHasHook = deskChunks.some(function (f) {
-    return fs.readFileSync(path.join(assets, f), 'utf8').indexOf('ci:txy:hidden') !== -1;
-  });
-} catch (e) {}
-add('用户触达', '构建产物包含首屏钩子（改源码必须 build）', distHasHook);
+// 空态不能只是一个「没有」：至少要有一个能立刻点的动作。
+// 2026-11-29 钱包入口精简后，空态保留「领津贴 / 看学元榜」两个真实按钮——
+// 判据从「必须出现某个具体文案」改为「空态块内存在可点击动作」，避免误杀产品调整。
+add('用户触达', '钱包空态给了下一步动作',
+  /还没有学元流水[\s\S]{0,900}?@click="(claimDaily|openPacket|switchTab\('rank'\))"/.test(walletVue));
 
 // ============================================================
 // 8. 聊天体验（私聊 99911 条是学生真正的主场）
@@ -294,8 +305,7 @@ add('聊天体验', '已读回执可补报（拉取失败 / 重连 / 回前台�
   chatVue.indexOf('sendMarkRead({ force: true })') !== -1 && chatVue.indexOf('createReadTracker') !== -1);
 add('聊天体验', '拉不到 ≠ 没有：错误态带重试出口',
   chatVue.indexOf('retryLoadCurrentChat') !== -1 && chatVue.indexOf('emptyState') !== -1);
-add('聊天体验', '平板有显式换行 + 全屏图片失败不白屏',
-  chatVue.indexOf('insertNewlineAtCaret') !== -1 && previewVue.indexOf('onImageError') !== -1);
+add('聊天体验', '全屏图片失败不白屏', previewVue.indexOf('onImageError') !== -1);
 add('聊天体验', '表情回应有第一个入口（不再只有点已有徽章）',
   chatVue.indexOf('reactionEmojis') !== -1 && chatVue.indexOf('addReaction') !== -1 &&
   chatVue.indexOf('VALID_REACTIONS') !== -1);

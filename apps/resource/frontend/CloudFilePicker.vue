@@ -2,7 +2,7 @@
   <div class="cloud-file-picker">
     <AppNavBar title="选择云盘文件">
       <template slot="actions">
-        <button class="nav-action-btn" @click="toggleSelectMode" v-if="!selectMode" title="多选">
+        <button class="nav-action-btn" @click="toggleSelectMode" v-if="!selectMode" title="多选" aria-label="多选">
           <i class="fa-solid fa-list-check"></i>
         </button>
         <button class="nav-action-btn" @click="exitSelectMode" v-else>取消</button>
@@ -15,10 +15,12 @@
       <input
         v-model="searchQuery"
         class="search-input"
+        type="search"
+        aria-label="搜索云盘文件"
         placeholder="搜索文件..."
         @input="onSearch"
       />
-      <button v-if="searchQuery" class="search-clear" @click="searchQuery = ''">
+      <button v-if="searchQuery" class="search-clear" @click="searchQuery = ''" aria-label="清除搜索">
         <i class="fa-solid fa-xmark"></i>
       </button>
     </div>
@@ -31,7 +33,7 @@
         <button class="filter-tab" :class="{ active: mediaFilter === 'video' }" @click="mediaFilter = 'video'"><i class="fa-solid fa-video"></i> 视频</button>
         <button class="filter-tab" :class="{ active: mediaFilter === 'audio' }" @click="mediaFilter = 'audio'"><i class="fa-solid fa-music"></i> 音频</button>
       </div>
-      <select v-model="folderFilter" class="folder-select" @change="loadFiles">
+      <select v-model="folderFilter" class="folder-select" @change="loadFiles" aria-label="文件分组">
         <option value="">全部分组</option>
         <option value="__root__">未分组</option>
         <option v-for="f in folders" :key="f.id" :value="f.name">{{ f.name }} ({{ f.file_count }})</option>
@@ -60,6 +62,12 @@
           :key="file.hash || file.name"
           class="picker-card"
           :class="{ selected: isSelected(file) }"
+          role="button"
+          tabindex="0"
+          :aria-label="file.display_name || file.name"
+          :aria-pressed="selectMode ? (isSelected(file) ? 'true' : 'false') : null"
+          @keydown.enter.prevent="onFileClick(file)"
+          @keydown.space.prevent="onFileClick(file)"
           @click="onFileClick(file)"
         >
           <div v-if="selectMode" class="card-check">
@@ -79,7 +87,7 @@
             <span v-if="getFileType(file) === 'video' || getFileType(file) === 'audio'" class="card-duration" v-text="getFileType(file) === 'video' ? '视频' : '音频'"></span>
           </div>
           <div class="card-info">
-            <span class="card-name">{{ file.display_name || file.name }}</span>
+            <span class="card-name" :title="file.display_name || file.name">{{ file.display_name || file.name }}</span>
             <span class="card-size">{{ formatSize(file.size) }}</span>
           </div>
         </div>
@@ -195,10 +203,25 @@ export default {
     confirmSelection: function() {
       var self = this;
       if (self.selectedHashes.length === 0) return;
-      // 多选：返回第一个选中的文件（大多数场景只需一个文件）
-      var firstHash = self.selectedHashes[0];
-      var file = self.files.find(function(f) { return (f.hash || f.name) === firstHash; });
-      if (file) self.emitAndGoBack(file);
+      // 多选：把全部选中文件传回去，不再只取第一个
+      var files = self.selectedHashes.map(function(id) {
+        return self.files.find(function(f) { return (f.hash || f.name) === id; });
+      }).filter(Boolean).map(function(file) {
+        return {
+          hash: file.hash,
+          name: file.display_name || file.name,
+          display_name: file.display_name || file.name,
+          url: file.url,
+          size: file.size,
+          mime_type: file.mime_type
+        };
+      });
+      if (!files.length) return;
+      try {
+        sessionStorage.setItem('__cloudPickerFiles', JSON.stringify(files));
+      } catch (e) { /* 忽略存储配额错误 */ }
+      // 保留旧键的兼容值（第一个文件），供尚未更新的接收方使用
+      this.emitAndGoBack(files[0]);
     },
     emitAndGoBack: function(file) {
       // 通过 sessionStorage 传递结果
@@ -225,231 +248,52 @@ export default {
 
 <style scoped>
 .cloud-file-picker {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  background: var(--bg-color);
-}
-.nav-action-btn {
-  width: 44px;
-  height: 44px;
-  border-radius: var(--radius-md);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: var(--font-size-callout);
-  color: var(--primary-color);
-  background: transparent;
-  border: none;
-  cursor: pointer;
-  transition: background var(--duration-fast) var(--ease-standard);
-}
-.nav-action-btn:hover { background: var(--primary-light); }
-.nav-action-btn:active { transform: scale(0.94); opacity: 0.7; }
-
-/* 搜索栏 */
-.picker-search-bar {
-  display: flex;
-  align-items: center;
-  padding: 12px 16px;
-  background: var(--card-bg);
-  border-bottom: 1px solid var(--border-color);
-  gap: 10px;
-}
-.search-icon {
-  color: var(--text-tertiary);
-  font-size: 16px;
-  flex-shrink: 0;
-}
-.search-input {
-  flex: 1;
-  padding: 10px 0;
-  border: none;
-  background: transparent;
-  color: var(--text-primary);
-  font-size: var(--font-size-body);
-  outline: none;
-}
-.search-input::placeholder { color: var(--text-tertiary); }
-.search-clear {
-  background: none;
-  border: none;
-  color: var(--text-tertiary);
-  font-size: 16px;
-  cursor: pointer;
-  padding: 4px;
-}
-
-/* 筛选行 */
-.picker-filter-row {
-  display: flex;
-  align-items: center;
-  padding: 8px 12px;
-  background: var(--card-bg);
-  border-bottom: 1px solid var(--border-color);
-  gap: 8px;
-}
-.filter-tabs {
-  display: flex;
-  gap: 4px;
-  flex: 1;
-  overflow-x: auto;
-  scrollbar-width: none;
-}
+  position: relative; display: flex; flex-direction: column; height: 100%; min-height: 0; background: var(--bg-color); color: var(--text-primary); font-size: 15px; line-height: 24px; letter-spacing: 0; }
+button, input, select { font: inherit; }
+button { min-width: 44px; min-height: 44px; border: none; cursor: pointer; }
+.cloud-file-picker button:focus, .cloud-file-picker input:focus, .cloud-file-picker select:focus, .picker-card:focus { outline: 2px solid var(--ci-link-text); outline-offset: 2px; }
+.cloud-file-picker button:disabled { opacity: .5; cursor: default; }
+.nav-action-btn { display: flex; align-items: center; justify-content: center; height: 44px; min-width: 44px; padding: 0 10px; border-radius: var(--ci-radius-control); background: transparent; color: var(--ci-link-text); }
+.picker-search-bar { display: flex; align-items: center; flex-shrink: 0; min-height: 48px; margin: 4px 20px 12px; padding: 0 4px 0 16px; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-control); background: var(--card-bg); }
+.search-icon { flex-shrink: 0; margin-right: 10px; color: var(--ci-secondary-text); }
+.search-input { flex: 1; min-width: 0; width: 0; min-height: 44px; border: none; background: transparent; color: var(--text-primary); }
+.search-input::placeholder { color: var(--ci-secondary-text); opacity: 1; }
+.search-clear { width: 44px; height: 44px; padding: 0; border-radius: var(--ci-radius-control); background: transparent; color: var(--ci-secondary-text); }
+.picker-filter-row { display: flex; align-items: center; flex-shrink: 0; padding: 0 20px 12px; }
+.filter-tabs { display: flex; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .filter-tabs::-webkit-scrollbar { display: none; }
-.filter-tab {
-  flex-shrink: 0;
-  padding: 5px 10px;
-  border-radius: var(--radius-pill);
-  font-size: var(--font-size-caption2);
-  color: var(--text-secondary);
-  background: var(--bg-color);
-  border: none;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background-color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard);
-}
-.filter-tab.active { background: var(--primary-color); color: #fff; }
-.filter-tab i { margin-right: 2px; }
-.folder-select {
-  flex-shrink: 0;
-  padding: 5px 8px;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  background: var(--bg-color);
-  color: var(--text-primary);
-  font-size: var(--font-size-caption2);
-  max-width: 120px;
-  outline: none;
-}
+.filter-tab { flex-shrink: 0; min-height: 44px; padding: 8px 14px; border-radius: var(--ci-radius-control); background: transparent; color: var(--ci-secondary-text); white-space: nowrap; }
+.filter-tab + .filter-tab { margin-left: 4px; }
+.filter-tab i { margin-right: 4px; }
+.filter-tab.active { background: var(--ci-sidebar-selected); color: var(--ci-link-text); font-weight: 600; }
+.folder-select { min-width: 120px; max-width: 200px; min-height: 44px; margin-left: 12px; padding: 8px 12px; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-row); background: var(--card-bg); color: var(--text-primary); }
+.select-bar { display: flex; align-items: center; justify-content: space-between; flex-shrink: 0; margin: 0 20px 12px; padding: 6px 8px 6px 16px; border: 1px solid var(--ci-glass-border); border-radius: var(--ci-radius-group); background: var(--ci-panel-fill); box-shadow: var(--ci-glass-shadow); }
+.select-confirm-btn { padding: 8px 20px; border-radius: var(--ci-radius-control); background: var(--ci-action-fill); color: #fff; font-weight: 600; }
+.picker-body { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 20px 20px; -webkit-overflow-scrolling: touch; }
+.state-wrap { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 180px; padding: 24px; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-group); background: var(--card-bg); color: var(--ci-secondary-text); text-align: center; }
+.state-icon { margin-bottom: 12px; font-size: 32px; color: var(--ci-link-text); }
+.picker-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); grid-gap: 12px; }
+.picker-card { position: relative; min-width: 0; border: 2px solid transparent; border-radius: var(--ci-radius-group); background: var(--card-bg); overflow: hidden; cursor: pointer; box-shadow: 0 1px 3px rgba(0, 0, 0, .04); transition: transform .18s ease; }
+.picker-card.selected { border-color: var(--ci-link-text); }
+.picker-card:active { transform: scale(.98); }
+.card-check { position: absolute; top: 8px; left: 8px; z-index: 1; display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: var(--ci-radius-control); background: var(--card-bg); color: var(--ci-secondary-text); font-size: 23px; pointer-events: none; }
+.card-check .checked { color: var(--ci-link-text); }
+.card-preview { position: relative; height: 112px; background: var(--bg-color); overflow: hidden; }
+.card-preview img { width: 100%; height: 100%; object-fit: cover; }
+.card-icon { display: flex; align-items: center; justify-content: center; width: 100%; height: 100%; background: var(--primary-lighter); color: var(--ci-link-text); font-size: 32px; }
+.audio-icon { color: var(--accent-ai); background: rgba(var(--accent-ai-rgb), .1); }
+.other-icon { color: var(--ci-secondary-text); background: var(--ci-sidebar-bg); }
+.card-duration { position: absolute; right: 8px; bottom: 8px; padding: 1px 8px; border-radius: var(--ci-radius-control); background: rgba(0, 0, 0, .7); color: #fff; font-size: 12px; line-height: 20px; }
+.card-info { padding: 10px 12px 12px; }
+.card-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--text-primary); font-size: 15px; font-weight: 600; }
+.card-size { display: block; margin-top: 2px; color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; }
+@media (max-width: 600px) { .picker-search-bar { margin: 0 12px 10px; } .picker-filter-row { flex-wrap: wrap; padding: 0 12px 10px; } .filter-tabs { flex-basis: 100%; } .folder-select { width: 100%; max-width: none; margin: 8px 0 0; } .select-bar { margin: 0 12px 10px; } .picker-body { padding: 4px 12px 12px; } .picker-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-gap: 10px; } }
+@media (max-height: 450px) { .picker-search-bar { margin-top: 0; margin-bottom: 8px; } .picker-filter-row { padding-bottom: 8px; } .select-bar { margin-bottom: 8px; } .card-preview { height: 88px; } .state-wrap { min-height: 100px; padding: 16px; } }
+@media (prefers-reduced-motion: reduce) { .picker-card { transition: none; } .state-icon { animation: none; } }
+@media (prefers-reduced-transparency: reduce) { .select-bar { background: var(--card-bg); } }
+[data-glass='flat'] .select-bar, [data-perf='low'] .select-bar, [data-glass-transparency='fully-tinted'] .select-bar { background: var(--card-bg); }
 
-/* 选中栏 */
-.select-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 10px 16px;
-  background: var(--primary-light);
-  border-bottom: 1px solid var(--border-color);
-  font-size: var(--font-size-body);
-  color: var(--primary-color);
-}
-.select-confirm-btn {
-  padding: 6px 16px;
-  border: none;
-  border-radius: var(--radius-md);
-  background: var(--primary-color);
-  color: #fff;
-  font-size: var(--font-size-sm);
-  cursor: pointer;
-}
+/* 搜索与返回/多选在同一条内容首行，不产生额外空顶栏。 */
+.picker-search-bar { min-height: 44px; margin-top: 4px; margin-left: 76px; margin-right: 72px; }
 
-/* 文件区域 */
-.picker-body {
-  flex: 1;
-  overflow-y: auto;
-  padding: 12px;
-  -webkit-overflow-scrolling: touch;
-}
-.state-wrap {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  gap: 12px;
-  padding: 60px 20px;
-  color: var(--text-tertiary);
-  font-size: 15px;
-}
-.state-icon { font-size: 40px; }
-.picker-grid {
-  display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 10px;
-}
-@media (min-width: 500px) {
-  .picker-grid { grid-template-columns: repeat(4, 1fr); }
-}
-@media (min-width: 768px) {
-  .picker-grid { grid-template-columns: repeat(5, 1fr); }
-}
-@media (min-width: 1024px) {
-  .picker-grid { grid-template-columns: repeat(6, 1fr); }
-}
-
-.picker-card {
-  background: var(--card-bg);
-  border-radius: var(--radius-md);
-  overflow: hidden;
-  cursor: pointer;
-  transition: transform var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard);
-  position: relative;
-  box-shadow: var(--shadow-sm);
-}
-.picker-card:active { transform: scale(0.97); }
-.picker-card.selected { box-shadow: 0 0 0 3px var(--primary-color); }
-.card-check {
-  position: absolute;
-  top: 6px;
-  left: 6px;
-  z-index: 2;
-  font-size: 20px;
-  color: var(--text-tertiary);
-}
-.card-check .checked { color: var(--primary-color); background: #fff; border-radius: 50%; }
-.card-preview {
-  width: 100%;
-  height: 0;
-  padding-bottom: 100%; /* 1:1 正方形容器（Chrome 80 兼容：替代 aspect-ratio: 1） */
-  background: var(--bg-color);
-  overflow: hidden;
-  position: relative;
-}
-.card-preview img {
-  position: absolute; /* padding-trick 容器内容盒高度为 0，子元素需脱流铺满 */
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.card-icon {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 32px;
-}
-.video-icon { background: linear-gradient(135deg, #3A82F7, #0B4BD8); color: #fff; }
-.audio-icon { background: linear-gradient(135deg, #AF52DE, #8E3DC8); color: #fff; }
-.other-icon { background: linear-gradient(135deg, #8E8E93, #6D6D72); color: #fff; }
-.card-duration {
-  position: absolute;
-  bottom: 4px;
-  right: 4px;
-  padding: 2px 6px;
-  background: rgba(0,0,0,0.6);
-  color: #fff;
-  font-size: 10px;
-  border-radius: var(--radius-xs);
-}
-.card-info {
-  padding: 8px;
-}
-.card-name {
-  display: block;
-  font-size: var(--font-size-caption2);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  color: var(--text-primary);
-}
-.card-size {
-  font-size: var(--font-size-caption3);
-  color: var(--text-secondary);
-}
 </style>

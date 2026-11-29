@@ -16,6 +16,9 @@
 // 不做任何后台轮询。由 app-https.js 在最早设 WS_MIRROR_MODE=true。
 // ============================================================================
 var WS_MIRROR_MODE = process.env.WS_MIRROR_MODE === 'true';
+// 每条消息/每次中继都打一行日志，100 台设备时会把 pm2 日志刷成每秒数百行
+// （磁盘 I/O + 日志检索都被淹没）。排障时用 CI_VERBOSE_WS=1 恢复逐条记录。
+var WS_VERBOSE = process.env.CI_VERBOSE_WS === '1';
 
 if (WS_MIRROR_MODE) {
   // 空实现：键名与下方 module.exports 保持一致，另外用 Proxy 兜底以后新增的方法，
@@ -159,8 +162,28 @@ wss.on('error', function(err) {
   }
 });
 
-var clients = {};      // { user_id: websocket }
+var clients = {};      // { user_id: websocket } —— 主连接（最新一条），兼容旧逻辑
+// 同一用户允许多条连接：平板 + 电脑 + 多标签页同时在线是常态。
+// 旧实现只保留一条并在新连接到达时关闭旧连接，而客户端不知道「自己被顶替」，
+// 3 秒后重连又把另一台顶掉 —— 两台设备会无限互踢，聊天界面反复闪「正在连接聊天服务器」。
+var userSockets = {};  // { user_id: [websocket, ...] }
 var onlineUsers = {};  // { user_id: { user_id, net_name, real_name, gender, status } }
+
+function addUserSocket(userId, ws) {
+  var list = userSockets[userId] || (userSockets[userId] = []);
+  if (list.indexOf(ws) === -1) list.push(ws);
+  return list;
+}
+
+// 返回该用户剩余连接数（0 = 真正离线）
+function removeUserSocket(userId, ws) {
+  var list = userSockets[userId];
+  if (!list) return 0;
+  var idx = list.indexOf(ws);
+  if (idx !== -1) list.splice(idx, 1);
+  if (!list.length) { delete userSockets[userId]; return 0; }
+  return list.length;
+}
 
 var messageRateLimit = {};
 var recentClientMsgs = {};
@@ -359,7 +382,7 @@ var stmtInsertGroup = db.prepare(
 );
 
 var stmtGetGroup = db.prepare(
-  'SELECT id, name, creator_id, members_json, announcement, announcement_at, created_at FROM groups WHERE id = ?'
+  'SELECT id, name, creator_id, members_json, announcement, announcement_at, created_at, join_policy, mute_all, description FROM groups WHERE id = ?'
 );
 
 var stmtUpdateGroupMembers = db.prepare(
@@ -367,7 +390,7 @@ var stmtUpdateGroupMembers = db.prepare(
 );
 
 var stmtGetUserGroups = db.prepare(
-  'SELECT id, name, creator_id, members_json, announcement, announcement_at, created_at FROM groups'
+  'SELECT id, name, creator_id, members_json, announcement, announcement_at, created_at, join_policy, mute_all, description FROM groups'
 );
 
 var stmtDeleteGroupMessages = db.prepare(
@@ -455,23 +478,27 @@ var stmtMarkPrivateRead = db.prepare(
 // ===== Helper functions =====
 
 function broadcast(message, excludeClientId, skipRelay) {
-  if (message.type === 'new_message' || message.type === 'private_message' || message.type === 'group_message') {
+  if (WS_VERBOSE && (message.type === 'new_message' || message.type === 'private_message' || message.type === 'group_message')) {
     console.log('[Broadcast] type=' + message.type + ' skipRelay=' + skipRelay + ' msgId=' + ((message.message && message.message.id) || 'none') + ' sender=' + ((message.message && message.message.sender_id) || 'none'));
   }
   var data = JSON.stringify(message);
   var disconnected = [];
-  for (var clientId in clients) {
-    if (clientId !== excludeClientId) {
+  for (var clientId in userSockets) {
+    if (clientId === excludeClientId) continue;
+    var sockList = userSockets[clientId];
+    for (var si = 0; si < sockList.length; si++) {
+      var sock = sockList[si];
       try {
-        if (clients[clientId].bufferedAmount > 512 * 1024) continue;
-        clients[clientId].send(data);
+        if (sock.readyState !== WebSocket.OPEN) continue;
+        if (sock.bufferedAmount > 512 * 1024) continue;
+        sock.send(data);
       } catch (e) {
-        disconnected.push(clientId);
+        disconnected.push(sock);
       }
     }
   }
   for (var i = 0; i < disconnected.length; i++) {
-    handleDisconnect(disconnected[i]);
+    handleDisconnect(disconnected[i].userId, disconnected[i]);
   }
   // 同步推送给 HTTP 长轮询客户端（排除 excludeClientId）
   for (var pollerId in pollQueues) {
@@ -512,12 +539,26 @@ function handleRealtimePublish(ws, data) {
   });
 }
 
-function handleDisconnect(userId) {
+// ws 缺省时（中继/批量路径）视为该用户全部连接断开。
+function handleDisconnect(userId, ws) {
+  var remaining = 1;
+  if (ws) {
+    remaining = removeUserSocket(userId, ws);
+    if (clients[userId] === ws) {
+      delete clients[userId];
+      var rest = userSockets[userId];
+      if (rest && rest.length) clients[userId] = rest[rest.length - 1];
+    }
+  } else {
+    delete userSockets[userId];
+    delete clients[userId];
+    remaining = 0;
+  }
+  // 用户还有别的设备/标签页在线：只少一条连接，不算下线
+  if (remaining > 0) return;
+
   for (var roomCode in gomokuSubscriptions) {
     delete gomokuSubscriptions[roomCode][userId];
-  }
-  if (clients[userId]) {
-    delete clients[userId];
   }
   if (onlineUsers[userId]) {
     delete onlineUsers[userId];
@@ -529,22 +570,26 @@ function handleDisconnect(userId) {
 }
 
 function sendToClient(userId, message) {
-  // 优先走 WS
-  if (clients[userId] && clients[userId].readyState === WebSocket.OPEN) {
-    try {
-      var data = JSON.stringify(message);
-      if (data.length > 1024 * 1024) {
-        console.warn('[WS] Dropping large message to user', userId, '- size:', Math.round(data.length / 1024), 'KB');
-        return false;
-      }
-      if (clients[userId].bufferedAmount > 512 * 1024) {
-        return false;
-      }
-      clients[userId].send(data);
-      return true;
-    } catch (e) {
+  // 优先走 WS：发给该用户的全部在线连接（多设备/多标签页都收得到）
+  var list = userSockets[userId];
+  if (list && list.length) {
+    var data = JSON.stringify(message);
+    if (data.length > 1024 * 1024) {
+      console.warn('[WS] Dropping large message to user', userId, '- size:', Math.round(data.length / 1024), 'KB');
       return false;
     }
+    var sent = false;
+    for (var i = 0; i < list.length; i++) {
+      var sock = list[i];
+      if (sock.readyState !== WebSocket.OPEN) continue;
+      try {
+        if (sock.bufferedAmount > 512 * 1024) continue;
+        sock.send(data);
+        sent = true;
+      } catch (e) {}
+    }
+    if (sent) return true;
+    // 全部连接都发不出去 → 落入下方 poll 兜底
   }
   // 回退：若用户注册了 poll queue，推送到队列
   if (pollQueues[userId]) {
@@ -577,7 +622,9 @@ function relayToPeers(message) {
     return;
   }
   var category = message.category || (message.payload && message.payload.type) || 'unknown';
-  console.log('[Relay-Send] category=' + category + ' relay_msg_id=' + message.relay_msg_id + ' peers=' + relayPeers.length + ' peerIds=[' + relayPeers.map(function(p) { return p.serverId; }).join(',') + ']');
+  if (WS_VERBOSE) {
+    console.log('[Relay-Send] category=' + category + ' relay_msg_id=' + message.relay_msg_id + ' peers=' + relayPeers.length + ' peerIds=[' + relayPeers.map(function(p) { return p.serverId; }).join(',') + ']');
+  }
   var data = JSON.stringify(message);
   if (data.length > 10 * 1024 * 1024) {
     console.error('[Relay] Dropping oversized relay message:', Math.round(data.length / 1024 / 1024), 'MB');
@@ -854,6 +901,12 @@ relayBus.init({
 });
 
 function handleRelayConnection(ws) {
+  try {
+    if (ws._socket) {
+      ws._socket.setNoDelay(true);
+      ws._socket.setKeepAlive(true, 30000);
+    }
+  } catch (e) {}
   if (!relayEnabled) {
     console.log('[Relay] Relay is disabled, rejecting inbound connection');
     try { ws.close(); } catch (e) {}
@@ -1529,41 +1582,34 @@ function handleConnect(ws, data) {
     return;
   }
 
-  // If this user already has a connection, close the old one
-  if (clients[userId] && clients[userId].readyState === WebSocket.OPEN) {
-    try {
-      clients[userId]._replaced = true;
-      clients[userId].close();
-    } catch (e) {
-    }
-  }
-
-  // Register client
+  // 同一用户允许多条连接并存（多设备/多标签）：不再关闭旧连接。
+  // 旧实现在此 close 旧连接 + 客户端不知道被顶替而无限重连，
+  // 两台同账号设备会互相踢到天荒地老 —— 聊天界面反复弹「正在连接聊天服务器」。
   clients[userId] = ws;
+  addUserSocket(userId, ws);
   ws.userId = userId;
   // 让本用户出现在实时总线上（isRegistered 为真），第三方应用的 publishToUsers 才能定位到在线 WS 用户
   realtimeBus.register(userId);
 
   // Load user info from database
   var userRow = stmtGetUserInfo.get(userId);
-  var userInfo;
-  if (userRow) {
-    userInfo = {
-      user_id: userRow.user_id,
-      net_name: userRow.net_name,
-      real_name: userRow.real_name,
-      gender: userRow.gender,
-      status: 'online'
-    };
-  } else {
-    userInfo = {
-      user_id: userId,
-      net_name: userId,
-      real_name: userId,
-      gender: '',
-      status: 'online'
-    };
+  if (!userRow) {
+    // 账号已删除：token 还没过期也不能上线。
+    // 否则删号后旧 token 能重连、往会话里写消息，还会在群成员/在线列表里诈尸。
+    delete clients[userId];
+    try { removeUserSocket(userId, ws); } catch (e) {}
+    try { realtimeBus.unregister(userId); } catch (e) {}
+    try { ws.send(JSON.stringify({ type: 'error', message: '账号不存在或已注销', fatal: true })); } catch (e) {}
+    try { ws.close(); } catch (e) {}
+    return;
   }
+  var userInfo = {
+    user_id: userRow.user_id,
+    net_name: userRow.net_name,
+    real_name: userRow.real_name,
+    gender: userRow.gender,
+    status: 'online'
+  };
 
   onlineUsers[userId] = userInfo;
 
@@ -1641,6 +1687,34 @@ function handleConnect(ws, data) {
   relayBus.emit('user_online', { user_id: userId, user_info: userInfo }, userId);
 }
 
+// ===== 消息类型闸门 =====
+// 新应用卡片统一走 app_card（第三方应用无需宿主改协议）；旧棋类邀请类型保留，
+// 只为历史消息与尚未更新的客户端继续可用。
+var CHAT_MSG_TYPES = [
+  'text', 'community_forward', 'music_playlist', 'ai_forward', 'ai_batch',
+  'gomoku_invite', 'chess_invite', 'weiqi_invite', 'app_card'
+];
+
+// app_card：content 必须是 JSON 对象，app/title 必填，整体不超过 4KB。
+// 这里只校验形状，不查安装清单——接收端按应用名解析已装清单，
+// 未安装/停用的应用卡片保持可展示但不可点击。
+function isAppCardContent(content) {
+  if (typeof content !== 'string' || content.length === 0 || content.length > 4096) return false;
+  var card;
+  try { card = JSON.parse(content); } catch (e) { return false; }
+  if (!card || typeof card !== 'object' || Array.isArray(card)) return false;
+  if (typeof card.app !== 'string' || !/^[a-z0-9][a-z0-9._-]{0,63}$/.test(card.app)) return false;
+  if (typeof card.title !== 'string' || !card.title.trim() || card.title.length > 80) return false;
+  return true;
+}
+
+function normalizeChatMsgType(rawType, content) {
+  var type = typeof rawType === 'string' ? rawType : 'text';
+  if (CHAT_MSG_TYPES.indexOf(type) === -1) return 'text';
+  if (type === 'app_card' && !isAppCardContent(content)) return 'text';
+  return type;
+}
+
 function handleTextMessage(ws, data) {
   var userId = ws.userId;
   if (!userId) {
@@ -1669,11 +1743,7 @@ function handleTextMessage(ws, data) {
   var senderRow = stmtGetUserInfo.get(userId);
   var senderName = (senderRow && (senderRow.net_name || senderRow.real_name)) || userId;
 
-  var msgType = data.msg_type || 'text';
-  //gomoku_invite / chess_invite：棋类对局邀请卡片（分享房间码，点击直达对局）
-  if (msgType !== 'text' && msgType !== 'community_forward' && msgType !== 'music_playlist' && msgType !== 'ai_forward' && msgType !== 'ai_batch' && msgType !== 'gomoku_invite' && msgType !== 'chess_invite') {
-    msgType = 'text';
-  }
+  var msgType = normalizeChatMsgType(data.msg_type, content);
 
   var extraJson = '{}';
   if (data.reply_to) {
@@ -1792,11 +1862,7 @@ function handlePrivateMessage(ws, data) {
   }
   trackClientMsg(userId, targetUserId + ':' + content);
 
-  var msgType = data.msg_type || 'text';
-  //gomoku_invite / chess_invite：棋类对局邀请卡片（分享房间码，点击直达对局）
-  if (msgType !== 'text' && msgType !== 'community_forward' && msgType !== 'music_playlist' && msgType !== 'ai_forward' && msgType !== 'ai_batch' && msgType !== 'gomoku_invite' && msgType !== 'chess_invite') {
-    msgType = 'text';
-  }
+  var msgType = normalizeChatMsgType(data.msg_type, content);
 
   var extraJson = '{}';
   if (data.reply_to) {
@@ -1991,6 +2057,11 @@ function handleGroupMessage(ws, data) {
     ws.send(JSON.stringify({ type: 'error', message: '你不是该群组成员' }));
     return;
   }
+  // 全员禁言：群主和管理员仍可发言（用于发通知）
+  if (group.mute_all && !isGroupManager(groupId, userId)) {
+    ws.send(JSON.stringify({ type: 'error', message: '群聊已开启全员禁言' }));
+    return;
+  }
 
   // ⚠️ 名字必须以 users 表为准：poll 通道（平板轮询）与断线重连瞬间的用户
   //    不在内存 onlineUsers 里，走内存表会把 user_id（如 251800）当名字写进消息。
@@ -1998,16 +2069,22 @@ function handleGroupMessage(ws, data) {
   var senderRow = stmtGetUserInfo.get(userId);
   var senderName = (senderRow && (senderRow.net_name || senderRow.real_name)) || userId;
 
-  var msgType = data.msg_type || 'text';
-  //gomoku_invite / chess_invite：棋类对局邀请卡片（分享房间码，点击直达对局）
-  if (msgType !== 'text' && msgType !== 'community_forward' && msgType !== 'music_playlist' && msgType !== 'ai_forward' && msgType !== 'ai_batch' && msgType !== 'gomoku_invite' && msgType !== 'chess_invite') {
-    msgType = 'text';
-  }
+  var msgType = normalizeChatMsgType(data.msg_type, content);
 
-  var extraJson = '{}';
-  if (data.reply_to) {
-    extraJson = JSON.stringify({ reply_to: data.reply_to });
+  // @提及：只保留群内成员，最多 50 人；@全体用 mention_all 标记
+  var extra = {};
+  if (data.reply_to) extra.reply_to = data.reply_to;
+  var mentions = [];
+  if (Array.isArray(data.mentions)) {
+    for (var mi = 0; mi < data.mentions.length && mentions.length < 50; mi++) {
+      var mid = String(data.mentions[mi] || '');
+      if (members.indexOf(mid) !== -1 && mentions.indexOf(mid) === -1) mentions.push(mid);
+    }
   }
+  if (mentions.length) extra.mentions = mentions;
+  // @全体成员：群内所有成员均可使用，写入标记并推送 group_mention 提醒。
+  if (data.mention_all === true) extra.mention_all = true;
+  var extraJson = Object.keys(extra).length ? JSON.stringify(extra) : '{}';
 
   var result = stmtInsertGroupMessage.run(groupId, userId, senderName, content, msgType, extraJson);
 
@@ -2025,6 +2102,8 @@ function handleGroupMessage(ws, data) {
     sender_id: userId,
     sender_name: senderName,
     reply_to: data.reply_to || null,
+    mentions: extra.mentions || [],
+    mention_all: !!extra.mention_all,
     temp_id: data.temp_id || null,
     recalled: 0,
     created_at: time.nowISO()
@@ -2038,6 +2117,17 @@ function handleGroupMessage(ws, data) {
       temp_id: data.temp_id || null,
       message: messageObj
     });
+    // 被 @ 的成员收到明确提醒（普通消息只有会话红点，容易被忽略）
+    if (extra.mention_all || mentions.indexOf(members[i]) !== -1) {
+      sendToClient(members[i], {
+        type: 'group_mention',
+        group_id: groupId,
+        sender_id: userId,
+        sender_name: senderName,
+        message_id: result.lastInsertRowid,
+        content_preview: content.substring(0, 80)
+      });
+    }
   }
   sendToClient(userId, {
     type: 'group_message_sent',
@@ -2498,33 +2588,396 @@ function handleInviteToGroup(ws, data) {
     return;
   }
 
-  members.push(inviteUserid);
-  stmtUpdateGroupMembers.run(JSON.stringify(members), groupId);
-  relaySync.updateGroupWatermark();
-
-  for (var i = 0; i < members.length; i++) {
-    if (members[i] !== inviteUserid) {
-      sendToClient(members[i], {
-        type: 'group_member_joined',
-        group_id: groupId,
-        user_id: inviteUserid,
-        user_name: (onlineUsers[inviteUserid] || {}).net_name || inviteUserid,
-        invited_by: userId
-      });
+  // 入群审批：邀请先变成待处理申请，群主/管理员同意后才真正入群
+  if ((group.join_policy || 'auto') === 'approval') {
+    var dup = db.prepare(
+      "SELECT id FROM group_join_requests WHERE group_id = ? AND user_id = ? AND status = 'pending'"
+    ).get(groupId, inviteUserid);
+    if (!dup) {
+      db.prepare('INSERT INTO group_join_requests (group_id, user_id, invited_by) VALUES (?, ?, ?)')
+        .run(groupId, inviteUserid, userId);
     }
+    ws.send(JSON.stringify({
+      type: 'group_invite_sent', group_id: groupId, user_id: inviteUserid,
+      message: '邀请已发送，等待群主或管理员审批'
+    }));
+    sendToClient(inviteUserid, {
+      type: 'group_invited', group_id: groupId, group_name: group.name, invited_by: userId
+    });
+    relayBus.relayOnly('group_invited', {
+      group_id: groupId, user_id: inviteUserid, group_name: group.name, invited_by: userId
+    });
+    broadcastJoinRequests(groupId);
+    return;
   }
 
-  sendToClient(inviteUserid, {
-    type: 'group_member_joined',
-    group_id: groupId,
-    user_id: inviteUserid,
-    user_name: (onlineUsers[inviteUserid] || {}).net_name || inviteUserid,
-    invited_by: userId,
-    group_name: group.name
-  });
+  addMemberToGroup(groupId, inviteUserid, userId);
+}
 
+// ===== 多条群公告：读写辅助（旧的单条 set_announcement 仍保留兼容）=====
+function groupAnnouncementRows(groupId) {
+  var rows = db.prepare(
+    'SELECT id, group_id, content, created_by, created_by_name, created_at, updated_at ' +
+    'FROM group_announcements WHERE group_id = ? ORDER BY id DESC LIMIT 50'
+  ).all(groupId);
+  return rows.map(function(a) {
+    var u = a.created_by ? db.prepare('SELECT real_name, net_name FROM users WHERE user_id = ?').get(a.created_by) : null;
+    return {
+      id: a.id,
+      group_id: a.group_id,
+      content: a.content,
+      created_by: a.created_by,
+      author_name: a.created_by_name || (u && (u.real_name || u.net_name)) || a.created_by,
+      created_at: time.toISOString(a.created_at),
+      updated_at: a.updated_at ? time.toISOString(a.updated_at) : null
+    };
+  });
+}
+
+// groups.announcement 始终等于最新一条，旧客户端和中继的群组同步不会退化
+function syncLegacyAnnouncement(groupId) {
+  var latest = db.prepare(
+    'SELECT content, created_at FROM group_announcements WHERE group_id = ? ORDER BY id DESC LIMIT 1'
+  ).get(groupId);
+  db.prepare('UPDATE groups SET announcement = ?, announcement_at = ? WHERE id = ?')
+    .run(latest ? latest.content : '', latest ? latest.created_at : null, groupId);
+}
+
+function broadcastGroupAnnouncements(groupId, action, extra) {
+  var announcements = groupAnnouncementRows(groupId);
+  var localPayload = {
+    type: 'group_announcements_changed',
+    group_id: groupId,
+    action: action,
+    announcements: announcements
+  };
+  var relayPayload = { group_id: groupId, action: action, announcements: announcements };
+  var key;
+  for (key in (extra || {})) {
+    if (!Object.prototype.hasOwnProperty.call(extra, key)) continue;
+    localPayload[key] = extra[key];
+    relayPayload[key] = extra[key];
+  }
+  var group = stmtGetGroup.get(groupId);
+  if (group) {
+    var members = parseMembersJson(group.members_json);
+    for (var i = 0; i < members.length; i++) {
+      sendToClient(members[i], localPayload);
+    }
+  }
+  relayBus.relayOnly('group_announcements_changed', relayPayload);
+}
+
+function requireGroupOwnerForAnnouncement(ws, groupId) {
+  var group = stmtGetGroup.get(groupId);
+  if (!group) {
+    ws.send(JSON.stringify({ type: 'error', message: '群组不存在' }));
+    return null;
+  }
+  if (!isGroupManager(groupId, ws.userId)) {
+    ws.send(JSON.stringify({ type: 'error', message: '只有群主或管理员才能管理群公告' }));
+    return null;
+  }
+  if (CLASS_GROUP_IDS.indexOf(groupId) !== -1) {
+    ws.send(JSON.stringify({ type: 'error', message: '班级群公告请联系班管发布' }));
+    return null;
+  }
+  return group;
+}
+
+function validateAnnouncementContent(ws, content) {
+  if (typeof content !== 'string' || !content.trim()) {
+    ws.send(JSON.stringify({ type: 'error', message: '公告内容不能为空' }));
+    return null;
+  }
+  var text = content.trim();
+  if (text.length > 1000) {
+    ws.send(JSON.stringify({ type: 'error', message: '公告内容不能超过1000字符' }));
+    return null;
+  }
+  return text;
+}
+
+function handleCreateGroupAnnouncement(ws, data) {
+  var userId = ws.userId;
+  if (!userId) {
+    ws.send(JSON.stringify({ type: 'error', message: '未连接' }));
+    return;
+  }
+  var groupId = data.group_id;
+  if (!groupId || !requireGroupOwnerForAnnouncement(ws, groupId)) return;
+  var text = validateAnnouncementContent(ws, data.content);
+  if (!text) return;
+  var countRow = db.prepare('SELECT COUNT(*) AS n FROM group_announcements WHERE group_id = ?').get(groupId);
+  if (countRow && countRow.n >= 20) {
+    ws.send(JSON.stringify({ type: 'error', message: '群公告最多保留20条，请先删除旧公告' }));
+    return;
+  }
+  var u = onlineUsers[userId] || {};
+  var info = db.prepare(
+    'INSERT INTO group_announcements (group_id, content, created_by, created_by_name) VALUES (?, ?, ?, ?)'
+  ).run(groupId, text, userId, u.real_name || u.net_name || userId);
+  syncLegacyAnnouncement(groupId);
+  relaySync.updateGroupWatermark();
+  broadcastGroupAnnouncements(groupId, 'created', {
+    announcement_id: Number(info.lastInsertRowid), announced_by: userId
+  });
+}
+
+function handleUpdateGroupAnnouncement(ws, data) {
+  var userId = ws.userId;
+  if (!userId) {
+    ws.send(JSON.stringify({ type: 'error', message: '未连接' }));
+    return;
+  }
+  var groupId = data.group_id;
+  if (!groupId || !requireGroupOwnerForAnnouncement(ws, groupId)) return;
+  var announcementId = Number(data.announcement_id);
+  if (!announcementId) {
+    ws.send(JSON.stringify({ type: 'error', message: '缺少公告ID' }));
+    return;
+  }
+  var existing = db.prepare('SELECT id FROM group_announcements WHERE id = ? AND group_id = ?').get(announcementId, groupId);
+  if (!existing) {
+    ws.send(JSON.stringify({ type: 'error', message: '公告不存在' }));
+    return;
+  }
+  var text = validateAnnouncementContent(ws, data.content);
+  if (!text) return;
+  var u = onlineUsers[userId] || {};
+  db.prepare("UPDATE group_announcements SET content = ?, created_by_name = ?, updated_at = datetime('now') WHERE id = ?")
+    .run(text, u.real_name || u.net_name || userId, announcementId);
+  syncLegacyAnnouncement(groupId);
+  relaySync.updateGroupWatermark();
+  broadcastGroupAnnouncements(groupId, 'updated', { announcement_id: announcementId, announced_by: userId });
+}
+
+function handleDeleteGroupAnnouncement(ws, data) {
+  var userId = ws.userId;
+  if (!userId) {
+    ws.send(JSON.stringify({ type: 'error', message: '未连接' }));
+    return;
+  }
+  var groupId = data.group_id;
+  if (!groupId || !requireGroupOwnerForAnnouncement(ws, groupId)) return;
+  var announcementId = Number(data.announcement_id);
+  if (!announcementId) {
+    ws.send(JSON.stringify({ type: 'error', message: '缺少公告ID' }));
+    return;
+  }
+  var info = db.prepare('DELETE FROM group_announcements WHERE id = ? AND group_id = ?').run(announcementId, groupId);
+  if (!info.changes) {
+    ws.send(JSON.stringify({ type: 'error', message: '公告不存在' }));
+    return;
+  }
+  syncLegacyAnnouncement(groupId);
+  relaySync.updateGroupWatermark();
+  broadcastGroupAnnouncements(groupId, 'deleted', { announcement_id: announcementId, announced_by: userId });
+}
+
+// ===== 群聊完整能力：管理员 / 入群审批 / 禁言 / 简介 =====
+function isGroupManager(groupId, userId) {
+  var group = stmtGetGroup.get(groupId);
+  if (!group || !userId) return false;
+  if (group.creator_id === userId) return true;
+  return !!db.prepare('SELECT 1 FROM group_admins WHERE group_id = ? AND user_id = ?').get(groupId, userId);
+}
+
+function requireGroupManager(ws, groupId) {
+  var group = stmtGetGroup.get(groupId);
+  if (!group) {
+    ws.send(JSON.stringify({ type: 'error', message: '群组不存在' }));
+    return null;
+  }
+  if (!isGroupManager(groupId, ws.userId)) {
+    ws.send(JSON.stringify({ type: 'error', message: '只有群主或管理员才能操作' }));
+    return null;
+  }
+  return group;
+}
+
+function groupUserName(userId) {
+  var u = stmtGetUserInfo.get(userId);
+  // 真实姓名只参与搜索匹配，界面展示仍用昵称
+  return (u && (u.net_name || u.real_name)) || userId;
+}
+
+function groupProfileOf(groupId) {
+  var group = stmtGetGroup.get(groupId);
+  if (!group) return null;
+  var admins = db.prepare('SELECT user_id FROM group_admins WHERE group_id = ?').all(groupId).map(function(r) {
+    return { user_id: r.user_id, user_name: groupUserName(r.user_id) };
+  });
+  return {
+    group_id: groupId,
+    join_policy: group.join_policy || 'auto',
+    mute_all: !!group.mute_all,
+    description: group.description || '',
+    admins: admins
+  };
+}
+
+function broadcastGroupProfile(groupId) {
+  var profile = groupProfileOf(groupId);
+  if (!profile) return;
+  var group = stmtGetGroup.get(groupId);
+  var members = parseMembersJson(group.members_json);
+  for (var i = 0; i < members.length; i++) {
+    sendToClient(members[i], { type: 'group_profile_changed', group_id: groupId, profile: profile });
+  }
+  relayBus.relayOnly('group_profile_changed', { group_id: groupId, profile: profile });
+}
+
+function pendingJoinRequests(groupId) {
+  return db.prepare(
+    "SELECT id, group_id, user_id, invited_by, status, created_at FROM group_join_requests " +
+    "WHERE group_id = ? AND status = 'pending' ORDER BY id DESC LIMIT 50"
+  ).all(groupId).map(function(r) {
+    return {
+      id: r.id,
+      group_id: r.group_id,
+      user_id: r.user_id,
+      user_name: groupUserName(r.user_id),
+      invited_by: r.invited_by || '',
+      created_at: time.toISOString(r.created_at)
+    };
+  });
+}
+
+function broadcastJoinRequests(groupId) {
+  var group = stmtGetGroup.get(groupId);
+  if (!group) return;
+  var list = pendingJoinRequests(groupId);
+  var members = parseMembersJson(group.members_json);
+  for (var i = 0; i < members.length; i++) {
+    if (isGroupManager(groupId, members[i])) {
+      sendToClient(members[i], { type: 'group_join_requests_changed', group_id: groupId, requests: list });
+    }
+  }
+  relayBus.relayOnly('group_join_requests_changed', { group_id: groupId, requests: list });
+}
+
+function addMemberToGroup(groupId, userId, invitedBy) {
+  var group = stmtGetGroup.get(groupId);
+  if (!group) return false;
+  var members = parseMembersJson(group.members_json);
+  if (members.indexOf(userId) !== -1) return false;
+  members.push(userId);
+  stmtUpdateGroupMembers.run(JSON.stringify(members), groupId);
+  relaySync.updateGroupWatermark();
+  var name = groupUserName(userId);
+  for (var i = 0; i < members.length; i++) {
+    sendToClient(members[i], {
+      type: 'group_member_joined', group_id: groupId, user_id: userId,
+      user_name: name, invited_by: invitedBy || '', group_name: group.name
+    });
+  }
   relayBus.relayOnly('group_member_joined', {
-    group_id: groupId, user_id: inviteUserid, invited_by: userId, group_name: group.name
+    group_id: groupId, user_id: userId, invited_by: invitedBy || '', group_name: group.name
+  });
+  return true;
+}
+
+function handleSetGroupAdmin(ws, data) {
+  var userId = ws.userId;
+  if (!userId) { ws.send(JSON.stringify({ type: 'error', message: '未连接' })); return; }
+  var groupId = data.group_id;
+  var target = data.user_id;
+  var group = stmtGetGroup.get(groupId);
+  if (!group) { ws.send(JSON.stringify({ type: 'error', message: '群组不存在' })); return; }
+  if (CLASS_GROUP_IDS.indexOf(groupId) !== -1) { ws.send(JSON.stringify({ type: 'error', message: '班级群不可设置管理员' })); return; }
+  if (group.creator_id !== userId) { ws.send(JSON.stringify({ type: 'error', message: '只有群主能设置管理员' })); return; }
+  if (!target || target === userId) { ws.send(JSON.stringify({ type: 'error', message: '不能把自己设为管理员' })); return; }
+  if (parseMembersJson(group.members_json).indexOf(target) === -1) {
+    ws.send(JSON.stringify({ type: 'error', message: '该用户不是群成员' }));
+    return;
+  }
+  if (data.enabled) {
+    db.prepare('INSERT OR IGNORE INTO group_admins (group_id, user_id) VALUES (?, ?)').run(groupId, target);
+  } else {
+    db.prepare('DELETE FROM group_admins WHERE group_id = ? AND user_id = ?').run(groupId, target);
+  }
+  relaySync.updateGroupWatermark();
+  broadcastGroupProfile(groupId);
+}
+
+function handleSetJoinPolicy(ws, data) {
+  var groupId = data.group_id;
+  var group = stmtGetGroup.get(groupId);
+  if (!group) { ws.send(JSON.stringify({ type: 'error', message: '群组不存在' })); return; }
+  if (CLASS_GROUP_IDS.indexOf(groupId) !== -1) { ws.send(JSON.stringify({ type: 'error', message: '班级群不可修改入群方式' })); return; }
+  if (group.creator_id !== ws.userId) { ws.send(JSON.stringify({ type: 'error', message: '只有群主能修改入群方式' })); return; }
+  var policy = data.policy === 'approval' ? 'approval' : 'auto';
+  db.prepare('UPDATE groups SET join_policy = ? WHERE id = ?').run(policy, groupId);
+  relaySync.updateGroupWatermark();
+  broadcastGroupProfile(groupId);
+}
+
+function handleSetMuteAll(ws, data) {
+  var groupId = data.group_id;
+  var group = stmtGetGroup.get(groupId);
+  if (!group) { ws.send(JSON.stringify({ type: 'error', message: '群组不存在' })); return; }
+  if (CLASS_GROUP_IDS.indexOf(groupId) !== -1) { ws.send(JSON.stringify({ type: 'error', message: '班级群不可设置禁言' })); return; }
+  if (group.creator_id !== ws.userId) { ws.send(JSON.stringify({ type: 'error', message: '只有群主能设置全员禁言' })); return; }
+  db.prepare('UPDATE groups SET mute_all = ? WHERE id = ?').run(data.enabled ? 1 : 0, groupId);
+  relaySync.updateGroupWatermark();
+  broadcastGroupProfile(groupId);
+}
+
+function handleUpdateGroupDescription(ws, data) {
+  var groupId = data.group_id;
+  if (!requireGroupManager(ws, groupId)) return;
+  if (CLASS_GROUP_IDS.indexOf(groupId) !== -1) { ws.send(JSON.stringify({ type: 'error', message: '班级群不可修改简介' })); return; }
+  var desc = typeof data.description === 'string' ? data.description.trim() : '';
+  if (desc.length > 200) { ws.send(JSON.stringify({ type: 'error', message: '群简介最多200字' })); return; }
+  db.prepare('UPDATE groups SET description = ? WHERE id = ?').run(desc, groupId);
+  relaySync.updateGroupWatermark();
+  broadcastGroupProfile(groupId);
+}
+
+function handleRequestJoinGroup(ws, data) {
+  var userId = ws.userId;
+  if (!userId) { ws.send(JSON.stringify({ type: 'error', message: '未连接' })); return; }
+  var groupId = data.group_id;
+  var group = stmtGetGroup.get(groupId);
+  if (!group) { ws.send(JSON.stringify({ type: 'error', message: '群组不存在' })); return; }
+  if (CLASS_GROUP_IDS.indexOf(groupId) !== -1) { ws.send(JSON.stringify({ type: 'error', message: '班级群请联系班管加入' })); return; }
+  if (parseMembersJson(group.members_json).indexOf(userId) !== -1) {
+    ws.send(JSON.stringify({ type: 'error', message: '你已在该群中' }));
+    return;
+  }
+  if ((group.join_policy || 'auto') === 'auto') {
+    addMemberToGroup(groupId, userId, '');
+    ws.send(JSON.stringify({ type: 'group_join_request_handled', group_id: groupId, approved: true, group_name: group.name }));
+    return;
+  }
+  var existing = db.prepare(
+    "SELECT id FROM group_join_requests WHERE group_id = ? AND user_id = ? AND status = 'pending'"
+  ).get(groupId, userId);
+  if (existing) {
+    ws.send(JSON.stringify({ type: 'group_join_request_handled', group_id: groupId, approved: false, pending: true, group_name: group.name }));
+    return;
+  }
+  db.prepare('INSERT INTO group_join_requests (group_id, user_id, invited_by) VALUES (?, ?, ?)').run(groupId, userId, '');
+  ws.send(JSON.stringify({ type: 'group_join_request_sent', group_id: groupId, group_name: group.name }));
+  broadcastJoinRequests(groupId);
+}
+
+function handleHandleJoinRequest(ws, data) {
+  var groupId = data.group_id;
+  if (!requireGroupManager(ws, groupId)) return;
+  var requestId = Number(data.request_id);
+  var request = db.prepare("SELECT * FROM group_join_requests WHERE id = ? AND group_id = ? AND status = 'pending'").get(requestId, groupId);
+  if (!request) { ws.send(JSON.stringify({ type: 'error', message: '入群申请不存在或已处理' })); return; }
+  var approved = !!data.approve;
+  if (approved) addMemberToGroup(groupId, request.user_id, ws.userId);
+  db.prepare("UPDATE group_join_requests SET status = ?, handled_by = ?, handled_at = datetime('now') WHERE id = ?")
+    .run(approved ? 'approved' : 'rejected', ws.userId, requestId);
+  broadcastJoinRequests(groupId);
+  var group = stmtGetGroup.get(groupId);
+  sendToClient(request.user_id, {
+    type: 'group_join_request_handled', group_id: groupId, approved: approved,
+    group_name: group ? group.name : ''
   });
 }
 
@@ -2548,8 +3001,8 @@ function handleSetAnnouncement(ws, data) {
     return;
   }
 
-  if (group.creator_id !== userId) {
-    ws.send(JSON.stringify({ type: 'error', message: '只有群主才能设置公告' }));
+  if (!isGroupManager(groupId, userId)) {
+    ws.send(JSON.stringify({ type: 'error', message: '只有群主或管理员才能设置公告' }));
     return;
   }
 
@@ -2563,7 +3016,17 @@ function handleSetAnnouncement(ws, data) {
   }
 
   stmtUpdateGroupAnnouncement.run(announcement, groupId);
+  // 旧协议客户端仍在用 set_announcement：内容同步进多条公告表，
+  // 这样新客户端不会漏看，且后续多条公告的「最新一条」与旧字段一致。
+  var legacyLatest = db.prepare('SELECT content FROM group_announcements WHERE group_id = ? ORDER BY id DESC LIMIT 1').get(groupId);
+  if (!legacyLatest || legacyLatest.content !== announcement) {
+    var legacyUser = onlineUsers[userId] || {};
+    db.prepare(
+      'INSERT INTO group_announcements (group_id, content, created_by, created_by_name) VALUES (?, ?, ?, ?)'
+    ).run(groupId, announcement, userId, legacyUser.real_name || legacyUser.net_name || userId);
+  }
   relaySync.updateGroupWatermark();
+  broadcastGroupAnnouncements(groupId, 'created', { announced_by: userId });
 
   var updatedGroup = stmtGetGroup.get(groupId);
   var announcementAt = updatedGroup ? time.toISOString(updatedGroup.announcement_at) : time.nowISO();
@@ -2614,8 +3077,8 @@ function handleKickMember(ws, data) {
     return;
   }
 
-  if (group.creator_id !== userId) {
-    ws.send(JSON.stringify({ type: 'error', message: '只有群主才能移出成员' }));
+  if (!isGroupManager(groupId, userId)) {
+    ws.send(JSON.stringify({ type: 'error', message: '只有群主或管理员才能移出成员' }));
     return;
   }
 
@@ -2688,8 +3151,8 @@ function handleRenameGroup(ws, data) {
     return;
   }
 
-  if (group.creator_id !== userId) {
-    ws.send(JSON.stringify({ type: 'error', message: '只有群主才能修改群名' }));
+  if (!isGroupManager(groupId, userId)) {
+    ws.send(JSON.stringify({ type: 'error', message: '只有群主或管理员才能修改群名' }));
     return;
   }
 
@@ -2977,6 +3440,14 @@ function handleGomokuContinue(ws, data) {
 wss.on('connection', function connection(ws, req) {
   ws.isAlive = true;
   ws.userId = null;
+  // 校园 Wi-Fi / NAT 会静默丢弃空闲 TCP；由内核 keepalive 探测死连接，
+  // 配合应用层 ping（30s）避免「服务端以为在线、实际早已断」的幽灵连接。
+  try {
+    if (ws._socket) {
+      ws._socket.setNoDelay(true);
+      ws._socket.setKeepAlive(true, 30000);
+    }
+  } catch (e) {}
 
   ws.on('pong', function() {
     ws.isAlive = true;
@@ -3048,6 +3519,33 @@ wss.on('connection', function connection(ws, req) {
         case 'set_announcement':
           handleSetAnnouncement(ws, data);
           break;
+        case 'create_group_announcement':
+          handleCreateGroupAnnouncement(ws, data);
+          break;
+        case 'update_group_announcement':
+          handleUpdateGroupAnnouncement(ws, data);
+          break;
+        case 'delete_group_announcement':
+          handleDeleteGroupAnnouncement(ws, data);
+          break;
+        case 'set_group_admin':
+          handleSetGroupAdmin(ws, data);
+          break;
+        case 'set_join_policy':
+          handleSetJoinPolicy(ws, data);
+          break;
+        case 'set_mute_all':
+          handleSetMuteAll(ws, data);
+          break;
+        case 'update_group_description':
+          handleUpdateGroupDescription(ws, data);
+          break;
+        case 'request_join_group':
+          handleRequestJoinGroup(ws, data);
+          break;
+        case 'handle_join_request':
+          handleHandleJoinRequest(ws, data);
+          break;
         case 'kick_member':
           handleKickMember(ws, data);
           break;
@@ -3094,15 +3592,15 @@ wss.on('connection', function connection(ws, req) {
   });
 
   ws.on('close', function() {
-    if (ws.userId && !ws._replaced) {
-      handleDisconnect(ws.userId);
+    if (ws.userId) {
+      handleDisconnect(ws.userId, ws);
     }
   });
 
   ws.on('error', function(err) {
     console.error('WebSocket error for user', ws.userId, err);
-    if (ws.userId && !ws._replaced) {
-      handleDisconnect(ws.userId);
+    if (ws.userId) {
+      handleDisconnect(ws.userId, ws);
     }
   });
 });
@@ -3112,25 +3610,28 @@ wss.on('connection', function connection(ws, req) {
 var heartbeatInterval = setInterval(function() {
   try {
     var disconnected = [];
-    for (var userId in clients) {
-      var ws = clients[userId];
-      if (ws.isAlive === false) {
-        try { ws.close(); } catch (e) {}
-        disconnected.push(userId);
-      } else {
-        ws.isAlive = false;
-        // 刷新实时总线注册时间：WS 用户不消费队列，若不同步刷新会被 TTL 清理误判为离线
-        realtimeBus.register(userId);
-        try {
-          ws.ping();
-        } catch (e) {
-          try { ws.close(); } catch (e2) {}
-          disconnected.push(userId);
+    for (var userId in userSockets) {
+      var sockList = userSockets[userId];
+      for (var hi = 0; hi < sockList.length; hi++) {
+        var ws = sockList[hi];
+        if (ws.isAlive === false) {
+          try { ws.close(); } catch (e) {}
+          disconnected.push(ws);
+        } else {
+          ws.isAlive = false;
+          // 刷新实时总线注册时间：WS 用户不消费队列，若不同步刷新会被 TTL 清理误判为离线
+          realtimeBus.register(userId);
+          try {
+            ws.ping();
+          } catch (e) {
+            try { ws.close(); } catch (e2) {}
+            disconnected.push(ws);
+          }
         }
       }
     }
     for (var i = 0; i < disconnected.length; i++) {
-      handleDisconnect(disconnected[i]);
+      handleDisconnect(disconnected[i].userId, disconnected[i]);
     }
   } catch (e) {
     console.error('[Heartbeat] Error:', e.message);
@@ -3311,6 +3812,15 @@ function handleHttpMessage(userId, data) {
       case 'transfer_group': handleTransferGroup(fakeWs, data); break;
       case 'invite_to_group': handleInviteToGroup(fakeWs, data); break;
       case 'set_announcement': handleSetAnnouncement(fakeWs, data); break;
+      case 'create_group_announcement': handleCreateGroupAnnouncement(fakeWs, data); break;
+      case 'update_group_announcement': handleUpdateGroupAnnouncement(fakeWs, data); break;
+      case 'delete_group_announcement': handleDeleteGroupAnnouncement(fakeWs, data); break;
+      case 'set_group_admin': handleSetGroupAdmin(fakeWs, data); break;
+      case 'set_join_policy': handleSetJoinPolicy(fakeWs, data); break;
+      case 'set_mute_all': handleSetMuteAll(fakeWs, data); break;
+      case 'update_group_description': handleUpdateGroupDescription(fakeWs, data); break;
+      case 'request_join_group': handleRequestJoinGroup(fakeWs, data); break;
+      case 'handle_join_request': handleHandleJoinRequest(fakeWs, data); break;
       case 'kick_member': handleKickMember(fakeWs, data); break;
       case 'rename_group': handleRenameGroup(fakeWs, data); break;
       case 'recall_message': handleRecallMessage(fakeWs, data); break;

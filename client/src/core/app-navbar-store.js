@@ -7,6 +7,11 @@
  *   自己的按钮。于是棋类等应用被迫 navbar:'custom' 自绘一整套标题栏（返回+标题+
  *   状态+操作），重复实现、样式各搞各的，还多吃一行高度 —— 这就是「空间浪费」。
  *
+ * 三种导航栏方案（manifest.layout.navbar）：
+ *   provided —— 宿主提供统一导航栏（缺省），本模块的注入全部生效
+ *   custom   —— 应用自绘导航栏，宿主隐藏自己的；注入一律拒绝（返回 false）
+ *   none     —— 不显示任何导航栏，应用自己提供返回/退出入口；注入同样拒绝
+ *
  * 设计：
  *   - 模块级单例 + 显式订阅（ES5、无响应式依赖），MarketRuntime 订阅后把状态
  *     复制进自己的 data，走 Vue 响应式渲染。
@@ -20,6 +25,7 @@
 
 var _state = {
   appName: '',      // 当前注册归属（用于切换应用时整批失效）
+  mode: 'provided', // 宿主栏模式：provided / custom / none
   title: '',        // 应用覆盖的导航栏标题（空串 = 用 manifest.label）
   statusEl: null,   // 应用注入导航栏中轴的状态段节点（如棋类的「轮到黑方 · 房 1234 · 红方」）
   actions: []       // [{ id, label, icon, variant, disabled, onClick }]
@@ -56,29 +62,54 @@ function _sanitizeAction(raw, index) {
   return item;
 }
 
-// 应用覆盖导航栏标题；空串表示交还给 manifest.label
+// 宿主栏模式由 MarketRuntime.readLayout() 写入（应用侧不应直接调用）。
+// 切到 custom/none 时清空注入内容，避免应用节点被搬进已隐藏的宿主栏。
+function setMode(appName, mode) {
+  _state.appName = String(appName || '');
+  _state.mode = mode === 'custom' ? 'custom' : mode === 'none' ? 'none' : 'provided';
+  if (_state.mode !== 'provided') {
+    _state.title = '';
+    _state.statusEl = null;
+    _state.actions = [];
+  }
+  _notify();
+}
+
+// 当前应用能否向宿主导航栏注入内容。
+// 归属不同应用时也返回 false（防止 A 应用的按钮漏进 B 应用）。
+function isAvailable(appName) {
+  if (_state.mode !== 'provided') return false;
+  return !_state.appName || !appName || _state.appName === appName;
+}
+
+// 应用覆盖导航栏标题；空串表示交还给 manifest.label。
+// 返回是否注入成功：custom/none 下宿主栏不存在，返回 false。
 function setTitle(appName, title) {
-  if (_state.appName && _state.appName !== appName) return; // 非活跃应用不得越权
+  if (!isAvailable(appName)) return false;
   var next = String(title || '');
   // 同值短路：render 是热路径（棋类每次点击都会刷新标题），不短路会白跑一轮订阅回调
-  if (_state.appName === appName && _state.title === next && _state.title !== '') return;
+  if (_state.appName === appName && _state.title === next && _state.title !== '') return true;
   _state.appName = appName;
   _state.title = next;
   _notify();
+  return true;
 }
 
 // 应用把状态段（DOM 节点）注入导航栏中轴：紧跟标题右侧的灰色小字，
 // 形态如「轮到黑方 · 房 1234 · 红方」。传 null/非法值 = 交还（节点留在应用页内）。
+// 返回是否注入成功：custom/none 下返回 false，且不接管节点（仍留在应用自己的 DOM 里）。
 function setStatus(appName, element) {
-  if (_state.appName && _state.appName !== appName) return;
+  if (!isAvailable(appName)) return false;
   _state.appName = appName;
   _state.statusEl = (element && element.nodeType === 1) ? element : null;
   _notify();
+  return true;
 }
 
 // 全量替换右侧动作。数组元素：{ id, label, icon, variant, disabled, onClick }
+// 返回是否注入成功：custom/none 下返回 false，且不接管任何节点。
 function setActions(appName, actions) {
-  if (_state.appName && _state.appName !== appName) return;
+  if (!isAvailable(appName)) return false;
   _state.appName = appName;
   var list = [];
   var raw = Array.isArray(actions) ? actions : [];
@@ -88,12 +119,14 @@ function setActions(appName, actions) {
   }
   _state.actions = list;
   _notify();
+  return true;
 }
 
 // 应用卸载/切换时清理。传 appName 时只清自己的；不带参全清（兜底）。
 function clear(appName) {
   if (appName && _state.appName && _state.appName !== appName) return;
   _state.appName = '';
+  _state.mode = 'provided';
   _state.title = '';
   _state.statusEl = null;
   _state.actions = [];
@@ -103,6 +136,7 @@ function clear(appName) {
 function get() {
   return {
     appName: _state.appName,
+    mode: _state.mode,
     title: _state.title,
     statusEl: _state.statusEl,
     actions: _state.actions.slice()
@@ -119,6 +153,8 @@ function subscribe(fn) {
 }
 
 export {
+  setMode,
+  isAvailable,
   setTitle,
   setStatus,
   setActions,

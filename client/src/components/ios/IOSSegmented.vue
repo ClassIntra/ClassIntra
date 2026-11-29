@@ -7,6 +7,7 @@
       class="ios-segmented-item"
       :class="{ 'ios-segmented-item-active': value === seg.value }"
       :disabled="disabled"
+      :aria-pressed="value === seg.value ? 'true' : 'false'"
       @click="select(seg.value)"
     >
       <i :class="seg.icon" v-if="seg.icon"></i>
@@ -80,7 +81,8 @@ export default {
 .ios-segmented {
   position: relative;
   display: flex;
-  height: 32px;
+  min-height: 48px;
+  height: 48px;
   background: rgba(118, 118, 128, 0.12);
   border-radius: var(--radius-md);
   padding: 2px;
@@ -94,8 +96,7 @@ export default {
   background: var(--card-bg);
   border-radius: var(--radius-sm);
   box-shadow: var(--shadow-sm);
-  transition: transform var(--duration-normal) var(--ease-standard),
-              width var(--duration-normal) var(--ease-standard);
+  transition: transform var(--duration-normal) var(--ease-standard);
 }
 
 .ios-segmented-item {

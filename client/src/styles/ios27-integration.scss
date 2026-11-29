@@ -1,0 +1,175 @@
+// ============================================================
+// iOS 27 集成层(唯一职责:把 seunghan91/ios27-design-system 的库 CSS
+// 接到本工程的宿主环境上 —— 滑块/降级/几何/别名;不含任何自实现 UI 样式)
+//
+// 组件与材质的唯一样式来源 = client/src/styles/ios27-lib/(vendored):
+//   tokens / typography / materials / ios27 / animations / components/*
+//   由 main.js 在 global.scss 之后 import(顺序即级联)。
+// 规则:改观感 → 改库或升级库;本文件只做接线,不许长样式。
+// ============================================================
+
+:root {
+  // ---- Liquid Glass 透明度滑块(iOS 27 新增,替代二元"降低透明度") ----
+  // 0 = fullyTinted(近乎不透明)…1 = ultraClear(最透);0.5 = 系统默认
+  // 换算:opacityScale = 1.6 - 1.1t;blurScale = 0.5 + 0.8t
+  --ios27-glass-transparency: 0.5;
+
+  // ---- 焦点环(skill accessibility.md §9 共享规格) ----
+  --ios27-focus-ring-color: #0088ff;
+  --ios27-focus-ring-width: 2px;
+  --ios27-focus-ring-offset: 2px;
+
+  // ---- 侧栏几何(sidebars.md 实测;库内无侧栏组件,此为规范接线) ----
+  // 面板宽 320 / 侧距 10 / 行高 44 / L10 R8 / Leading↔Trailing 8 / 搜索场 44
+  --ios27-sidebar-width: 248px;
+  --ios27-sidebar-inset: 10px;
+  --ios27-sidebar-row-height: 56px;
+  --ios27-sidebar-search-height: 44px;
+  // 面板底色(sidebars.md §5.1 实测:亮 #DAE6F2@92% / 暗 #1C1C1E@92%,blur 80 sat 85%)
+  --ios27-sidebar-rgb: 218, 230, 242;
+  --ios27-sidebar-alpha: 0.92;
+  --ios27-sidebar-blur: 80px;
+  --ios27-sidebar-saturate: 0.85;
+  // 选中行 pill(sidebars.md §5.2;暗色 0.28 为可读性修正,见 chat)
+  --ios27-sidebar-selection: #ededed;
+  --ios27-sidebar-selection-blend: multiply;
+  --ios27-sidebar-selection-alpha: 1;
+  --ios27-sidebar-symbol: #0088ff;
+
+  // ---- 平台度量 ----
+  --ios27-safearea-top: 0px;         // Web 只使用真实 safe area，不模拟设备状态栏
+  --ios27-large-title-height: 131px; // iPhone 125
+  --ios27-navbar-height: 54px;       // iOS 27 从 44 升至 54
+
+  // ---- 旧命名 → 库令牌别名(存量消费方渐进迁移用,勿新增) ----
+  --ios27-label-primary: var(--label-primary, #000);
+  --ios27-label-secondary: var(--label-secondary, rgba(60, 60, 67, 0.6));
+  --ios27-label-tertiary: var(--label-tertiary, rgba(60, 60, 67, 0.3));
+  --ios27-bg-primary: var(--bg-primary, #fff);
+  --ios27-bg-secondary: var(--bg-secondary, #f2f2f7);
+  --ios27-fill-primary: var(--fill-primary, rgba(120, 120, 128, 0.2));
+  --ios27-fill-secondary: var(--fill-secondary, rgba(120, 120, 128, 0.16));
+  --ios27-fill-tertiary: var(--fill-tertiary, rgba(118, 118, 128, 0.12));
+  --ios27-fill-quaternary: var(--fill-quaternary, rgba(116, 116, 128, 0.08));
+  --ios27-glass-opacity-scale: calc(1.6 - 1.1 * var(--ios27-glass-transparency, 0.5));
+  --ios27-glass-blur-scale: calc(0.5 + 0.8 * var(--ios27-glass-transparency, 0.5));
+  --ios27-radius-glass: 34px;
+  --ios27-radius-pill: 9999px;
+}
+
+// 暗色侧栏实测值:!important 终审(组件 scoped 的元素级钉值会因
+// 自定义属性"就近继承"规则与级联细节产生歧义,此处一锤定音)
+[data-theme="dark"] .chat-sidebar,
+[data-theme="dark"] .settings-sidebar {
+  --ios27-sidebar-rgb: 28, 28, 30 !important;
+  --ios27-sidebar-alpha: 0.92 !important;
+  --ios27-sidebar-blur: 80px !important;
+  --ios27-sidebar-saturate: 0.85 !important;
+}
+
+[data-theme="dark"] {
+  --ios27-label-primary: var(--label-primary, #fff);
+  --ios27-label-secondary: var(--label-secondary, rgba(235, 235, 245, 0.6));
+  --ios27-label-tertiary: var(--label-tertiary, rgba(235, 235, 245, 0.3));
+  --ios27-bg-primary: var(--bg-primary, #000);
+  --ios27-bg-secondary: var(--bg-secondary, #1c1c1e);
+  --ios27-sidebar-selection: #e0e0e0;
+  --ios27-sidebar-selection-blend: screen;
+  --ios27-sidebar-selection-alpha: 0.28;
+  --ios27-sidebar-symbol: #0091ff;
+  --ios27-focus-ring-color: #0a84ff;
+}
+
+// ---- 透明度滑块五档(SKILL 命名类 + 设置页 data 属性双通道) ----
+.ios27-glass-fully-tinted, [data-glass-transparency="fully-tinted"] { --ios27-glass-transparency: 0; }
+.ios27-glass-tinted, [data-glass-transparency="tinted"] { --ios27-glass-transparency: 0.25; }
+.ios27-glass-default, [data-glass-transparency="default"] { --ios27-glass-transparency: 0.5; }
+.ios27-glass-clear, [data-glass-transparency="clear"] { --ios27-glass-transparency: 0.75; }
+.ios27-glass-ultra-clear, [data-glass-transparency="ultra-clear"] { --ios27-glass-transparency: 1; }
+
+// 无障碍:系统要求降低透明度时滑块失效(iOS 27 原生行为)
+@media (prefers-reduced-transparency: reduce) {
+  [data-glass-transparency] { --ios27-glass-transparency: 0; }
+}
+
+// ---- 降级联动(flat/低端机/滚动中/拖拽中) ----
+// 滑块压到 fully-tinted;玻璃类退化为不透明 --bg-secondary
+// (skill accessibility.md §4:opaque fill,不再半透明)
+[data-glass="flat"],
+[data-perf="low"] {
+  --ios27-glass-transparency: 0;
+
+  .ios27-liquid-glass-la,
+  .ios27-liquid-glass-me,
+  .ios27-liquid-glass-sm,
+  .ios27-material-chrome,
+  .ios27-material-thick,
+  .ios27-material-regular,
+  .ios27-material-thin,
+  .ios27-material-ultrathin,
+  .ios27-btn--liquid-glass {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background-color: var(--bg-secondary);
+  }
+}
+
+// ---- 叠在其它玻璃(如侧栏面板)上的控件:禁二段 blur(glass-legibility §1) ----
+.ios27-on-glass {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background-color: rgba(255, 255, 255, 0.22);
+  border-color: rgba(255, 255, 255, 0.35);
+}
+[data-theme="dark"] .ios27-on-glass {
+  background-color: rgba(255, 255, 255, 0.12);
+  border-color: rgba(255, 255, 255, 0.20);
+}
+.ios27-on-glass:active {
+  background-color: rgba(255, 255, 255, 0.32);
+}
+[data-theme="dark"] .ios27-on-glass:active {
+  background-color: rgba(255, 255, 255, 0.18);
+}
+
+// ---- Reduce Motion:胶囊按钮禁 scale(opacity 交叉淡化由 _motion.scss 接管;
+//      translate 定位的元素不在列,防布局破坏) ----
+@media (prefers-reduced-motion: reduce) {
+  .ios27-btn,
+  .ios27-btn:active {
+    transform: none;
+  }
+}
+
+
+// ---- 浮层定位 helper(布局职责,非视觉样式) ----
+.ios27-float {
+  position: absolute;
+  z-index: 30;
+}
+.ios27-float-tl {
+  top: calc(var(--ios27-safearea-top, 24px) + var(--ios27-space-2, 8px));
+  left: calc(var(--ios27-content-margin, 20px) + var(--ios27-space-2, 8px));
+}
+.ios27-float-tr {
+  top: calc(var(--ios27-safearea-top, 24px) + var(--ios27-space-2, 8px));
+  right: calc(var(--ios27-content-margin, 20px) + var(--ios27-space-2, 8px));
+}
+.ios27-float-tr-2 {
+  top: calc(var(--ios27-safearea-top, 24px) + var(--ios27-space-2, 8px));
+  right: calc(var(--ios27-content-margin, 20px) + var(--ios27-space-2, 8px) + 56px);
+}
+
+// ---- 库规格补齐:components.md 认证 Liquid Glass 按钮为全圆胶囊(Button.css 漏了 radius) ----
+.ios27-btn--liquid-glass,
+.ios27-btn.ios27-liquid-glass-sm {
+  border-radius: var(--ios27-radius-pill, 9999px);
+  min-height: 44px;
+  /* kit 符号钮规格 44×44(components.md Liquid Glass Symbol);文字钮自然加宽 */
+  min-width: 44px;
+  /* kit:玻璃钮符号色 = label-primary(Button.css 未声明,button UA 默认黑,暗色下不可读) */
+  color: var(--label-primary);
+}
+
+// ---- 字体:库 token --font-family 由 tokens.css 提供;
+//      负字距仅限 SF Pro 拉丁字形,中文界面禁止套用 ----

@@ -35,7 +35,9 @@ var initDb = require('./utils/init-db');
 initDb.initDatabase();
 
 var app = express();
-var HTTPS_PORT = process.env.HTTPS_PORT || 9001;
+// 兜底 9443：与主服务 PORT=9001 错开。直接 `node src/app-https.js` 且不加载 .env 时，
+// 早先的 9001 会与主服务撞端口并无声退出；PM2 下由 ecosystem.config.js 注入 9443。
+var HTTPS_PORT = process.env.HTTPS_PORT || 9443;
 
 // 证书文件路径
 var certsDir = path.join(__dirname, '../certs');
@@ -63,7 +65,10 @@ app.use(helmet({
   crossOriginEmbedderPolicy: false,
   crossOriginOpenerPolicy: false,
   crossOriginResourcePolicy: false,
-  originAgentCluster: false
+  originAgentCluster: false,
+  // 与 HTTP 入口(app.js)保持一致：阅读器/外部页面用全屏 iframe 直嵌本站时，
+  // helmet 默认的 X-Frame-Options: SAMEORIGIN 会让 HTTPS 版被浏览器拒之门外。
+  frameguard: false
 }));
 
 var corsOrigins = process.env.CORS_ORIGINS || '';
@@ -104,7 +109,19 @@ app.use(function(req, res, next) {
 
 // 日志格式与 app.js 保持一致（字段顺序不变，末尾追加 rid）
 morgan.token('rid', function(req) { return (req && req.requestId) || '-'; });
-app.use(morgan(':method :url :status :response-time ms - :res[content-length] rid=:rid'));
+// 与 app.js 同步：对 token/secret 类 query 脱敏（凭证不能进明文日志）
+morgan.token('safe-url', function(req) {
+  var u = (req && (req.originalUrl || req.url)) || '';
+  return String(u).replace(/([?&](?:token|access_token|refresh_token|secret|key|password|pwd)=)[^&]*/gi, '$1[REDACTED]');
+});
+// 与 app.js 同步：高频轮询 2xx 不逐条写盘（CI_LOG_POLL=1 可恢复）
+var QUIET_LOG_RE = /^\/api\/(?:auth\/check-status|device-commands\/pending|chat\/poll|realtime\/poll|pet\/state|shiguang\/v5\/sync)(?:\/|$)/;
+var LOG_QUIET_POLL = process.env.CI_LOG_POLL !== '1';
+app.use(morgan(':method :safe-url :status :response-time ms - :res[content-length] rid=:rid', {
+  skip: function(req, res) {
+    return LOG_QUIET_POLL && res.statusCode < 400 && QUIET_LOG_RE.test(req.path);
+  }
+}));
 app.use(compression({
   level: 6,
   threshold: 1024,
@@ -127,13 +144,100 @@ app.use(express.json({ limit: '1mb' }));
 app.use(express.urlencoded({ extended: false, limit: '1mb' }));
 app.use(cookieParser());
 
+// Bot 媒体库单独挂载（在 /resources 之前，与 9001 同口径）：
+// bot 生图/生视频动辄数 MB，no-store 等于每次翻聊天记录都重新下载。
+app.use('/resources/botmedia', express.static(path.join(config.resourcesDir, 'cloud', 'botmedia'), {
+  maxAge: '0',
+  immutable: false,
+  setHeaders: function(res) {
+    res.setHeader('Cache-Control', 'public, max-age=0, stale-while-revalidate=86400, stale-if-error=86400');
+    res.removeHeader('Pragma');
+    res.removeHeader('Expires');
+  }
+}));
+
+// 旧消息媒体（聊天图片/视频）与 9001 同口径：
+//   1) 视频 magic-faststart：moov 在尾部的 MP4 拖动进度条不必整段重下；
+//   2) 图片 ?w= 缩略转 webp：4MB 原图当 240px 缩略图用，弱网要转好几秒。
+var videoFaststart = require('./services/video-faststart');
+var imageThumb = require('./services/image-thumb');
+
+// ── /resources 敏感段护栏（2026-11-22，与 app.js 同口径）──
+// 内部/杂物段一律 403；cloud 段要求登录（auth cookie 兜底，同源媒体标签不受影响）；
+// botmedia 上面已单独挂载；public/ 品牌资产登录页也要用，保持未登录可取。
+var RESOURCE_INTERNAL_SEGMENTS = ['app-data', 'engines', 'pikafish', 'else', 's', 'temporary', '.cache', '.cdn-cache'];
+app.use('/resources', function(req, res, next) {
+  var seg1 = (req.path.split('/')[1] || '').toLowerCase();
+  if (RESOURCE_INTERNAL_SEGMENTS.indexOf(seg1) !== -1) {
+    return res.status(403).json({ code: 403, message: '禁止访问' });
+  }
+  if (seg1 === 'cloud' || seg1 === 'private') {
+    return require('./middleware/auth').requireAuth(req, res, function() {
+      // private 是班管私有区（不让学生看的内容 + 上线前过目）：
+      // 仅班管/系统管理员可取，学生拿到直链也看不了
+      if (seg1 === 'private' && !(req.user && req.user.is_admin === 1)) {
+        return res.status(403).json({ code: 403, message: '禁止访问' });
+      }
+      next();
+    });
+  }
+  next();
+});
+
+app.use('/resources', function(req, res, next) {
+  var rel;
+  try { rel = decodeURIComponent(req.path).replace(/^\/+/, ''); } catch (e) { return next(); }
+  if (rel.indexOf('..') !== -1) return next();
+  var full = path.join(config.resourcesDir, rel);
+
+  var exists = true;
+  try { exists = fs.existsSync(full); } catch (e) { exists = false; }
+  if (!exists) return next();
+
+  if (videoFaststart.isVideo(req.path)) {
+    return videoFaststart.resolvePlayable(full).then(function(playPath) {
+      if (playPath && playPath !== full) {
+        var relCache = path.relative(config.resourcesDir, playPath).split(path.sep).join('/');
+        var qs = req.url.indexOf('?');
+        req.url = '/' + relCache + (qs > -1 ? req.url.slice(qs) : '');
+      }
+      next();
+    }).catch(function() { next(); });
+  }
+
+  var wantW = parseInt(req.query.w, 10);
+  if (wantW > 0 && imageThumb.isBitmap(rel) && !/^public[\\/]/.test(rel)) {
+    return imageThumb.serve(req, res, full, wantW).then(function(handled) {
+      if (!handled) next();
+    }).catch(function() { next(); });
+  }
+
+  next();
+});
+
 app.use('/resources', express.static(config.resourcesDir, {
   maxAge: '0',
   immutable: false,
   setHeaders: function(res, filePath) {
-    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-    res.setHeader('Pragma', 'no-cache');
-    res.setHeader('Expires', '0');
+    // 构建期静态资产（public/ 下图标/品牌 SVG/FA 字体）用 SWR：先用本地副本立即渲染，
+    // 后台校验；换图后下一次请求生效（不用长 max-age，校园运维经常换图）。
+    // 用户媒体（聊天图片/视频）可缓存 1 天：重复翻聊天记录不再重下。
+    // quickpages 与 app.js 同口径：活动内容可更新，HTML/JSON 每次协商，资源 5 分钟短缓存。
+    if (/[\\/]public[\\/]/.test(filePath)) {
+      res.setHeader('Cache-Control', 'public, max-age=0, stale-while-revalidate=86400, stale-if-error=86400');
+    } else if (/[\\/]quickpages[\\/]/.test(filePath) || /[\\/]close-screen\.html$/i.test(filePath)) {
+      // 与 app.js 同口径：运营可更新内容（快页/息屏页）HTML/JSON 每次协商，资源 5 分钟短缓存
+      var qext = path.extname(filePath).substring(1).toLowerCase();
+      if (qext === 'html' || qext === 'htm' || qext === 'json') {
+        res.setHeader('Cache-Control', 'no-cache');
+      } else {
+        res.setHeader('Cache-Control', 'public, max-age=300, must-revalidate');
+      }
+    } else {
+      res.setHeader('Cache-Control', 'public, max-age=86400, stale-while-revalidate=86400, stale-if-error=86400');
+    }
+    res.removeHeader('Pragma');
+    res.removeHeader('Expires');
     res.removeHeader('Cross-Origin-Embedder-Policy');
     res.removeHeader('Cross-Origin-Resource-Policy');
     res.removeHeader('Cross-Origin-Opener-Policy');
@@ -148,6 +252,12 @@ app.use('/resources', express.static(config.resourcesDir, {
     }
   }
 }));
+
+// ── botmedia 跨机回源（与 9001 同口径，2026-11-22 补齐）──
+// 此前回源只挂在 9001：局域网平板走本 https 入口时，对端节点有而本机没有的
+// bot 视频永远 404 —— 表现为聊天里视频加载不出来。实现抽在
+// services/bot-media-fallback.js，两个入口共用。
+require('./services/bot-media-fallback').register(app);
 
 var faFontDir = path.join(config.resourcesDir, 'public', 'fontawesome', 'webfonts');
 var faFontFiles = {
@@ -173,10 +283,24 @@ app.use(express.static(path.join(__dirname, '../../client/dist'), {
   index: false,
   maxAge: '0',
   immutable: false,
-  setHeaders: function(res) {
-    res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-    res.setHeader('Pragma', 'no-cache');
-    res.setHeader('Expires', '0');
+  // 与 9001 主实例同口径（app.js 同段）：Vite 哈希资产长缓存 + immutable，
+  // 弱网平板二次进入零 bundle 请求；index.html 永远 no-store。
+  setHeaders: function(res, filePath) {
+    if (/[/\\]assets[/\\]/.test(filePath)) {
+      res.setHeader('Cache-Control', 'public, max-age=31536000, immutable');
+      res.removeHeader('Pragma');
+      res.removeHeader('Expires');
+      return;
+    }
+    if (path.basename(filePath) === 'index.html') {
+      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
+      res.setHeader('Pragma', 'no-cache');
+      res.setHeader('Expires', '0');
+      return;
+    }
+    res.setHeader('Cache-Control', 'public, max-age=0, stale-while-revalidate=86400, stale-if-error=86400');
+    res.removeHeader('Pragma');
+    res.removeHeader('Expires');
   }
 }));
 
@@ -186,9 +310,10 @@ try {
       maxAge: '0',
       immutable: false,
       setHeaders: function(res) {
-        res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-        res.setHeader('Pragma', 'no-cache');
-        res.setHeader('Expires', '0');
+        // SWR 与 9001 同口径：先用本地副本，后台校验，避免每次进桌面重下图标
+        res.setHeader('Cache-Control', 'public, max-age=0, stale-while-revalidate=86400, stale-if-error=86400');
+        res.removeHeader('Pragma');
+        res.removeHeader('Expires');
         res.setHeader('Access-Control-Allow-Origin', '*');
       }
     }));
@@ -209,9 +334,10 @@ try {
     maxAge: '0',
     immutable: false,
     setHeaders: function(res) {
-      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-      res.setHeader('Pragma', 'no-cache');
-      res.setHeader('Expires', '0');
+      // 桌宠 webm / style.css 动辄数百 KB：SWR 让进桌面零等待，后台校验更新
+      res.setHeader('Cache-Control', 'public, max-age=0, stale-while-revalidate=86400, stale-if-error=86400');
+      res.removeHeader('Pragma');
+      res.removeHeader('Expires');
       res.setHeader('Access-Control-Allow-Origin', '*');
     }
   }));
@@ -225,9 +351,10 @@ try {
     maxAge: '0',
     immutable: false,
     setHeaders: function(res) {
-      res.setHeader('Cache-Control', 'no-cache, no-store, must-revalidate');
-      res.setHeader('Pragma', 'no-cache');
-      res.setHeader('Expires', '0');
+      // 桌宠 webm / style.css 动辄数百 KB：SWR 让进桌面零等待，后台校验更新
+      res.setHeader('Cache-Control', 'public, max-age=0, stale-while-revalidate=86400, stale-if-error=86400');
+      res.removeHeader('Pragma');
+      res.removeHeader('Expires');
       res.setHeader('Access-Control-Allow-Origin', '*');
     }
   }));
@@ -261,6 +388,20 @@ routeAggregator.mountAppRoutes(app);
 // 第三方市场应用路由热挂载调度器：与 9001 主实例保持一致。
 // 漏掉这一步时，市场应用的 /api/{app}/* 后端接口在 https 入口全部落进 SPA 回退，
 // 前端只看到一段 HTML，表现同样是「加载失败」。
+//
+// ⚠️ 单写者模式（2026-11-28）：主实例（9001）在跑时，https 入口不再本进程加载
+// 市场应用后端，命中 mounts 的请求全部反代过去。此前两个进程各挂一份后端：
+// 同一玩家在 http/https 两个入口间切换就会产生两份内存缓存 / 两份游戏 sim /
+// 两份农场日历，各按 5 秒节奏把各自（可能陈旧的）状态写回同一个 SQLite ——
+// 表现为物品回档（「系统吞物品」）、作物永远不生长（农场日历被重置的实例
+// gap<=0 永久冻结）、两个入口看到的世界不一样（潮汐/怪物各刷各的）。
+// 纯 https 部署（不跑 9001 主实例）时设 MARKET_PROXY_ALL=0 关闭本模式。
+if (process.env.MARKET_PROXY_ALL !== '0') {
+  var _proxyTarget = Number(process.env.MARKET_PROXY_PORT || process.env.PORT || 9001);
+  if (marketService.setProxyAll(_proxyTarget)) {
+    console.log('[app] 市场应用后端为单写者模式：全部反代到 127.0.0.1:' + _proxyTarget);
+  }
+}
 marketService.init();
 app.use(marketService.dispatcher());
 
@@ -271,6 +412,21 @@ serviceRegistry.register('errors', function() { return errorsLib; });
 app.get('/setup', function(req, res) {
   res.sendFile(path.join(__dirname, '../public/setup.html'));
 });
+
+// 首页 / 版本号按 mtime 缓存（同 app.js：避免多设备同时开机时重复读盘）
+var _staticTextCache = {};
+function readTextCached(filePath) {
+  try {
+    var st = fs.statSync(filePath);
+    var hit = _staticTextCache[filePath];
+    if (hit && hit.mtimeMs === st.mtimeMs) return hit.text;
+    var text = fs.readFileSync(filePath, 'utf8');
+    _staticTextCache[filePath] = { mtimeMs: st.mtimeMs, text: text };
+    return text;
+  } catch (e) {
+    return null;
+  }
+}
 
 app.get('*', function(req, res) {
   // 带扩展名的路径一定是资源请求：静态层没命中就是真不存在，404 而不是回退页。
@@ -284,7 +440,8 @@ app.get('*', function(req, res) {
 
   var versionInfo = {};
   try {
-    versionInfo = JSON.parse(fs.readFileSync(path.join(__dirname, '../version.json'), 'utf8'));
+    var versionText = readTextCached(path.join(__dirname, '../version.json'));
+    if (versionText) versionInfo = JSON.parse(versionText);
   } catch (e) {}
   var currentHash = versionInfo.buildHash || '';
   var clientHash = req.cookies && req.cookies._cv ? req.cookies._cv : '';
@@ -294,16 +451,23 @@ app.get('*', function(req, res) {
   }
 
   var indexPath = path.join(__dirname, '../../client/dist/index.html');
-  try {
-    var html = fs.readFileSync(indexPath, 'utf8');
-    var wsPort = process.env.WS_PORT || '10001';
-    var injectScript = '<script>window.__WS_PORT__="' + wsPort + '";</script>';
-    html = html.replace('<head>', '<head>' + injectScript);
-    res.setHeader('Content-Type', 'text/html; charset=utf-8');
-    res.end(html);
-  } catch (e) {
-    res.sendFile(indexPath);
+  var html = readTextCached(indexPath);
+  if (html) {
+    try {
+      var wsPort = process.env.WS_PORT || '10001';
+      var expFeatures = {};
+      try {
+        expFeatures = require('./core/experimental-features').readRaw(require('./utils/db'));
+      } catch (e) {}
+      var expJson = JSON.stringify(expFeatures).replace(/</g, '\\u003c');
+      var injectScript = '<script>window.__WS_PORT__="' + wsPort + '";window.__CI_EXPERIMENTAL__=' + expJson + ';</script>';
+      html = html.replace('<head>', '<head>' + injectScript);
+      res.setHeader('Content-Type', 'text/html; charset=utf-8');
+      res.end(html);
+      return;
+    } catch (e) {}
   }
+  res.sendFile(indexPath);
 });
 
 app.use(function(err, req, res, next) {
@@ -331,6 +495,15 @@ app.use(function(err, req, res, next) {
 // 命中 /cluss 的请求走反代，其余一律交给 express（行为与改动前完全一致）。
 var server = https.createServer(sslOptions);
 require('./routes/cluss-proxy').mount(server, app);
+
+// 连接层调优（与 app.js 同口径，TLS 握手成本更高，长连接收益也更大）
+server.keepAliveTimeout = 65000;
+server.headersTimeout = 66000;
+server.requestTimeout = 30000;
+server.on('connection', function(socket) {
+  socket.setNoDelay(true);
+  socket.setKeepAlive(true, 30000);
+});
 
 var portRetries = 0;
 var MAX_PORT_RETRIES = 10;

@@ -1,105 +1,103 @@
 <template>
   <div class="music-page">
-    <div class="music-list-page">
-      <AppNavBar title="音乐" :show-back="true">
-        <template #actions>
-          <div class="music-nav-count" v-if="isNcmTab">{{ ncmCountLabel }}</div>
-          <div class="music-nav-count" v-else-if="songs.length > 0">{{ filteredSongs.length }} / {{ songs.length }}</div>
-        </template>
-      </AppNavBar>
+    <div class="music-list-page" :class="{ 'library-open': libraryNavOpen }" :aria-hidden="playerVisible ? 'true' : null">
+      <AppNavBar title="音乐" :show-back="true" />
 
-      <div class="list-layout" :class="{ 'with-mini-player': currentSong }">
-        <div class="list-sidebar scrollbar-thin">
+      <div class="list-layout" :class="{ 'with-mini-player': currentSong }" @touchstart.passive="onLibraryEdgeTouchStart" @touchend.passive="onLibraryEdgeTouchEnd">
+        <button v-if="libraryNavOpen" type="button" class="library-backdrop" aria-label="关闭曲库侧栏" @click="libraryNavOpen = false"></button>
+        <div id="music-library-nav" class="list-sidebar scrollbar-thin" :class="{ 'no-ncm': !ncmAvailable }" aria-label="音乐资料库" @keydown.esc="libraryNavOpen = false">
           <div class="sidebar-nav">
+            <!-- 顶部不再放文字占位：库切换器直接与浮动返回球同排，占满 44px 导航带 -->
             <!-- 库切换器：插件已安装时显示，网易云为主库 -->
-            <div v-if="ncmAvailable" class="library-switch">
-              <button class="library-switch-btn" :class="{ active: librarySource === 'ncm' }" @click="switchLibrary('ncm')">
+            <div v-if="ncmAvailable" class="library-switch" :data-active="librarySource">
+              <span class="library-switch-thumb" aria-hidden="true"></span>
+              <button class="library-switch-btn" title="网易云音乐" aria-label="网易云音乐" :aria-pressed="(librarySource === 'ncm') ? 'true' : 'false'" :class="{ active: librarySource === 'ncm' }" @click="switchLibrary('ncm')">
                 <i class="fa-solid fa-cloud"></i>
-                <span>网易云</span>
+                <span>网易</span>
               </button>
-              <button class="library-switch-btn" :class="{ active: librarySource === 'local' }" @click="switchLibrary('local')">
+              <button class="library-switch-btn" title="本地音乐" aria-label="本地音乐" :aria-pressed="(librarySource === 'local') ? 'true' : 'false'" :class="{ active: librarySource === 'local' }" @click="switchLibrary('local')">
                 <i class="fa-solid fa-hard-drive"></i>
-                <span>本地音乐</span>
+                <span>本地</span>
               </button>
             </div>
 
             <!-- 本地音乐页面 -->
             <template v-if="!ncmAvailable || librarySource === 'local'">
-              <div class="sidebar-item" :class="{ active: activeTab === 'all' }" @click="activeTab = 'all'">
+              <button type="button" class="sidebar-item" :class="{ active: activeTab === 'all' }" @click="activeTab = 'all'; libraryNavOpen = false">
                 <i class="fa-solid fa-music"></i>
                 <span>全部歌曲</span>
-              </div>
-              <div class="sidebar-item" :class="{ active: activeTab === 'recent' }" @click="activeTab = 'recent'">
+              </button>
+              <button type="button" class="sidebar-item" :class="{ active: activeTab === 'recent' }" @click="activeTab = 'recent'; libraryNavOpen = false">
                 <i class="fa-solid fa-clock-rotate-left"></i>
                 <span>最近播放</span>
-              </div>
-              <div class="sidebar-item" :class="{ active: activeTab === 'favorites' }" @click="activeTab = 'favorites'">
+              </button>
+              <button type="button" class="sidebar-item" :class="{ active: activeTab === 'favorites' }" @click="activeTab = 'favorites'; libraryNavOpen = false">
                 <i class="fa-solid fa-heart"></i>
                 <span>我的收藏</span>
-              </div>
+              </button>
               <div class="sidebar-divider"></div>
               <div class="sidebar-label">歌单</div>
-              <div
+              <button type="button"
                 v-for="pl in playlists"
                 :key="pl.id"
                 class="sidebar-item"
                 :class="{ active: typeof activeTab === 'number' && activeTab === pl.id }"
-                @click="openPlaylistDetail(pl)"
+                @click="openPlaylistDetail(pl); libraryNavOpen = false"
               >
                 <i class="fa-solid fa-list"></i>
                 <span class="sidebar-item-name">{{ pl.name }}</span>
-              </div>
+              </button>
               <div v-if="playlists.length === 0" class="sidebar-empty">暂无歌单</div>
               <div v-if="!isLoggedIn" class="sidebar-divider"></div>
-              <div v-if="!isLoggedIn" class="sidebar-item" @click="goLogin">
+              <button type="button" v-if="!isLoggedIn" class="sidebar-item" @click="goLogin(); libraryNavOpen = false">
                 <i class="fa-solid fa-right-to-bracket"></i>
                 <span>登录后云端同步</span>
-              </div>
+              </button>
             </template>
 
             <!-- 网易云音乐页面 -->
             <template v-else>
               <div class="sidebar-label">在线音乐</div>
-              <div class="sidebar-item" :class="{ active: activeTab === 'ncm-daily' }" @click="openNcmTab('ncm-daily')">
+              <button type="button" class="sidebar-item" :class="{ active: activeTab === 'ncm-daily' }" @click="openNcmTab('ncm-daily'); libraryNavOpen = false">
                 <i class="fa-solid fa-calendar-day"></i>
                 <span>每日推荐</span>
                 <i v-if="!ncmLoggedIn" class="fa-solid fa-lock sidebar-item-lock" title="需登录网易云"></i>
-              </div>
-              <div class="sidebar-item" :class="{ active: activeTab === 'ncm-top' }" @click="openNcmTab('ncm-top')">
+              </button>
+              <button type="button" class="sidebar-item" :class="{ active: activeTab === 'ncm-top' }" @click="openNcmTab('ncm-top'); libraryNavOpen = false">
                 <i class="fa-solid fa-fire"></i>
                 <span>热歌排行榜</span>
-              </div>
-              <div class="sidebar-item" :class="{ active: activeTab === 'ncm-fav' }" @click="openNcmTab('ncm-fav')">
+              </button>
+              <button type="button" class="sidebar-item" :class="{ active: activeTab === 'ncm-fav' }" @click="openNcmTab('ncm-fav'); libraryNavOpen = false">
                 <i class="fa-solid fa-heart"></i>
                 <span>网易云收藏</span>
-              </div>
+              </button>
               <div class="sidebar-divider"></div>
               <div class="sidebar-label">{{ ncmLoggedIn ? '网易云歌单' : '推荐歌单' }}</div>
-              <div
+              <button type="button"
                 v-for="pl in ncmPlaylists"
                 :key="'ncm-pl-' + pl.id"
                 class="sidebar-item"
                 :class="{ active: activeTab === 'ncm-pl-' + pl.id }"
-                @click="openNcmTab('ncm-pl-' + pl.id)"
+                @click="openNcmTab('ncm-pl-' + pl.id); libraryNavOpen = false"
               >
                 <i class="fa-solid fa-cloud"></i>
                 <span class="sidebar-item-name">{{ pl.name }}</span>
-              </div>
-              <div v-if="!ncmLoggedIn" class="sidebar-item" @click="startQrLogin">
+              </button>
+              <button type="button" v-if="!ncmLoggedIn" class="sidebar-item" @click="startQrLogin(); libraryNavOpen = false">
                 <i class="fa-solid fa-qrcode"></i>
                 <span>扫码登录网易云</span>
-              </div>
+              </button>
               <div v-if="!ncmLoggedIn" class="ncm-guest-tip">未登录也可搜索、播放、看热歌榜与推荐歌单；收藏先存在本机，登录后自动同步云端</div>
               <!-- 账号入口：只打开账号面板，绝不直接退登。
                    2026-10-22 修复：此前这里绑的是 @click="ncmLogout"，用户点自己的昵称
                    想看看账号信息，直接被踢下线（无确认、无退路）。 -->
-              <div v-if="ncmLoggedIn" class="sidebar-item" @click="openNcmAccount" title="查看账号信息">
+              <button type="button" v-if="ncmLoggedIn" class="sidebar-item" @click="openNcmAccount(); libraryNavOpen = false" title="查看账号信息" aria-label="查看账号信息">
                 <i class="fa-solid fa-circle-user"></i>
                 <span class="sidebar-item-name">{{ ncmProfile && ncmProfile.nickname ? ncmProfile.nickname : '已登录' }}</span>
-              </div>
+              </button>
             </template>
           </div>
-          <button v-if="!ncmAvailable || librarySource === 'local'" class="sidebar-create-btn" @click="showCreatePlaylist = true">
+          <button v-if="!ncmAvailable || librarySource === 'local'" class="sidebar-create-btn" @click="showCreatePlaylist = true; libraryNavOpen = false">
             <i class="fa-solid fa-plus"></i>
             <span>新建歌单</span>
           </button>
@@ -107,95 +105,94 @@
 
         <div class="list-content scrollbar-thin" ref="listBody">
           <div class="list-search">
-            <div class="search-box">
+            <div class="search-box" role="search" v-optical-glass>
               <i class="fa-solid fa-magnifying-glass"></i>
               <input
                 v-model="searchQuery"
+                aria-label="搜索歌曲、歌手或歌单"
                 :placeholder="isNcmTab ? '搜索网易云音乐，回车搜索' : '搜索歌曲或艺术家'"
                 @keyup.enter="onSearchEnter"
                 @input="onNcmInput"
                 @focus="onNcmFocus"
                 @blur="onNcmBlur"
               />
-              <button v-if="searchQuery" class="search-clear" @click="searchQuery = ''">
+              <button v-if="searchQuery" type="button" class="search-clear" aria-label="清除搜索" @click="searchQuery = ''">
                 <i class="fa-solid fa-xmark"></i>
               </button>
             </div>
             <div v-if="isNcmTab && ncmSuggestShow && ncmSuggest.length" class="ncm-suggest scrollbar-thin">
-              <div v-for="(sg, i) in ncmSuggest" :key="i" class="ncm-suggest-item" @mousedown.prevent="pickNcmSuggest(sg)">
+              <button type="button" v-for="(sg, i) in ncmSuggest" :key="i" class="ncm-suggest-item" @mousedown.prevent @click="pickNcmSuggest(sg)">
                 <i class="fa-solid fa-magnifying-glass"></i>
                 <span class="ncm-suggest-name">{{ sg.name }}</span>
                 <span v-if="sg.meta" class="ncm-suggest-meta">{{ sg.meta }}</span>
-              </div>
+              </button>
             </div>
             <!-- 最近搜索：网易云 tab 空输入框时显示（localStorage 持久化，点击直接搜索） -->
             <div v-if="isNcmTab && !searchQuery && searchHistory.length && !ncmSuggestShow" class="ncm-history">
               <div class="ncm-history-head">
                 <span>最近搜索</span>
-                <button class="ncm-history-clear" @click="clearSearchHistory"><i class="fa-solid fa-xmark"></i>清除</button>
+                <button class="ncm-history-clear" @click="clearSearchHistory"><i class="fa-solid fa-xmark"></i><span>清除</span></button>
               </div>
               <div class="ncm-history-chips">
-                <button v-for="(h, i) in searchHistory" :key="i" class="ncm-history-chip" @mousedown.prevent="pickSearchHistory(h)">{{ h }}</button>
+                <button v-for="(h, i) in searchHistory" :key="i" class="ncm-history-chip" @mousedown.prevent @click="pickSearchHistory(h)">{{ h }}</button>
               </div>
             </div>
             <!-- 搜索分类切换：单曲 / 歌手 / 歌单（网易云 tab 专属） -->
-            <div v-if="isNcmTab" class="ncm-search-tabs">
+            <div v-if="isNcmTab && (searchQuery.trim() || ncmLastKeyword)" class="ncm-search-tabs">
               <button
                 v-for="cat in ncmSearchCats"
                 :key="cat.type"
                 class="ncm-search-tab"
-                :class="{ active: ncmSearchType === cat.type }"
+                :aria-pressed="(ncmSearchType === cat.type) ? 'true' : 'false'" :class="{ active: ncmSearchType === cat.type }"
                 @click="setNcmSearchType(cat.type)"
               >{{ cat.label }}</button>
             </div>
           </div>
 
-          <div v-if="typeof activeTab === 'number' && currentPlaylist" class="playlist-header">
-            <div class="playlist-header-info">
-              <h2 class="playlist-header-name">{{ currentPlaylist.name }}</h2>
-              <p v-if="currentPlaylist.description" class="playlist-header-desc">{{ currentPlaylist.description }}</p>
+          <!-- 封面摘要控制在一行内容高度；只使用接口和当前曲目的真实素材。 -->
+          <section class="collection-header" aria-labelledby="music-collection-title">
+            <div class="collection-cover" aria-hidden="true">
+              <!-- 兜底始终位于图片下方，只有 load 成功的图片才显示。 -->
+              <div class="collection-cover-fallback">
+                <i :class="collectionPresentation.icon"></i>
+                <span>{{ collectionPresentation.title }}</span>
+              </div>
+              <div v-if="collectionArtwork.length" class="collection-cover-images" :class="{ 'cover-mosaic': collectionArtwork.length > 1 }">
+                <img v-for="cover in collectionArtwork" :key="cover" class="collection-cover-image" :class="{ 'is-loaded': loadedCollectionCovers.indexOf(cover) !== -1 }" :src="cover" alt="" decoding="async" @load="onCollectionCoverLoad(cover)" @error="onCollectionCoverError(cover)" />
+              </div>
             </div>
-            <div class="playlist-header-actions">
-              <button class="playlist-action-btn" @click="playPlaylist(activeTab)">
+            <div class="collection-info">
+              <div class="collection-kind">{{ collectionPresentation.kind }}</div>
+              <h2 id="music-collection-title" class="collection-title">{{ collectionPresentation.title }}</h2>
+              <div class="collection-meta">
+                <span v-if="collectionPresentation.author" class="collection-author">{{ collectionPresentation.author }}</span>
+                <span>{{ isNcmTab ? ncmCountLabel : filteredSongs.length + ' 首歌曲' }}</span>
+              </div>
+              <p v-if="collectionPresentation.description" class="collection-description">{{ collectionPresentation.description }}</p>
+            </div>
+            <div v-if="!ncmEntityMode" class="collection-actions">
+              <button class="playlist-action-btn collection-play" :disabled="!filteredSongs.length || songsLoading || (isNcmTab && ncmLoading)" @click="playCollection">
                 <i class="fa-solid fa-play"></i>
                 <span>播放全部</span>
               </button>
-              <button class="playlist-action-btn" @click="editPlaylist(activeTab)">
-                <i class="fa-solid fa-pen"></i>
-                <span>编辑</span>
-              </button>
-              <button v-if="isLoggedIn" class="playlist-action-btn" @click="sharePlaylist(activeTab)">
-                <i class="fa-solid fa-share-nodes"></i>
-                <span>分享</span>
-              </button>
-              <button class="playlist-action-btn playlist-action-btn-danger" @click="deletePlaylist(activeTab)">
-                <i class="fa-solid fa-trash"></i>
-                <span>删除</span>
-              </button>
+              <template v-if="typeof activeTab === 'number' && currentPlaylist">
+                <button class="collection-secondary" @click="editPlaylist(activeTab)" title="编辑歌单"><i class="fa-solid fa-pen"></i><span>编辑</span></button>
+                <button v-if="isLoggedIn" class="collection-secondary" @click="sharePlaylist(activeTab)" title="分享歌单"><i class="fa-solid fa-share-nodes"></i><span>分享</span></button>
+                <button class="collection-secondary playlist-action-btn-danger" @click="deletePlaylist(activeTab)" title="删除歌单"><i class="fa-solid fa-trash"></i><span>删除</span></button>
+              </template>
             </div>
-          </div>
+          </section>
 
-          <div v-if="isNcmTab" class="playlist-header">
-            <div class="playlist-header-info ncm-header-info">
-              <img v-if="ncmHeaderCover" class="ncm-header-cover" :src="ncmHeaderCover" alt="" loading="lazy" decoding="async" />
-              <div class="ncm-header-text">
-                <h2 class="playlist-header-name">{{ ncmTabTitle }}</h2>
-                <span class="ncm-header-sub">{{ ncmCountLabel }}</span>
-              </div>
-            </div>
-            <div v-if="!ncmEntityMode" class="playlist-header-actions">
-              <select class="ncm-quality-select" :value="ncmQuality" @change="onNcmQualityChange" title="网易云音质，下一首生效">
+          <div v-if="!ncmEntityMode && filteredSongs.length" class="track-toolbar">
+            <span class="track-toolbar-title">{{ activeTab === 'ncm-top' ? '榜单歌曲' : '歌曲' }}</span>
+            <span v-if="!isNcmTab" class="track-toolbar-hint">{{ searchQuery ? '搜索结果' : '标题 / 艺术家' }}</span>
+            <select v-if="isNcmTab" class="ncm-quality-select" :value="ncmQuality" @change="onNcmQualityChange" title="网易云音质，下一首生效" aria-label="网易云音质，下一首生效">
                 <option value="">音质：跟随服务器</option>
                 <option value="standard">标准音质</option>
                 <option value="higher">较高音质</option>
                 <option value="exhigh">极高音质</option>
                 <option value="lossless">无损音质</option>
-              </select>
-              <button class="playlist-action-btn" @click="playNcmAll">
-                <i class="fa-solid fa-play"></i>
-                <span>播放全部</span>
-              </button>
-            </div>
+            </select>
           </div>
 
           <div v-if="songsLoading || (isNcmTab && ncmLoading)" class="list-loading">
@@ -209,10 +206,14 @@
               v-for="ar in ncmSearchResults"
               :key="'ncm-ar-' + ar.id"
               class="ncm-entity-row"
+              role="button"
+              tabindex="0"
+              @keydown.enter="openNcmTab('ncm-ar-' + ar.id)"
+              @keydown.space.prevent="openNcmTab('ncm-ar-' + ar.id)"
               @click="openNcmTab('ncm-ar-' + ar.id)"
             >
               <div class="ncm-entity-avatar">
-                <img v-if="ar.coverUrl" :src="ar.coverUrl" loading="lazy" decoding="async" @error="$event.target.style.display = 'none'" />
+                <img v-if="ar.coverUrl" :src="listCover(ar.coverUrl)" loading="lazy" decoding="async" @error="$event.target.style.display = 'none'" />
                 <i v-else class="fa-solid fa-user"></i>
               </div>
               <div class="ncm-entity-info">
@@ -229,10 +230,14 @@
               v-for="pl in ncmSearchResults"
               :key="'ncm-pl-' + pl.id"
               class="ncm-entity-row"
+              role="button"
+              tabindex="0"
+              @keydown.enter="openNcmTab('ncm-pl-' + pl.id)"
+              @keydown.space.prevent="openNcmTab('ncm-pl-' + pl.id)"
               @click="openNcmTab('ncm-pl-' + pl.id)"
             >
               <div class="ncm-entity-cover">
-                <img v-if="pl.coverUrl" :src="pl.coverUrl" loading="lazy" decoding="async" @error="$event.target.style.display = 'none'" />
+                <img v-if="pl.coverUrl" :src="listCover(pl.coverUrl)" loading="lazy" decoding="async" @error="$event.target.style.display = 'none'" />
                 <i v-else class="fa-solid fa-record-vinyl"></i>
               </div>
               <div class="ncm-entity-info">
@@ -245,18 +250,25 @@
 
           <div v-else class="song-list">
             <div
-              v-for="song in filteredSongs"
+              v-for="(song, songIndex) in filteredSongs"
               :key="song.id"
               class="song-row"
+              role="group"
+              tabindex="0"
+              :aria-label="'播放 ' + song.title + '，' + song.artist"
+              @keydown.enter.self="playSong(song)"
+              @keydown.space.self.prevent="playSong(song)"
               :class="{ active: currentSong && currentSong.id === song.id }"
               @click="playSong(song)"
               @contextmenu.prevent="onSongContextMenu(song)"
             >
+              <span class="song-row-number" :class="{ 'top-ranked': activeTab === 'ncm-top' && songIndex < 3 }" aria-hidden="true">{{ songIndex + 1 }}</span>
               <div class="song-row-cover">
-                <img v-if="song.coverUrl" :src="song.coverUrl" loading="lazy" decoding="async" @error="onCoverError(song)" />
-                <div v-else class="cover-fallback-sm" :style="coverFallbackStyle(song)">
+                <!-- 慢网络时保持兜底可见，成功加载后仅揭开当前图片。 -->
+                <div class="cover-fallback-sm" :style="coverFallbackStyle(song)">
                   <i class="fa-solid fa-music"></i>
                 </div>
+                <img v-if="song.coverUrl" :key="song.coverUrl" :src="listCover(song.coverUrl)" loading="lazy" decoding="async" @load="$event.target.classList.add('is-loaded')" @error="onCoverError(song)" />
                 <div v-if="currentSong && currentSong.id === song.id && isPlaying" class="cover-playing-sm">
                   <div class="eq-bar"></div>
                   <div class="eq-bar"></div>
@@ -268,15 +280,21 @@
                 <div class="song-row-artist">{{ song.artist }}</div>
               </div>
               <span v-if="song.format" class="song-row-format" :class="{ 'song-row-vip': song.format === 'VIP' }">{{ song.format }}</span>
-              <button class="song-row-fav" @click.stop="toggleFavorite(song)" :title="song.isFavorite ? '取消收藏' : '收藏'">
+              <button class="song-row-fav" @click.stop="toggleFavorite(song)" :title="song.isFavorite ? '取消收藏' : '收藏'" :aria-label="song.isFavorite ? '取消收藏' : '收藏'">
                 <i
                   v-if="song.source === 'netease'"
-                  :class="song.isFavorite ? 'fa-solid fa-heart' : 'fa-regular fa-heart'"
+                  :key="song.isFavorite ? 'fav-on' : 'fav-off'"
+                  :class="[song.isFavorite ? 'fa-solid fa-heart' : 'fa-regular fa-heart', { 'fav-pop': song.isFavorite }]"
                   :style="song.isFavorite ? 'color: var(--danger-color)' : ''"
                 ></i>
-                <i v-else :class="song.isFavorite ? 'fa-solid fa-star' : 'fa-regular fa-star'" :style="song.isFavorite ? 'color: var(--primary-color)' : ''"></i>
+                <i
+                  v-else
+                  :key="song.isFavorite ? 'fav-on' : 'fav-off'"
+                  :class="[song.isFavorite ? 'fa-solid fa-star' : 'fa-regular fa-star', { 'fav-pop': song.isFavorite }]"
+                  :style="song.isFavorite ? 'color: var(--primary-color)' : ''"
+                ></i>
               </button>
-              <button v-if="song.source !== 'netease'" class="song-row-more" @click.stop="openAddToPlaylist(song)" title="添加到歌单">
+              <button v-if="song.source !== 'netease'" class="song-row-more" @click.stop="openAddToPlaylist(song)" title="添加到歌单" aria-label="添加到歌单">
                 <i class="fa-solid fa-ellipsis"></i>
               </button>
               <button
@@ -284,7 +302,7 @@
                 class="song-row-remove"
                 @click.stop="removeFromPlaylist(activeTab, song.id)"
                 title="从歌单移除"
-              >
+               aria-label="从歌单移除">
                 <i class="fa-solid fa-xmark"></i>
               </button>
             </div>
@@ -336,23 +354,23 @@
       </div>
 
       <transition name="mini-slide">
-        <div v-if="currentSong && !showPlayer" class="mini-player" @click="openPlayer">
+        <div v-if="currentSong && !showPlayer" class="mini-player" role="group" aria-label="正在播放" @click="openPlayer">
           <div class="mini-cover" :class="{ 'mini-cover-spin': isPlaying }">
             <img v-if="currentSong.coverUrl" :src="currentSong.coverUrl" @error="onCoverError(currentSong)" />
             <div v-else class="mini-cover-fallback">
               <i class="fa-solid fa-music"></i>
             </div>
           </div>
-          <div class="mini-info">
+          <button ref="playerLauncher" type="button" class="mini-info" aria-label="打开正在播放" @click.stop="openPlayer">
             <div class="mini-title">{{ currentSong.title }}</div>
             <div class="mini-artist">{{ currentSong.artist }}</div>
-          </div>
+          </button>
           <!-- 进度由歌词引擎直写 DOM（syncPlaybackUi），不走响应式避免 10Hz 全组件重渲染 -->
           <div class="mini-progress" ref="miniProgressFill"></div>
-          <button class="mini-btn" @click.stop="togglePlay">
+          <button type="button" class="mini-btn mini-btn-main" :aria-label="isPlaying ? '暂停' : '播放'" @click.stop="togglePlay">
             <i :class="isPlaying ? 'fa-solid fa-pause' : 'fa-solid fa-play'"></i>
           </button>
-          <button class="mini-btn" @click.stop="nextSong">
+          <button type="button" class="mini-btn" aria-label="下一首" @click.stop="nextSong">
             <i class="fa-solid fa-forward-step"></i>
           </button>
         </div>
@@ -360,11 +378,11 @@
     </div>
 
     <transition name="player-slide">
-      <div v-if="showPlayer && currentSong" class="player-page" :class="['effect-' + effectMode, { playing: isPlaying }]">
-        <div class="player-bg">
+      <div v-if="playerVisible" ref="playerDialog" class="player-page" role="dialog" aria-modal="true" aria-label="正在播放" tabindex="-1" :class="['effect-' + effectMode, { playing: isPlaying }]" @keydown.esc="onPlayerEscape">
+        <div class="player-bg" aria-hidden="true">
           <div class="player-bg-image" :style="bgImageStyle"></div>
           <div class="player-bg-image player-bg-image-next" :style="bgImageNextStyle"></div>
-          <!-- 漂移光斑：纯 transform 动画（GPU 合成），色相随歌曲变化 -->
+          <!-- 氛围只采样真实封面，选中的动态效果仅作用于装饰背景。 -->
           <div class="player-bg-blob player-bg-blob-a" :style="bgBlobStyleA"></div>
           <div class="player-bg-blob player-bg-blob-b" :style="bgBlobStyleB"></div>
           <div class="player-bg-glow"></div>
@@ -373,70 +391,57 @@
         </div>
 
         <div class="player-header" @click="sleepMenuShow = false">
-          <button class="player-back-btn" @click="closePlayer">
-            <i class="fa-solid fa-chevron-down"></i>
+          <button v-optical-glass type="button" aria-label="收起播放器" class="player-back-btn player-dark-glass" @click="closePlayer">
+            <i class="fa-solid fa-chevron-down" aria-hidden="true"></i>
           </button>
           <div class="player-header-center">
             <span class="player-header-label">正在播放<span v-if="queuePosLabel"> · {{ queuePosLabel }}</span></span>
             <span class="player-header-song">{{ currentSong.title }} — {{ currentSong.artist }}</span>
           </div>
-          <div class="player-sleep-wrap">
+          <div v-optical-glass class="player-header-tools player-dark-glass" role="group" aria-label="定时与播放效果">
             <button
-              class="player-effect-btn player-sleep-btn"
+              type="button" ref="sleepTrigger" class="player-effect-btn player-sleep-btn"
+              :aria-label="sleepTimerEnd ? '睡眠定时，剩余 ' + sleepTimerLabel : '睡眠定时'" aria-controls="music-sleep-menu" :aria-expanded="sleepMenuShow ? 'true' : 'false'"
               :class="{ on: sleepTimerEnd > 0 }"
               @click.stop="sleepMenuShow = !sleepMenuShow"
               :title="sleepTimerEnd ? '睡眠定时：' + sleepTimerLabel : '睡眠定时'"
             >
-              <i class="fa-solid fa-moon"></i>
+              <i class="fa-solid fa-moon" aria-hidden="true"></i>
               <span class="effect-label">{{ sleepTimerLabel }}</span>
             </button>
-            <div v-if="sleepMenuShow" class="sleep-menu">
-              <button class="sleep-menu-item" @click="setSleepTimer(15)">15 分钟后暂停</button>
-              <button class="sleep-menu-item" @click="setSleepTimer(30)">30 分钟后暂停</button>
-              <button class="sleep-menu-item" @click="setSleepTimer(60)">60 分钟后暂停</button>
-              <button class="sleep-menu-item" @click="setSleepTimer(90)">90 分钟后暂停</button>
-              <button v-if="sleepTimerEnd > 0" class="sleep-menu-item sleep-menu-cancel" @click="cancelSleepTimer">取消定时</button>
-            </div>
+            <button type="button" class="player-effect-btn" @click="toggleEffectMode" :title="effectModeLabel" :aria-label="effectModeLabel">
+              <i class="fa-solid fa-wand-magic-sparkles" aria-hidden="true"></i>
+              <span class="effect-label">{{ effectModeLabel }}</span>
+            </button>
           </div>
-          <button class="player-effect-btn" @click="toggleEffectMode" :title="effectModeLabel">
-            <i class="fa-solid fa-wand-magic-sparkles"></i>
-            <span class="effect-label">{{ effectModeLabel }}</span>
-          </button>
         </div>
 
-        <div class="player-content">
-          <div class="player-left">
-            <div class="album-section">
+        <div v-if="sleepMenuShow" v-optical-glass id="music-sleep-menu" class="sleep-menu player-dark-glass" role="group" aria-label="睡眠定时选项">
+          <button type="button" class="sleep-menu-item" @click="setSleepTimer(15)">15 分钟后暂停</button>
+          <button type="button" class="sleep-menu-item" @click="setSleepTimer(30)">30 分钟后暂停</button>
+          <button type="button" class="sleep-menu-item" @click="setSleepTimer(60)">60 分钟后暂停</button>
+          <button type="button" class="sleep-menu-item" @click="setSleepTimer(90)">90 分钟后暂停</button>
+          <button v-if="sleepTimerEnd > 0" type="button" class="sleep-menu-item sleep-menu-cancel" @click="cancelSleepTimer">取消定时</button>
+        </div>
+
+        <div ref="playerContent" class="player-content" :class="{ 'has-reading-panel': playerPanelOpen }">
+          <div v-show="!playerPanelOpen" class="player-artwork">
               <div class="album-art-wrap">
                 <div class="album-shadow" :style="albumShadowStyle"></div>
                 <div class="album-art-box">
-                  <img v-if="currentSong.coverUrl" :src="currentSong.coverUrl" class="album-art" @error="onCoverError(currentSong)" />
-                  <div v-else class="album-art-fallback" :style="placeholderStyle">
+                  <div class="album-art-fallback" :style="placeholderStyle" aria-hidden="true">
                     <i class="fa-solid fa-music"></i>
                   </div>
+                  <img v-if="currentSong.coverUrl" :key="currentSong.coverUrl" :src="currentSong.coverUrl" class="album-art" :alt="currentSong.title + ' 封面'" decoding="async" @load="$event.target.classList.add('is-loaded')" @error="onCoverError(currentSong)" />
                 </div>
               </div>
+          </div>
+          <div class="player-left">
+            <div class="album-section">
               <div class="song-meta">
                 <div class="song-meta-title-row">
-                  <h2 class="song-meta-title">{{ currentSong.title }}</h2>
-                  <span v-if="currentSong.format === 'VIP'" class="song-meta-badge song-meta-badge-vip">VIP</span>
-                  <span v-if="ncmLevelLabel" class="song-meta-badge song-meta-badge-level">{{ ncmLevelLabel }}</span>
-                </div>
-                <p class="song-meta-artist">
-                  <template v-if="currentArtists.length">
-                    <span
-                      v-for="(a, ai) in currentArtists"
-                      :key="a.id"
-                      class="song-meta-artist-name song-meta-artist-link"
-                      @click.stop="openArtistPage(a)"
-                    >{{ a.name }}<span v-if="ai < currentArtists.length - 1" class="song-meta-artist-sep"> / </span></span>
-                  </template>
-                  <span v-else class="song-meta-artist-name">{{ currentSong.artist }}</span>
-                  <span v-if="currentSong.source === 'netease'" class="song-meta-source"><i class="fa-solid fa-cloud"></i>网易云</span>
-                </p>
-                <div class="song-meta-sub">
-                  <span v-if="currentSong.album" class="song-meta-album">{{ currentSong.album }}</span>
-                  <button class="song-meta-fav" @click.stop="toggleFavorite(currentSong)" :title="currentSong.isFavorite ? '取消收藏' : '收藏'">
+                  <h2 class="song-meta-title" :title="currentSong.title">{{ currentSong.title }}</h2>
+                  <button class="song-meta-fav" @click.stop="toggleFavorite(currentSong)" :title="currentSong.isFavorite ? '取消收藏' : '收藏'" :aria-label="currentSong.isFavorite ? '取消收藏' : '收藏'">
                     <i
                       v-if="currentSong.source === 'netease'"
                       :class="currentSong.isFavorite ? 'fa-solid fa-heart' : 'fa-regular fa-heart'"
@@ -445,12 +450,35 @@
                     <i v-else :class="currentSong.isFavorite ? 'fa-solid fa-star' : 'fa-regular fa-star'" :style="currentSong.isFavorite ? 'color: var(--primary-color)' : ''"></i>
                   </button>
                 </div>
+                <p class="song-meta-artist">
+                  <template v-if="currentArtists.length">
+                    <span
+                      v-for="(a, ai) in currentArtists"
+                      :key="a.id"
+                      class="song-meta-artist-name song-meta-artist-link"
+                      role="button"
+                      tabindex="0"
+                      @keydown.enter.stop="openArtistPage(a)"
+                      @keydown.space.stop.prevent="openArtistPage(a)"
+                      @click.stop="openArtistPage(a)"
+                    >{{ a.name }}<span v-if="ai < currentArtists.length - 1" class="song-meta-artist-sep"> / </span></span>
+                  </template>
+                  <span v-else class="song-meta-artist-name">{{ currentSong.artist }}</span>
+                </p>
               </div>
             </div>
 
             <div class="progress-section">
               <div
                 class="progress-track-wrap"
+                role="slider"
+                tabindex="0"
+                aria-label="播放进度"
+                aria-valuemin="0"
+                aria-valuenow="0"
+                :aria-disabled="duration > 0 ? 'false' : 'true'"
+                :aria-valuemax="Math.round(duration || 0)"
+                @keydown="onProgressKeyDown"
                 :class="{ dragging: isDragging }"
                 @mousedown="onProgressMouseDown"
                 @touchstart.prevent="onProgressTouchStart"
@@ -464,36 +492,39 @@
               </div>
               <div class="time-row">
                 <span ref="timeNow">0:00</span>
-                <span>{{ formattedDuration }}</span>
+                <span ref="timeRemaining">-{{ formattedDuration }}</span>
               </div>
             </div>
 
-            <div class="controls-section">
-              <button class="ctrl" :class="{ on: playMode === 'shuffle' }" @click="toggleShuffle" title="随机播放">
-                <i class="fa-solid fa-shuffle"></i>
+            <div class="controls-section" role="group" aria-label="播放控制">
+              <button type="button" class="ctrl" @click="prevSong" title="上一首" aria-label="上一首">
+                <svg class="transport-symbol" viewBox="0 0 32 32" fill="currentColor" stroke="none" aria-hidden="true" focusable="false"><path d="M16 6.5v19L2.5 16zM30 6.5v19L16.5 16z" /></svg>
               </button>
-              <button class="ctrl" @click="prevSong" title="上一首">
-                <i class="fa-solid fa-backward-step"></i>
+              <button type="button" class="ctrl ctrl-main" @click="togglePlay" :title="isPlaying ? '暂停' : '播放'" :aria-label="isPlaying ? '暂停' : '播放'">
+                <svg class="transport-symbol" viewBox="0 0 32 32" fill="currentColor" stroke="none" aria-hidden="true" focusable="false">
+                  <g v-if="isPlaying"><rect x="7" y="5" width="6" height="22" rx="1.5" /><rect x="19" y="5" width="6" height="22" rx="1.5" /></g>
+                  <path v-else d="M8 5.2c0-1.1 1.2-1.7 2.1-1.2l18 10.8c.9.5.9 1.9 0 2.4L10.1 28c-.9.5-2.1-.1-2.1-1.2z" />
+                </svg>
               </button>
-              <button class="ctrl ctrl-main" @click="togglePlay" :title="isPlaying ? '暂停' : '播放'">
-                <i :class="isPlaying ? 'fa-solid fa-pause' : 'fa-solid fa-play'" class="play-icon"></i>
-              </button>
-              <button class="ctrl" @click="nextSong" title="下一首">
-                <i class="fa-solid fa-forward-step"></i>
-              </button>
-              <button class="ctrl" :class="{ on: playMode === 'repeat-one' || playMode === 'repeat-all' }" @click="toggleRepeat" :title="repeatModeLabel">
-                <i class="fa-solid fa-repeat"></i>
-                <span v-if="playMode === 'repeat-one'" class="repeat-one">1</span>
+              <button type="button" class="ctrl" @click="nextSong" title="下一首" aria-label="下一首">
+                <svg class="transport-symbol" viewBox="0 0 32 32" fill="currentColor" stroke="none" aria-hidden="true" focusable="false"><path d="M2 6.5v19L15.5 16zM16 6.5v19L29.5 16z" /></svg>
               </button>
             </div>
 
             <div class="bottom-row">
               <div class="vol-wrap">
-                <button class="vol-btn" @click="toggleMute" :title="isMuted ? '取消静音' : '静音'">
+                <button class="vol-btn" @click="toggleMute" :title="isMuted ? '取消静音' : '静音'" :aria-label="isMuted ? '取消静音' : '静音'">
                   <i :class="volumeIcon"></i>
                 </button>
                 <div
                   class="vol-track-wrap"
+                  role="slider"
+                  tabindex="0"
+                  aria-label="音量"
+                  aria-valuemin="0"
+                  aria-valuemax="100"
+                  :aria-valuenow="Math.round(volumePercent)"
+                  @keydown="onVolumeKeyDown"
                   @mousedown="onVolumeMouseDown"
                   @touchstart.prevent="onVolumeTouchStart"
                   ref="volumeBar"
@@ -502,32 +533,28 @@
                   <div class="vol-fill" :style="{ width: volumePercent + '%' }"></div>
                   <div class="vol-thumb" :style="{ left: volumePercent + '%' }"></div>
                 </div>
+                <span class="vol-value" aria-hidden="true">{{ Math.round(volumePercent) }}%</span>
               </div>
+            </div>
+            <div class="player-tools" role="group" aria-label="播放内容与选项">
+              <button type="button" class="player-view-btn" data-panel="lyrics" aria-label="歌词" title="歌词" aria-controls="music-player-reader" :aria-pressed="playerPanelOpen && playerTab === 'lyrics' ? 'true' : 'false'" @click="togglePlayerPanel('lyrics')">
+                <i class="fa-solid fa-align-left" aria-hidden="true"></i><span>歌词</span>
+              </button>
+              <button type="button" class="player-view-btn" data-panel="queue" :aria-label="'播放队列，' + playQueue.length + '首'" title="播放队列" aria-controls="music-player-reader" :aria-pressed="playerPanelOpen && playerTab === 'queue' ? 'true' : 'false'" @click="togglePlayerPanel('queue')">
+                <i class="fa-solid fa-list-ul" aria-hidden="true"></i><span>队列</span>
+              </button>
+              <button type="button" class="player-view-btn" data-panel="options" aria-label="更多播放选项" title="更多播放选项" aria-controls="music-player-reader" :aria-pressed="playerPanelOpen && playerTab === 'options' ? 'true' : 'false'" @click="togglePlayerPanel('options')">
+                <i class="fa-solid fa-ellipsis" aria-hidden="true"></i><span>更多</span>
+              </button>
             </div>
           </div>
 
-          <div class="player-right">
-            <div class="player-panel-tabs">
-              <button class="player-panel-tab" :class="{ active: playerTab === 'lyrics' }" @click="openPlayerTab('lyrics')">
-                <i class="fa-solid fa-align-left"></i>歌词
-              </button>
-              <button class="player-panel-tab" :class="{ active: playerTab === 'queue' }" @click="openPlayerTab('queue')">
-                <i class="fa-solid fa-list-ul"></i>队列<span v-if="playQueue.length" class="player-panel-tab-badge">{{ playQueue.length }}</span>
-              </button>
-              <button v-if="showPlayerTabs" class="player-panel-tab" :class="{ active: playerTab === 'comments' }" @click="openPlayerTab('comments')">
-                <i class="fa-regular fa-comment-dots"></i>评论
-              </button>
-              <button v-if="showPlayerTabs && currentArtists.length" class="player-panel-tab" :class="{ active: playerTab === 'artist' }" @click="openPlayerTab('artist')">
-                <i class="fa-solid fa-user-astronaut"></i>歌手
-              </button>
+          <div v-show="playerPanelOpen" ref="playerReader" id="music-player-reader" class="player-right" role="region" :aria-label="playerPanelTitle">
+            <div class="player-reader-header">
+              <span class="player-reader-title">{{ playerPanelTitle }}</span>
+              <button type="button" class="player-reader-close" aria-label="返回封面" @click="closePlayerPanel"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
             </div>
             <div v-show="playerTab === 'lyrics' && hasLyrics" class="lyrics-container">
-              <div class="lyrics-mode-bar">
-                <div class="lyrics-mode-capsule">
-                  <button class="lyrics-mode-btn" :class="{ active: lyricsMode === 'scroll' }" @click="setLyricsMode('scroll')">滚动</button>
-                  <button class="lyrics-mode-btn" :class="{ active: lyricsMode === 'drop' }" @click="setLyricsMode('drop')">逐字</button>
-                </div>
-              </div>
               <div v-show="isLyricScrubbing" class="lyrics-scrub-tip">{{ fmt(lyricScrubTime) }} / {{ formattedDuration }}</div>
               <div
                 class="lyrics-scroll scrollbar-thin"
@@ -538,15 +565,17 @@
                 @wheel="onLyricsUserScroll"
               >
                 <div class="lyrics-pad-top"></div>
-                <div
+                <button
                   v-for="(line, index) in (lyrics && lyrics.lines) || []"
                   :key="index"
+                  type="button"
                   class="lyric-line"
+                  :aria-label="'跳转到 ' + fmt(line.time) + '，' + line.text"
                   :class="[lyricLineClass(index), 'lyrics-' + lyricsMode]"
                   @click="seekToLine(line)"
                 >
                   <template v-if="lyricsMode === 'drop'">
-                    <div class="lyric-words lyric-words-drop">
+                    <span class="lyric-words lyric-words-drop">
                       <span
                         v-for="(ch, ci) in line._chars"
                         :key="ci"
@@ -554,8 +583,8 @@
                         :class="{ 'lyric-char-space': ch === ' ' }"
                         :style="{ '--i': ci }"
                       >{{ ch === ' ' ? '\u00A0' : ch }}</span>
-                    </div>
-                    <div v-if="line.translation" class="lyric-trans lyric-trans-drop" :class="{ 'trans-dropped': index === currentLyricIndex }">{{ line.translation }}</div>
+                    </span>
+                    <span v-if="line.translation" class="lyric-trans lyric-trans-drop" :class="{ 'trans-dropped': index === currentLyricIndex }">{{ line.translation }}</span>
                   </template>
                   <template v-else-if="line.words && line.words.length > 0">
                     <span class="lyric-words">
@@ -571,13 +600,48 @@
                     <span class="lyric-text">{{ line.text }}</span>
                   </template>
                   <span v-if="line.translation && lyricsMode !== 'drop'" class="lyric-trans">{{ line.translation }}</span>
-                </div>
+                </button>
                 <div class="lyrics-pad-bottom"></div>
               </div>
             </div>
             <div v-if="playerTab === 'lyrics' && !hasLyrics" class="no-lyrics-hint">
               <i class="fa-solid fa-music"></i>
-              <span>暂无歌词</span>
+              <span>这首歌没有歌词，跟着旋律哼吧</span>
+            </div>
+
+            <div v-if="playerTab === 'options'" class="player-options-panel scrollbar-thin">
+              <div class="player-options-meta">
+                <div v-if="currentSong.album" class="song-meta-sub">
+                  <span class="song-meta-album">{{ currentSong.album }}</span>
+                </div>
+                <div v-if="currentSong.format === 'VIP' || ncmLevelLabel" class="song-meta-details">
+                  <span v-if="currentSong.format === 'VIP'" class="song-meta-badge song-meta-badge-vip">VIP</span>
+                  <span v-if="ncmLevelLabel" class="song-meta-badge song-meta-badge-level">{{ ncmLevelLabel }}</span>
+                </div>
+                <span v-if="currentSong.source === 'netease'" class="song-meta-source"><i class="fa-solid fa-cloud" aria-hidden="true"></i><span>网易云音乐</span></span>
+              </div>
+              <button v-if="currentSong.source !== 'netease'" type="button" class="player-option-row" @click="openAddToPlaylist(currentSong)"><i class="fa-solid fa-plus" aria-hidden="true"></i><span>添加到歌单</span></button>
+              <button v-if="showPlayerTabs" type="button" class="player-option-row" @click="openPlayerTab('comments')"><i class="fa-regular fa-comment-dots" aria-hidden="true"></i><span>查看歌曲评论</span></button>
+              <button v-if="currentArtists.length" type="button" class="player-option-row" @click="openArtistPage(currentArtists[0])"><i class="fa-solid fa-user" aria-hidden="true"></i><span>查看歌手</span></button>
+              <div v-if="currentSong.source === 'netease'" class="player-quality-row">
+                <label for="music-player-quality">音质</label>
+                <select id="music-player-quality" class="player-quality-select" :value="ncmQuality" @change="onNcmQualityChange" aria-label="网易云音质，下一首生效">
+                  <option value="">跟随服务器</option>
+                  <option value="standard">标准音质</option>
+                  <option value="higher">较高音质</option>
+                  <option value="exhigh">极高音质</option>
+                  <option value="lossless">无损音质</option>
+                </select>
+              </div>
+              <div v-if="hasLyrics" class="player-lyrics-options">
+                <span class="player-option-label">歌词显示</span>
+                <div class="lyrics-mode-bar">
+                  <div class="lyrics-mode-capsule">
+                    <button type="button" class="lyrics-mode-btn" :aria-pressed="(lyricsMode === 'scroll') ? 'true' : 'false'" :class="{ active: lyricsMode === 'scroll' }" @click="setLyricsMode('scroll')">滚动</button>
+                    <button type="button" class="lyrics-mode-btn" :aria-pressed="(lyricsMode === 'drop') ? 'true' : 'false'" :class="{ active: lyricsMode === 'drop' }" @click="setLyricsMode('drop')">逐字</button>
+                  </div>
+                </div>
+              </div>
             </div>
 
             <!-- 播放队列面板（本地 / 在线歌曲通用，不依赖网易云插件） -->
@@ -585,8 +649,12 @@
               <div class="player-queue-head">
                 <span class="player-queue-title">当前播放（{{ playQueue.length }} 首）</span>
                 <button v-if="playQueue.length" class="player-queue-clear" @click="clearPlayQueue">
-                  <i class="fa-solid fa-trash-can"></i>清空
+                  <i class="fa-solid fa-trash-can"></i><span>清空</span>
                 </button>
+              </div>
+              <div class="player-queue-modes" role="group" aria-label="队列播放模式">
+                <button type="button" class="player-mode-btn" :aria-pressed="playMode === 'shuffle' ? 'true' : 'false'" aria-label="随机播放" @click="toggleShuffle"><i class="fa-solid fa-shuffle" aria-hidden="true"></i><span>随机</span></button>
+                <button type="button" class="player-mode-btn" :aria-pressed="playMode === 'repeat-one' || playMode === 'repeat-all' ? 'true' : 'false'" :aria-label="repeatModeLabel" @click="toggleRepeat"><i class="fa-solid fa-repeat" aria-hidden="true"></i><span>{{ repeatModeLabel }}</span></button>
               </div>
               <div v-if="!playQueue.length" class="list-empty-mini">
                 <i class="fa-solid fa-list-ul"></i>
@@ -596,6 +664,11 @@
                 v-for="(s, qi) in playQueue"
                 :key="s.id"
                 class="player-queue-item"
+                role="group"
+                tabindex="0"
+                :aria-label="'播放 ' + s.title"
+                @keydown.enter.self="playSong(s)"
+                @keydown.space.self.prevent="playSong(s)"
                 :class="{ active: currentSong && currentSong.id === s.id }"
                 @click="playSong(s)"
               >
@@ -608,7 +681,7 @@
                   <span class="player-queue-artist">{{ s.artist }}</span>
                 </div>
                 <span v-if="s.format === 'VIP'" class="player-queue-vip">VIP</span>
-                <button class="player-queue-remove" title="从队列移除" @click.stop="removeFromQueue(qi)">
+                <button class="player-queue-remove" title="从队列移除" @click.stop="removeFromQueue(qi)" aria-label="从队列移除">
                   <i class="fa-solid fa-xmark"></i>
                 </button>
               </div>
@@ -699,7 +772,7 @@
                   <div class="ncm-artist-intro-text">{{ it.text }}</div>
                 </div>
                 <div class="ncm-artist-songs-head">热门歌曲</div>
-                <div v-for="(s, si) in ncmArtist.songs" :key="s.id" class="ncm-artist-song" @click="playSong(s)">
+                <div v-for="(s, si) in ncmArtist.songs" :key="s.id" class="ncm-artist-song" role="button" tabindex="0" @keydown.enter="playSong(s)" @keydown.space.prevent="playSong(s)" @click="playSong(s)">
                   <span class="ncm-artist-song-idx">{{ si + 1 }}</span>
                   <div class="ncm-artist-song-cover">
                     <i class="fa-solid fa-music"></i>
@@ -722,11 +795,11 @@
     </transition>
 
     <!-- Modal: Create / Edit Playlist -->
-    <div v-if="showCreatePlaylist" class="modal-overlay" @click.self="closePlaylistModal">
-      <div class="modal-box">
+    <div v-if="showCreatePlaylist" class="modal-overlay" @keydown.esc="closePlaylistModal" @click.self="closePlaylistModal">
+      <div class="modal-box" role="dialog" aria-modal="true" aria-label="编辑或新建歌单">
         <div class="modal-title">{{ editingPlaylistId !== null ? '编辑歌单' : '新建歌单' }}</div>
-        <input class="modal-input" v-model="newPlaylistName" placeholder="歌单名称" maxlength="30" @keyup.enter="createPlaylist" />
-        <input class="modal-input" v-model="newPlaylistDesc" placeholder="描述（可选）" maxlength="60" />
+        <input class="modal-input" aria-label="歌单名称" v-model="newPlaylistName" placeholder="歌单名称" maxlength="30" @keyup.enter="createPlaylist" />
+        <input class="modal-input" aria-label="歌单描述（可选）" v-model="newPlaylistDesc" placeholder="描述（可选）" maxlength="60" />
         <div class="modal-actions">
           <button class="modal-btn" @click="closePlaylistModal">取消</button>
           <button class="modal-btn modal-btn-primary" @click="createPlaylist" :disabled="!newPlaylistName.trim()">{{ editingPlaylistId !== null ? '保存' : '创建' }}</button>
@@ -735,11 +808,11 @@
     </div>
 
     <!-- Modal: Add to Playlist -->
-    <div v-if="showAddToPlaylist" class="modal-overlay" @click.self="showAddToPlaylist = false">
-      <div class="modal-box">
+    <div v-if="showAddToPlaylist" class="modal-overlay" @keydown.esc="showAddToPlaylist = false" @click.self="showAddToPlaylist = false">
+      <div ref="playlistDialog" class="modal-box" role="dialog" aria-modal="true" aria-label="添加到歌单" tabindex="-1">
         <div class="modal-title">添加到歌单</div>
         <div class="modal-playlist-list">
-          <div
+          <button type="button"
             v-for="pl in playlists"
             :key="pl.id"
             class="modal-playlist-item"
@@ -747,7 +820,7 @@
           >
             <i class="fa-solid fa-list"></i>
             <span>{{ pl.name }}</span>
-          </div>
+          </button>
           <div v-if="playlists.length === 0" class="modal-empty">暂无歌单，请先创建歌单</div>
         </div>
         <div class="modal-actions">
@@ -757,16 +830,16 @@
     </div>
 
     <!-- Modal: Share -->
-    <div v-if="showShareDialog" class="modal-overlay" @click.self="showShareDialog = false">
-      <div class="modal-box">
+    <div v-if="showShareDialog" class="modal-overlay" @keydown.esc="showShareDialog = false" @click.self="showShareDialog = false">
+      <div class="modal-box" role="dialog" aria-modal="true" aria-label="分享歌单">
         <div class="modal-title">分享歌单</div>
         <div class="modal-share-name">{{ currentPlaylist ? currentPlaylist.name : '' }}</div>
         <div class="modal-share-actions">
           <button class="modal-btn modal-btn-accent" @click="shareToChat">
-            <i class="fa-solid fa-comment"></i> 分享到聊天
+            <i class="fa-solid fa-comment"></i><span>分享到聊天</span>
           </button>
           <button class="modal-btn modal-btn-accent" @click="shareToCommunity">
-            <i class="fa-solid fa-newspaper"></i> 分享到论坛
+            <i class="fa-solid fa-newspaper"></i><span>分享到论坛</span>
           </button>
         </div>
         <div class="modal-actions">
@@ -776,8 +849,8 @@
     </div>
 
     <!-- Modal: 网易云登录（扫码 / 手机密码 / 手机验证码） -->
-    <div v-if="showNcmLogin" class="modal-overlay" @click.self="closeNcmLogin">
-      <div class="modal-box ncm-login-box">
+    <div v-if="showNcmLogin" class="modal-overlay" @keydown.esc="closeNcmLogin" @click.self="closeNcmLogin">
+      <div class="modal-box ncm-login-box" role="dialog" aria-modal="true" aria-label="网易云音乐登录">
         <div class="modal-title">网易云音乐登录</div>
         <div class="ncm-login-tabs">
           <button :class="{ active: ncmLoginMode === 'qr' }" @click="switchNcmLoginMode('qr')"><i class="fa-solid fa-qrcode"></i><span>扫码</span></button>
@@ -818,13 +891,13 @@
               <option value="81">+81</option>
               <option value="82">+82</option>
             </select>
-            <input v-model="ncmLoginForm.phone" class="ncm-login-input" type="tel" placeholder="网易云手机号" maxlength="20" />
+            <input v-model="ncmLoginForm.phone" class="ncm-login-input" aria-label="网易云手机号" type="tel" placeholder="网易云手机号" maxlength="20" />
           </div>
           <div v-if="ncmLoginMode === 'password'" class="ncm-login-row">
-            <input v-model="ncmLoginForm.password" class="ncm-login-input" type="password" placeholder="网易云密码" autocomplete="off" @keyup.enter="submitNcmLogin" />
+            <input v-model="ncmLoginForm.password" class="ncm-login-input" aria-label="网易云密码" type="password" placeholder="网易云密码" autocomplete="off" @keyup.enter="submitNcmLogin" />
           </div>
           <div v-else class="ncm-login-row">
-            <input v-model="ncmLoginForm.captcha" class="ncm-login-input" type="text" inputmode="numeric" placeholder="短信验证码" maxlength="6" @keyup.enter="submitNcmLogin" />
+            <input v-model="ncmLoginForm.captcha" class="ncm-login-input" aria-label="短信验证码" type="text" inputmode="numeric" placeholder="短信验证码" maxlength="6" @keyup.enter="submitNcmLogin" />
             <button class="ncm-captcha-btn" :disabled="ncmCaptchaCountdown > 0 || !ncmLoginForm.phone.trim()" @click="sendNcmCaptcha">
               {{ ncmCaptchaCountdown > 0 ? ncmCaptchaCountdown + 's 后重发' : '发送验证码' }}
             </button>
@@ -844,8 +917,8 @@
     </div>
 
     <!-- Modal: 网易云账号信息（退出登录必须在这里显式点两次，防止误触） -->
-    <div v-if="showNcmAccount" class="modal-overlay" @click.self="closeNcmAccount">
-      <div class="modal-box ncm-account-box">
+    <div v-if="showNcmAccount" class="modal-overlay" @keydown.esc="closeNcmAccount" @click.self="closeNcmAccount">
+      <div class="modal-box ncm-account-box" role="dialog" aria-modal="true" aria-label="网易云账号">
         <div class="modal-title">网易云账号</div>
         <div class="ncm-account-head">
           <img v-if="ncmAvatarUrl" class="ncm-account-avatar" :src="ncmAvatarUrl" alt="头像" />
@@ -878,6 +951,8 @@ import lrcParser from '@/utils/lrc-parser';
 import AppNavBar from '@/components/AppNavBar.vue';
 import api from '@/utils/api';
 import audioManager from '@/utils/audio-manager';
+import { bindControlledDialog, releaseControlledDialogs } from '@/utils/dialog-focus';
+import { withToken } from '@/utils/media-auth';
 
 var EFFECT_MODES = ['full', 'glow', 'blur', 'none'];
 var EFFECT_LABELS = { full: '全效果', glow: '流光', blur: '模糊', none: '无效果' };
@@ -897,6 +972,7 @@ export default {
   data: function() {
     return {
       songsLoading: true,
+      libraryNavOpen: false,
       searchQuery: '',
       effectMode: 'full',
       lyricsMode: 'scroll',
@@ -915,7 +991,8 @@ export default {
       isLoggedIn: true, // 登录态：本地歌单/收藏走服务端；游客走 localStorage（本机保存）
       editingPlaylistId: null, // 非空 = 编辑歌单模式（复用新建歌单弹窗）
       librarySource: 'local', // 当前库页面：'ncm' = 网易云（主库）/ 'local' = 本地音乐
-      playerTab: 'lyrics', // 播放页右栏面板：lyrics / queue / comments / artist
+      playerTab: 'lyrics', // 阅读层内容：lyrics / queue / options / comments / artist
+      playerPanelOpen: false, // 默认展示封面，阅读层由用户显式展开
       recentSongs: [], // 最近播放（localStorage 持久化，最多 100 条，插件无关）
       sleepMenuShow: false, // 睡眠定时菜单
       sleepTimerEnd: 0, // 睡眠定时结束时间戳（0 = 未设置）
@@ -935,6 +1012,10 @@ export default {
       ncmProfile: null,
       ncmSongs: [],
       ncmPlaylists: [],
+      ncmCollectionMeta: null,
+      failedCollectionCover: '',
+      failedCollectionCovers: [],
+      loadedCollectionCovers: [],
       ncmToplistId: 3778678, // 云音乐热歌榜
       ncmLoading: false,
       showNcmLogin: false,
@@ -998,6 +1079,7 @@ export default {
     isMuted: function() { return this.$store.state.music.isMuted; },
     playMode: function() { return this.$store.state.music.playMode; },
     showPlayer: function() { return this.$store.state.music.showPlayer; },
+    playerVisible: function() { return !!(this.showPlayer && this.currentSong); },
     lyrics: function() { return this.$store.state.music.lyrics; },
     // 网易云歌曲播放页显示 歌词/评论/歌手 三面板切换
     showPlayerTabs: function() {
@@ -1025,6 +1107,10 @@ export default {
         if (q[i].id === this.currentSong.id) { idx = i; break; }
       }
       return idx >= 0 ? (idx + 1) + '/' + q.length : '';
+    },
+    playerPanelTitle: function() {
+      var titles = { lyrics: '歌词', queue: '播放队列', options: '更多选项', comments: '歌曲评论', artist: '歌手资料' };
+      return titles[this.playerTab] || '歌词';
     },
     playQueue: function() { return this.$store.state.music.playQueue; },
     bufferedEnd: function() { return this.$store.state.music.bufferedEnd; },
@@ -1100,6 +1186,55 @@ export default {
       }
       return '';
     },
+    // 内容摘要只使用当前歌单元数据，不拿其他歌单或曲目冒充排行榜封面。
+    collectionPresentation: function() {
+      var tab = this.activeTab;
+      if (!this.isNcmTab) {
+        var local = this.currentPlaylist;
+        return {
+          title: local ? local.name : (tab === 'favorites' ? '我的收藏' : (tab === 'recent' ? '最近播放' : '全部歌曲')),
+          kind: local ? '本地歌单' : '资料库',
+          author: '',
+          description: local ? (local.description || '') : '',
+          coverUrl: local ? (local.coverUrl || '') : '',
+          icon: tab === 'favorites' ? 'fa-solid fa-heart' : 'fa-solid fa-music'
+        };
+      }
+      if (this.ncmLastKeyword && this.searchQuery.trim() === this.ncmLastKeyword) {
+        return { title: this.ncmLastKeyword, kind: '搜索结果', author: '', description: '', coverUrl: '', icon: 'fa-solid fa-magnifying-glass' };
+      }
+      var id = tab === 'ncm-top' ? this.ncmToplistId : parseInt(tab.substring(7), 10);
+      var item = this.ncmPlaylists.concat(this.ncmSearchResults).find(function(p) { return p.id === id; }) || {};
+      var meta = this.ncmCollectionMeta && this.ncmCollectionMeta.id === id ? this.ncmCollectionMeta : {};
+      return {
+        title: meta.name || item.name || this.ncmTabTitle,
+        kind: tab === 'ncm-top' ? '排行榜' : (tab.indexOf('ncm-ar-') === 0 ? '歌手' : (tab === 'ncm-daily' ? '每日推荐' : (tab === 'ncm-fav' ? '在线收藏' : '网易云歌单'))),
+        author: meta.creator || item.creator || '',
+        description: meta.description || item.description || '',
+        coverUrl: meta.coverUrl || item.coverUrl || this.ncmHeaderCover,
+        icon: tab === 'ncm-top' ? 'fa-solid fa-chart-line' : (tab === 'ncm-fav' ? 'fa-solid fa-heart' : 'fa-solid fa-music')
+      };
+    },
+    // 本地封面组合来自完整的当前分组，输入搜索词时不会跳成其他分组的封面。
+    collectionCovers: function() {
+      if (this.isNcmTab) return [];
+      var tab = this.activeTab;
+      var ids = this.playlistDetailSongs;
+      var list = tab === 'recent' ? this.recentSongs : this.songs;
+      var covers = [];
+      var failed = this.failedCollectionCovers;
+      list.forEach(function(song) {
+        if (typeof tab === 'number' && ids.indexOf(song.id) === -1) return;
+        if (tab === 'favorites' && !song.isFavorite) return;
+        if (covers.length < 4 && song.coverUrl && failed.indexOf(song.coverUrl) === -1 && covers.indexOf(song.coverUrl) === -1) covers.push(song.coverUrl);
+      });
+      return covers;
+    },
+    collectionArtwork: function() {
+      var cover = this.collectionPresentation.coverUrl;
+      if (cover && cover !== this.failedCollectionCover) return [cover];
+      return this.isNcmTab ? [] : this.collectionCovers;
+    },
     filteredSongs: function() {
       var q = this.searchQuery.toLowerCase().trim();
       var vm = this;
@@ -1134,10 +1269,15 @@ export default {
     hasLyrics: function() {
       return this.currentSong && this.currentSong.hasLyrics && this.lyrics && this.lyrics.lines.length > 0;
     },
+    // 封面当 CSS 背景图用时（模糊底图/流光）没有 error 事件，跨站 iframe 下
+    // 401 会静默丢图，只能在构造样式时直接带凭据。
+    authedCoverUrl: function() {
+      return withToken((this.currentSong && this.currentSong.coverUrl) || '');
+    },
     bgImageStyle: function() {
       if (this.effectMode === 'none') return { opacity: 0 };
       if (this.currentSong && this.currentSong.coverUrl) {
-        return { backgroundImage: "url('" + this.currentSong.coverUrl + "')", opacity: this.bgCrossfadeActive ? 0 : 1 };
+        return { backgroundImage: "url('" + this.authedCoverUrl + "')", opacity: this.bgCrossfadeActive ? 0 : 1 };
       }
       var h = this.currentSong ? hue(this.currentSong.title) : 220;
       return { background: 'linear-gradient(135deg, hsl(' + h + ',40%,15%), hsl(' + ((h + 60) % 360) + ',30%,10%))', opacity: this.bgCrossfadeActive ? 0 : 1 };
@@ -1146,30 +1286,21 @@ export default {
       if (this.effectMode === 'none') return { opacity: 0 };
       if (!this.bgCrossfadeActive) return { opacity: 0 };
       if (this.currentSong && this.currentSong.coverUrl) {
-        return { backgroundImage: "url('" + this.currentSong.coverUrl + "')", opacity: 1 };
+        return { backgroundImage: "url('" + this.authedCoverUrl + "')", opacity: 1 };
       }
       var h = this.currentSong ? hue(this.currentSong.title) : 220;
       return { background: 'linear-gradient(135deg, hsl(' + h + ',40%,15%), hsl(' + ((h + 60) % 360) + ',30%,10%))', opacity: 1 };
     },
-    // 漂移光斑：色相由歌曲标题派生（与占位封面同源），纯径向渐变 + transform 动画，GPU 合成零重绘
+    // 流光仍受原效果开关控制，颜色来自当前歌曲的真实封面。
     bgBlobStyleA: function() {
-      var h = this.currentSong ? hue(this.currentSong.title) : 220;
-      return {
-        background: 'radial-gradient(circle at center, hsla(' + h + ', 75%, 58%, 0.30) 0%, transparent 68%)',
-        opacity: (this.effectMode === 'blur' || this.effectMode === 'none') ? 0 : 1
-      };
+      return { backgroundImage: this.albumShadowStyle.backgroundImage || 'none', opacity: this.effectMode === 'full' || this.effectMode === 'glow' ? 0.3 : 0 };
     },
     bgBlobStyleB: function() {
-      var h = this.currentSong ? hue(this.currentSong.title) : 220;
-      var h2 = (h + 55) % 360;
-      return {
-        background: 'radial-gradient(circle at center, hsla(' + h2 + ', 70%, 55%, 0.24) 0%, transparent 66%)',
-        opacity: (this.effectMode === 'blur' || this.effectMode === 'none') ? 0 : 1
-      };
+      return { backgroundImage: this.albumShadowStyle.backgroundImage || 'none', opacity: this.effectMode === 'glow' ? 0.2 : 0 };
     },
     albumShadowStyle: function() {
       if (this.currentSong && this.currentSong.coverUrl) {
-        return { backgroundImage: "url('" + this.currentSong.coverUrl + "')" };
+        return { backgroundImage: "url('" + this.authedCoverUrl + "')" };
       }
       return {};
     },
@@ -1192,6 +1323,13 @@ export default {
     }
   },
   watch: {
+    playerVisible: function(visible) {
+      this.syncPlayerFocus(visible);
+    },
+    // 歌单面板位于播放器上方，使用同一焦点模块，避免父层接管它的 Escape。
+    showAddToPlaylist: function(visible) {
+      bindControlledDialog(this, 'player-playlist', visible, 'playlistDialog', function() { this.showAddToPlaylist = false; });
+    },
     // 行切换（引擎仅在真正跨行时赋值）：滚动 + 重新捕获词节点
     currentLyricIndex: function(n, o) {
       if (n !== o && n >= 0) {
@@ -1273,7 +1411,7 @@ export default {
         this.fetchLyrics(newSong);
         this.triggerBgCrossfade();
         // 切歌后停留在评论面板时自动加载新歌评论；歌手面板复位到歌词
-        if (this.playerTab === 'comments') {
+        if (this.playerPanelOpen && this.playerTab === 'comments') {
           this.openNcmComments();
         } else if (this.playerTab === 'artist') {
           this.playerTab = 'lyrics';
@@ -1285,6 +1423,7 @@ export default {
     }
   },
   mounted: function() {
+    if (this.playerVisible) this.syncPlayerFocus(true);
     audioManager.init(this.$store);
     this._mountedAt = Date.now(); // 用于「插件安装时自动以网易云为主库」的时间窗判断
     // 游客模式：无 token 时本机歌单/收藏存 localStorage，网易云板块不可用
@@ -1323,6 +1462,8 @@ export default {
       this.$router.replace({ query: {} }).catch(function() {});
     }
     this._keyHandler = function(e) {
+      if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey) return;
+      if (e.target.closest && e.target.closest('button,a,select,[contenteditable="true"],[role="slider"]')) return;
       if (e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
       if (e.code === 'Space') { e.preventDefault(); this.togglePlay(); }
       else if (e.code === 'ArrowRight') { e.preventDefault(); this.nextSong(); }
@@ -1334,6 +1475,8 @@ export default {
     document.addEventListener('keydown', this._keyHandler);
   },
   beforeDestroy: function() {
+    releaseControlledDialogs(this);
+    this._playerFocusOrigin = null;
     if (this._keyHandler) document.removeEventListener('keydown', this._keyHandler);
     if (this._sleepTick) { clearInterval(this._sleepTick); this._sleepTick = null; }
     this.stopLyricEngine();
@@ -1344,6 +1487,131 @@ export default {
     this.stopQrPolling();
   },
   methods: {
+    // 窄屏曲库侧栏改为左边缘右滑呼出，不再在导航带放图标占用搜索框宽度。
+    onLibraryEdgeTouchStart: function(event) {
+      if ((typeof window !== 'undefined' && window.innerWidth > 700) || this.libraryNavOpen) {
+        this._libraryEdgeStart = null;
+        return;
+      }
+      var touch = event.changedTouches && event.changedTouches[0];
+      this._libraryEdgeStart = touch ? { x: touch.clientX, y: touch.clientY } : null;
+    },
+    onLibraryEdgeTouchEnd: function(event) {
+      var start = this._libraryEdgeStart;
+      this._libraryEdgeStart = null;
+      if (!start || this.libraryNavOpen) return;
+      var touch = event.changedTouches && event.changedTouches[0];
+      if (!touch) return;
+      if (start.x <= 28 && touch.clientX - start.x > 48 && Math.abs(touch.clientY - start.y) < 80) this.libraryNavOpen = true;
+    },
+    syncPlayerFocus: function(visible) {
+      if (visible) {
+        // 切歌仍然属于同一次播放层，不能重复绑定和把焦点抢回层根。
+        if (this._ciDialogBindings && this._ciDialogBindings.player) return;
+        if (!this._playerFocusOrigin && typeof document !== 'undefined') this._playerFocusOrigin = document.activeElement;
+        bindControlledDialog(this, 'player', true, 'playerDialog', this.onPlayerEscape);
+        return;
+      }
+      var hadFocus = this._playerFocusOrigin || (this._ciDialogBindings && this._ciDialogBindings.player);
+      bindControlledDialog(this, 'player', false, 'playerDialog', this.onPlayerEscape);
+      if (hadFocus) this.$nextTick(this.restorePlayerFocus);
+    },
+    restorePlayerFocus: function() {
+      if (this.playerVisible || this._isDestroyed || this._isBeingDestroyed) return;
+      var origin = this._playerFocusOrigin;
+      this._playerFocusOrigin = null;
+      var connected = origin && document.documentElement.contains(origin);
+      var visible = connected && (origin.getClientRects ? origin.getClientRects().length > 0 : origin.offsetParent !== null);
+      // 迷你条打开后被 v-if 摘除，收起时必须聚焦新创建的按钮。
+      var target = visible ? origin : this.$refs.playerLauncher;
+      if (target && typeof target.focus === 'function') target.focus();
+    },
+    togglePlayerPanel: function(tab) {
+      if (this.playerPanelOpen && this.playerTab === tab) this.closePlayerPanel();
+      else this.openPlayerTab(tab);
+    },
+    closePlayerPanel: function() {
+      var tab = this.playerTab;
+      this.playerPanelOpen = false;
+      this.$nextTick(function() {
+        var root = this.$el;
+        var trigger = root && (root.querySelector('.player-view-btn[data-panel="' + tab + '"]') || root.querySelector('.player-view-btn[data-panel="options"]'));
+        if (trigger) trigger.focus();
+      });
+    },
+    focusPlayerReader: function() {
+      // 手机控制区可能已经滚到页面下部，展开后先展示阅读内容。
+      if (this.$refs.playerContent) this.$refs.playerContent.scrollTop = 0;
+      var reader = this.$refs.playerReader;
+      var tab = reader && reader.querySelector('.player-reader-close');
+      if (tab) tab.focus();
+    },
+    onPlayerEscape: function(event) {
+      if (event) {
+        event.preventDefault();
+        event.stopPropagation();
+      }
+      if (this.sleepMenuShow) {
+        this.sleepMenuShow = false;
+        if (this.$refs.sleepTrigger) this.$refs.sleepTrigger.focus();
+      } else if (this.playerPanelOpen) this.closePlayerPanel();
+      else this.closePlayer();
+    },
+    onCollectionCoverLoad: function(cover) {
+      // URL 作为加载状态的键，迟到事件不会提前揭开其他封面。
+      if (this.collectionArtwork.indexOf(cover) === -1 || this.loadedCollectionCovers.indexOf(cover) !== -1) return;
+      this.loadedCollectionCovers.push(cover);
+    },
+    onCollectionCoverError: function(cover) {
+      this.loadedCollectionCovers = this.loadedCollectionCovers.filter(function(url) { return url !== cover; });
+      if (cover === this.collectionPresentation.coverUrl) this.failedCollectionCover = cover;
+      else if (this.collectionCovers.indexOf(cover) !== -1 && this.failedCollectionCovers.indexOf(cover) === -1) this.failedCollectionCovers.push(cover);
+    },
+    playCollection: function() {
+      if (!this.filteredSongs.length) return;
+      if (this.isNcmTab) this.playNcmAll();
+      else if (typeof this.activeTab === 'number') this.playPlaylist(this.activeTab);
+      else this.playSong(this.filteredSongs[0]);
+    },
+    // 复用歌曲请求附带的真实歌单信息，切页后迟到的封面不能覆盖新页面。
+    rememberNcmCollection: function(body, id) {
+      if (this.activeTab !== 'ncm-pl-' + id && !(id === this.ncmToplistId && this.activeTab === 'ncm-top')) return;
+      var playlist = body.playlist;
+      if (!playlist) return;
+      var previous = this.ncmCollectionMeta && this.ncmCollectionMeta.id === id ? this.ncmCollectionMeta : {};
+      this.ncmCollectionMeta = {
+        id: id,
+        name: playlist.name || previous.name || '',
+        coverUrl: playlist.coverImgUrl ? '/api/netease-music/image?u=' + encodeURIComponent(playlist.coverImgUrl) : (previous.coverUrl || ''),
+        creator: (playlist.creator && playlist.creator.nickname) || previous.creator || '',
+        description: playlist.description || previous.description || ''
+      };
+    },
+    // 键盘调节仍调用原音频管理器，不引入新的播放时钟。
+    onProgressKeyDown: function(event) {
+      var target = audioManager.getAudio().currentTime || 0;
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') target -= 5;
+      else if (event.key === 'ArrowRight' || event.key === 'ArrowUp') target += 5;
+      else if (event.key === 'Home') target = 0;
+      else if (event.key === 'End') target = this.duration;
+      else return;
+      event.preventDefault();
+      if (this.duration > 0) audioManager.seek(Math.max(0, Math.min(this.duration, target)));
+    },
+    onVolumeKeyDown: function(event) {
+      var target = this.isMuted ? 0 : this.volume;
+      if (event.key === 'ArrowLeft' || event.key === 'ArrowDown') target -= 0.05;
+      else if (event.key === 'ArrowRight' || event.key === 'ArrowUp') target += 0.05;
+      else if (event.key === 'Home') target = 0;
+      else if (event.key === 'End') target = 1;
+      else return;
+      event.preventDefault();
+      audioManager.setVolume(Math.max(0, Math.min(1, target)));
+      if (this.isMuted && target > 0) {
+        if (audioManager.getAudio().muted) audioManager.toggleMute();
+        else this.$store.commit('music/SET_MUTED', false);
+      }
+    },
     goDesktop: function() {
       this.$router.push('/');
     },
@@ -1362,6 +1630,20 @@ export default {
     // 封面加载失败（图片中转断网等）：清空地址让占位渐变兜底
     onCoverError: function(song) {
       if (song && song.coverUrl) song.coverUrl = '';
+    },
+    // 列表封面（52px 槽位）不需要 480px 原图：多出来的像素只会拖慢解码/光栅，
+    // 正是滚动时掉帧的大头。给上游 CDN 补一个 param=WxH，代理不认也会原样返回，不会裂图。
+    // 播放页/详情页仍用原图，避免大图变糊。
+    listCover: function(url) {
+      if (!url) return url;
+      var idx = url.indexOf('u=');
+      if (idx === -1) return url;
+      var prefix = url.slice(0, idx + 2);
+      var raw;
+      try { raw = decodeURIComponent(url.slice(idx + 2)); } catch (e) { return url; }
+      if (raw.indexOf('param=') !== -1) return url;
+      var sep = raw.indexOf('?') !== -1 ? '&' : '?';
+      return prefix + encodeURIComponent(raw + sep + 'param=160y160');
     },
     lyricLineClass: function(index) {
       var d = Math.abs(index - this.currentLyricIndex);
@@ -1450,11 +1732,25 @@ export default {
       this.sleepMenuShow = false;
       this.showNcmMsg('已取消睡眠定时', { type: 'info' });
     },
-    openPlayer: function() { this.$store.commit('music/SET_SHOW_PLAYER', true); },
+    openPlayer: function(event) {
+      if (!this.showPlayer) {
+        this.playerPanelOpen = false;
+        if (typeof document !== 'undefined') {
+          var origin = (event && event.currentTarget) || document.activeElement;
+          var launcher = this.$refs.playerLauncher;
+          if (origin && launcher && origin.contains && origin.contains(launcher)) origin = launcher;
+          var dialog = this.$refs.playerDialog;
+          if (origin && (!dialog || !dialog.contains(origin))) this._playerFocusOrigin = origin;
+        }
+      }
+      this.$store.commit('music/SET_SHOW_PLAYER', true);
+    },
     togglePlay: function() {
       audioManager.toggle();
     },
     closePlayer: function() {
+      this.playerPanelOpen = false;
+      this.sleepMenuShow = false;
       this.playerTab = 'lyrics';
       this.ncmArtist.descExpanded = false;
       this.$store.commit('music/SET_SHOW_PLAYER', false);
@@ -1832,7 +2128,16 @@ export default {
       var timeNow = this.$refs.timeNow;
       if (timeNow) {
         var text = this.fmt(t);
-        if (timeNow.textContent !== text) timeNow.textContent = text;
+        if (timeNow.textContent !== text) {
+          timeNow.textContent = text;
+          if (this.$refs.progressBar) this.$refs.progressBar.setAttribute('aria-valuenow', String(Math.round(t)));
+        }
+      }
+      // 剩余时间与已播时间共用真实音频时钟，不增加响应式计时器。
+      var timeRemaining = this.$refs.timeRemaining;
+      if (timeRemaining) {
+        var remaining = '-' + this.fmt(Math.max(0, d - t));
+        if (timeRemaining.textContent !== remaining) timeRemaining.textContent = remaining;
       }
     },
     // 行索引同步：仅真正跨行时写响应式数据（触发滚动 + 词节点重捕获）
@@ -2324,6 +2629,7 @@ export default {
           return {
             id: p.id,
             name: p.name || '推荐歌单',
+            creator: (p.creator && p.creator.nickname) || '',
             coverUrl: p.picUrl ? ('/api/netease-music/image?u=' + encodeURIComponent(p.picUrl)) : ''
           };
         });
@@ -2332,11 +2638,22 @@ export default {
     },
     // ===== 播放页右栏面板：歌词 / 评论 / 歌手 =====
     openPlayerTab: function(tab) {
+      this.playerPanelOpen = true;
+      this.$nextTick(this.focusPlayerReader);
       if (tab === 'comments') { this.openNcmComments(); return; }
       this.playerTab = tab;
+      if (tab === 'lyrics') {
+        // 隐藏的歌词区没有可测量高度，重新显示后对齐当前行和逐字进度。
+        this.$nextTick(function() {
+          this.scrollLyric(this.currentLyricIndex);
+          this.captureActiveWords();
+          this.updateWordProgress();
+        });
+      }
     },
     // 打开当前歌曲的评论面板（同歌已加载则直接展示）
     openNcmComments: function() {
+      this.playerPanelOpen = true;
       this.playerTab = 'comments';
       var songId = this.currentSong && this.currentSong.ncmId;
       if (!songId) return;
@@ -2409,7 +2726,9 @@ export default {
     // 播放页点击歌手名 → 歌手面板（同歌手已加载则直接展示）
     openArtistPage: function(artist) {
       if (!artist || !artist.id) return;
+      this.playerPanelOpen = true;
       this.playerTab = 'artist';
+      this.$nextTick(this.focusPlayerReader);
       this.ncmArtist.descExpanded = false;
       if (this.ncmArtist.artistId === artist.id && this.ncmArtist.loaded) return;
       this.fetchNcmArtist(artist.id);
@@ -2497,6 +2816,7 @@ export default {
           return {
             id: p.id,
             name: p.name,
+            creator: (p.creator && p.creator.nickname) || '',
             // 保留封面，经插件图片中转，供歌单头展示
             coverUrl: p.coverImgUrl ? ('/api/netease-music/image?u=' + encodeURIComponent(p.coverImgUrl)) : ''
           };
@@ -2504,9 +2824,17 @@ export default {
       }).catch(function() {});
     },
     openNcmTab: function(tab) {
-      if (this.activeTab === tab && this.ncmSongs.length > 0) return;
+      if (this.activeTab === tab && this.ncmSongs.length > 0 && !this.searchQuery.trim() && !this.ncmLastKeyword) return;
+      var id = tab === 'ncm-top' ? this.ncmToplistId : parseInt(tab.substring(7), 10);
+      var selected = this.ncmPlaylists.concat(this.ncmSearchResults).find(function(p) { return p.id === id; });
+      // 搜索结果随后会清理，先保留选中歌单的作者与封面。
+      this.ncmCollectionMeta = selected ? Object.assign({}, selected) : null;
+      this.failedCollectionCover = '';
       this.activeTab = tab;
       this.searchQuery = '';
+      this.ncmLastKeyword = '';
+      this.ncmHasMore = false;
+      this.ncmSearchError = '';
       this.ncmSearchType = 1;
       // 歌手 tab 保留搜索结果（标题/头像从中取），其余 tab 清空实体结果
       if (tab.indexOf('ncm-ar-') !== 0) this.ncmSearchResults = [];
@@ -2588,6 +2916,7 @@ export default {
       vm.ncmLoading = true;
       api.get('/netease-music/playlist/track/all', { params: { id: vm.ncmToplistId, limit: 100 } }).then(function(res) {
         var body = res.data || {};
+        vm.rememberNcmCollection(body, vm.ncmToplistId);
         vm.setNcmSongs(body.songs || (body.playlist && body.playlist.tracks) || []);
         vm.ncmLoading = false;
       }).catch(function() {
@@ -2631,6 +2960,7 @@ export default {
       vm.ncmLoading = true;
       api.get('/netease-music/playlist/track/all', { params: { id: id, limit: 200 } }).then(function(res) {
         var body = res.data || {};
+        vm.rememberNcmCollection(body, id);
         vm.setNcmSongs(body.songs || (body.playlist && body.playlist.tracks) || []);
         vm.ncmLoading = false;
       }).catch(function() {
@@ -2730,6 +3060,7 @@ export default {
     setNcmSearchType: function(type) {
       if (this.ncmSearchType === type) return;
       this.ncmSearchType = type;
+      if (!this.searchQuery.trim() && this.ncmLastKeyword) this.searchQuery = this.ncmLastKeyword;
       if (this.searchQuery.trim()) this.onSearchEnter();
     },
     // 搜索结果追加翻页（单曲追加歌曲列表，歌手/歌单追加实体列表，均按 id 去重）
@@ -3061,10 +3392,15 @@ export default {
 
 <style scoped>
 .music-page {
-  height: 100vh;
+  height: 100%;
   overflow: hidden;
   position: relative;
   background: var(--bg-color);
+  min-height: 0;
+  color: var(--text-primary);
+  font-size: 15px;
+  line-height: 24px;
+  letter-spacing: 0;
 }
 
 .music-list-page {
@@ -3074,37 +3410,39 @@ export default {
   position: relative;
   z-index: 1;
 }
-
-.music-nav-count {
-  font-size: var(--font-size-caption2);
-  color: var(--text-tertiary);
-  font-variant-numeric: tabular-nums;
-  flex-shrink: 0;
-}
+/* 标题与「资源仓库」同规格：26px / 700 / 32 行高，起点与返回键右侧留白一致 */
+.music-list-page >>> .anb-title { font-size: 26px; line-height: 32px; font-weight: 700; margin-left: 8px; }
 
 /* ========== List Layout: Sidebar + Content ========== */
+.library-backdrop { display: none; position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 8; border: 0; background: rgba(8, 15, 28, 0.3); }
+.music-page button:focus, .music-page select:focus, .music-page [tabindex='0']:focus { outline: 2px solid var(--ci-link-text); outline-offset: -2px; }
+.music-page input:focus { outline: 2px solid var(--ci-link-text); outline-offset: -2px; }
 .list-layout {
   flex: 1;
   display: flex;
   min-height: 0;
   overflow: hidden;
+  position: relative;
+  margin: 0 16px 16px;
+  border: 1px solid var(--ci-divider);
+  border-radius: var(--ci-radius-panel, 28px);
+  background: var(--card-bg);
 }
 
 /* mini-player 显示时整体避让底部播放栏：侧边栏「新建歌单」按钮与列表尾部不再被遮
-   （66px = 播放栏 10+44+10 内边距 + 2px 进度条；触屏另加 safe-area 底部安全区） */
+   （浮动栏包含底部间距，原生状态栏不另占空间） */
 .list-layout.with-mini-player {
-  padding-bottom: calc(66px + env(safe-area-inset-bottom, 0px));
+  padding-bottom: 80px;
 }
 
 .list-sidebar {
-  width: 220px;
+  width: 224px;
+  min-width: 224px;
   flex-shrink: 0;
   display: flex;
   flex-direction: column;
-  background: var(--sidebar-bg);
-  backdrop-filter: var(--glass-blur-container);
-  -webkit-backdrop-filter: var(--glass-blur-container);
-  border-right: 0.5px solid var(--separator-color);
+  background: var(--ci-sidebar-bg);
+  border-right: 1px solid var(--ci-divider);
   overflow: hidden; /* 滚动收敛到 sidebar-nav，新建歌单按钮常驻底部 */
   -webkit-app-region: no-drag;
 }
@@ -3113,48 +3451,86 @@ export default {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 12px 8px;
+  padding: 12px;
 }
+
+/* 插件未安装时切换器不渲染，侧栏首项自行避让浮动返回键（与切换器版本首项同高） */
+.list-sidebar.no-ncm .sidebar-nav { padding-top: 68px; }
 
 /* 库切换器（iPadOS 分段控件风格）：网易云为主库 / 本地音乐 */
 .library-switch {
+  position: relative;
   display: flex;
-  gap: 3px;
-  margin: 0 6px 10px;
-  padding: 3px;
-  border-radius: var(--radius-sm);
-  background: var(--primary-lighter);
+  align-items: stretch;
+  box-sizing: border-box;
+  /* 与返回键同高同排：44px 一体化分段控件，内部滑块做位移动画 */
+  height: 44px;
+  margin: 0 0 12px 39px;
+  padding: 2px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--ci-glass-border);
+  background: rgba(120, 120, 128, 0.16);
+  box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.08);
+  -webkit-backdrop-filter: blur(var(--ci-glass-blur));
+  backdrop-filter: blur(var(--ci-glass-blur));
+}
+.library-switch-thumb {
+  position: absolute;
+  top: 2px;
+  bottom: 2px;
+  left: 2px;
+  width: calc(50% - 2px);
+  border-radius: var(--radius-pill);
+  background: #fff;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.18), 0 0 0 0.5px rgba(0, 0, 0, 0.04);
+  transition: transform 0.22s cubic-bezier(0.2, 0.8, 0.2, 1);
+  pointer-events: none;
+}
+.library-switch[data-active="local"] .library-switch-thumb {
+  transform: translateX(100%);
+}
+.library-switch > * + * {
+  margin-left: 2px;
 }
 
 .library-switch-btn {
-  flex: 1;
+  position: relative;
+  z-index: 1;
+  flex: 1 1 0;
+  min-width: 0;
+  box-sizing: border-box;
+  height: 40px;
+  min-height: 40px;
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 6px;
-  min-height: 32px;
-  padding: 4px 8px;
-  border: none;
-  border-radius: var(--radius-sm);
+  padding: 0 6px;
+  border: 0;
+  border-radius: var(--radius-pill);
   background: transparent;
-  color: var(--text-secondary);
-  font-size: var(--font-size-caption);
-  font-weight: var(--font-weight-medium);
+  color: var(--ci-secondary-text);
+  font-size: 13px;
+  font-weight: 500;
   cursor: pointer;
   -webkit-user-select: none;
   user-select: none;
-  transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard);
+  transition: color var(--duration-fast) var(--ease-standard);
 }
 
-.library-switch-btn i { font-size: 11px; }
+.library-switch-btn span { display: inline; white-space: nowrap; }
+
+.library-switch-btn i { font-size: 15px; margin-right: 5px; }
+.library-switch-btn:active { opacity: 0.7; }
 
 .library-switch-btn.active {
-  background: var(--card-bg);
   color: var(--text-primary);
-  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1);
 }
 
-[data-theme="dark"] .library-switch-btn.active {
+[data-theme='dark'] .library-switch-thumb {
+  background: rgba(255, 255, 255, 0.18);
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.32);
+}
+[data-theme='dark'] .library-switch-btn.active {
   background: rgba(255, 255, 255, 0.12);
   color: #fff;
 }
@@ -3164,20 +3540,23 @@ export default {
 .sidebar-item {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 10px 14px;
-  min-height: 44px;
-  border-radius: var(--radius-md);
+  padding: 10px 12px;
+  min-height: 48px;
+  border-radius: var(--ci-radius-row, 12px);
   cursor: pointer;
   transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
-  color: var(--text-secondary);
-  font-size: var(--font-size-sm);
+  color: var(--ci-secondary-text);
+  font-size: 15px;
   font-weight: var(--font-weight-medium);
-  -webkit-user-select: none;  user-select: none;
+  -webkit-user-select: none;  user-select: none;  width: 100%;  box-sizing: border-box;  border: 0;  background: transparent;  text-align: left;  line-height: 24px;  margin-bottom: 4px;
+}
+
+.sidebar-item > * + * {
+  margin-left: 10px;
 }
 
 .sidebar-item i {
-  font-size: var(--font-size-sm);
+  font-size: 15px;
   width: 18px;
   text-align: center;
   flex-shrink: 0;
@@ -3197,49 +3576,49 @@ export default {
 }
 
 .sidebar-item.active {
-  background: var(--primary-light);
-  color: var(--primary-color);
+  background: var(--ci-sidebar-selected);
+  color: var(--ci-link-text);
   font-weight: var(--font-weight-semibold);
 }
 
 /* 侧栏项右侧的「需登录」小锁标（如未登录网易云时的每日推荐） */
 .sidebar-item-lock {
   margin-left: auto;
-  font-size: 10px !important;
-  width: auto !important;
-  color: var(--text-tertiary);
-  opacity: 0.7;
+  font-size: 11px;
+  width: auto;
+  color: var(--ci-secondary-text);
+  opacity: 1;
 }
 
 .sidebar-divider {
   height: 0.5px;
-  background: var(--separator-color);
+  background: var(--ci-divider);
   margin: 8px 14px;
 }
 
 .sidebar-label {
-  font-size: var(--font-size-caption2);
+  font-size: 13px;
   font-weight: var(--font-weight-semibold);
-  color: var(--text-tertiary);
+  color: var(--ci-secondary-text);
   text-transform: uppercase;
-  letter-spacing: 0.08em;
-  padding: 8px 14px 4px;
+  letter-spacing: 0;
+  padding: 12px 12px 8px;
 }
 
 /* 网易云未登录引导提示（侧栏底部小字） */
 .ncm-guest-tip {
-  margin: 8px 10px 4px;
-  padding: 8px 10px;
-  font-size: 11px;
-  line-height: 1.5;
-  color: var(--text-tertiary);
-  background: var(--bg-tertiary);
-  border-radius: var(--radius-sm);
+  margin: 12px 0 4px;
+  padding: 12px;
+  font-size: 13px;
+  line-height: 20px;
+  color: var(--ci-secondary-text);
+  background: var(--card-bg);
+  border-radius: var(--ci-radius-row, 12px);
 }
 
 .sidebar-empty {
-  font-size: var(--font-size-caption);
-  color: var(--text-tertiary);
+  font-size: 13px;
+  color: var(--ci-secondary-text);
   padding: 8px 14px;
   text-align: center;
 }
@@ -3249,23 +3628,26 @@ export default {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
   margin: 8px 12px 12px;
   padding: 10px 16px;
   min-height: 44px;
-  border-radius: var(--radius-md);
-  border: 0.5px solid var(--separator-color);
-  background: none;
-  color: var(--text-tertiary);
-  font-size: var(--font-size-sm);
+  border-radius: var(--ci-radius-control, 999px);
+  border: 0.5px solid var(--ci-divider);
+  background: var(--card-bg);
+  color: var(--ci-link-text);
+  font-size: 15px;
   font-weight: var(--font-weight-medium);
   cursor: pointer;
   transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard);
 }
 
+.sidebar-create-btn > * + * {
+  margin-left: 8px;
+}
+
 .sidebar-create-btn:hover {
   background: var(--primary-lighter);
-  color: var(--primary-color);
+  color: var(--ci-link-text);
   border-color: var(--primary-color);
 }
 
@@ -3275,50 +3657,59 @@ export default {
 }
 
 .sidebar-create-btn i {
-  font-size: var(--font-size-caption);
+  font-size: 13px;
 }
 
 /* 最近搜索（网易云 tab）：空输入框时显示历史关键词 chips */
-.ncm-history { padding: 4px 8px 8px; }
+.ncm-history { padding: 0 0 8px; }
 .ncm-history-head {
   display: flex;
   justify-content: space-between;
   align-items: center;
-  font-size: var(--font-size-caption);
-  color: var(--text-tertiary);
-  padding: 4px 6px;
+  font-size: 13px;
+  color: var(--ci-secondary-text);
+  padding: 0 4px;
 }
 .ncm-history-clear {
   display: flex;
   align-items: center;
-  gap: 4px;
   border: none;
   background: none;
-  color: var(--text-tertiary);
-  font-size: var(--font-size-caption);
+  color: var(--ci-secondary-text);
+  font-size: 13px;
   padding: 2px 6px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--ci-radius-row, 12px);
   cursor: pointer;
   transition: color var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard);
+  min-height: 44px;
+  min-width: 44px;
+}
+.ncm-history-clear > * + * {
+  margin-left: 4px;
 }
 .ncm-history-clear:hover { color: var(--accent-music); background: rgba(224, 80, 110, 0.08); }
 .ncm-history-clear:active { transform: scale(0.94); opacity: 0.7; }
-.ncm-history-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.ncm-history-chips { display: flex; flex-wrap: wrap; }
+.ncm-history-chips > * {
+  margin-right: 6px;
+  margin-bottom: 6px;
+}
 .ncm-history-chip {
-  border: 0.5px solid var(--separator-color);
+  border: 0.5px solid var(--ci-divider);
   background: none;
-  color: var(--text-secondary);
-  font-size: var(--font-size-sm);
+  color: var(--ci-secondary-text);
+  font-size: 15px;
   padding: 5px 12px;
-  border-radius: var(--radius-pill);
+  border-radius: var(--ci-radius-control, 999px);
   cursor: pointer;
   max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard);
+  min-height: 44px;
 }
-.ncm-history-chip:hover { background: var(--primary-lighter); color: var(--primary-color); border-color: var(--primary-color); }
+.ncm-history-chip:hover { background: var(--primary-lighter); color: var(--ci-link-text); border-color: var(--primary-color); }
 .ncm-history-chip:active { transform: scale(0.94); opacity: 0.7; }
 
 .sidebar-import-btn {
@@ -3326,23 +3717,26 @@ export default {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 8px;
   margin: 0 12px 12px;
   padding: 10px 16px;
   min-height: 44px;
-  border-radius: var(--radius-md);
-  border: 0.5px solid var(--separator-color);
+  border-radius: var(--ci-radius-row, 12px);
+  border: 0.5px solid var(--ci-divider);
   background: none;
-  color: var(--text-tertiary);
-  font-size: var(--font-size-sm);
+  color: var(--ci-secondary-text);
+  font-size: 15px;
   font-weight: var(--font-weight-medium);
   cursor: pointer;
   transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard);
 }
 
+.sidebar-import-btn > * + * {
+  margin-left: 8px;
+}
+
 .sidebar-import-btn:hover {
   background: var(--primary-lighter);
-  color: var(--primary-color);
+  color: var(--ci-link-text);
   border-color: var(--primary-color);
 }
 
@@ -3352,13 +3746,13 @@ export default {
 }
 
 .sidebar-import-btn i {
-  font-size: var(--font-size-caption);
+  font-size: 13px;
 }
 
 .modal-hint {
   margin: 0 0 12px;
-  font-size: var(--font-size-sm);
-  color: var(--text-tertiary);
+  font-size: 15px;
+  color: var(--ci-secondary-text);
   line-height: 1.5;
 }
 
@@ -3367,54 +3761,63 @@ export default {
   flex: 1;
   min-width: 0;
   overflow-y: auto;
-  padding: 0 0 80px;
+  padding: 0 0 16px;
   contain: layout style;
+  background: var(--card-bg);
 }
 
 .list-search {
-  padding: 16px 24px 8px;
+  padding: 6px 20px 6px;
   position: sticky;
   top: 0;
   z-index: 3;
-  background: var(--nav-bg);
-  backdrop-filter: var(--glass-blur-container);
-  -webkit-backdrop-filter: var(--glass-blur-container);
+  background: var(--card-bg);
 }
 
 /* 搜索框超宽屏不无限拉伸 */
 .list-search .search-box {
-  max-width: 640px;
+  max-width: none;
 }
 
 .search-box {
+  position: relative;
   display: flex;
   align-items: center;
-  gap: 10px;
-  background: var(--primary-lighter);
-  border: 0.5px solid var(--separator-color);
-  border-radius: var(--radius-md);
-  padding: 10px 16px;
+  background: var(--ci-glass-fill);
+  border: 1px solid var(--ci-glass-border);
+  box-sizing: border-box;
+  border-radius: var(--ci-radius-control, 999px);
+  padding: 0 4px 0 16px;
   min-height: 44px;
+  height: 44px;
+  box-shadow: var(--ci-glass-shadow);
+  -webkit-backdrop-filter: blur(var(--ci-glass-blur));
+  backdrop-filter: blur(var(--ci-glass-blur));
   transition: border-color var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard);
 }
 
-.search-box:focus-within {
-  border-color: var(--primary-color);
-  background: var(--primary-light);
+.search-box > * + * {
+  margin-left: 10px;
 }
 
-.search-box i { color: var(--text-tertiary); font-size: var(--font-size-sm); }
+/* 聚焦不再把搜索框描边换成链接蓝（全站无焦点框，见 client/src/styles/_no-focus-ring.scss） */
+
+.search-box i { color: var(--ci-secondary-text); font-size: 15px; }
 
 .search-box input {
   flex: 1;
   background: none;
   border: none;
   color: var(--text-primary);
-  font-size: var(--font-size-sm);
+  font-size: 15px;
   outline: none;
+  min-width: 0;
+  min-height: 44px;
+  padding: 0;
+  line-height: 24px;
 }
 
-.search-box input::placeholder { color: var(--text-tertiary); }
+.search-box input::placeholder { color: var(--ci-secondary-text); }
 
 .search-clear {
   display: flex;
@@ -3423,25 +3826,57 @@ export default {
   width: 44px;
   height: 44px;
   border-radius: 50%;
-  background: var(--border-color);
+  background: transparent;
   border: none;
-  color: var(--text-secondary);
-  font-size: var(--font-size-caption2);
+  color: var(--ci-secondary-text);
+  font-size: 13px;
   cursor: pointer;
   transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard);
   flex-shrink: 0;
 }
 
-.search-clear:hover { background: var(--text-tertiary); color: var(--bg-color); }
+.search-clear:hover { background: var(--ci-secondary-text); color: var(--bg-color); }
 .search-clear:active { transform: scale(0.94); opacity: 0.7; }
 
 /* ========== Playlist Header ========== */
-.playlist-header {
-  padding: 16px 24px 8px;
-  display: flex;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 16px;
+.library-heading { display: flex; align-items: baseline; justify-content: space-between; padding: 8px 24px 16px; }
+.library-heading h2 { margin: 0; color: var(--text-primary); font-size: 24px; line-height: 32px; font-weight: 600; }
+.library-heading span { margin-left: 12px; font-size: 13px; color: var(--ci-secondary-text); white-space: nowrap; }
+.collection-header { box-sizing: border-box; display: grid; grid-template-columns: 112px minmax(0, 1fr); grid-column-gap: 22px; align-items: center; min-height: 136px; margin: 0 24px; padding: 6px 0 8px; border-bottom: 1px solid var(--ci-divider); }
+.collection-cover { grid-column: 1; grid-row: 1 / 3; position: relative; display: flex; align-items: center; justify-content: center; width: 112px; height: 112px; overflow: hidden; border-radius: calc(var(--ci-radius-group) - 2px); background: var(--ci-sidebar-bg); box-shadow: 0 5px 18px rgba(25, 35, 50, .13); }
+.collection-cover-images { position: absolute; top: 0; right: 0; bottom: 0; left: 0; display: flex; flex-wrap: wrap; align-content: flex-start; }
+.collection-cover-image { display: block; width: 100%; height: 100%; object-fit: cover; opacity: 0; }
+.collection-cover-image.is-loaded { opacity: 1; }
+.collection-cover-images.cover-mosaic > img { width: 50%; height: 50%; }
+.collection-cover-images.cover-mosaic > img:first-child:nth-last-child(2), .collection-cover-images.cover-mosaic > img:first-child:nth-last-child(2) ~ img { height: 100%; }
+.collection-cover-images.cover-mosaic > img:first-child:nth-last-child(3) { width: 100%; }
+.collection-cover-fallback { box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; width: 100%; height: 100%; padding: 8px; color: var(--ci-secondary-text); }
+.collection-cover-fallback i { margin-bottom: 6px; font-size: 26px; }
+.collection-cover-fallback span { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; max-width: 100%; overflow: hidden; word-break: break-word; text-align: center; font-size: 12px; line-height: 16px; }
+.collection-kind { color: var(--ci-secondary-text); font-size: 12px; line-height: 16px; }
+.collection-info { grid-column: 2; grid-row: 1; align-self: end; min-width: 0; }
+.collection-title { overflow: hidden; margin: 2px 0 0; color: var(--text-primary); font-size: 24px; line-height: 28px; font-weight: 650; text-overflow: ellipsis; white-space: nowrap; letter-spacing: -.5px; }
+.collection-meta { display: flex; flex-wrap: wrap; margin-top: 2px; color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; }
+.collection-meta > * + * { margin-left: 8px; }
+.collection-meta > * + *::before { content: '·'; margin-right: 8px; }
+.collection-author { color: var(--ci-link-text); }
+.collection-description { max-width: 54ch; overflow: hidden; margin: 2px 0 0; color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; text-overflow: ellipsis; white-space: nowrap; }
+.collection-actions { grid-column: 2; grid-row: 2; align-self: start; display: flex; align-items: center; flex-wrap: wrap; min-width: 0; margin-top: 4px; }
+.collection-actions > * + * { margin-left: 5px; }
+.collection-actions .collection-play { min-height: 44px; padding: 7px 15px; border: 0; background: var(--ci-action-fill); color: #fff; }
+.collection-actions .collection-play:hover { background: var(--ci-action-fill); color: #fff; filter: brightness(.94); }
+.collection-play:disabled { opacity: .45; }
+.collection-secondary { display: flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 6px 9px; border: 0; border-radius: var(--ci-radius-control, 999px); background: transparent; color: var(--ci-secondary-text); font-size: 13px; cursor: pointer; }
+.collection-secondary > * + * { margin-left: 5px; }
+.collection-secondary:hover { background: var(--ci-sidebar-selected); color: var(--ci-link-text); }
+.track-toolbar { box-sizing: border-box; display: flex; align-items: center; min-height: 44px; margin: 2px 24px 0; padding: 0 4px; color: var(--ci-secondary-text); font-size: 12px; line-height: 18px; }
+.track-toolbar-title { color: var(--text-primary); font-size: 14px; font-weight: 600; }
+.track-toolbar-hint { margin-left: 10px; }
+.track-toolbar .ncm-quality-select { margin-left: auto; }
+.ncm-quality-select { margin-left: auto; }
+
+.playlist-header > * + * {
+  margin-top: 16px;
 }
 
 .playlist-header-info {
@@ -3450,18 +3885,19 @@ export default {
 }
 
 .playlist-header-name {
-  font-size: var(--font-size-subheadline);
+  font-size: 24px;
   font-weight: var(--font-weight-bold);
   color: var(--text-primary);
   margin: 0;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
+  line-height: 32px;
 }
 
 .playlist-header-desc {
-  font-size: var(--font-size-caption);
-  color: var(--text-tertiary);
+  font-size: 13px;
+  color: var(--ci-secondary-text);
   margin: 4px 0 0;
   white-space: nowrap;
   overflow: hidden;
@@ -3470,24 +3906,34 @@ export default {
 
 .playlist-header-actions {
   display: flex;
-  gap: 8px;
   flex-shrink: 0;
+  flex-wrap: wrap;
+  max-width: 100%;
+  margin-top: 4px;
+}
+
+.playlist-header-actions > * {
+  margin-right: 8px;
+  margin-bottom: 8px;
 }
 
 .playlist-action-btn {
   display: flex;
   align-items: center;
-  gap: 5px;
-  padding: 6px 14px;
+  padding: 8px 14px;
   min-height: 44px;
-  border-radius: var(--radius-sm);
-  border: 0.5px solid var(--separator-color);
-  background: none;
-  color: var(--text-secondary);
-  font-size: var(--font-size-caption);
+  border-radius: var(--ci-radius-control, 999px);
+  border: 0.5px solid var(--ci-divider);
+  background: var(--ci-sidebar-bg);
+  color: var(--ci-secondary-text);
+  font-size: 14px;
   font-weight: var(--font-weight-medium);
   cursor: pointer;
   transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard);
+}
+
+.playlist-action-btn > * + * {
+  margin-left: 5px;
 }
 
 .playlist-action-btn:disabled {
@@ -3498,7 +3944,7 @@ export default {
 
 .playlist-action-btn:hover {
   background: var(--primary-lighter);
-  color: var(--primary-color);
+  color: var(--ci-link-text);
   border-color: var(--primary-color);
 }
 
@@ -3508,7 +3954,7 @@ export default {
 }
 
 .playlist-action-btn i {
-  font-size: var(--font-size-caption2);
+  font-size: 13px;
 }
 
 .playlist-action-btn-danger:hover {
@@ -3517,7 +3963,7 @@ export default {
   border-color: var(--danger-color);
 }
 
-[data-theme="dark"] .playlist-action-btn-danger:hover {
+[data-theme='dark'] .playlist-action-btn-danger:hover {
   background: rgba(var(--danger-rgb), 0.15);
   color: var(--danger-color);
 }
@@ -3529,9 +3975,11 @@ export default {
   align-items: center;
   justify-content: center;
   padding: 80px 20px;
-  gap: 16px;
-  color: var(--text-tertiary);
-  font-size: var(--font-size-sm);
+  color: var(--ci-secondary-text);
+  font-size: 15px;
+}
+.list-loading > * + * {
+  margin-top: 16px;
 }
 
 .loading-spinner {
@@ -3548,19 +3996,30 @@ export default {
 }
 
 .song-list {
-  padding: 4px 20px;
+  padding: 0 20px 18px;
 }
 
 .song-row {
   display: flex;
   align-items: center;
-  gap: 14px;
-  padding: 10px 14px;
-  border-radius: var(--radius-md);
+  padding: 8px 8px;
+  border-radius: var(--ci-radius-row, 12px);
   cursor: pointer;
   transition: background var(--duration-normal) var(--ease-standard);
   contain: layout style;
+  min-height: 68px;
+  box-sizing: border-box;
 }
+
+.song-row > * + * {
+  margin-left: 10px;
+}
+
+.song-row + .song-row { border-top: 1px solid var(--ci-divider); border-radius: 0; }
+.song-row:first-child { border-radius: var(--ci-radius-row, 12px) var(--ci-radius-row, 12px) 0 0; }
+.song-row:last-child { border-radius: 0 0 var(--ci-radius-row, 12px) var(--ci-radius-row, 12px); }
+.song-row-number { display: flex; align-items: center; justify-content: center; flex: 0 0 24px; min-width: 24px; color: var(--ci-secondary-text); font-size: 12px; font-variant-numeric: tabular-nums; }
+.song-row-number.top-ranked { color: var(--ci-link-text); font-size: 14px; font-weight: 650; }
 
 .song-row:hover {
   background: var(--primary-lighter);
@@ -3571,25 +4030,31 @@ export default {
 }
 
 .song-row.active {
-  background: var(--primary-lighter);
+  background: var(--ci-sidebar-selected);
 }
 
 .song-row-cover {
   position: relative;
-  width: 48px;
-  height: 48px;
-  border-radius: var(--radius-md);
+  width: 52px;
+  height: 52px;
+  border-radius: var(--ci-radius-row, 12px);
   overflow: hidden;
   flex-shrink: 0;
   box-shadow: var(--shadow-sm);
 }
 
 .song-row-cover img {
+  position: absolute;
+  top: 0;
+  left: 0;
   width: 100%;
   height: 100%;
   object-fit: cover;
   display: block;
+  opacity: 0;
 }
+
+.song-row-cover img.is-loaded { opacity: 1; }
 
 .cover-fallback-sm {
   width: 100%;
@@ -3598,7 +4063,7 @@ export default {
   align-items: center;
   justify-content: center;
   color: rgba(255, 255, 255, 0.7);
-  font-size: var(--font-size-subheadline);
+  font-size: 22px;
 }
 
 .cover-playing-sm {
@@ -3607,9 +4072,12 @@ export default {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 2px;
   background: rgba(0, 0, 0, 0.45);
-  border-radius: var(--radius-md);
+  border-radius: inherit;
+}
+
+.cover-playing-sm > * + * {
+  margin-left: 2px;
 }
 
 .song-row-info {
@@ -3618,38 +4086,38 @@ export default {
 }
 
 .song-row-title {
-  font-size: var(--font-size-sm);
+  font-size: 16px;
   font-weight: var(--font-weight-semibold);
   color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  line-height: 1.3;
+  line-height: 24px;
 }
 
 .song-row.active .song-row-title {
-  color: var(--primary-color);
+  color: var(--ci-link-text);
 }
 
 .song-row-artist {
-  font-size: var(--font-size-caption);
-  color: var(--text-secondary);
+  font-size: 13px;
+  color: var(--ci-secondary-text);
   margin-top: 2px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  line-height: 1.3;
+  line-height: 20px;
 }
 
 .song-row-format {
-  font-size: var(--font-size-caption2);
+  font-size: 13px;
   font-weight: var(--font-weight-semibold);
-  color: var(--text-tertiary);
+  color: var(--ci-secondary-text);
   background: var(--primary-lighter);
-  border-radius: var(--radius-xs);
+  border-radius: var(--ci-radius-row, 12px);
   padding: 2px 6px;
   text-transform: uppercase;
-  letter-spacing: 0.05em;
+  letter-spacing: 0;
   flex-shrink: 0;
 }
 
@@ -3659,11 +4127,11 @@ export default {
   justify-content: center;
   width: 44px;
   height: 44px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--ci-radius-row, 12px);
   border: none;
   background: none;
-  color: var(--text-tertiary);
-  font-size: var(--font-size-sm);
+  color: var(--ci-secondary-text);
+  font-size: 15px;
   cursor: pointer;
   transition: color var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard);
   flex-shrink: 0;
@@ -3679,17 +4147,28 @@ export default {
   opacity: 0.7;
 }
 
+/* 收藏成功的一次心跳：红心/星星轻弹一下，不靠弹窗打断听歌 */
+.song-row-fav i.fav-pop {
+  animation: fav-heart-pop var(--duration-normal, 240ms) var(--ease-spring, ease-out);
+}
+@keyframes fav-heart-pop {
+  0% { transform: scale(.6); }
+  55% { transform: scale(1.35); }
+  100% { transform: scale(1); }
+}
+@media (prefers-reduced-motion: reduce) { .song-row-fav i.fav-pop { animation: none; } }
+
 .song-row-more {
   display: flex;
   align-items: center;
   justify-content: center;
   width: 44px;
   height: 44px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--ci-radius-row, 12px);
   border: none;
   background: none;
-  color: var(--text-tertiary);
-  font-size: var(--font-size-sm);
+  color: var(--ci-secondary-text);
+  font-size: 15px;
   cursor: pointer;
   transition: color var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard);
   flex-shrink: 0;
@@ -3697,7 +4176,7 @@ export default {
 
 .song-row-more:hover {
   background: var(--primary-lighter);
-  color: var(--primary-color);
+  color: var(--ci-link-text);
 }
 
 .song-row-more:active {
@@ -3711,11 +4190,11 @@ export default {
   justify-content: center;
   width: 44px;
   height: 44px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--ci-radius-row, 12px);
   border: none;
   background: none;
-  color: var(--text-tertiary);
-  font-size: var(--font-size-caption);
+  color: var(--ci-secondary-text);
+  font-size: 13px;
   cursor: pointer;
   transition: color var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard);
   flex-shrink: 0;
@@ -3731,7 +4210,7 @@ export default {
   opacity: 0.7;
 }
 
-[data-theme="dark"] .song-row-remove:hover {
+[data-theme='dark'] .song-row-remove:hover {
   background: rgba(var(--danger-rgb), 0.15);
   color: var(--danger-color);
 }
@@ -3739,8 +4218,8 @@ export default {
 .eq-bar {
   width: 3px;
   height: 12px;
-  background: var(--primary-color);
-  border-radius: var(--radius-xs);
+  background: var(--ci-action-fill);
+  border-radius: var(--ci-radius-row, 12px);
   transform-origin: center bottom;
   /* 性能：用 transform 缩放代替 height 动画——height 每帧触发 reflow，scaleY 纯合成零重排 */
   animation: eq 0.6s ease-in-out infinite alternate;
@@ -3761,43 +4240,51 @@ export default {
   align-items: center;
   justify-content: center;
   padding: 80px 20px;
-  color: var(--text-tertiary);
-  gap: 12px;
+  color: var(--ci-secondary-text);
+}
+
+.list-empty > * + * {
+  margin-top: 12px;
 }
 
 .list-empty i { font-size: 40px; }
-.list-empty p { font-size: var(--font-size-sm); margin: 0; }
+.list-empty p { font-size: 15px; margin: 0; }
 
 /* ========== Mini Player ========== */
 .mini-player {
   position: fixed;
-  bottom: 0;
-  left: 0;
-  right: 0;
+  bottom: 12px;
+  left: 16px;
+  right: 16px;
   z-index: 50;
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 10px 16px;
-  padding-bottom: max(10px, env(safe-area-inset-bottom));
-  background: var(--glass-bg);
-  backdrop-filter: var(--glass-blur-container);
-  -webkit-backdrop-filter: var(--glass-blur-container);
-  border-top: 0.5px solid var(--separator-color);
+  padding: 10px 14px;
+  background: var(--ci-glass-fill);
+  backdrop-filter: blur(var(--ci-glass-blur));
+  -webkit-backdrop-filter: blur(var(--ci-glass-blur));
   cursor: pointer;
   overflow: hidden;
+  border: 1px solid var(--ci-glass-border);
+  border-radius: var(--ci-radius-dock, 34px);
+  box-shadow: var(--ci-glass-shadow);
+}
+.mini-player > * + * {
+  margin-left: 12px;
 }
 
 .mini-progress {
+  margin-left: 0;
   position: absolute;
-  top: 0;
+  top: auto;
   left: 0;
-  height: 2px;
+  height: 3px;
   width: 100%;
   background: linear-gradient(90deg, var(--primary-color), var(--primary-hover));
   transform-origin: 0 0;
   will-change: transform;
   pointer-events: none;
+  bottom: 0;
 }
 
 .mini-cover {
@@ -3818,8 +4305,8 @@ export default {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--text-tertiary);
-  font-size: var(--font-size-callout);
+  color: var(--ci-secondary-text);
+  font-size: 16px;
   background: var(--primary-lighter);
 }
 
@@ -3831,10 +4318,10 @@ export default {
   to { transform: rotate(360deg); }
 }
 
-.mini-info { flex: 1; min-width: 0; }
+.mini-info { flex: 1; min-width: 0; padding: 0; border: 0; background: transparent; text-align: left; color: inherit; cursor: pointer; min-height: 44px; }
 
 .mini-title {
-  font-size: var(--font-size-sm);
+  font-size: 15px;
   font-weight: var(--font-weight-semibold);
   color: var(--text-primary);
   white-space: nowrap;
@@ -3843,13 +4330,15 @@ export default {
 }
 
 .mini-artist {
-  font-size: var(--font-size-caption);
-  color: var(--text-secondary);
+  font-size: 13px;
+  color: var(--ci-secondary-text);
   margin-top: 1px;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
+
+.mini-btn-main { background: var(--ci-sidebar-selected); }
 
 .mini-btn {
   display: flex;
@@ -3859,7 +4348,7 @@ export default {
   height: 44px;
   border-radius: 50%;
   color: var(--text-primary);
-  font-size: var(--font-size-callout);
+  font-size: 16px;
   border: none;
   background: none;
   cursor: pointer;
@@ -3867,7 +4356,7 @@ export default {
   flex-shrink: 0;
 }
 
-.mini-btn:hover { color: var(--primary-color); background: var(--primary-light); }
+.mini-btn:hover { color: var(--ci-link-text); background: var(--primary-light); }
 .mini-btn:active { transform: scale(0.94); opacity: 0.7; }
 
 .mini-slide-enter-active,
@@ -3889,10 +4378,10 @@ export default {
   display: flex;
   align-items: center;
   justify-content: center;
-  background: rgba(0, 0, 0, 0.45);
-  backdrop-filter: var(--glass-blur-container);
-  -webkit-backdrop-filter: var(--glass-blur-container);
+  background: rgba(8, 15, 28, 0.4);
   animation: modalFadeIn 0.2s ease;
+  padding: 16px;
+  box-sizing: border-box;
 }
 
 @keyframes modalFadeIn {
@@ -3902,12 +4391,17 @@ export default {
 
 .modal-box {
   background: var(--card-bg);
-  border-radius: var(--radius-2xl);
+  border-radius: var(--ci-radius-dock, 34px);
   padding: 24px;
   width: 90%;
   max-width: 400px;
-  box-shadow: var(--shadow-lg);
+  box-shadow: 0 16px 56px rgba(8, 15, 28, 0.2);
   animation: modalSlideIn 0.25s cubic-bezier(0, 0, 0.2, 1);
+  border: 1px solid var(--ci-divider);
+  max-height: 100%;
+  box-sizing: border-box;
+  overflow-y: auto;
+  overscroll-behavior: contain;
 }
 
 @keyframes modalSlideIn {
@@ -3916,10 +4410,11 @@ export default {
 }
 
 .modal-title {
-  font-size: var(--font-size-subheadline);
+  font-size: 22px;
   font-weight: var(--font-weight-bold);
   color: var(--text-primary);
-  margin: 0 0 20px;
+  margin: 0 0 16px;
+  line-height: 28px;
 }
 
 .modal-input {
@@ -3928,40 +4423,40 @@ export default {
   padding: 10px 14px;
   margin-bottom: 12px;
   min-height: 44px;
-  border-radius: var(--radius-md);
-  border: 0.5px solid var(--separator-color);
+  border-radius: var(--ci-radius-row, 12px);
+  border: 0.5px solid var(--ci-divider);
   background: var(--primary-lighter);
   color: var(--text-primary);
-  font-size: var(--font-size-sm);
+  font-size: 15px;
   outline: none;
   transition: border-color var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard);
   box-sizing: border-box;
 }
 
-.modal-input:focus {
-  border-color: var(--primary-color);
-  background: var(--primary-light);
-}
+
 
 .modal-input::placeholder {
-  color: var(--text-tertiary);
+  color: var(--ci-secondary-text);
 }
 
 .modal-actions {
   display: flex;
   justify-content: flex-end;
-  gap: 10px;
   margin-top: 20px;
+}
+
+.modal-actions > * + * {
+  margin-left: 10px;
 }
 
 .modal-btn {
   padding: 8px 20px;
   min-height: 44px;
-  border-radius: var(--radius-md);
-  border: 0.5px solid var(--separator-color);
+  border-radius: var(--ci-radius-control, 999px);
+  border: 0.5px solid var(--ci-divider);
   background: none;
-  color: var(--text-secondary);
-  font-size: var(--font-size-sm);
+  color: var(--ci-secondary-text);
+  font-size: 15px;
   font-weight: var(--font-weight-medium);
   cursor: pointer;
   transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard);
@@ -3978,7 +4473,7 @@ export default {
 }
 
 .modal-btn-primary {
-  background: var(--primary-color);
+  background: var(--ci-action-fill);
   color: #fff;
   border-color: var(--primary-color);
 }
@@ -4005,40 +4500,48 @@ export default {
 }
 
 .modal-playlist-item {
+  width: 100%;
+  border: 0;
+  background: transparent;
+  text-align: left;
   display: flex;
   align-items: center;
-  gap: 10px;
   padding: 10px 14px;
-  border-radius: var(--radius-md);
+  border-radius: var(--ci-radius-row, 12px);
   cursor: pointer;
   transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
-  color: var(--text-secondary);
-  font-size: var(--font-size-sm);
+  color: var(--ci-secondary-text);
+  font-size: 15px;
+  min-height: 48px;
+}
+
+.modal-playlist-item > * + * {
+  margin-left: 10px;
 }
 
 .modal-playlist-item i {
-  font-size: var(--font-size-sm);
-  color: var(--text-tertiary);
+  font-size: 15px;
+  color: var(--ci-secondary-text);
 }
 
 .modal-playlist-item:hover {
   background: var(--primary-lighter);
-  color: var(--primary-color);
+  color: var(--ci-link-text);
 }
 
 .modal-playlist-item:hover i {
-  color: var(--primary-color);
+  color: var(--ci-link-text);
 }
 
 .modal-empty {
   text-align: center;
-  color: var(--text-tertiary);
-  font-size: var(--font-size-sm);
+  color: var(--ci-secondary-text);
+  font-size: 15px;
   padding: 24px 0;
 }
 
 .modal-share-name {
-  font-size: var(--font-size-sm);
+  font-size: 15px;
   font-weight: var(--font-weight-semibold);
   color: var(--text-primary);
   margin-bottom: 12px;
@@ -4047,1164 +4550,287 @@ export default {
 .modal-share-code {
   padding: 12px 16px;
   background: var(--primary-lighter);
-  border: 0.5px solid var(--separator-color);
-  border-radius: var(--radius-md);
+  border: 0.5px solid var(--ci-divider);
+  border-radius: var(--ci-radius-row, 12px);
   font-family: 'Courier New', Courier, monospace;
-  font-size: var(--font-size-callout);
+  font-size: 16px;
   font-weight: var(--font-weight-semibold);
-  color: var(--primary-color);
+  color: var(--ci-link-text);
   word-break: break-all;
   text-align: center;
-  letter-spacing: 0.05em;
+  letter-spacing: 0;
   -webkit-user-select: all;
   user-select: all;
 }
 
 .modal-share-actions {
   display: flex;
-  gap: 8px;
   margin-top: 12px;
   flex-wrap: wrap;
+}
+
+.modal-share-actions > * {
+  margin-right: 8px;
+  margin-bottom: 8px;
 }
 
 .modal-share-actions .modal-btn {
   flex: 1;
   min-width: 0;
-  font-size: var(--font-size-caption);
-  gap: 4px;
+  font-size: 13px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
 }
 
+.modal-share-actions .modal-btn > * + * {
+  margin-left: 4px;
+}
+
 .modal-btn-accent {
   background: var(--primary-lighter);
-  color: var(--primary-color);
+  color: var(--ci-link-text);
   border: 0.5px solid var(--primary-color);
 }
 
 .modal-btn-accent:hover {
-  background: var(--primary-color);
+  background: var(--ci-action-fill);
   color: #fff;
 }
 
-/* ========== Player Page (unchanged) ========== */
+/* ========== 正在播放：封面氛围、单一主控区与按需阅读层 ========== */
 .player-page {
+  /* 暗色光学仅属于沉浸播放器，不修改同级资料库的主题。 */
+  --player-chrome-text: #f8f8fa;
+  --player-chrome-secondary: #d2d2da;
+  --player-chrome-solid: #242429;
+  --player-chrome-fill: rgba(24, 24, 29, calc(0.88 - 0.08 * var(--ios27-glass-transparency, 0.5)));
+  --player-chrome-line: rgba(255, 255, 255, 0.16);
+  --player-chrome-shadow: 0 4px 16px rgba(0, 0, 0, 0.24), inset 0 1px 0 rgba(255, 255, 255, 0.16), inset 0 -1px 0 rgba(0, 0, 0, 0.25);
   position: fixed;
   top: 0; right: 0; bottom: 0; left: 0;
   z-index: 200;
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  color: var(--text-primary);
-  /* 不透明底色：防止模糊背景未加载 / effect-none 时透出底下的列表页
-     （fixed 层只有半透明模糊图撑底，下层内容会闪现重叠） */
-  background: var(--bg-color);
+  background: #18181c;
+  color: #f8f8fa;
 }
-
-[data-theme="dark"] .player-page {
-  color: #fff;
-}
-
-.player-bg {
-  position: absolute;
-  top: 0; right: 0; bottom: 0; left: 0;
-  z-index: 0;
-  overflow: hidden;
-  transition: opacity 0.6s var(--ease-standard);
-}
-
-.effect-none .player-bg { opacity: 0; pointer-events: none; }
-
-.player-bg-image {
-  position: absolute;
-  top: -100px; right: -100px; bottom: -100px; left: -100px;
-  background-size: cover;
-  background-position: center;
-  filter: blur(40px) saturate(180%) brightness(0.7);
-  transform: scale(1.3);
-  transition: filter 0.6s var(--ease-standard);
-  will-change: filter, transform;
-  /* 背景呼吸漂移：播放中缓慢运行，暂停即冻结（不跳回起点） */
-  animation: bgBreathe 36s ease-in-out infinite alternate;
-  animation-play-state: paused;
-}
-
-.player-page.playing .player-bg-image {
-  animation-play-state: running;
-}
-
+.player-bg { position: absolute; top: 0; right: 0; bottom: 0; left: 0; overflow: hidden; pointer-events: none; transition: opacity 0.4s var(--ease-standard); }
+.effect-none .player-bg { opacity: 0; }
+.player-bg-image { position: absolute; top: -48px; right: -48px; bottom: -48px; left: -48px; background-size: cover; background-position: center; filter: blur(40px) saturate(120%) brightness(0.8); transform: scale(1.12); transition: opacity 0.6s var(--ease-standard); }
+.player-page.playing.effect-full .player-bg-image { animation: bgBreathe 40s var(--ease-standard) infinite alternate; }
 @keyframes bgBreathe {
-  from { transform: scale(1.3) translate3d(0, 0, 0); }
-  to { transform: scale(1.44) translate3d(-1.4%, 1%, 0); }
+  from { transform: scale(1.12); }
+  to { transform: scale(1.2) translate3d(-1%, 1%, 0); }
 }
-
-@media (prefers-reduced-motion: reduce) {
-  .player-bg-image { animation: none; }
+.player-bg-image-next { transition-duration: 0.8s; }
+.effect-glow .player-bg-image { filter: blur(32px) saturate(140%) brightness(0.8); }
+.effect-blur .player-bg-image { filter: blur(48px) saturate(100%) brightness(0.8); }
+.effect-none .player-bg-image { filter: none; opacity: 0; }
+/* 流光使用同一真实封面，避免标题哈希生成的蓝紫装饰盖过唱片本身。 */
+.player-bg-blob { position: absolute; top: -20%; right: -10%; width: 70%; height: 120%; background-size: cover; background-position: center; filter: blur(56px); transform: scale(1.1); }
+.player-bg-blob-b { top: auto; right: auto; bottom: -30%; left: -20%; }
+.player-page.playing.effect-glow .player-bg-blob { animation: coverGlow 32s var(--ease-standard) infinite alternate; }
+@keyframes coverGlow {
+  from { transform: translate3d(0, 0, 0) scale(1.1); }
+  to { transform: translate3d(3%, 2%, 0) scale(1.16); }
 }
+.player-bg-glow,
+.player-bg-noise { display: none; }
+.player-bg-overlay { position: absolute; top: 0; right: 0; bottom: 0; left: 0; background: rgba(12, 12, 16, 0.72); }
 
-.player-bg-image-next {
-  /* 规范例外：背景图交叉淡入 1.2s 属节奏参数（§5.5.1 第 9 项），
-     filter 0.6s 同理 —— 长时长是有意的缓慢过渡 */
-  transition: filter 0.6s var(--ease-standard), opacity 1.2s var(--ease-standard);
-}
-
-[data-theme="dark"] .player-bg-image {
-  filter: blur(48px) saturate(200%) brightness(0.35);
-}
-
-.effect-glow .player-bg-image {
-  filter: blur(24px) saturate(200%) brightness(0.8);
-}
-
-[data-theme="dark"] .effect-glow .player-bg-image {
-  filter: blur(32px) saturate(250%) brightness(0.5);
-}
-
-.effect-blur .player-bg-image {
-  filter: blur(48px) saturate(160%) brightness(0.6);
-}
-
-[data-theme="dark"] .effect-blur .player-bg-image {
-  filter: blur(56px) saturate(180%) brightness(0.3);
-}
-
-.effect-none .player-bg-image {
-  filter: none;
-  opacity: 0;
-}
-
-/* 漂移光斑：径向渐变一次绘制进纹理，仅 transform 动画（GPU 合成，零重绘）；
-   播放时运行、暂停冻结；色相由内联样式随歌曲派生 */
-.player-bg-blob {
-  position: absolute;
-  width: 88vmax;
-  height: 88vmax;
-  border-radius: 50%;
-  pointer-events: none;
-  will-change: transform;
-  animation-play-state: paused;
-  transition: opacity 0.8s var(--ease-standard);
-}
-
-.player-page.playing .player-bg-blob {
-  animation-play-state: running;
-}
-
-.player-bg-blob-a {
-  top: -32%;
-  left: -18%;
-  animation: blobDriftA 46s ease-in-out infinite alternate;
-}
-
-.player-bg-blob-b {
-  top: auto;
-  left: auto;
-  bottom: -38%;
-  right: -22%;
-  animation: blobDriftB 58s ease-in-out infinite alternate;
-}
-
-@keyframes blobDriftA {
-  from { transform: translate3d(0, 0, 0) scale(1); }
-  to { transform: translate3d(16%, 12%, 0) scale(1.16); }
-}
-
-@keyframes blobDriftB {
-  from { transform: translate3d(0, 0, 0) scale(1.08); }
-  to { transform: translate3d(-12%, -9%, 0) scale(0.94); }
-}
-
-.effect-blur .player-bg-blob,
-.effect-none .player-bg-blob {
-  opacity: 0 !important;
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .player-bg-blob { animation: none; }
-}
-
-.player-bg-glow {
-  position: absolute;
-  top: 0; right: 0; bottom: 0; left: 0;
-  opacity: 0;
-  transition: opacity 0.6s var(--ease-standard);
-  pointer-events: none;
-}
-
-.effect-glow .player-bg-glow {
-  opacity: 1;
-  background: radial-gradient(ellipse at 30% 40%, rgba(33, 150, 243, 0.08) 0%, transparent 60%),
-              radial-gradient(ellipse at 70% 60%, rgba(156, 39, 176, 0.05) 0%, transparent 50%);
-  animation: glowPulse 6s ease-in-out infinite alternate;
-}
-
-[data-theme="dark"] .effect-glow .player-bg-glow {
-  background: radial-gradient(ellipse at 30% 40%, rgba(33, 150, 243, 0.12) 0%, transparent 60%),
-              radial-gradient(ellipse at 70% 60%, rgba(156, 39, 176, 0.08) 0%, transparent 50%);
-}
-
-@keyframes glowPulse {
-  0% { opacity: 0.6; transform: scale(1); }
-  50% { opacity: 1; transform: scale(1.05); }
-  100% { opacity: 0.7; transform: scale(1.02); }
-}
-
-.player-bg-noise {
-  position: absolute;
-  top: 0; right: 0; bottom: 0; left: 0;
-  opacity: 0.02;
-  background-image: url("data:image/svg+xml,%3Csvg viewBox='0 0 256 256' xmlns='http://www.w3.org/2000/svg'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='4' stitchTiles='stitch'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
-  background-size: 128px 128px;
-  pointer-events: none;
-}
-
-[data-theme="dark"] .player-bg-noise {
-  opacity: 0.04;
-}
-
-.player-bg-overlay {
-  position: absolute;
-  top: 0; right: 0; bottom: 0; left: 0;
-  background: linear-gradient(180deg, rgba(255,255,255,0.45) 0%, rgba(255,255,255,0.65) 40%, rgba(255,255,255,0.88) 100%);
-}
-
-[data-theme="dark"] .player-bg-overlay {
-  background: linear-gradient(180deg, rgba(0,0,0,0.2) 0%, rgba(0,0,0,0.4) 40%, rgba(0,0,0,0.7) 100%);
-}
-
+/* 透明顶栏只负责排布，左按钮、右工具组和菜单各自采样一层背景。 */
 .player-header {
   position: relative;
   z-index: 3;
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(44px, 1fr) minmax(0, 2fr) minmax(176px, 1fr);
+  grid-column-gap: 12px;
   align-items: center;
-  gap: 16px;
-  padding: 12px 24px;
   flex-shrink: 0;
-}
-
-.player-back-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.55);
-  color: var(--text-secondary);
-  font-size: var(--font-size-callout);
-  border: none;
-  cursor: pointer;
-  transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard);
-  flex-shrink: 0;
-  /* 不用 backdrop-filter：按钮背后是持续漂移动画的模糊背景，
-     毛玻璃每帧重采样导致按钮看起来在闪（低端设备尤甚） */
-}
-
-[data-theme="dark"] .player-back-btn {
-  background: rgba(255, 255, 255, 0.08);
-  color: rgba(255, 255, 255, 0.7);
-}
-
-.player-back-btn:hover {
-  background: rgba(255, 255, 255, 0.75);
-  color: var(--text-primary);
-}
-
-[data-theme="dark"] .player-back-btn:hover {
-  background: rgba(255, 255, 255, 0.14);
-  color: #fff;
-}
-
-.player-back-btn:active {
-  transform: scale(0.94);
-  opacity: 0.7;
-}
-
-.player-header-center {
-  flex: 1;
-  min-width: 0;
-  text-align: center;
-}
-
-.player-header-label {
-  display: block;
-  font-size: var(--font-size-caption2);
-  font-weight: var(--font-weight-medium);
-  color: var(--text-tertiary);
-  text-transform: uppercase;
-  letter-spacing: 0.12em;
-}
-
-[data-theme="dark"] .player-header-label {
-  color: rgba(255, 255, 255, 0.3);
-}
-
-.player-header-song {
-  display: block;
-  font-size: var(--font-size-footnote);
-  font-weight: var(--font-weight-medium);
-  color: var(--text-secondary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  margin-top: 2px;
-}
-
-[data-theme="dark"] .player-header-song {
-  color: rgba(255, 255, 255, 0.6);
-}
-
-.player-effect-btn {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 44px;
-  border-radius: var(--radius-2xl);
-  background: rgba(0, 0, 0, 0.05);
-  color: var(--text-secondary);
-  font-size: var(--font-size-footnote);
-  border: none;
-  cursor: pointer;
-  transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard);
-  flex-shrink: 0;
-  padding: 0 14px;
-}
-
-[data-theme="dark"] .player-effect-btn {
-  background: rgba(255, 255, 255, 0.08);
-  color: rgba(255, 255, 255, 0.5);
-}
-
-.player-effect-btn:hover {
-  background: rgba(0, 0, 0, 0.08);
-  color: var(--primary-color);
-}
-
-[data-theme="dark"] .player-effect-btn:hover {
-  background: rgba(255, 255, 255, 0.14);
-  color: var(--primary-color);
-}
-
-.player-effect-btn:active {
-  transform: scale(0.94);
-  opacity: 0.7;
-}
-
-.effect-label {
-  font-size: var(--font-size-caption2);
-  font-weight: var(--font-weight-medium);
-  letter-spacing: 0.03em;
-}
-
-.player-content {
-  position: relative;
-  z-index: 2;
-  flex: 1;
-  display: flex;
-  flex-direction: row;
-  align-items: stretch;
-  min-height: 0;
-  padding: 0 36px 28px;
-  gap: 36px;
-}
-
-.player-left {
-  flex: 0 0 auto;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 16px;
-  width: 360px;
-  min-height: 0;
-}
-
-.album-section {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  min-height: 0;
-  width: 100%;
-  gap: 20px;
-}
-
-.album-art-wrap {
-  position: relative;
-  width: 220px;
-  height: 220px;
-  flex-shrink: 0;
-}
-
-.album-shadow {
-  position: absolute;
-  top: 8%; right: 8%; bottom: 8%; left: 8%;
-  border-radius: var(--radius-2xl);
-  z-index: 0;
-  filter: blur(48px) brightness(0.4) saturate(150%);
-  opacity: 0.5;
-  transform: translateY(16px) scale(1.08);
-  overflow: hidden;
-  background-size: cover;
-  background-position: center;
-}
-
-.album-art-box {
-  position: relative;
-  width: 100%;
-  height: 100%;
-  border-radius: var(--radius-lg);
-  overflow: hidden;
-  z-index: 1;
-  box-shadow: var(--shadow-xl);
-  transition: transform var(--duration-slow) var(--ease-decelerate), box-shadow var(--duration-slow) var(--ease-standard);
-}
-
-.album-art-box:hover {
-  transform: scale(1.02);
-  box-shadow: 0 20px 56px rgba(0, 0, 0, 0.5), 0 6px 16px rgba(0, 0, 0, 0.35);
-}
-
-.album-art {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  display: block;
-}
-
-.album-art-fallback {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: rgba(255, 255, 255, 0.12);
-  font-size: 64px;
-}
-
-.song-meta {
-  text-align: center;
-  width: 100%;
-  max-width: 280px;
-}
-
-.song-meta-title {
-  font-size: var(--font-size-title2);
-  font-weight: var(--font-weight-bold);
-  color: var(--text-primary);
-  margin: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  letter-spacing: -0.02em;
-  line-height: 1.2;
-}
-
-[data-theme="dark"] .song-meta-title {
-  color: #fff;
-}
-
-.song-meta-artist {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  font-size: var(--font-size-footnote);
-  font-weight: var(--font-weight-regular);
-  color: var(--text-secondary);
-  margin: 4px 0 0;
-  letter-spacing: 0.01em;
-  min-width: 0;
-}
-
-.song-meta-artist-name {
-  min-width: 0;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-/* 播放页可点击歌手名（跳转歌手面板） */
-.song-meta-artist-link {
-  cursor: pointer;
-  border-radius: var(--radius-xs);
-  transition: color var(--duration-normal) var(--ease-standard);
-}
-
-.song-meta-artist-link:hover {
-  color: var(--primary-color);
-}
-
-.song-meta-artist-sep {
-  color: var(--text-tertiary);
-}
-
-.song-meta-title-row {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.song-meta-title-row .song-meta-title { min-width: 0; flex-shrink: 1; }
-
-.song-meta-badge {
-  flex-shrink: 0;
-  padding: 1px 7px;
-  border-radius: var(--radius-xs);
-  font-size: 10px;
-  font-weight: var(--font-weight-bold);
-  letter-spacing: 0.03em;
-  line-height: 1.5;
-  vertical-align: middle;
-}
-
-.song-meta-badge-vip {
-  color: #b8860b;
-  background: rgba(255, 200, 60, 0.18);
-  border: 0.5px solid rgba(255, 200, 60, 0.45);
-}
-
-[data-theme="dark"] .song-meta-badge-vip {
-  color: #ffd700;
-  background: rgba(255, 215, 0, 0.12);
-}
-
-.song-meta-badge-level {
-  color: var(--primary-color);
-  background: var(--primary-lighter);
-  border: 0.5px solid var(--primary-color);
-}
-
-.song-meta-source {
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 1px 8px;
-  border-radius: var(--radius-pill);
-  font-size: 10px;
-  font-weight: var(--font-weight-medium);
-  color: #c20c0c;
-  background: rgba(194, 12, 12, 0.08);
-  border: 0.5px solid rgba(194, 12, 12, 0.35);
-}
-
-.song-meta-source i { font-size: 9px; }
-
-[data-theme="dark"] .song-meta-source {
-  color: #ff6b6b;
-  background: rgba(255, 107, 107, 0.1);
-  border-color: rgba(255, 107, 107, 0.35);
-}
-
-.song-meta-sub {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  margin-top: 6px;
-}
-
-.song-meta-album {
-  min-width: 0;
-  font-size: 11px;
-  color: var(--text-tertiary);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.song-meta-fav {
-  flex-shrink: 0;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 26px;
-  height: 26px;
+  min-height: 48px;
+  margin: 12px 20px;
   padding: 0;
   border: none;
-  border-radius: 50%;
+  border-radius: 0;
   background: transparent;
-  color: var(--text-tertiary);
-  font-size: 14px;
-  cursor: pointer;
-  transition: color var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard);
+  box-shadow: none;
+  color: var(--player-chrome-text);
 }
-
-.song-meta-fav:hover { background: var(--primary-lighter); transform: scale(1.08); }
-.song-meta-fav:active { transform: scale(0.92); }
-
-[data-theme="dark"] .song-meta-artist {
-  color: rgba(255, 255, 255, 0.45);
+.player-dark-glass {
+  --text-primary: var(--player-chrome-text);
+  --ci-secondary-text: var(--player-chrome-secondary);
+  --ci-link-text: var(--player-chrome-text);
+  --ci-glass-fill: var(--player-chrome-fill);
+  --ci-glass-border: var(--player-chrome-line);
+  --ci-glass-shadow: var(--player-chrome-shadow);
+  --ci-sidebar-selected: rgba(255, 255, 255, 0.12);
+  --card-bg: var(--player-chrome-solid);
+  --bg-secondary: var(--player-chrome-solid);
+  color: var(--player-chrome-text);
 }
+/* 覆盖共享引擎的浅色外观，仍由原指令管理折射与性能降级。 */
+#app .player-page .player-dark-glass { box-shadow: var(--player-chrome-shadow); }
+.player-page ::v-deep .player-dark-glass > .ci-optical-backdrop { background: var(--player-chrome-fill); }
+.player-back-btn,
+.player-effect-btn { display: flex; align-items: center; justify-content: center; flex-shrink: 0; min-width: 44px; min-height: 44px; border: none; border-radius: var(--radius-2xl); background: transparent; color: var(--player-chrome-text); font-size: 15px; cursor: pointer; transition: background var(--duration-fast) var(--ease-standard); }
+.player-back-btn { justify-self: start; position: relative; width: 44px; height: 44px; padding: 0; }
+.player-effect-btn { width: 44px; padding: 0; }
+.player-effect-btn > * + * { margin-left: 6px; }
+.player-back-btn:hover,
+.player-effect-btn:hover { background: var(--ci-sidebar-selected); }
+.player-header-center { min-width: 0; overflow: hidden; text-align: center; }
+.player-header-label { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; font-weight: 600; line-height: 18px; color: var(--player-chrome-text); }
+.player-header-song { display: block; font-size: 12px; line-height: 18px; color: var(--player-chrome-secondary); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.player-header-tools { position: relative; justify-self: end; display: flex; align-items: center; width: max-content; padding: 2px; border-radius: var(--radius-2xl); }
+.effect-label { display: none; font-size: 12px; font-weight: 500; }
+.player-sleep-btn.on { background: var(--ci-sidebar-selected); }
+.sleep-menu { position: absolute; top: 76px; right: 20px; z-index: 4; box-sizing: border-box; width: 244px; max-width: calc(100% - 24px); max-height: calc(100vh - 92px); overflow-y: auto; padding: 12px; border: 1px solid var(--ci-glass-border); border-radius: var(--ci-radius-panel, 28px); background: var(--ci-glass-fill); box-shadow: var(--ci-glass-shadow); color: var(--player-chrome-text); }
+.sleep-menu-item { display: block; box-sizing: border-box; width: 100%; min-height: 44px; padding: 8px 12px; border: none; border-radius: var(--radius-lg); background: transparent; color: var(--player-chrome-text); text-align: left; font-size: 14px; line-height: 20px; cursor: pointer; }
+.sleep-menu-item + .sleep-menu-item { margin-top: 2px; }
+.sleep-menu-item:hover { background: var(--ci-sidebar-selected); }
+.sleep-menu-cancel { color: #ffb4ab; }
+.player-header button:focus,
+.sleep-menu button:focus { outline: 2px solid var(--player-chrome-text); outline-offset: -3px; }
+[data-perf='low'] .player-page,
+[data-glass='flat'] .player-page,
+[data-glass-transparency='fully-tinted'] .player-page { --player-chrome-fill: var(--player-chrome-solid); }
 
-.progress-section {
-  width: 100%;
-  flex-shrink: 0;
-}
-
-.progress-track-wrap {
+.player-content {
+  /* 内容与导航分别使用播放器局部令牌，资料库继续服从系统主题。 */
+  --text-primary: #f8f8fa;
+  --ci-secondary-text: #c1c1ca;
+  --ci-link-text: #ffffff;
+  --ci-action-fill: #f8f8fa;
+  --ci-sidebar-selected: rgba(255, 255, 255, 0.12);
+  --ci-sidebar-bg: rgba(255, 255, 255, 0.06);
+  --ci-divider: rgba(255, 255, 255, 0.18);
+  --primary-color: #f8f8fa;
+  --primary-light: rgba(255, 255, 255, 0.12);
+  --primary-lighter: rgba(255, 255, 255, 0.08);
+  --np-track: rgba(255, 255, 255, 0.25);
   position: relative;
-  height: 24px;
-  display: flex;
-  align-items: center;
-  cursor: pointer;
-  -webkit-tap-highlight-color: transparent;
-}
-
-.progress-track {
-  position: absolute;
-  left: 0;
-  right: 0;
-  height: 3px;
-  background: rgba(0, 0, 0, 0.08);
-  border-radius: var(--radius-pill);
-  /* 规范例外：波形条高度即音量语义，scaleY 会拉伸圆角（§5.5.2 形状形变豁免） */
-  transition: height var(--duration-fast) var(--ease-standard);
-}
-
-[data-theme="dark"] .progress-track {
-  background: rgba(255, 255, 255, 0.08);
-}
-
-.progress-track-wrap:hover .progress-track,
-.progress-track-wrap.dragging .progress-track {
-  height: 5px;
-}
-
-.progress-buffered {
-  position: absolute;
-  left: 0;
-  height: 3px;
-  background: rgba(0, 0, 0, 0.1);
-  border-radius: var(--radius-pill);
-  width: 100%;
-  transform-origin: 0 0;
-  will-change: transform;
-  /* 规范例外：波形条高度即音量语义，scaleY 会拉伸圆角（§5.5.2 形状形变豁免） */
-  transition: height var(--duration-fast) var(--ease-standard);
-}
-
-[data-theme="dark"] .progress-buffered {
-  background: rgba(255, 255, 255, 0.12);
-}
-
-.progress-track-wrap:hover .progress-buffered,
-.progress-track-wrap.dragging .progress-buffered {
-  height: 5px;
-}
-
-.progress-fill {
-  position: absolute;
-  left: 0;
-  height: 3px;
-  background: var(--primary-color);
-  border-radius: var(--radius-pill);
-  width: 100%;
-  transform-origin: 0 0;
-  will-change: transform;
-  /* 规范例外：波形条高度即音量语义，scaleY 会拉伸圆角（§5.5.2 形状形变豁免） */
-  transition: height var(--duration-fast) var(--ease-standard), transform 0.22s linear;
-}
-
-/* 拖拽时禁用进度过渡，让滑块实时跟手 */
-.progress-track-wrap.dragging .progress-fill {
-  transition: height var(--duration-fast) var(--ease-standard); /* 规范例外：波形高度即音量语义（§5.5.2 形状形变豁免） */
-}
-
-[data-theme="dark"] .progress-fill {
-  background: rgba(255, 255, 255, 0.85);
-}
-
-.progress-track-wrap:hover .progress-fill,
-.progress-track-wrap.dragging .progress-fill {
-  height: 5px;
-}
-
-.progress-thumb {
-  position: absolute;
-  width: 0;
-  height: 0;
-  background: var(--primary-color);
-  border-radius: 50%;
-  transform: translateX(-50%);
-  box-shadow: var(--shadow-sm);
-  /* 规范例外：滑块尺寸即语义，面积 < 200px²（§5.5.2 形状形变豁免） */
-  transition: width var(--duration-fast) var(--ease-standard), height var(--duration-fast) var(--ease-standard), left 0.22s linear;
-  pointer-events: none;
-  will-change: left;
-}
-
-/* 拖拽时禁用位置过渡，让滑块实时跟手 */
-.progress-track-wrap.dragging .progress-thumb {
-  transition: width var(--duration-fast) var(--ease-standard), height var(--duration-fast) var(--ease-standard); /* 规范例外：滑块尺寸即语义（§5.5.2 形状形变豁免） */
-}
-
-[data-theme="dark"] .progress-thumb {
-  background: #fff;
-}
-
-.progress-track-wrap:hover .progress-thumb,
-.progress-track-wrap.dragging .progress-thumb {
-  width: 14px;
-  height: 14px;
-}
-
-/* 触屏设备没有 hover：滑块默认 0×0 会完全看不见，用户找不到「可拖的位置」。
-   粗指针设备常显滑块，保证进度条的可发现性。 */
-@media (hover: none) and (pointer: coarse) {
-  .progress-thumb {
-    width: 12px;
-    height: 12px;
-  }
-
-  .vol-thumb {
-    width: 10px;
-    height: 10px;
-  }
-}
-
-.time-row {
-  display: flex;
-  justify-content: space-between;
-  font-size: var(--font-size-caption2);
-  color: var(--text-tertiary);
-  margin-top: 2px;
-  font-variant-numeric: tabular-nums;
-  letter-spacing: 0.01em;
-}
-
-[data-theme="dark"] .time-row {
-  color: rgba(255, 255, 255, 0.3);
-}
-
-.controls-section {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 16px;
-  flex-shrink: 0;
-}
-
-.ctrl {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  color: var(--text-secondary);
-  font-size: var(--font-size-body);
-  border: none;
-  background: none;
-  cursor: pointer;
-  transition: color var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard);
-  position: relative;
-  flex-shrink: 0;
-}
-
-[data-theme="dark"] .ctrl {
-  color: rgba(255, 255, 255, 0.55);
-}
-
-.ctrl:hover {
-  color: var(--text-primary);
-  background: var(--primary-lighter);
-}
-
-[data-theme="dark"] .ctrl:hover {
-  color: rgba(255, 255, 255, 0.85);
-  background: rgba(255, 255, 255, 0.06);
-}
-
-.ctrl:active { transform: scale(0.94); opacity: 0.7; }
-.ctrl.on { color: var(--primary-color); }
-
-[data-theme="dark"] .ctrl.on { color: var(--primary-color); }
-
-.ctrl-main {
-  width: 56px;
-  height: 56px;
-  background: var(--primary-color);
-  color: #fff;
-  font-size: 20px;
-  transition: transform var(--duration-normal) var(--ease-decelerate), background var(--duration-normal) var(--ease-standard), box-shadow var(--duration-normal) var(--ease-standard);
-  box-shadow: 0 4px 15px rgba(var(--primary-rgb), 0.3);
-}
-
-[data-theme="dark"] .ctrl-main {
-  background: #fff;
-  color: #111;
-  box-shadow: 0 4px 18px rgba(255, 255, 255, 0.25);
-}
-
-.ctrl-main:hover {
-  background: var(--primary-hover);
-  color: #fff;
-  transform: scale(1.05);
-  box-shadow: 0 6px 20px rgba(var(--primary-rgb), 0.45);
-}
-
-[data-theme="dark"] .ctrl-main:hover {
-  background: rgba(255, 255, 255, 0.9);
-  color: #000;
-  box-shadow: 0 6px 24px rgba(255, 255, 255, 0.35);
-}
-.ctrl-main:active { transform: scale(0.94); opacity: 0.7; }
-
-.play-icon { margin-left: 2px; }
-.ctrl-main .fa-pause { margin-left: 0; }
-
-.repeat-one {
-  position: absolute;
-  top: 4px;
-  right: 4px;
-  font-size: 8px;
-  font-weight: var(--font-weight-bold);
-  color: var(--primary-color);
-  line-height: 1;
-}
-
-[data-theme="dark"] .repeat-one {
-  color: var(--primary-color);
-}
-
-.bottom-row {
-  width: 100%;
-  flex-shrink: 0;
-  padding: 0 4px;
-}
-
-.vol-wrap {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  width: 100%;
-}
-
-.vol-btn {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 44px;
-  height: 44px;
-  border-radius: var(--radius-md);
-  color: var(--text-tertiary);
-  font-size: var(--font-size-footnote);
-  border: none;
-  background: none;
-  cursor: pointer;
-  transition: color var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard);
-}
-
-[data-theme="dark"] .vol-btn {
-  color: rgba(255, 255, 255, 0.4);
-}
-
-.vol-btn:hover {
-  color: var(--text-primary);
-}
-
-[data-theme="dark"] .vol-btn:hover {
-  color: #fff;
-}
-
-.vol-btn:active {
-  transform: scale(0.94);
-  opacity: 0.7;
-}
-
-.vol-track-wrap {
+  z-index: 2;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 320px);
+  grid-template-rows: minmax(0, 1fr);
+  grid-column-gap: 64px;
+  box-sizing: border-box;
   flex: 1;
-  position: relative;
-  height: 20px;
-  display: flex;
-  align-items: center;
-  cursor: pointer;
-}
-
-.vol-track {
-  position: absolute;
-  left: 0;
-  right: 0;
-  height: 3px;
-  background: rgba(0, 0, 0, 0.08);
-  border-radius: var(--radius-pill);
-}
-
-[data-theme="dark"] .vol-track {
-  background: rgba(255, 255, 255, 0.1);
-}
-
-.vol-fill {
-  position: absolute;
-  left: 0;
-  height: 3px;
-  background: var(--primary-color);
-  border-radius: var(--radius-pill);
-  pointer-events: none;
-  /* 规范例外：波形条高度即音量语义，scaleY 会拉伸圆角（§5.5.2 形状形变豁免） */
-  transition: height var(--duration-fast) var(--ease-standard);
-}
-
-[data-theme="dark"] .vol-fill {
-  background: rgba(255, 255, 255, 0.4);
-}
-
-.vol-track-wrap:hover .vol-fill {
-  height: 5px;
-  background: var(--primary-hover);
-}
-
-[data-theme="dark"] .vol-track-wrap:hover .vol-fill {
-  background: rgba(255, 255, 255, 0.5);
-}
-
-.vol-thumb {
-  position: absolute;
-  width: 0;
-  height: 0;
-  background: var(--primary-color);
-  border-radius: 50%;
-  transform: translateX(-50%);
-  box-shadow: var(--shadow-sm);
-  pointer-events: none;
-  /* 规范例外：滑块尺寸即语义，面积 < 200px²（§5.5.2 形状形变豁免） */
-  transition: width var(--duration-fast) var(--ease-standard), height var(--duration-fast) var(--ease-standard);
-}
-
-[data-theme="dark"] .vol-thumb {
-  background: #fff;
-}
-
-.vol-track-wrap:hover .vol-thumb {
-  width: 12px;
-  height: 12px;
-}
-
-.player-right {
-  flex: 1;
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  position: relative;
-  padding-left: 36px;
-  border-left: 0.5px solid var(--separator-color);
-}
-
-[data-theme="dark"] .player-right {
-  border-left-color: rgba(255, 255, 255, 0.08);
-}
-
-.lyrics-container {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
+  width: 100%;
+  max-width: 1080px;
   min-height: 0;
-  position: relative; /* 拖动进度时的时间气泡定位基准 */
-}
-
-.lyrics-mode-bar {
-  display: flex;
-  justify-content: center;
-  padding: 0 0 14px;
-  flex-shrink: 0;
-}
-
-.lyrics-mode-capsule {
-  display: inline-flex;
-  background: rgba(0, 0, 0, 0.04);
-  border-radius: var(--radius-2xl);
-  padding: 3px;
-  gap: 2px;
-}
-
-[data-theme="dark"] .lyrics-mode-capsule {
-  background: rgba(255, 255, 255, 0.06);
-}
-
-.lyrics-mode-btn {
-  font-size: var(--font-size-caption2);
-  font-weight: var(--font-weight-medium);
-  color: var(--text-tertiary);
-  background: transparent;
-  border: none;
-  border-radius: var(--radius-lg);
-  padding: 5px 18px;
-  min-height: 44px;
-  cursor: pointer;
-  transition: color var(--duration-normal) var(--ease-standard), background var(--duration-normal) var(--ease-standard), box-shadow var(--duration-normal) var(--ease-standard), transform var(--duration-fast) var(--ease-standard);
-  letter-spacing: 0.04em;
-  white-space: nowrap;
-}
-
-[data-theme="dark"] .lyrics-mode-btn {
-  color: rgba(255, 255, 255, 0.35);
-}
-
-.lyrics-mode-btn:hover {
-  color: var(--text-secondary);
-}
-
-[data-theme="dark"] .lyrics-mode-btn:hover {
-  color: rgba(255, 255, 255, 0.6);
-}
-
-.lyrics-mode-btn:active {
-  transform: scale(0.94);
-  opacity: 0.7;
-}
-
-.lyrics-mode-btn.active {
-  color: var(--primary-color);
-  background: var(--primary-light);
-  box-shadow: 0 1px 4px rgba(33, 150, 243, 0.15);
-}
-
-[data-theme="dark"] .lyrics-mode-btn.active {
-  color: #fff;
-  background: rgba(33, 150, 243, 0.25);
-}
-
-.no-lyrics-hint {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  height: 100%;
-  gap: 12px;
-  color: var(--text-tertiary);
-}
-
-[data-theme="dark"] .no-lyrics-hint {
-  color: rgba(255, 255, 255, 0.08);
-}
-
-.no-lyrics-hint i { font-size: 48px; }
-.no-lyrics-hint span { font-size: 14px; }
-
-/* ========== 播放页 歌词/评论/歌手 面板 ========== */
-.player-panel-tabs {
-  display: flex;
-  justify-content: center;
-  gap: 4px;
-  padding: 12px 24px 4px;
-  flex-shrink: 0;
-}
-
-.player-panel-tab {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: var(--font-size-caption2);
-  font-weight: var(--font-weight-medium);
-  color: var(--text-tertiary);
-  background: transparent;
-  border: none;
-  border-radius: var(--radius-lg);
-  padding: 6px 16px;
-  cursor: pointer;
-  transition: color var(--duration-normal) var(--ease-standard), background var(--duration-normal) var(--ease-standard), transform var(--duration-fast) var(--ease-standard);
-  letter-spacing: 0.04em;
-  white-space: nowrap;
-}
-
-.player-panel-tab i { font-size: 11px; }
-
-.player-panel-tab:hover { color: var(--text-secondary); }
-
-.player-panel-tab:active { transform: scale(0.94); opacity: 0.7; }
-
-.player-panel-tab.active {
-  color: var(--primary-color);
-  background: var(--primary-light);
-}
-
-[data-theme="dark"] .player-panel-tab {
-  color: rgba(255, 255, 255, 0.35);
-}
-
-[data-theme="dark"] .player-panel-tab:hover { color: rgba(255, 255, 255, 0.6); }
-
-[data-theme="dark"] .player-panel-tab.active {
-  color: #fff;
-  background: rgba(33, 150, 243, 0.25);
-}
-
-.player-panel-tab:disabled {
-  opacity: 0.4;
-  cursor: not-allowed;
-}
-
-/* 队列 tab 徽标（队列歌曲数） */
-.player-panel-tab-badge {
-  min-width: 16px;
-  height: 16px;
-  padding: 0 4px;
-  border-radius: var(--radius-sm);
-  background: var(--primary-color);
-  color: #fff;
-  font-size: 10px;
-  font-weight: var(--font-weight-bold);
-  line-height: 16px;
-  text-align: center;
-}
-
-/* 睡眠定时（播放页标题栏） */
-.player-sleep-wrap {
-  position: relative;
-  flex-shrink: 0;
-}
-
-.player-sleep-btn.on {
-  color: var(--primary-color);
-}
-
-.sleep-menu {
-  position: absolute;
-  top: calc(100% + 8px);
-  right: 0;
-  z-index: 30;
-  min-width: 150px;
-  padding: 6px;
-  border-radius: var(--radius-xl);
-  background: var(--nav-bg);
-  backdrop-filter: var(--glass-blur-container);
-  -webkit-backdrop-filter: var(--glass-blur-container);
-  border: 0.5px solid var(--separator-color);
-  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.16);
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-}
-
-.sleep-menu-item {
-  display: block;
-  width: 100%;
-  text-align: left;
-  font-size: var(--font-size-footnote);
+  margin: 0 auto;
+  padding: 20px 48px 32px;
+  overflow: hidden;
   color: var(--text-primary);
-  background: transparent;
-  border: none;
-  border-radius: var(--radius-lg);
-  padding: 9px 14px;
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background var(--duration-fast) var(--ease-standard);
 }
+.player-artwork { grid-column: 1; grid-row: 1; display: flex; align-items: center; justify-content: center; min-width: 0; min-height: 0; }
+.player-left { grid-column: 2; grid-row: 1; display: flex; flex-direction: column; align-self: center; min-width: 0; min-height: 0; max-height: 100%; overflow-y: auto; overflow-x: hidden; padding: 4px; box-sizing: border-box; }
+.player-left > * { flex-shrink: 0; }
+.player-left > * + * { margin-top: 12px; }
+.album-section { width: 100%; min-width: 0; }
+.album-art-wrap { position: relative; width: 100%; max-width: 416px; }
+.album-shadow { position: absolute; top: 12%; right: 8%; bottom: 4%; left: 8%; border-radius: var(--radius-lg); background-position: center; background-size: cover; filter: blur(24px); opacity: 0.25; transform: translateY(12px); }
+.album-art-box { position: relative; width: 100%; overflow: hidden; border-radius: var(--radius-lg); box-shadow: 0 16px 36px rgba(0, 0, 0, 0.3), 0 0 0 1px rgba(255, 255, 255, 0.12); }
+/* 用内在比例保留方形，不依赖 Chrome80 不支持的比例属性。 */
+.album-art-box::before { content: ''; display: block; padding-top: 100%; }
+.album-art,
+.album-art-fallback { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
+.album-art { object-fit: cover; display: block; opacity: 0; transition: opacity var(--duration-normal) var(--ease-standard); }
+.album-art.is-loaded { opacity: 1; }
+.album-art-fallback { display: flex; align-items: center; justify-content: center; color: rgba(255, 255, 255, 0.7); font-size: 56px; }
+.song-meta { width: 100%; min-width: 0; text-align: left; }
+.song-meta-title-row { display: flex; align-items: flex-start; min-width: 0; }
+.song-meta-title { flex: 1; min-width: 0; margin: 0; color: var(--text-primary); font-size: 28px; font-weight: 700; line-height: 34px; letter-spacing: -0.4px; white-space: normal; overflow-wrap: break-word; word-break: break-word; }
+.song-meta-fav { display: flex; align-items: center; justify-content: center; flex-shrink: 0; min-width: 44px; min-height: 44px; margin-left: 8px; padding: 0; border: none; border-radius: 50%; background: transparent; color: var(--text-primary); font-size: 20px; cursor: pointer; }
+.song-meta-artist { display: flex; flex-wrap: wrap; align-items: center; min-width: 0; margin: 4px 0 0; font-size: 18px; font-weight: 400; line-height: 26px; color: var(--text-primary); }
+.song-meta-artist > * + * { margin-left: 8px; }
+.song-meta-artist-name { min-width: 0; white-space: normal; overflow-wrap: break-word; word-break: break-word; }
+.song-meta-artist-link { display: inline-flex; align-items: center; min-width: 44px; min-height: 44px; border-radius: var(--radius-sm); cursor: pointer; }
+.song-meta-artist-sep { margin-left: 4px; }
+.song-meta-source { display: inline-flex; align-items: center; font-size: 11px; line-height: 18px; color: var(--ci-secondary-text); }
+.song-meta-source > * + * { margin-left: 4px; }
+.song-meta-details { display: flex; flex-wrap: wrap; margin-top: 6px; }
+.song-meta-badge { display: inline-block; padding: 1px 6px; border: 1px solid var(--ci-divider); border-radius: var(--radius-xs); background: transparent; color: var(--ci-secondary-text); font-size: 10px; font-weight: 600; line-height: 16px; }
+.song-meta-badge + .song-meta-badge { margin-left: 6px; }
+.song-meta-sub { margin-top: 4px; }
+.song-meta-album { font-size: 13px; line-height: 20px; color: var(--ci-secondary-text); white-space: normal; overflow-wrap: break-word; }
 
-.sleep-menu-item:hover {
-  background: var(--primary-light);
-  color: var(--primary-color);
-}
+.progress-section { width: 100%; }
+.progress-track-wrap { position: relative; display: flex; align-items: center; min-height: 44px; border-radius: var(--radius-sm); cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.progress-track,
+.progress-buffered,
+.progress-fill { position: absolute; left: 0; height: 4px; border-radius: var(--radius-pill); }
+.progress-track { right: 0; background: var(--np-track); }
+.progress-buffered { width: 100%; background: rgba(255, 255, 255, 0.15); transform-origin: left center; }
+.progress-fill { width: 100%; background: var(--text-primary); transform-origin: left center; }
+.progress-thumb { position: absolute; width: 10px; height: 10px; border-radius: 50%; background: var(--text-primary); transform: translateX(-50%); pointer-events: none; }
+.time-row { display: flex; justify-content: space-between; margin-top: -4px; color: var(--ci-secondary-text); font-size: 12px; line-height: 18px; font-variant-numeric: tabular-nums; }
+/* 播放主体使用自包含实心几何，不经过全局线框图标替换。 */
+.controls-section { display: flex; align-items: center; justify-content: space-between; box-sizing: border-box; width: 100%; padding: 0 12px; }
+.ctrl { position: relative; display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 64px; height: 64px; min-width: 44px; min-height: 44px; padding: 0; border: none; border-radius: var(--radius-lg); background: transparent; color: var(--text-primary); cursor: pointer; transition: opacity var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard); }
+.ctrl-main { width: 80px; height: 80px; background: transparent; }
+.transport-symbol { display: block; width: 34px; height: 34px; fill: currentColor; stroke: none; }
+.transport-symbol path,
+.transport-symbol rect { fill: currentColor; stroke: none; }
+.ctrl-main .transport-symbol { width: 56px; height: 56px; }
+.bottom-row { width: 100%; }
+.vol-wrap { display: flex; align-items: center; width: 100%; }
+.vol-btn { display: flex; align-items: center; justify-content: center; flex-shrink: 0; min-width: 44px; min-height: 44px; padding: 0; border: none; border-radius: var(--radius-md); background: transparent; color: var(--ci-secondary-text); font-size: 16px; cursor: pointer; }
+.vol-track-wrap { position: relative; display: flex; align-items: center; flex: 1; min-width: 0; min-height: 44px; margin-left: 8px; border-radius: var(--radius-sm); cursor: pointer; }
+.vol-track,
+.vol-fill { position: absolute; left: 0; height: 4px; border-radius: var(--radius-pill); }
+.vol-track { right: 0; background: var(--np-track); }
+.vol-fill { background: var(--text-primary); pointer-events: none; }
+.vol-thumb { position: absolute; width: 8px; height: 8px; border-radius: 50%; background: var(--text-primary); transform: translateX(-50%); pointer-events: none; }
+.vol-value { flex-shrink: 0; min-width: 38px; margin-left: 12px; text-align: right; color: var(--ci-secondary-text); font-size: 11px; font-variant-numeric: tabular-nums; }
+.player-tools { display: flex; align-items: center; justify-content: space-around; width: 100%; }
+.player-view-btn { display: flex; align-items: center; justify-content: center; flex: 0 0 44px; width: 44px; min-width: 44px; min-height: 44px; padding: 0; border: none; border-radius: var(--radius-md); background: transparent; color: var(--ci-secondary-text); cursor: pointer; }
+.player-view-btn i { font-size: 20px; }
+.player-view-btn span { display: none; }
+.player-view-btn[aria-pressed='true'] { color: var(--text-primary); background: var(--ci-sidebar-selected); }
+.player-quality-row { display: flex; align-items: center; justify-content: space-between; padding: 0 8px; font-size: 12px; color: var(--ci-secondary-text); }
+.player-quality-select { min-width: 44px; min-height: 44px; max-width: 75%; margin-left: 12px; border: none; border-radius: var(--radius-md); padding: 6px 10px; background: transparent; color: var(--text-primary); font-size: 12px; }
+.player-quality-select option { background: #202024; color: #f8f8fa; }
+.ctrl:hover,
+.song-meta-fav:hover,
+.vol-btn:hover,
+.player-view-btn:hover { background: var(--ci-sidebar-selected); }
+.ctrl:active,
+.player-view-btn:active { transform: scale(0.97); }
+.player-content button:focus,
+.player-content select:focus,
+.player-content [tabindex='0']:focus { outline: 2px solid var(--text-primary); outline-offset: -2px; }
 
-.sleep-menu-cancel {
-  color: var(--danger-color);
-}
+/* 歌词与队列占用同一个阅读位置，和封面互斥，控件留在原位。 */
+.player-right { grid-column: 1; grid-row: 1; position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; background: transparent; }
+.player-reader-header { display: flex; align-items: center; flex-shrink: 0; padding-bottom: 8px; }
+.player-reader-title { flex: 1; min-width: 0; font-size: 13px; line-height: 20px; font-weight: 600; color: var(--ci-secondary-text); }
+.player-reader-close { display: flex; align-items: center; justify-content: center; flex-shrink: 0; min-width: 44px; min-height: 44px; padding: 0; border: none; border-radius: 50%; background: transparent; color: var(--ci-secondary-text); font-size: 16px; cursor: pointer; }
+.player-reader-close:hover { background: var(--ci-sidebar-selected); }
+/* 更多与队列只承载现有功能，主视图不铺陈附加设置。 */
+.player-options-panel { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 4px 20px; }
+.player-options-meta { padding: 4px 8px 12px; }
+.player-options-meta .song-meta-source { margin-top: 6px; }
+.player-option-row { display: flex; align-items: center; width: 100%; min-width: 44px; min-height: 48px; padding: 8px; border: none; border-radius: var(--radius-md); background: transparent; color: var(--text-primary); font-size: 14px; line-height: 20px; text-align: left; cursor: pointer; }
+.player-option-row i { width: 24px; margin-right: 12px; flex-shrink: 0; font-size: 17px; }
+.player-option-row:hover { background: var(--ci-sidebar-selected); }
+.player-lyrics-options { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; margin-top: 8px; padding: 0 8px; }
+.player-option-label { font-size: 13px; color: var(--ci-secondary-text); }
+.player-queue-modes { display: flex; flex-wrap: wrap; margin-bottom: 12px; }
+.player-mode-btn { display: flex; align-items: center; min-width: 44px; min-height: 44px; padding: 0 12px; border: none; border-radius: var(--radius-md); background: transparent; color: var(--ci-secondary-text); font-size: 13px; cursor: pointer; }
+.player-mode-btn + .player-mode-btn { margin-left: 8px; }
+.player-mode-btn i { margin-right: 8px; }
+.player-mode-btn[aria-pressed='true'] { color: var(--text-primary); background: var(--ci-sidebar-selected); }
+.lyrics-container { position: relative; display: flex; flex-direction: column; flex: 1; min-height: 0; }
+.lyrics-mode-bar { display: flex; justify-content: flex-start; flex-shrink: 0; padding-bottom: 8px; }
+.lyrics-mode-capsule { display: flex; padding: 0; border-radius: var(--radius-md); background: transparent; }
+.lyrics-mode-btn { min-width: 60px; min-height: 44px; padding: 0 12px; border: none; border-radius: var(--radius-md); background: transparent; color: var(--ci-secondary-text); font-size: 12px; cursor: pointer; }
+.lyrics-mode-btn.active { color: var(--text-primary); background: var(--ci-sidebar-selected); }
+.no-lyrics-hint { flex: 1; display: flex; align-items: center; justify-content: center; flex-direction: column; color: var(--ci-secondary-text); font-size: 15px; }
+.no-lyrics-hint i { margin-bottom: 12px; font-size: 28px; }
 
 /* 播放队列面板（本地 / 在线通用） */
 .player-queue-panel {
@@ -5230,23 +4856,27 @@ export default {
 }
 
 .player-queue-title {
-  font-size: var(--font-size-footnote);
+  font-size: 13px;
   font-weight: var(--font-weight-semibold);
-  color: var(--text-secondary);
+  color: var(--ci-secondary-text);
 }
 
 .player-queue-clear {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
-  font-size: 11px;
-  color: var(--text-tertiary);
+  font-size: 13px;
+  color: var(--ci-secondary-text);
   background: transparent;
   border: none;
-  border-radius: var(--radius-lg);
+  border-radius: var(--ci-radius-row, 12px);
   padding: 5px 10px;
   cursor: pointer;
   transition: color var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard);
+  min-height: 44px;
+}
+
+.player-queue-clear > * + * {
+  margin-left: 5px;
 }
 
 .player-queue-clear:hover {
@@ -5254,25 +4884,29 @@ export default {
   background: rgba(0, 0, 0, 0.04);
 }
 
-[data-theme="dark"] .player-queue-clear:hover {
+[data-theme='dark'] .player-queue-clear:hover {
   background: rgba(255, 255, 255, 0.06);
 }
 
 .player-queue-item {
   display: flex;
   align-items: center;
-  gap: 12px;
   padding: 8px 10px;
-  border-radius: var(--radius-lg);
+  border-radius: var(--ci-radius-row, 12px);
   cursor: pointer;
   transition: background var(--duration-fast) var(--ease-standard);
+  min-height: 60px;
+}
+
+.player-queue-item > * + * {
+  margin-left: 12px;
 }
 
 .player-queue-item:hover {
   background: rgba(0, 0, 0, 0.03);
 }
 
-[data-theme="dark"] .player-queue-item:hover {
+[data-theme='dark'] .player-queue-item:hover {
   background: rgba(255, 255, 255, 0.05);
 }
 
@@ -5280,20 +4914,20 @@ export default {
   background: var(--primary-light);
 }
 
-[data-theme="dark"] .player-queue-item.active {
-  background: rgba(33, 150, 243, 0.18);
+[data-theme='dark'] .player-queue-item.active {
+  background: var(--primary-light);
 }
 
 .player-queue-idx {
   flex-shrink: 0;
   width: 24px;
   text-align: center;
-  font-size: var(--font-size-caption);
-  color: var(--text-tertiary);
+  font-size: 13px;
+  color: var(--ci-secondary-text);
 }
 
 .player-queue-item.active .player-queue-idx {
-  color: var(--primary-color);
+  color: var(--ci-link-text);
 }
 
 .player-queue-info {
@@ -5301,11 +4935,14 @@ export default {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+}
+
+.player-queue-info > * + * {
+  margin-top: 2px;
 }
 
 .player-queue-song {
-  font-size: var(--font-size-sm);
+  font-size: 15px;
   color: var(--text-primary);
   overflow: hidden;
   white-space: nowrap;
@@ -5313,22 +4950,23 @@ export default {
 }
 
 .player-queue-item.active .player-queue-song {
-  color: var(--primary-color);
+  color: var(--ci-link-text);
   font-weight: var(--font-weight-medium);
 }
 
 .player-queue-artist {
-  font-size: 11px;
-  color: var(--text-tertiary);
+  font-size: 13px;
+  color: var(--ci-secondary-text);
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+  line-height: 20px;
 }
 
 .player-queue-vip {
   flex-shrink: 0;
   padding: 1px 7px;
-  border-radius: var(--radius-xs);
+  border-radius: var(--ci-radius-row, 12px);
   font-size: 10px;
   font-weight: var(--font-weight-bold);
   color: #b8860b;
@@ -5336,25 +4974,25 @@ export default {
   border: 0.5px solid rgba(255, 200, 60, 0.45);
 }
 
-[data-theme="dark"] .player-queue-vip {
+[data-theme='dark'] .player-queue-vip {
   color: #ffd700;
   background: rgba(255, 215, 0, 0.12);
 }
 
 .player-queue-remove {
   flex-shrink: 0;
-  width: 26px;
-  height: 26px;
+  width: 44px;
+  height: 44px;
   display: flex;
   align-items: center;
   justify-content: center;
   font-size: 12px;
-  color: var(--text-tertiary);
+  color: var(--ci-secondary-text);
   background: transparent;
   border: none;
   border-radius: 50%;
   cursor: pointer;
-  opacity: 0;
+  opacity: 1;
   transition: opacity var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
 }
 
@@ -5378,10 +5016,12 @@ export default {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 10px;
   padding: 56px 20px;
-  color: var(--text-tertiary);
-  font-size: var(--font-size-sm);
+  color: var(--ci-secondary-text);
+  font-size: 15px;
+}
+.list-empty-mini > * + * {
+  margin-top: 10px;
 }
 
 .list-empty-mini i { font-size: 30px; opacity: 0.55; }
@@ -5403,25 +5043,28 @@ export default {
 }
 
 .ncm-comments-head {
-  font-size: var(--font-size-footnote);
+  font-size: 13px;
   font-weight: var(--font-weight-semibold);
-  color: var(--text-secondary);
+  color: var(--ci-secondary-text);
   padding: 14px 0 10px;
 }
 
 .ncm-comments-total {
   font-weight: var(--font-weight-regular);
-  color: var(--text-tertiary);
+  color: var(--ci-secondary-text);
 }
 
 .ncm-comment-item {
   display: flex;
-  gap: 12px;
   padding: 10px 0;
 }
 
+.ncm-comment-item > * + * {
+  margin-left: 12px;
+}
+
 .ncm-comment-item + .ncm-comment-item {
-  border-top: 0.5px solid var(--separator-color);
+  border-top: 0.5px solid var(--ci-divider);
 }
 
 .ncm-comment-avatar {
@@ -5435,7 +5078,7 @@ export default {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--text-tertiary);
+  color: var(--ci-secondary-text);
 }
 
 .ncm-comment-avatar i { font-size: 14px; }
@@ -5458,13 +5101,16 @@ export default {
   display: flex;
   align-items: baseline;
   justify-content: space-between;
-  gap: 12px;
+}
+
+.ncm-comment-top > * + * {
+  margin-left: 12px;
 }
 
 .ncm-comment-user {
-  font-size: var(--font-size-footnote);
+  font-size: 13px;
   font-weight: var(--font-weight-medium);
-  color: var(--text-secondary);
+  color: var(--ci-secondary-text);
   min-width: 0;
   overflow: hidden;
   white-space: nowrap;
@@ -5473,14 +5119,14 @@ export default {
 
 .ncm-comment-time {
   flex-shrink: 0;
-  font-size: 11px;
-  color: var(--text-tertiary);
+  font-size: 13px;
+  color: var(--ci-secondary-text);
 }
 
 .ncm-comment-content {
-  font-size: var(--font-size-sm);
+  font-size: 15px;
   color: var(--text-primary);
-  line-height: 1.55;
+  line-height: 24px;
   margin-top: 4px;
   word-break: break-word;
 }
@@ -5488,23 +5134,32 @@ export default {
 .ncm-comment-likes {
   display: inline-flex;
   align-items: center;
-  gap: 5px;
   margin-top: 6px;
-  font-size: 11px;
-  color: var(--text-tertiary);
+  font-size: 13px;
+  color: var(--ci-secondary-text);
+}
+
+.ncm-comment-likes > * + * {
+  margin-left: 5px;
 }
 
 .ncm-comments-panel .ncm-load-more {
   width: 100%;
   background: transparent;
   border: none;
-  color: var(--primary-color);
-  font-size: var(--font-size-footnote);
+  color: var(--ci-link-text);
+  font-size: 13px;
   cursor: pointer;
   align-items: center;
-  gap: 6px;
   padding: 12px 0 4px;
   transition: opacity var(--duration-fast) var(--ease-standard);
+  min-height: 44px;
+  display: flex;
+  justify-content: center;
+}
+
+.ncm-comments-panel .ncm-load-more > * + * {
+  margin-left: 6px;
 }
 
 .ncm-comments-panel .ncm-load-more:disabled {
@@ -5531,7 +5186,10 @@ export default {
 .ncm-artist-head {
   display: flex;
   align-items: center;
-  gap: 16px;
+}
+
+.ncm-artist-head > * + * {
+  margin-left: 16px;
 }
 
 .ncm-artist-avatar {
@@ -5545,7 +5203,7 @@ export default {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--text-tertiary);
+  color: var(--ci-secondary-text);
   box-shadow: 0 4px 14px rgba(0, 0, 0, 0.08);
 }
 
@@ -5566,7 +5224,7 @@ export default {
 }
 
 .ncm-artist-name {
-  font-size: var(--font-size-subheadline);
+  font-size: 22px;
   font-weight: var(--font-weight-bold);
   color: var(--text-primary);
   overflow: hidden;
@@ -5575,8 +5233,8 @@ export default {
 }
 
 .ncm-artist-alias {
-  font-size: var(--font-size-footnote);
-  color: var(--text-tertiary);
+  font-size: 13px;
+  color: var(--ci-secondary-text);
   margin-top: 2px;
   overflow: hidden;
   white-space: nowrap;
@@ -5585,25 +5243,30 @@ export default {
 
 .ncm-artist-stats {
   display: flex;
-  gap: 14px;
   margin-top: 8px;
-  font-size: 11px;
-  color: var(--text-tertiary);
+  font-size: 13px;
+  color: var(--ci-secondary-text);
+  flex-wrap: wrap;
+}
+
+.ncm-artist-stats > * {
+  margin-right: 14px;
+  margin-bottom: 14px;
 }
 
 .ncm-artist-stats span {
   padding: 2px 10px;
-  border-radius: var(--radius-pill);
+  border-radius: var(--ci-radius-control, 999px);
   background: rgba(0, 0, 0, 0.04);
 }
 
-[data-theme="dark"] .ncm-artist-stats span {
+[data-theme='dark'] .ncm-artist-stats span {
   background: rgba(255, 255, 255, 0.07);
 }
 
 .ncm-artist-desc {
-  font-size: var(--font-size-sm);
-  color: var(--text-secondary);
+  font-size: 15px;
+  color: var(--ci-secondary-text);
   line-height: 1.6;
   margin-top: 14px;
   display: -webkit-box;
@@ -5623,41 +5286,45 @@ export default {
 }
 
 .ncm-artist-intro-title {
-  font-size: var(--font-size-footnote);
+  font-size: 13px;
   font-weight: var(--font-weight-semibold);
-  color: var(--text-secondary);
+  color: var(--ci-secondary-text);
   margin-bottom: 4px;
 }
 
 .ncm-artist-intro-text {
-  font-size: var(--font-size-sm);
-  color: var(--text-tertiary);
+  font-size: 15px;
+  color: var(--ci-secondary-text);
   line-height: 1.6;
   white-space: pre-line;
 }
 
 .ncm-artist-songs-head {
-  font-size: var(--font-size-footnote);
+  font-size: 13px;
   font-weight: var(--font-weight-semibold);
-  color: var(--text-secondary);
+  color: var(--ci-secondary-text);
   padding: 18px 0 6px;
 }
 
 .ncm-artist-song {
   display: flex;
   align-items: center;
-  gap: 12px;
   padding: 8px 0;
   cursor: pointer;
-  border-radius: var(--radius-lg);
+  border-radius: var(--ci-radius-row, 12px);
   transition: background var(--duration-fast) var(--ease-standard);
+  min-height: 60px;
+}
+
+.ncm-artist-song > * + * {
+  margin-left: 12px;
 }
 
 .ncm-artist-song:hover {
   background: rgba(0, 0, 0, 0.03);
 }
 
-[data-theme="dark"] .ncm-artist-song:hover {
+[data-theme='dark'] .ncm-artist-song:hover {
   background: rgba(255, 255, 255, 0.05);
 }
 
@@ -5665,8 +5332,8 @@ export default {
   flex-shrink: 0;
   width: 22px;
   text-align: center;
-  font-size: var(--font-size-caption);
-  color: var(--text-tertiary);
+  font-size: 13px;
+  color: var(--ci-secondary-text);
 }
 
 .ncm-artist-song-cover {
@@ -5674,13 +5341,13 @@ export default {
   flex-shrink: 0;
   width: 40px;
   height: 40px;
-  border-radius: var(--radius-md);
+  border-radius: var(--ci-radius-row, 12px);
   overflow: hidden;
   background: var(--primary-lighter);
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--text-tertiary);
+  color: var(--ci-secondary-text);
 }
 
 .ncm-artist-song-cover i { font-size: 13px; }
@@ -5699,11 +5366,14 @@ export default {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+}
+
+.ncm-artist-song-info > * + * {
+  margin-top: 2px;
 }
 
 .ncm-artist-song-title {
-  font-size: var(--font-size-sm);
+  font-size: 15px;
   color: var(--text-primary);
   overflow: hidden;
   white-space: nowrap;
@@ -5711,8 +5381,8 @@ export default {
 }
 
 .ncm-artist-song-album {
-  font-size: 11px;
-  color: var(--text-tertiary);
+  font-size: 13px;
+  color: var(--ci-secondary-text);
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -5721,7 +5391,7 @@ export default {
 .ncm-artist-song-vip {
   flex-shrink: 0;
   padding: 1px 7px;
-  border-radius: var(--radius-xs);
+  border-radius: var(--ci-radius-row, 12px);
   font-size: 10px;
   font-weight: var(--font-weight-bold);
   color: #b8860b;
@@ -5729,7 +5399,7 @@ export default {
   border: 0.5px solid rgba(255, 200, 60, 0.45);
 }
 
-[data-theme="dark"] .ncm-artist-song-vip {
+[data-theme='dark'] .ncm-artist-song-vip {
   color: #ffd700;
   background: rgba(255, 215, 0, 0.12);
 }
@@ -5749,6 +5419,10 @@ export default {
      否则「浏览器纵向滚动」与「脚本写 scrollTop」叠加，列表会跳两下 */
   touch-action: pan-x;
   cursor: grab;
+  min-height: 0;
+  width: 100%;
+  box-sizing: border-box;
+  overscroll-behavior: contain;
 }
 
 .lyrics-scroll:active,
@@ -5763,16 +5437,16 @@ export default {
   left: 50%;
   transform: translateX(-50%);
   padding: 4px 12px;
-  border-radius: var(--radius-pill);
+  border-radius: var(--ci-radius-control, 999px);
   background: rgba(0, 0, 0, 0.55);
   color: #fff;
-  font-size: var(--font-size-caption);
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
   pointer-events: none;
   z-index: 3;
 }
 
-[data-theme="dark"] .lyrics-scrub-tip {
+[data-theme='dark'] .lyrics-scrub-tip {
   background: rgba(255, 255, 255, 0.16);
 }
 
@@ -5783,36 +5457,49 @@ export default {
 .lyrics-pad-bottom { height: 50%; }
 
 .lyric-line {
-  padding: 10px 0;
+  display: block;
+  width: 100%;
+  border: none;
+  background: transparent;
+  text-align: left;
+  font: inherit;
+  padding: 16px 0;
+  overflow-wrap: break-word;
+  word-break: break-word;
   cursor: pointer;
   transition: opacity 0.45s cubic-bezier(0.22, 1, 0.36, 1), transform 0.45s cubic-bezier(0.22, 1, 0.36, 1);
-  opacity: 0.22;
+  opacity: 1;
   transform: translate3d(0, 4px, 0);
   transform-origin: left center;
+  min-height: 44px;
+  box-sizing: border-box;
+  color: var(--ci-secondary-text);
 }
 
 .lyric-line.lyric-near {
-  opacity: 0.55;
+  opacity: 1;
   transform: translate3d(0, 2px, 0);
 }
 
 .lyric-line.lyric-far {
-  opacity: 0.35;
+  opacity: 1;
   transform: translate3d(0, 1px, 0);
 }
 
 .lyric-line.lyric-distant {
-  opacity: 0.22;
+  opacity: 1;
   transform: translate3d(0, 4px, 0);
 }
 
 .lyric-line.lyric-active {
   opacity: 1;
-  transform: translate3d(0, 0, 0) scale(1.015);
+  transform: translate3d(0, 0, 0);
+  color: var(--text-primary);
 }
 
 .lyric-line:hover {
-  opacity: 0.5;
+  opacity: 1;
+  color: var(--text-primary);
 }
 
 .lyric-line.lyric-active:hover {
@@ -5820,15 +5507,15 @@ export default {
 }
 
 .lyric-text {
-  font-size: 26px;
+  font-size: 32px;
   font-weight: var(--font-weight-bold);
-  color: var(--text-primary);
+  color: inherit;
   line-height: 1.35;
-  letter-spacing: -0.01em;
+  letter-spacing: 0;
 }
 
-[data-theme="dark"] .lyric-text {
-  color: #fff;
+[data-theme='dark'] .lyric-text {
+  color: inherit;
 }
 
 /* 激活行文字的柔光晕：text-shadow 可过渡，避免发光瞬间弹入弹出 */
@@ -5837,31 +5524,30 @@ export default {
 }
 
 .lyric-line.lyric-active .lyric-text {
-  /* 当前行柔光晕：强化「正在唱」的聚焦感 */
-  text-shadow: 0 0 26px rgba(255, 255, 255, 0.22);
+  text-shadow: none;
 }
 
-[data-theme="light"] .lyric-line.lyric-active .lyric-text {
-  color: var(--text-primary);
-  text-shadow: 0 1px 20px rgba(0, 0, 0, 0.14);
+[data-theme='light'] .lyric-line.lyric-active .lyric-text {
+  color: inherit;
+  text-shadow: none;
 }
 
 .lyric-words { display: inline; }
 
 .lyric-word {
-  font-size: 26px;
+  font-size: 32px;
   font-weight: var(--font-weight-bold);
-  color: var(--text-tertiary);
+  color: var(--ci-secondary-text);
   line-height: 1.35;
-  letter-spacing: -0.01em;
+  letter-spacing: 0;
 }
 
-[data-theme="dark"] .lyric-word {
-  color: rgba(255, 255, 255, 0.2);
+[data-theme='dark'] .lyric-word {
+  color: var(--ci-secondary-text);
 }
 
-[data-theme="light"] .lyric-word {
-  color: rgba(0, 0, 0, 0.3);
+[data-theme='light'] .lyric-word {
+  color: var(--ci-secondary-text);
 }
 
 /* 激活行未唱词保持「待点亮」的暗态，与点亮词形成清晰的卡拉OK对比 */
@@ -5870,16 +5556,16 @@ export default {
    词点亮时引擎只写 --wp-pct 变量，不再逐词切换 plain→background-clip:text 渲染路径——
    路径切换发生在整行激活的那一帧（本就要重绘），首字点亮的瞬间只改变量不换渲染管线（低端平板首字掉帧根因） */
 .lyric-line.lyric-active .lyric-word {
-  color: rgba(0, 0, 0, 0.32);
-  background: linear-gradient(90deg, var(--text-primary) 0%, var(--text-primary) var(--wp-pct, 0%), rgba(0, 0, 0, 0.32) var(--wp-pct, 0%));
+  color: var(--ci-secondary-text);
+  background: linear-gradient(90deg, var(--text-primary) 0%, var(--text-primary) var(--wp-pct, 0%), var(--ci-secondary-text) var(--wp-pct, 0%));
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
 }
 
-[data-theme="dark"] .lyric-line.lyric-active .lyric-word {
-  color: rgba(255, 255, 255, 0.25);
-  background: linear-gradient(90deg, #fff 0%, #fff var(--wp-pct, 0%), rgba(255,255,255,0.25) var(--wp-pct, 0%));
+[data-theme='dark'] .lyric-line.lyric-active .lyric-word {
+  color: var(--ci-secondary-text);
+  background: linear-gradient(90deg, #fff 0%, #fff var(--wp-pct, 0%), var(--ci-secondary-text) var(--wp-pct, 0%));
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
@@ -5889,92 +5575,92 @@ export default {
    不加 color 过渡：激活/点亮瞬间 plain↔渐变路径切换本就不可过渡，过渡只带来
    每帧样式重算与重绘（0.2↔0.25 alpha 的色差人眼不可见，纯开销） */
 .lyric-line.lyric-active .lyric-word.word-lit {
-  background: linear-gradient(90deg, var(--text-primary) 0%, var(--text-primary) var(--wp-pct, 100%), rgba(0, 0, 0, 0.32) var(--wp-pct, 100%));
+  background: linear-gradient(90deg, var(--text-primary) 0%, var(--text-primary) var(--wp-pct, 100%), var(--ci-secondary-text) var(--wp-pct, 100%));
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
   color: var(--text-primary);
 }
 
-[data-theme="dark"] .lyric-line.lyric-active .lyric-word.word-lit {
-  background: linear-gradient(90deg, #fff 0%, #fff var(--wp-pct, 100%), rgba(255,255,255,0.25) var(--wp-pct, 100%));
+[data-theme='dark'] .lyric-line.lyric-active .lyric-word.word-lit {
+  background: linear-gradient(90deg, #fff 0%, #fff var(--wp-pct, 100%), var(--ci-secondary-text) var(--wp-pct, 100%));
   -webkit-background-clip: text;
   background-clip: text;
   -webkit-text-fill-color: transparent;
 }
 
 .lyric-line:not(.lyric-active) .lyric-word.word-lit {
-  color: var(--text-tertiary);
+  color: var(--ci-secondary-text);
 }
 
-[data-theme="dark"] .lyric-line:not(.lyric-active) .lyric-word.word-lit {
-  color: rgba(255, 255, 255, 0.2);
+[data-theme='dark'] .lyric-line:not(.lyric-active) .lyric-word.word-lit {
+  color: var(--ci-secondary-text);
 }
 
 .lyric-trans {
   display: block;
-  font-size: var(--font-size-footnote);
+  font-size: 13px;
   font-weight: var(--font-weight-regular);
-  color: var(--text-tertiary);
+  color: var(--ci-secondary-text);
   margin-top: 5px;
   line-height: 1.5;
-  letter-spacing: 0.02em;
+  letter-spacing: 0;
   transition: opacity 0.35s cubic-bezier(0.22, 1, 0.36, 1),
               transform 0.35s cubic-bezier(0.22, 1, 0.36, 1);
   transform: translate3d(0, 2px, 0);
-  opacity: 0.65;
+  opacity: 1;
 }
 
-[data-theme="light"] .lyric-trans {
-  color: rgba(0, 0, 0, 0.38);
-  opacity: 0.8;
+[data-theme='light'] .lyric-trans {
+  color: var(--ci-secondary-text);
+  opacity: 1;
 }
 
-[data-theme="dark"] .lyric-trans {
-  color: rgba(255, 255, 255, 0.2);
-  opacity: 0.75;
+[data-theme='dark'] .lyric-trans {
+  color: var(--ci-secondary-text);
+  opacity: 1;
 }
 
 .lyric-line.lyric-active .lyric-trans {
-  color: var(--text-secondary);
+  color: var(--ci-secondary-text);
   transform: translate3d(0, 0, 0);
   opacity: 1;
 }
 
-[data-theme="light"] .lyric-line.lyric-active .lyric-trans {
-  color: rgba(0, 0, 0, 0.6);
+[data-theme='light'] .lyric-line.lyric-active .lyric-trans {
+  color: var(--ci-secondary-text);
 }
 
-[data-theme="dark"] .lyric-line.lyric-active .lyric-trans {
-  color: rgba(255, 255, 255, 0.5);
+[data-theme='dark'] .lyric-line.lyric-active .lyric-trans {
+  color: var(--ci-secondary-text);
 }
 
 .lyric-line.lyric-near .lyric-trans {
-  opacity: 0.5;
+  opacity: 1;
 }
 
 .lyric-char {
   display: inline-block;
-  font-size: 26px;
+  font-size: 32px;
   font-weight: var(--font-weight-bold);
-  color: var(--text-tertiary);
+  color: var(--ci-secondary-text);
   line-height: 1.35;
-  letter-spacing: -0.01em;
-  opacity: 0.15;
+  letter-spacing: 0;
+  opacity: 1;
   transform: translate3d(0, 0, 0);
 }
 
-[data-theme="light"] .lyric-char {
-  color: rgba(0, 0, 0, 0.22);
-  opacity: 0.25;
+[data-theme='light'] .lyric-char {
+  color: var(--ci-secondary-text);
+  opacity: 1;
 }
 
 .lyric-char-space {
   width: 0.3em;
 }
 
-[data-theme="dark"] .lyric-char {
-  color: rgba(255, 255, 255, 0.15);
+[data-theme='dark'] .lyric-char {
+  color: var(--ci-secondary-text);
 }
 
 /* 行失活时字从点亮态回落到暗态必须有过渡，否则整行瞬间变暗=闪烁（每换一行闪一次）。
@@ -5991,11 +5677,11 @@ export default {
   animation: charIn 0.5s cubic-bezier(0.22, 1, 0.36, 1) calc(var(--i, 0) * 60ms) both;
 }
 
-[data-theme="light"] .lyric-line.lyrics-drop.lyric-active .lyric-char {
+[data-theme='light'] .lyric-line.lyrics-drop.lyric-active .lyric-char {
   color: var(--text-primary);
 }
 
-[data-theme="dark"] .lyric-line.lyrics-drop.lyric-active .lyric-char {
+[data-theme='dark'] .lyric-line.lyrics-drop.lyric-active .lyric-char {
   color: #fff;
 }
 
@@ -6005,7 +5691,7 @@ export default {
   transform: none;
 }
 
-[data-theme="dark"] .lyric-line.lyrics-drop.lyric-active .lyric-char-space {
+[data-theme='dark'] .lyric-line.lyrics-drop.lyric-active .lyric-char-space {
   animation: none;
   opacity: 1;
   transform: none;
@@ -6014,11 +5700,11 @@ export default {
 @keyframes charIn {
   0% {
     opacity: 0;
-    transform: translate3d(0, -30px, 0);
+    transform: translate3d(0, -10px, 0);
   }
   60% {
     opacity: 1;
-    transform: translate3d(0, 3px, 0);
+    transform: translate3d(0, 2px, 0);
   }
   80% {
     transform: translate3d(0, -1px, 0);
@@ -6030,23 +5716,24 @@ export default {
 }
 
 .lyric-line.lyrics-drop:not(.lyric-active) .lyric-char {
-  opacity: 0.15;
+  opacity: 1;
   transform: translate3d(0, 0, 0);
-  color: var(--text-tertiary);
+  color: var(--ci-secondary-text);
   animation: none;
   will-change: auto;
 }
 
-[data-theme="light"] .lyric-line.lyrics-drop:not(.lyric-active) .lyric-char {
-  color: rgba(0, 0, 0, 0.22);
-  opacity: 0.25;
+[data-theme='light'] .lyric-line.lyrics-drop:not(.lyric-active) .lyric-char {
+  color: var(--ci-secondary-text);
+  opacity: 1;
 }
 
-[data-theme="dark"] .lyric-line.lyrics-drop:not(.lyric-active) .lyric-char {
-  color: rgba(255, 255, 255, 0.15);
+[data-theme='dark'] .lyric-line.lyrics-drop:not(.lyric-active) .lyric-char {
+  color: var(--ci-secondary-text);
 }
 
 .lyric-words-drop {
+  display: block;
   line-height: 1.4;
 }
 
@@ -6060,29 +5747,29 @@ export default {
   transition: opacity 0.5s cubic-bezier(0.22, 1, 0.36, 1) 0.4s,
               transform 0.5s cubic-bezier(0.22, 1, 0.36, 1) 0.4s;
   margin-top: 5px;
-  font-size: var(--font-size-footnote);
+  font-size: 13px;
   font-weight: var(--font-weight-regular);
-  color: var(--text-tertiary);
+  color: var(--ci-secondary-text);
   line-height: 1.5;
-  letter-spacing: 0.02em;
+  letter-spacing: 0;
 }
 
 .lyric-trans-drop.trans-dropped {
-  opacity: 0.75;
+  opacity: 1;
   transform: translate3d(0, 0, 0);
-  color: var(--text-secondary);
+  color: var(--ci-secondary-text);
 }
 
-[data-theme="light"] .lyric-trans-drop.trans-dropped {
-  color: rgba(0, 0, 0, 0.55);
+[data-theme='light'] .lyric-trans-drop.trans-dropped {
+  color: var(--ci-secondary-text);
 }
 
-[data-theme="dark"] .lyric-trans-drop.trans-dropped {
-  color: rgba(255, 255, 255, 0.5);
+[data-theme='dark'] .lyric-trans-drop.trans-dropped {
+  color: var(--ci-secondary-text);
 }
 
 .lyric-line.lyrics-drop {
-  transition: opacity var(--duration-slow) var(--ease-standard) cubic-bezier(0.22, 1, 0.36, 1);
+  transition: opacity 0.25s ease-out, transform 0.25s ease-out;
   overflow: visible;
 }
 
@@ -6091,332 +5778,116 @@ export default {
 }
 
 .lyric-line.lyrics-drop.lyric-near {
-  opacity: 0.4;
+  opacity: 1;
 }
 
 .lyric-line.lyrics-drop.lyric-far {
-  opacity: 0.2;
+  opacity: 1;
 }
 
 .lyric-line.lyrics-drop.lyric-distant {
-  opacity: 0.1;
+  opacity: 1;
 }
 
 .player-slide-enter-active {
-  transition: transform var(--duration-slow) var(--ease-decelerate);
+  transition: opacity var(--duration-normal) var(--ease-standard), transform var(--duration-normal) var(--ease-decelerate);
 }
 
 .player-slide-leave-active {
-  transition: transform var(--duration-slow) var(--ease-standard) cubic-bezier(0.5, 0, 0.75, 0);
+  transition: opacity var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-accelerate);
 }
 
 .player-slide-enter,
 .player-slide-leave-to {
-  transform: translateY(100%);
+  opacity: 0;
+  transform: translateY(16px);
 }
 
-/* Small screen: stack vertically */
-@media (max-width: 767px), (orientation: portrait) {
-  .player-content {
-    flex-direction: column;
-    gap: 20px;
-    padding: 0 24px 20px;
-    overflow-y: auto;
-  }
-
-  .player-left {
-    width: 100%;
-    flex: 0 0 auto;
-    gap: 12px;
-  }
-
-  .album-art-wrap {
-    width: 180px;
-    height: 180px;
-  }
-
-  .song-meta { max-width: 100%; }
-  .song-meta-title { font-size: 18px; }
-  .song-meta-artist { font-size: 13px; }
-
-  .player-right {
-    flex: 0 0 auto;
-    min-height: 200px;
-    padding-left: 0;
-    border-left: none;
-    border-top: 0.5px solid var(--separator-color);
-    padding-top: 16px;
-  }
-
-  [data-theme="dark"] .player-right {
-    border-top-color: rgba(255, 255, 255, 0.08);
-    border-left-color: transparent;
-  }
-
-  .controls-section { gap: 12px; }
-  .ctrl { width: 44px; height: 44px; font-size: var(--font-size-callout); }
-  .ctrl-main { width: 56px; height: 56px; font-size: var(--font-size-subheadline); }
+/* 平板、窄屏与键盘缩短共用同一套布局，内容按需滚动。 */
+@media (min-width: 1200px) and (min-height: 740px) {
+  .player-content { grid-template-columns: minmax(0, 1fr) minmax(0, 400px); grid-column-gap: 72px; padding-top: 40px; padding-bottom: 48px; }
+  .album-art-wrap { max-width: 420px; }
 }
-
-@media (min-width: 1024px) and (orientation: landscape) {
-  .song-list {
-    padding: 4px 24px;
-  }
-
-  .song-row {
-    padding: 10px 16px;
-    gap: 16px;
-  }
-
-  .song-row-cover {
-    width: 52px;
-    height: 52px;
-  }
-
-  .song-row-title { font-size: var(--font-size-body); }
-  .song-row-artist { font-size: var(--font-size-sm); }
-
-  .player-content {
-    padding: 0 48px 24px;
-    gap: 48px;
-  }
-
-  .player-left {
-    width: 400px;
-    gap: 18px;
-  }
-
-  .album-art-wrap {
-    width: 260px;
-    height: 260px;
-  }
-
-  .player-right {
-    padding-left: 48px;
-  }
-
-  .song-meta-title { font-size: 22px; }
-  .song-meta-artist { font-size: 15px; }
-
-  .lyric-text { font-size: 28px; }
-  .lyric-word { font-size: 28px; }
-  .lyric-char { font-size: 28px; }
-  .lyric-trans { font-size: 14px; }
-  .lyric-trans-drop { font-size: 14px; }
-
-  .ctrl-main {
-    width: 60px;
-    height: 60px;
-    font-size: 22px;
-  }
+@media (max-width: 700px) {
+  .list-layout { margin: 0 12px 12px; }
+  .list-sidebar { position: absolute; top: 0; bottom: 0; left: 0; z-index: 9; width: 224px; max-width: calc(100% - 44px); transform: translateX(-105%); visibility: hidden; transition: transform 0.22s ease-out; }
+  .library-open .list-sidebar { transform: translateX(0); visibility: visible; }
+  .library-backdrop { display: block; }
+  .list-search { padding: 6px 12px; }
+  .library-heading { padding: 8px 16px 12px; }
+  .list-search .ncm-suggest { left: 12px; width: calc(100% - 24px); top: 56px; }
+  .playlist-header { flex-direction: column; align-items: stretch; padding: 12px 16px; }
+  .playlist-header-actions { margin-top: 12px; }
+  .playlist-header > * + * { margin-left: 0; }
+  .song-list { padding: 0 4px 12px; }
+  .song-row { padding: 8px; }
+  .song-row > * + * { margin-left: 4px; }
+  .song-row-cover { width: 44px; height: 44px; margin-right: 4px; }
+  .song-row-format { max-width: 38px; overflow: hidden; padding: 2px 4px; font-size: 10px; }
+  .collection-header { grid-template-columns: 88px minmax(0, 1fr); grid-column-gap: 14px; align-items: center; min-height: 0; margin: 0 16px; padding: 8px 0 12px; }
+  .collection-cover { grid-row: 1; width: 88px; height: 88px; border-radius: calc(var(--ci-radius-row) + 2px); }
+  .collection-info { align-self: center; }
+  .collection-title { font-size: 22px; line-height: 28px; }
+  .collection-kind { font-size: 11px; line-height: 16px; }
+  .collection-actions { grid-row: 2; grid-column: 1 / -1; margin: 10px 0 0; }
+  .collection-actions > * + * { margin-left: 2px; }
+  .collection-secondary { padding-right: 7px; padding-left: 7px; }
+  .track-toolbar { margin-right: 16px; margin-left: 16px; }
+  .song-row-number { flex-basis: 18px; min-width: 18px; font-size: 11px; }
+  .mini-player { left: 12px; right: 12px; bottom: 10px; padding: 8px 10px; }
+  .mini-player > * + * { margin-left: 8px; }
+  .mini-cover { width: 40px; height: 40px; }
+  .modal-overlay { padding: 12px; align-items: center; }
+  .modal-box { padding: 20px; width: 100%; max-width: 400px; }
+  .modal-actions { flex-wrap: wrap; }
+  .modal-actions > * { margin-top: 4px; }
 }
-
-@media (min-width: 1280px) and (orientation: landscape) {
-  .song-row-cover {
-    width: 56px;
-    height: 56px;
-  }
-
-  .song-row-title { font-size: var(--font-size-body); }
-
-  .player-content {
-    gap: 56px;
-  }
-
-  .player-left {
-    width: 440px;
-  }
-
-  .album-art-wrap {
-    width: 300px;
-    height: 300px;
-  }
-
-  .player-right {
-    padding-left: 56px;
-  }
-
-  .song-meta { max-width: 340px; }
-  .song-meta-title { font-size: 24px; }
+@media (max-width: 420px) {
+  /* 小屏把行内操作放到下一行，保持触控尺寸与标题可读宽度。 */
+  .song-row { display: grid; grid-template-columns: 18px 44px minmax(0, 1fr) 44px; grid-column-gap: 6px; grid-row-gap: 2px; }
+  .song-row > * + * { margin-left: 0; }
+  .song-row-number { grid-column: 1; grid-row: 1; }
+  .song-row-cover { grid-column: 2; grid-row: 1; margin-right: 0; }
+  .song-row-info { grid-column: 3; grid-row: 1; }
+  .song-row-format { grid-column: 4; grid-row: 1; justify-self: end; }
+  .song-row-fav { grid-column: 2; grid-row: 2; }
+  .song-row-more { grid-column: 3; grid-row: 2; justify-self: end; }
+  .song-row-remove { grid-column: 4; grid-row: 2; }
+}
+@media (max-width: 700px) {
+  .player-header { grid-template-columns: 44px minmax(0, 1fr) 104px; grid-column-gap: 8px; margin: 8px 12px; padding: 0; }
+  .player-effect-btn { width: 44px; padding: 0; }
+  .player-effect-btn .effect-label { display: none; }
+  .player-content { display: block; padding: 16px 24px 28px; overflow-y: auto; }
+  .player-artwork { width: 100%; margin-bottom: 24px; }
+  .album-art-wrap { max-width: 248px; }
+  .player-left { max-height: none; width: 100%; overflow: visible; padding: 0; }
+  .song-meta-title { font-size: 24px; line-height: 30px; }
   .song-meta-artist { font-size: 16px; }
-
-  .lyrics-scroll { max-width: 700px; }
-
-  .lyric-text { font-size: 30px; }
-  .lyric-word { font-size: 30px; }
-  .lyric-char { font-size: 30px; }
-  .lyric-trans { font-size: 15px; }
-  .lyric-trans-drop { font-size: 15px; }
+  .player-right { height: 48vh; min-height: 280px; margin-bottom: 20px; }
+  .has-reading-panel { display: flex; flex-direction: column; }
+  .has-reading-panel .player-right { order: 0; flex: 0 0 auto; }
+  .has-reading-panel .player-left { order: 1; flex: 0 0 auto; }
+  .sleep-menu { top: 68px; right: 12px; max-height: calc(100vh - 84px); }
 }
-
-@media (min-width: 1600px) and (orientation: landscape) {
-  .song-row-cover {
-    width: 60px;
-    height: 60px;
-  }
-
-  .player-content {
-    gap: 64px;
-  }
-
-  .player-left {
-    width: 500px;
-  }
-
-  .album-art-wrap {
-    width: 340px;
-    height: 340px;
-  }
-
-  .player-right {
-    padding-left: 64px;
-  }
-
-  .song-meta { max-width: 400px; }
-  .song-meta-title { font-size: 26px; }
-
-  .lyrics-scroll { max-width: 760px; }
-
-  .lyric-text { font-size: 32px; }
-  .lyric-word { font-size: 32px; }
-  .lyric-char { font-size: 32px; }
-  .lyric-trans { font-size: 16px; }
-  .lyric-trans-drop { font-size: 16px; }
+@media (max-height: 420px) and (min-width: 701px) {
+  .player-header { margin-top: 6px; margin-bottom: 6px; }
+  .player-content { padding: 8px 32px 16px; grid-template-columns: minmax(0, 1fr) minmax(0, 360px); grid-column-gap: 32px; }
+  .player-left { align-self: stretch; overflow-y: auto; }
+  .player-left > * + * { margin-top: 8px; }
+  .album-art-wrap { max-width: 216px; }
+  .song-meta-title { font-size: 22px; line-height: 28px; }
+  .ctrl-main { width: 56px; height: 56px; }
+  .sleep-menu { top: 64px; max-height: calc(100vh - 80px); }
+  .list-loading, .list-empty { padding: 24px 16px; }
 }
-
-/* ========== 安卓横屏平板适配 ========== */
-/* 触屏设备：按压态代替 hover 反馈，去除点击高亮 */
+@media (min-height: 421px) and (max-height: 560px) and (min-width: 701px) {
+  /* 为导航、内容留白和封面投影预留高度，方形边长随横屏可用高度缩小。 */
+  .album-art-wrap { width: calc(100vh - 144px); max-width: 100%; }
+}
 @media (hover: none) and (pointer: coarse) {
-  .music-page {
-    -webkit-tap-highlight-color: transparent;
-  }
-
-  .song-row:active,
-  .sidebar-item:active,
-  .playlist-action-btn:active {
-    background: var(--primary-light);
-  }
-
-  /* 触屏设备：播放页面板交互用按压态代替 hover */
-  .player-panel-tab:active,
-  .ncm-artist-song:active,
-  .song-meta-artist-link:active {
-    background: var(--primary-light);
-    opacity: 0.7;
-  }
-}
-
-/* 768–1023 横屏（安卓平板竖放宽度的横向使用 / 折叠屏外屏）：收紧侧栏与播放页，保证列表可视宽度 */
-@media (min-width: 768px) and (max-width: 1023px) and (orientation: landscape) {
-  .list-sidebar {
-    width: 200px;
-  }
-
-  .sidebar-item {
-    min-height: 46px;
-    padding: 10px 12px;
-  }
-
-  .song-list {
-    padding: 4px 16px;
-  }
-
-  .song-row {
-    padding: 8px 12px;
-    gap: 12px;
-  }
-
-  .song-row-cover {
-    width: 48px;
-    height: 48px;
-  }
-
-  .player-content {
-    padding: 0 32px 20px;
-    gap: 28px;
-    overflow-y: auto; /* 极矮视口兜底：允许滚动，不裁切控制区 */
-  }
-
-  .player-left {
-    width: 320px;
-    gap: 14px;
-  }
-
-  .album-art-wrap {
-    width: 200px;
-    height: 200px;
-  }
-
-  .album-section {
-    gap: 14px;
-  }
-
-  .player-right {
-    padding-left: 28px;
-  }
-
-  .song-meta { max-width: 300px; }
-  .song-meta-title { font-size: 20px; }
-  .song-meta-artist { font-size: 14px; }
-
-  .lyric-text { font-size: 24px; }
-  .lyric-word { font-size: 24px; }
-  .lyric-char { font-size: 24px; }
-  .lyric-trans { font-size: 13px; }
-  .lyric-trans-drop { font-size: 13px; }
-
-  .ctrl-main {
-    width: 56px;
-    height: 56px;
-    font-size: 20px;
-  }
-
-  @media (max-height: 480px) {
-    .player-content {
-      padding: 0 24px 10px;
-      gap: 20px;
-    }
-
-    .album-art-wrap {
-      width: 160px;
-      height: 160px;
-    }
-
-    .album-section {
-      gap: 8px;
-    }
-  }
-}
-
-/* 矮横屏视口（≥1024 宽但高度 ≤720，如平板横放 1280×600~720）：压缩封面与间距，保证控制区完整 */
-@media (min-width: 1024px) and (max-height: 720px) and (orientation: landscape) {
-  .player-header {
-    padding: 8px 24px;
-  }
-
-  .player-content {
-    padding: 0 40px 14px;
-    gap: 40px;
-  }
-
-  .player-left {
-    width: 380px;
-    gap: 12px;
-  }
-
-  .album-art-wrap {
-    width: 210px;
-    height: 210px;
-  }
-
-  .album-section {
-    gap: 12px;
-  }
-
-  .song-meta { max-width: 320px; }
-  .song-meta-title { font-size: 20px; }
-
-  .lyrics-scroll { max-width: 560px; }
+  .music-page { -webkit-tap-highlight-color: transparent; }
+  .song-row:active, .sidebar-item:active { background: var(--ci-sidebar-selected); }
 }
 
 /* ========== 网易云音乐 ========== */
@@ -6426,7 +5897,7 @@ export default {
   font-weight: var(--font-weight-bold);
 }
 
-[data-theme="dark"] .song-row-vip {
+[data-theme='dark'] .song-row-vip {
   color: #e6b84c;
   background: rgba(230, 184, 76, 0.14);
 }
@@ -6435,15 +5906,18 @@ export default {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 12px;
   padding: 8px 0 4px;
+}
+
+.ncm-qr-wrap > * + * {
+  margin-top: 12px;
 }
 
 .ncm-qr-box {
   display: inline-block;
   padding: 10px;
   background: #fff;
-  border-radius: var(--radius-lg);
+  border-radius: var(--ci-radius-row, 12px);
   box-shadow: var(--shadow-sm);
 }
 
@@ -6463,14 +5937,14 @@ export default {
 }
 
 .ncm-qr-tip {
-  font-size: var(--font-size-sm);
-  color: var(--text-secondary);
+  font-size: 15px;
+  color: var(--ci-secondary-text);
   text-align: center;
 }
 
 .ncm-qr-status {
-  font-size: var(--font-size-caption);
-  color: var(--text-tertiary);
+  font-size: 13px;
+  color: var(--ci-secondary-text);
 }
 
 .ncm-qr-status-ok { color: var(--success-color); font-weight: var(--font-weight-medium); }
@@ -6479,8 +5953,8 @@ export default {
 .ncm-qr-error {
   margin-top: 6px;
   padding: 6px 10px;
-  border-radius: var(--radius-sm, 6px);
-  font-size: var(--font-size-caption);
+  border-radius: var(--ci-radius-row, 12px);
+  font-size: 13px;
   line-height: 1.5;
   text-align: center;
   color: var(--danger-color, #ff3b30);
@@ -6493,7 +5967,10 @@ export default {
 .ncm-account-head {
   display: flex;
   align-items: center;
-  gap: 14px;
+}
+
+.ncm-account-head > * + * {
+  margin-left: 14px;
 }
 
 .ncm-account-avatar {
@@ -6509,14 +5986,14 @@ export default {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--text-tertiary);
+  color: var(--ci-secondary-text);
   font-size: 22px;
 }
 
 .ncm-account-meta { flex: 1; min-width: 0; }
 
 .ncm-account-name {
-  font-size: var(--font-size-base);
+  font-size: 16px;
   font-weight: var(--font-weight-semibold);
   color: var(--text-primary);
   overflow: hidden;
@@ -6526,8 +6003,8 @@ export default {
 
 .ncm-account-uid {
   margin-top: 2px;
-  font-size: var(--font-size-caption2);
-  color: var(--text-tertiary);
+  font-size: 13px;
+  color: var(--ci-secondary-text);
   font-variant-numeric: tabular-nums;
 }
 
@@ -6535,17 +6012,20 @@ export default {
   margin-top: 6px;
   display: flex;
   align-items: center;
-  gap: 4px;
-  font-size: var(--font-size-caption2);
-  color: var(--text-secondary);
+  font-size: 13px;
+  color: var(--ci-secondary-text);
+}
+
+.ncm-account-tag > * + * {
+  margin-left: 4px;
 }
 
 .ncm-account-tag i { color: var(--success-color); }
 
 .ncm-account-hint {
   margin: 16px 0 0;
-  font-size: var(--font-size-caption1);
-  color: var(--text-tertiary);
+  font-size: 13px;
+  color: var(--ci-secondary-text);
   line-height: 1.5;
 }
 
@@ -6578,11 +6058,14 @@ export default {
 
 .ncm-login-tabs {
   display: flex;
-  gap: 3px;
   padding: 3px;
   margin-bottom: 16px;
-  border-radius: var(--radius-sm);
-  background: var(--primary-lighter);
+  border-radius: var(--ci-radius-control, 999px);
+  background: var(--ci-sidebar-bg);
+}
+
+.ncm-login-tabs > * + * {
+  margin-left: 3px;
 }
 
 .ncm-login-tabs button {
@@ -6590,43 +6073,52 @@ export default {
   display: flex;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  min-height: 32px;
+  min-height: 44px;
   padding: 4px 6px;
   border: none;
-  border-radius: var(--radius-sm);
+  border-radius: var(--ci-radius-control, 999px);
   background: transparent;
-  color: var(--text-secondary);
-  font-size: var(--font-size-caption);
+  color: var(--ci-secondary-text);
+  font-size: 13px;
   font-weight: var(--font-weight-medium);
   cursor: pointer;
   transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
 }
 
+.ncm-login-tabs button > * + * {
+  margin-left: 5px;
+}
+
 .ncm-login-tabs button i { font-size: 11px; }
 .ncm-login-tabs button.active { background: var(--card-bg); color: var(--text-primary); box-shadow: 0 1px 4px rgba(0, 0, 0, 0.1); }
-[data-theme="dark"] .ncm-login-tabs button.active { background: rgba(255, 255, 255, 0.12); }
+[data-theme='dark'] .ncm-login-tabs button.active { background: rgba(255, 255, 255, 0.12); }
 
 .ncm-login-form {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+}
+
+.ncm-login-form > * + * {
+  margin-top: 10px;
 }
 
 .ncm-login-row {
   display: flex;
-  gap: 8px;
+}
+
+.ncm-login-row > * + * {
+  margin-left: 8px;
 }
 
 .ncm-login-cc {
   width: 78px;
   min-height: 44px;
   padding: 6px 8px;
-  border: 0.5px solid var(--separator-color);
-  border-radius: var(--radius-sm);
+  border: 0.5px solid var(--ci-divider);
+  border-radius: var(--ci-radius-row, 12px);
   background: var(--primary-lighter);
-  color: var(--text-secondary);
-  font-size: var(--font-size-sm);
+  color: var(--ci-secondary-text);
+  font-size: 15px;
   outline: none;
   cursor: pointer;
 }
@@ -6636,27 +6128,27 @@ export default {
   min-width: 0;
   min-height: 44px;
   padding: 10px 14px;
-  border: 0.5px solid var(--separator-color);
-  border-radius: var(--radius-sm);
+  border: 0.5px solid var(--ci-divider);
+  border-radius: var(--ci-radius-row, 12px);
   background: var(--primary-lighter);
   color: var(--text-primary);
-  font-size: var(--font-size-sm);
+  font-size: 15px;
   outline: none;
   transition: border-color var(--duration-fast) var(--ease-standard);
 }
 
-.ncm-login-input:focus { border-color: var(--primary-color); }
-.ncm-login-input::placeholder { color: var(--text-tertiary); }
+
+.ncm-login-input::placeholder { color: var(--ci-secondary-text); }
 
 .ncm-captcha-btn {
   min-height: 44px;
   padding: 0 14px;
   white-space: nowrap;
-  border: 0.5px solid var(--separator-color);
-  border-radius: var(--radius-sm);
+  border: 0.5px solid var(--ci-divider);
+  border-radius: var(--ci-radius-row, 12px);
   background: var(--primary-lighter);
-  color: var(--primary-color);
-  font-size: var(--font-size-caption);
+  color: var(--ci-link-text);
+  font-size: 13px;
   font-weight: var(--font-weight-medium);
   cursor: pointer;
   transition: opacity var(--duration-fast) var(--ease-standard);
@@ -6669,8 +6161,8 @@ export default {
 .ncm-login-hint {
   margin: 0;
   text-align: center;
-  font-size: var(--font-size-caption);
-  color: var(--text-tertiary);
+  font-size: 13px;
+  color: var(--ci-secondary-text);
 }
 
 .ncm-login-hint-warn {
@@ -6681,35 +6173,41 @@ export default {
 /* ========== 网易云搜索联想下拉 ========== */
 .ncm-suggest {
   position: absolute;
-  left: 24px;
-  top: 66px;
+  left: 20px;
+  top: 60px;
   /* 宽度与搜索框一致（search-box max-width 640px），避免下拉横跨全屏造成错位感 */
-  width: min(calc(100% - 48px), 640px);
+  width: calc(100% - 40px);
   z-index: 5;
-  max-height: 280px;
+  max-height: 220px;
   overflow-y: auto;
-  background: var(--nav-bg);
-  backdrop-filter: var(--glass-blur-container);
-  -webkit-backdrop-filter: var(--glass-blur-container);
-  border: 0.5px solid var(--separator-color);
-  border-radius: var(--radius-md);
+  background: var(--card-bg);
+  border: 0.5px solid var(--ci-divider);
+  border-radius: var(--ci-radius-group, 20px);
   box-shadow: 0 8px 24px rgba(0, 0, 0, 0.12);
 }
 
 .ncm-suggest-item {
   display: flex;
   align-items: center;
-  gap: 10px;
   padding: 10px 14px;
   cursor: pointer;
-  font-size: var(--font-size-sm);
+  font-size: 15px;
   color: var(--text-primary);
   transition: background var(--duration-fast) var(--ease-standard);
+  width: 100%;
+  min-height: 48px;
+  text-align: left;
+  border: 0;
+  background: transparent;
+}
+
+.ncm-suggest-item > * + * {
+  margin-left: 10px;
 }
 
 .ncm-suggest-item:hover,
 .ncm-suggest-item:active { background: var(--primary-lighter); }
-.ncm-suggest-item i { color: var(--text-tertiary); font-size: var(--font-size-caption); }
+.ncm-suggest-item i { color: var(--ci-secondary-text); font-size: 13px; }
 
 .ncm-suggest-name {
   flex: 1;
@@ -6721,8 +6219,8 @@ export default {
 
 .ncm-suggest-meta {
   flex-shrink: 0;
-  font-size: var(--font-size-caption);
-  color: var(--text-tertiary);
+  font-size: 13px;
+  color: var(--ci-secondary-text);
   max-width: 40%;
   white-space: nowrap;
   overflow: hidden;
@@ -6732,19 +6230,22 @@ export default {
 /* ========== 搜索分类切换（单曲/歌手/歌单） ========== */
 .ncm-search-tabs {
   display: flex;
-  gap: 6px;
-  padding: 10px 24px 2px;
+  padding: 8px 0 0;
+}
+.ncm-search-tabs > * + * {
+  margin-left: 6px;
 }
 
 .ncm-search-tab {
   padding: 5px 14px;
-  border-radius: var(--radius-pill);
+  border-radius: var(--ci-radius-control, 999px);
   border: 1px solid var(--border-color);
   background: transparent;
-  color: var(--text-secondary);
-  font-size: var(--font-size-caption);
+  color: var(--ci-secondary-text);
+  font-size: 14px;
   cursor: pointer;
   transition: color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), background-color var(--duration-fast) var(--ease-standard);
+  min-height: 44px;
 }
 
 .ncm-search-tab:hover {
@@ -6753,7 +6254,7 @@ export default {
 }
 
 .ncm-search-tab.active {
-  background: var(--primary-color);
+  background: var(--ci-action-fill);
   border-color: var(--primary-color);
   color: #fff;
 }
@@ -6766,11 +6267,15 @@ export default {
 .ncm-entity-row {
   display: flex;
   align-items: center;
-  gap: 14px;
   padding: 10px 12px;
-  border-radius: var(--radius-md);
+  border-radius: var(--ci-radius-row, 12px);
   cursor: pointer;
   transition: background var(--duration-fast) var(--ease-standard);
+  min-height: 68px;
+}
+
+.ncm-entity-row > * + * {
+  margin-left: 14px;
 }
 
 .ncm-entity-row:hover {
@@ -6788,12 +6293,12 @@ export default {
   display: flex;
   align-items: center;
   justify-content: center;
-  color: var(--text-tertiary);
+  color: var(--ci-secondary-text);
 }
 
 /* 歌单结果用圆角方形封面 */
 .ncm-entity-cover {
-  border-radius: var(--radius-sm);
+  border-radius: var(--ci-radius-row, 12px);
 }
 
 .ncm-entity-avatar img,
@@ -6808,11 +6313,14 @@ export default {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+}
+
+.ncm-entity-info > * + * {
+  margin-top: 2px;
 }
 
 .ncm-entity-name {
-  font-size: var(--font-size-sm);
+  font-size: 15px;
   color: var(--text-primary);
   white-space: nowrap;
   overflow: hidden;
@@ -6820,8 +6328,8 @@ export default {
 }
 
 .ncm-entity-meta {
-  font-size: var(--font-size-caption);
-  color: var(--text-tertiary);
+  font-size: 13px;
+  color: var(--ci-secondary-text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -6829,8 +6337,8 @@ export default {
 
 .ncm-entity-arrow {
   flex-shrink: 0;
-  color: var(--text-tertiary);
-  font-size: var(--font-size-caption);
+  color: var(--ci-secondary-text);
+  font-size: 13px;
   opacity: 0;
   transition: opacity var(--duration-fast) var(--ease-standard);
 }
@@ -6854,19 +6362,24 @@ export default {
 .ncm-header-info {
   display: flex;
   align-items: center;
-  gap: 12px;
+}
+.ncm-header-info > * + * {
+  margin-left: 12px;
 }
 
 .ncm-header-text {
   display: flex;
   flex-direction: column;
-  gap: 2px;
   min-width: 0;
 }
 
+.ncm-header-text > * + * {
+  margin-top: 2px;
+}
+
 .ncm-header-sub {
-  font-size: var(--font-size-caption);
-  color: var(--text-tertiary);
+  font-size: 13px;
+  color: var(--ci-secondary-text);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -6877,7 +6390,7 @@ export default {
 .ncm-header-cover {
   width: 52px;
   height: 52px;
-  border-radius: var(--radius-sm);
+  border-radius: var(--ci-radius-row, 12px);
   object-fit: cover;
   flex-shrink: 0;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.15);
@@ -6886,17 +6399,18 @@ export default {
 .ncm-quality-select {
   min-height: 44px;
   padding: 6px 10px;
-  border-radius: var(--radius-sm);
-  border: 0.5px solid var(--separator-color);
+  border-radius: var(--ci-radius-control, 999px);
+  border: 0.5px solid var(--ci-divider);
   background: var(--primary-lighter);
-  color: var(--text-secondary);
-  font-size: var(--font-size-caption);
+  color: var(--ci-secondary-text);
+  font-size: 13px;
   cursor: pointer;
   transition: border-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
   outline: none;
+  max-width: 100%;
 }
 
-.ncm-quality-select:hover { border-color: var(--primary-color); color: var(--primary-color); }
+.ncm-quality-select:hover { border-color: var(--primary-color); color: var(--ci-link-text); }
 
 /* ========== 网易云搜索加载更多 ========== */
 .ncm-load-more {
@@ -6906,5 +6420,39 @@ export default {
 }
 
 .cover-fallback-sm i { color: rgba(255, 255, 255, 0.6); font-size: 20px; }
+
+@media (prefers-reduced-motion: reduce) {
+  .music-page .player-bg-image,
+  .music-page .player-bg-blob { animation: none !important; }
+  .music-page .player-slide-enter,
+  .music-page .player-slide-leave-to { transform: none; }
+  .music-page *, .music-page *::before, .music-page *::after { animation: none; transition: none; scroll-behavior: auto; }
+  .music-page .effect-glow .player-bg-glow { animation: none; }
+  .music-page .lyric-line, .music-page .lyrics-scroll, .music-page .player-bg-image-next { transition: none; scroll-behavior: auto; }
+  .lyric-line.lyrics-drop.lyric-active .lyric-char { animation: none; opacity: 1; transform: none; }
+}
+
+[data-perf='low'] .music-page .player-page .player-bg-image { animation: none; filter: none; opacity: 0.16; will-change: auto; }
+
+[data-perf='low'] .music-page .player-bg-blob, [data-perf='low'] .music-page .album-shadow { display: none; }
+
+[data-perf='low'] .music-page .player-bg-glow { animation: none; }
+
+[data-perf='low'] .music-page .mini-player, [data-glass='flat'] .music-page .mini-player { background: var(--card-bg); backdrop-filter: none; -webkit-backdrop-filter: none; }
+
+[data-perf='low'] .music-page .search-box, [data-glass='flat'] .music-page .search-box, [data-glass-transparency='fully-tinted'] .music-page .search-box { background: var(--card-bg); backdrop-filter: none; -webkit-backdrop-filter: none; }
+
+@media (prefers-reduced-transparency: reduce) {
+  .player-page { --player-chrome-fill: var(--player-chrome-solid); }
+  .mini-player, .sleep-menu, .search-box { background: var(--card-bg); backdrop-filter: none; -webkit-backdrop-filter: none; }
+}
+
+
+
+/* 资料库画面铺到顶部，播放器页仍使用自己的独立沉浸工具。 */
+.list-layout { margin-top: 0; }
+.library-caption { min-height: 48px; margin: 0 0 8px; padding: 4px 8px 4px 52px; display: flex; align-items: center; box-sizing: border-box; font-size: 22px; line-height: 28px; font-weight: 600; }
+/* 不再为顶部数量标签预留右侧空档，搜索框铺满内容区。 */
+@media (max-width: 700px) { .list-search { padding-left: 60px; } }
 
 </style>

@@ -5,15 +5,15 @@
         <!-- 显示卡 -->
         <div class="calc-display" :class="{ 'display-error': isError }">
           <div class="display-mode-row">
-            <span class="mode-badge" :class="{ active: angleMode === 'DEG' }" @click="setAngle('DEG')">DEG</span>
-            <span class="mode-badge" :class="{ active: angleMode === 'RAD' }" @click="setAngle('RAD')">RAD</span>
-            <span class="mode-badge" :class="{ active: sciMode }" @click="$emit('set-sci', !sciMode)">科学</span>
-            <button class="display-history-btn" @click="showHistory = !showHistory" aria-label="历史记录" title="历史记录">
+            <button class="mode-badge" :class="{ active: angleMode === 'DEG' }" :aria-pressed="angleMode === 'DEG' ? 'true' : 'false'" @click="setAngle('DEG')">DEG</button>
+            <button class="mode-badge" :class="{ active: angleMode === 'RAD' }" :aria-pressed="angleMode === 'RAD' ? 'true' : 'false'" @click="setAngle('RAD')">RAD</button>
+            <button class="mode-badge" :class="{ active: sciMode }" :aria-pressed="sciMode ? 'true' : 'false'" @click="$emit('set-sci', !sciMode)">科学</button>
+            <button class="display-history-btn" @click="showHistory = !showHistory" aria-label="历史记录" :aria-expanded="showHistory ? 'true' : 'false'" title="历史记录">
               <i class="fa-solid fa-clock-rotate-left"></i>
             </button>
           </div>
           <div class="display-expr" ref="exprEl" v-if="displayExpr">{{ displayExpr }}</div>
-          <div class="display-result" :class="resultSizeClass">
+          <div class="display-result" :class="resultSizeClass" aria-live="polite" aria-atomic="true">
             {{ displayResultText }}
           </div>
           <div class="display-memory-row">
@@ -59,14 +59,14 @@
       <!-- 历史浮层（带遮罩，不挤压按键区） -->
       <transition name="history-fade">
         <div v-if="showHistory" class="history-mask" @click.self="showHistory = false">
-          <aside class="calc-history">
+          <aside class="calc-history" ref="historyDialog" role="dialog" aria-modal="true" aria-label="计算历史" @keydown.esc.stop="showHistory = false" @keydown.tab="trapHistoryFocus">
             <div class="history-header">
               <h3>历史记录</h3>
               <div class="history-actions">
                 <button class="history-action" @click="clearHistory" aria-label="清空历史">
                   <i class="fa-solid fa-trash"></i>
                 </button>
-                <button class="history-action" @click="showHistory = false" aria-label="关闭历史">
+                <button class="history-action" ref="historyClose" @click="showHistory = false" aria-label="关闭历史">
                   <i class="fa-solid fa-xmark"></i>
                 </button>
               </div>
@@ -74,7 +74,7 @@
             <div class="history-list scrollbar-thin">
               <div v-if="history.length === 0" class="history-empty">
                 <i class="fa-solid fa-calculator"></i>
-                <p>暂无历史记录</p>
+                <p>还没算过，按几下试试？</p>
               </div>
               <div v-for="(item, idx) in history" :key="idx" class="history-item">
                 <div class="hi-top">
@@ -83,8 +83,8 @@
                     <i class="fa-solid fa-xmark"></i>
                   </button>
                 </div>
-                <div class="history-expr" @click="recallExpr(item)" title="点击回填表达式">{{ item.expr }}</div>
-                <div class="history-result" @click="recallResult(item)" title="点击回填结果">= {{ groupThousands(item.result) }}</div>
+                <button class="history-expr" @click="recallExpr(item)" title="点击回填表达式">{{ item.expr }}</button>
+                <button class="history-result" @click="recallResult(item)" title="点击回填结果">= {{ groupThousands(item.result) }}</button>
               </div>
             </div>
             <div class="history-tip">点表达式回填算式 · 点结果回填数值</div>
@@ -228,6 +228,21 @@ export default {
     }
   },
   watch: {
+    showHistory: function(open) {
+      var self = this;
+      if (open) {
+        self._historyReturnFocus = document.activeElement;
+        self.$nextTick(function() {
+          if (self.showHistory && self.$refs.historyClose) self.$refs.historyClose.focus();
+        });
+      } else {
+        self.$nextTick(function() {
+          var previous = self._historyReturnFocus;
+          if (previous && previous.isConnected && previous.focus) previous.focus();
+          self._historyReturnFocus = null;
+        });
+      }
+    },
     expr: function() {
       this.previewResult();
       this._scrollExprToEnd();
@@ -248,6 +263,23 @@ export default {
     }
   },
   methods: {
+    // Tab 在当前弹窗内循环，关闭后回到原操作入口。
+    trapHistoryFocus: function(e) {
+      var dialog = this.$refs.historyDialog;
+      if (!dialog) return;
+      var nodes = dialog.querySelectorAll('button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex="0"]');
+      var controls = Array.prototype.filter.call(nodes, function(node) { return node.offsetWidth || node.offsetHeight; });
+      if (!controls.length) return;
+      var first = controls[0];
+      var last = controls[controls.length - 1];
+      if (e.shiftKey && document.activeElement === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && document.activeElement === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    },
     groupThousands: groupThousands,
     formatTime: function(ts) {
       if (!ts) return '';
@@ -464,9 +496,13 @@ export default {
     },
     // ===== 键盘支持 =====
     onKeyboard: function(e) {
-      if (!this.active) return;
+      if (!this.active || this.showHistory || e.defaultPrevented) return;
       var tag = (e.target && e.target.tagName) || '';
-      if (tag === 'INPUT' || tag === 'TEXTAREA') return;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT' || (e.target && e.target.isContentEditable)) return;
+      // 计算盘 Enter 始终求值，防止再次输入焦点数字；模式/导航按钮仍按原生语义激活。
+      if (tag === 'BUTTON' && (e.key === 'Enter' || e.key === ' ')) {
+        if (e.key === ' ' || !e.target.closest('.calc-key:not(.key-mode)')) return;
+      }
       var key = e.key;
       if (key >= '0' && key <= '9') { e.preventDefault(); this.insert(key); return; }
       if (key === '.') { e.preventDefault(); this.insert('.'); return; }
@@ -494,409 +530,79 @@ export default {
 </script>
 
 <style scoped>
-.calc-tab {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  background: var(--bg-color);
-}
-.calc-container {
-  flex: 1;
-  display: flex;
-  overflow: hidden;
-  position: relative;
-}
-.calc-main {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  min-width: 0;
-  padding: 12px 16px 16px;
-  gap: 12px;
-}
-
-/* ===== 显示卡 ===== */
-.calc-display {
-  background: var(--surface-elevated);
-  backdrop-filter: var(--glass-blur-thick);
-  -webkit-backdrop-filter: var(--glass-blur-thick);
-  border: 0.5px solid var(--glass-border);
-  border-radius: var(--radius-2xl);
-  padding: 14px 20px 12px;
-  display: flex;
-  flex-direction: column;
-  box-shadow: var(--shadow-md);
-  flex-shrink: 0;
-}
-.calc-display.display-error {
-  background: rgba(var(--danger-rgb), 0.08);
-  border-color: var(--danger-color);
-}
-.display-mode-row {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 11px;
-  margin-bottom: 4px;
-}
-.mode-badge {
-  padding: 2px 10px;
-  border-radius: var(--radius-pill);
-  background: rgba(120, 120, 128, 0.12);
-  color: var(--text-secondary);
-  font-weight: 600;
-  letter-spacing: 0.5px;
-  cursor: pointer;
-  transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
-  min-height: 24px;
-  display: inline-flex;
-  align-items: center;
-  user-select: none;
-}
-.mode-badge:hover { background: rgba(120, 120, 128, 0.2); }
-.mode-badge.active {
-  background: var(--primary-color);
-  color: #fff;
-}
-.display-history-btn {
-  margin-left: auto;
-  width: 28px;
-  height: 24px;
-  border: none;
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: 13px;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
-}
-.display-history-btn:hover { background: rgba(120, 120, 128, 0.14); color: var(--text-primary); }
-
-.display-expr {
-  font-size: 15px;
-  color: var(--text-secondary);
-  text-align: right;
-  white-space: nowrap;
-  overflow-x: auto;
-  min-height: 22px;
-  margin-bottom: 2px;
-  font-family: 'SF Mono', 'Menlo', 'Consolas', monospace;
-  scrollbar-width: none;
-}
+.calc-tab, .calc-tab * { box-sizing: border-box; }
+.calc-tab { width: 100%; height: 100%; display: flex; flex-direction: column; color: var(--text-primary); background: var(--bg-primary, var(--bg-color)); letter-spacing: 0; }
+.calc-tab button { min-height: 44px; font-family: inherit; cursor: pointer; transition: transform .16s ease, opacity .16s ease; }
+.calc-tab button:focus { outline: 2px solid var(--ci-link-text); outline-offset: -2px; }
+.calc-tab button:disabled { opacity: .5; cursor: default; }
+.calc-container { flex: 1; min-height: 0; display: flex; overflow: hidden; position: relative; }
+/* 按键有独立最小高度，键盘缩短时滚动整个工作区，不压缩科学盘。 */
+.calc-main { flex: 1; display: flex; flex-direction: column; min-width: 0; min-height: 0; padding: 8px 20px 16px; overflow-y: auto; -webkit-overflow-scrolling: touch; }
+.calc-display { display: grid; grid-template-columns: minmax(0, 1fr) auto; flex-shrink: 0; padding: 10px 16px 12px; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-group, 20px); background: var(--card-bg); box-shadow: 0 3px 12px rgba(25, 35, 50, .04); }
+.calc-display.display-error { border-color: var(--danger-color); }
+.display-mode-row { grid-column: 1 / -1; display: flex; align-items: center; margin-bottom: 4px; }
+.mode-badge { min-width: 52px; padding: 8px 12px; border: 0; border-radius: var(--ci-radius-control, 999px); background: transparent; color: var(--ci-secondary-text); font-size: 13px; font-weight: 600; }
+.mode-badge + .mode-badge { margin-left: 4px; }
+.mode-badge.active { background: var(--ci-sidebar-selected); color: var(--ci-link-text); }
+.display-history-btn { margin-left: auto; width: 44px; border: 0; border-radius: 50%; background: var(--ci-sidebar-bg); color: var(--ci-link-text); font-size: 17px; }
+.display-expr { grid-column: 1; grid-row: 2; min-width: 0; min-height: 24px; overflow-x: auto; white-space: nowrap; text-align: right; color: var(--ci-secondary-text); font: 15px/24px 'SF Mono', 'Menlo', 'Consolas', monospace; scrollbar-width: none; }
 .display-expr::-webkit-scrollbar { display: none; }
-
-.display-result {
-  text-align: right;
-  word-break: break-all;
-  color: var(--text-primary);
-  font-weight: 600;
-  font-family: 'SF Mono', 'Menlo', 'Consolas', monospace;
-  letter-spacing: -0.5px;
-}
-.display-result.result-large { font-size: 44px; line-height: 1.15; }
-.display-result.result-medium { font-size: 36px; line-height: 1.15; }
-.display-result.result-small { font-size: 30px; line-height: 1.15; }
-.display-result.result-xs { font-size: 22px; line-height: 1.2; letter-spacing: 0; }
-.calc-display.display-error .display-result {
-  color: var(--danger-color);
-  font-size: 28px;
-}
-
-/* 记忆行：指示器 + 芯片 */
-.display-memory-row {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-top: 8px;
-}
-.memory-indicator {
-  padding: 1px 8px;
-  border-radius: var(--radius-pill);
-  background: rgba(var(--warning-rgb), 0.18);
-  color: var(--warning-color);
-  font-weight: 700;
-  font-size: 11px;
-}
-.memory-chips {
-  margin-left: auto;
-  display: flex;
-  gap: 6px;
-}
-.memory-chip {
-  border: none;
-  border-radius: var(--radius-md);
-  background: rgba(var(--warning-rgb), 0.1);
-  color: var(--warning-color);
-  font-size: 11px;
-  font-weight: 600;
-  padding: 3px 10px;
-  cursor: pointer;
-  min-height: 24px;
-  transition: background var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard);
-}
-.memory-chip:hover { background: rgba(var(--warning-rgb), 0.2); }
-.memory-chip:active { transform: scale(0.92); }
-.memory-chip.chip-dim { opacity: 0.45; }
-
-/* ===== 键盘 ===== */
-.calc-keypad {
-  flex: 1;
-  display: flex;
-  flex-direction: column;
-  gap: 8px;
-  min-height: 0;
-}
-.keypad-section {
-  display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  grid-auto-rows: minmax(44px, 1fr);
-  gap: 8px;
-  min-height: 0;
-}
-.keypad-scientific {
-  flex: 4;
-  grid-auto-rows: minmax(36px, 1fr);
-}
-.keypad-basic {
-  flex: 5;
-}
-
-.calc-key {
-  border: none;
-  border-radius: var(--radius-lg);
-  font-size: 20px;
-  font-weight: 500;
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: transform var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard);
-  -webkit-tap-highlight-color: transparent;
-  user-select: none;
-  font-family: -apple-system, 'SF Pro Display', system-ui, sans-serif;
-  min-height: 44px;
-  background: var(--surface-elevated, rgba(255, 255, 255, 0.8));
-  color: var(--text-primary, #000);
-  box-shadow: var(--shadow-xs, 0 1px 2px rgba(0, 0, 0, 0.08));
-}
-.calc-key:active { transform: scale(0.94); }
-
-.key-digit {
-  background: var(--surface-elevated);
-  color: var(--text-primary);
-  font-weight: 600;
-  box-shadow: var(--shadow-xs);
-}
-.key-digit:hover { background: var(--card-bg); }
-
-.key-operator {
-  background: var(--primary-color);
-  color: #fff;
-  font-size: 24px;
-  box-shadow: var(--shadow-sm);
-}
-.key-operator:hover { background: var(--primary-hover); }
-
-.key-function {
-  background: var(--surface-secondary, rgba(120, 120, 128, 0.08));
-  color: var(--text-primary);
-  font-size: 17px;
-}
-.key-function:hover { background: rgba(120, 120, 128, 0.16); }
-
-.key-clear {
-  background: rgba(120, 120, 128, 0.12);
-  color: var(--text-primary);
-  font-weight: 600;
-  font-size: 18px;
-}
-.key-clear:hover { background: rgba(120, 120, 128, 0.2); }
-
-.key-clear-danger {
-  background: rgba(var(--danger-rgb), 0.1);
-  color: var(--danger-color);
-  font-weight: 600;
-  font-size: 18px;
-}
-.key-clear-danger:hover { background: rgba(var(--danger-rgb), 0.18); }
-
-.key-mode {
-  background: rgba(120, 120, 128, 0.1);
-  color: var(--text-secondary);
-  font-size: 14px;
-  font-weight: 600;
-}
-.key-mode:hover { background: rgba(120, 120, 128, 0.18); }
-.key-mode.key-active {
-  background: var(--primary-color);
-  color: #fff;
-}
-
-/* ===== 历史浮层 ===== */
-.history-mask {
-  position: absolute;
-  top: 0; left: 0; right: 0; bottom: 0;
-  background: rgba(0, 0, 0, 0.28);
-  z-index: 20;
-  display: flex;
-  justify-content: flex-end;
-  animation: historyMaskIn var(--duration-fast) var(--ease-standard);
-}
-@keyframes historyMaskIn { from { opacity: 0; } to { opacity: 1; } }
-.calc-history {
-  width: 340px;
-  max-width: 86vw;
-  height: 100%;
-  background: var(--surface-elevated);
-  backdrop-filter: var(--glass-blur-regular);
-  -webkit-backdrop-filter: var(--glass-blur-regular);
-  border-left: 0.5px solid var(--glass-border);
-  display: flex;
-  flex-direction: column;
-  flex-shrink: 0;
-  box-shadow: -8px 0 32px rgba(0, 0, 0, 0.12);
-}
-.history-header {
-  padding: 14px 18px;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  border-bottom: 0.5px solid var(--border-color);
-  flex-shrink: 0;
-}
-.history-header h3 {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 600;
-  color: var(--text-primary);
-}
-.history-actions { display: flex; gap: 6px; }
-.history-action {
-  background: transparent;
-  border: none;
-  color: var(--text-secondary);
-  font-size: 15px;
-  cursor: pointer;
-  padding: 6px 8px;
-  border-radius: var(--radius-md);
-  transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
-  min-width: 34px;
-  min-height: 34px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.history-action:hover { background: rgba(120, 120, 128, 0.12); color: var(--text-primary); }
-.history-list {
-  flex: 1;
-  overflow-y: auto;
-  padding: 8px 12px;
-}
-.history-empty {
-  text-align: center;
-  padding: 40px 20px;
-  color: var(--text-tertiary);
-}
-.history-empty i { font-size: 38px; margin-bottom: 12px; display: block; opacity: 0.4; }
-.history-empty p { margin: 0; font-size: 14px; }
-.history-item {
-  padding: 10px 12px;
-  border-radius: var(--radius-md);
-  cursor: pointer;
-  transition: background var(--duration-fast) var(--ease-standard);
-  margin-bottom: 4px;
-}
-.history-item:hover { background: rgba(120, 120, 128, 0.08); }
-.hi-top {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-}
-.hi-time {
-  font-size: 11px;
-  color: var(--text-quaternary, var(--text-tertiary));
-}
-.hi-del {
-  border: none;
-  background: transparent;
-  color: var(--text-tertiary);
-  font-size: 12px;
-  cursor: pointer;
-  width: 24px;
-  height: 24px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
-}
-.hi-del:hover { background: rgba(var(--danger-rgb), 0.12); color: var(--danger-color); }
-.history-expr {
-  font-size: 13px;
-  color: var(--text-secondary);
-  font-family: 'SF Mono', 'Menlo', monospace;
-  word-break: break-all;
-  margin-top: 2px;
-}
-.history-item:hover .history-expr { text-decoration: underline dotted; }
-.history-result {
-  font-size: 17px;
-  font-weight: 600;
-  color: var(--text-primary);
-  font-family: 'SF Mono', 'Menlo', monospace;
-  word-break: break-all;
-}
-.history-item:hover .history-result { text-decoration: underline dotted; }
-.history-tip {
-  padding: 8px 16px;
-  font-size: 11px;
-  color: var(--text-tertiary);
-  text-align: center;
-  border-top: 0.5px solid var(--border-color);
-  flex-shrink: 0;
-}
-.history-fade-enter-active { transition: opacity var(--duration-fast) var(--ease-standard); }
-.history-fade-leave-active { transition: opacity var(--duration-fast) var(--ease-standard); }
+.display-result { grid-column: 1; grid-row: 3; min-width: 0; text-align: right; overflow-wrap: anywhere; word-break: break-all; font-family: 'SF Mono', 'Menlo', 'Consolas', monospace; font-weight: 600; font-variant-numeric: tabular-nums; line-height: 1.2; }
+.display-result.result-large { font-size: 40px; }
+.display-result.result-medium { font-size: 34px; }
+.display-result.result-small { font-size: 28px; }
+.display-result.result-xs { font-size: 22px; }
+.display-error .display-result { color: var(--danger-color); }
+.display-memory-row { grid-column: 2; grid-row: 2 / 4; display: flex; align-items: center; align-self: end; margin-left: 20px; }
+.memory-indicator { color: var(--ci-link-text); font-size: 13px; font-weight: 700; margin-right: 8px; }
+.memory-chips { display: flex; }
+.memory-chip { min-width: 44px; padding: 8px; border: 0; border-radius: var(--ci-radius-row, 12px); background: var(--ci-sidebar-bg); color: var(--ci-link-text); font-size: 13px; font-weight: 600; }
+.memory-chip + .memory-chip { margin-left: 4px; }
+.memory-chip.chip-dim { color: var(--ci-secondary-text); }
+.calc-keypad { flex: 1 0 auto; display: flex; min-height: 252px; margin-top: 12px; }
+.keypad-section { flex: 1; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); grid-template-rows: repeat(5, minmax(44px, 1fr)); grid-gap: 8px; min-width: 0; min-height: 252px; }
+.keypad-scientific { margin-right: 12px; }
+.calc-key { min-width: 0; min-height: 44px; padding: 4px; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-row, 12px); display: flex; align-items: center; justify-content: center; background: var(--card-bg); color: var(--text-primary); font-size: 22px; font-weight: 600; -webkit-tap-highlight-color: transparent; user-select: none; box-shadow: 0 1px 2px rgba(25, 35, 50, .04); }
+.calc-key:active { transform: scale(.96); }
+.key-function { background: var(--ci-sidebar-bg); font-size: 16px; font-weight: 500; }
+.key-operator { background: var(--ci-action-fill); color: #fff; font-size: 24px; border-color: transparent; }
+.key-clear { background: var(--ci-sidebar-selected); font-size: 18px; }
+.key-clear-danger { color: var(--danger-color); background: rgba(var(--danger-rgb), .1); font-size: 18px; }
+.key-mode { background: var(--ci-sidebar-bg); color: var(--ci-link-text); font-size: 15px; }
+.key-mode.key-active { color: #fff; background: var(--ci-action-fill); }
+/* 历史为实色浮层，避免玻璃叠加，回填按钮可通过键盘操作。 */
+.history-mask { position: absolute; top: 0; right: 0; bottom: 0; left: 0; z-index: 20; display: flex; justify-content: flex-end; background: rgba(0, 0, 0, .28); }
+.calc-history { width: 340px; max-width: 100%; display: flex; flex-direction: column; min-height: 0; background: var(--card-bg); border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-panel, 28px) 0 0 var(--ci-radius-panel, 28px); box-shadow: -8px 0 32px rgba(0, 0, 0, .12); }
+.history-header { flex-shrink: 0; padding: 8px 12px 8px 18px; display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--ci-divider); }
+.history-header h3 { margin: 0; font-size: 18px; font-weight: 600; }
+.history-actions { display: flex; }
+.history-action, .hi-del { width: 44px; border: 0; border-radius: 50%; background: transparent; color: var(--ci-secondary-text); font-size: 15px; }
+.history-list { flex: 1; min-height: 0; overflow-y: auto; padding: 8px 12px; }
+.history-empty { padding: 32px 16px; text-align: center; color: var(--ci-secondary-text); }
+.history-empty i { display: block; margin-bottom: 12px; font-size: 32px; color: var(--ci-link-text); }
+.history-empty p { margin: 0; font-size: 15px; line-height: 24px; }
+.history-item { padding: 4px 8px 8px; border-bottom: 1px solid var(--ci-divider); }
+.hi-top { display: flex; align-items: center; justify-content: space-between; }
+.hi-time { font-size: 13px; color: var(--ci-secondary-text); }
+.history-expr, .history-result { display: block; width: 100%; text-align: left; padding: 10px 6px; border: 0; border-radius: var(--ci-radius-row, 12px); background: transparent; word-break: break-all; font: 15px/24px 'SF Mono', 'Menlo', monospace; color: var(--ci-secondary-text); }
+.history-result { font-size: 18px; font-weight: 600; color: var(--ci-link-text); }
+.history-expr:hover, .history-result:hover, .history-action:hover, .hi-del:hover { background: var(--ci-sidebar-bg); }
+.history-tip { flex-shrink: 0; padding: 10px 14px; font-size: 13px; line-height: 20px; color: var(--ci-secondary-text); text-align: center; border-top: 1px solid var(--ci-divider); }
+.history-fade-enter-active, .history-fade-leave-active { transition: opacity .18s ease; }
 .history-fade-enter, .history-fade-leave-to { opacity: 0; }
-
-/* ===== 响应式：横屏科学盘移到基础盘左侧 ===== */
-@media (orientation: landscape) and (min-width: 768px) {
-  .calc-main {
-    padding: 16px 24px 20px;
-    gap: 14px;
-  }
-  .calc-keypad {
-    flex-direction: row;
-    gap: 12px;
-  }
-  .keypad-scientific, .keypad-basic {
-    flex: 1;
-  }
-  .calc-key { font-size: 18px; }
-  .key-function { font-size: 15px; }
-  .key-operator { font-size: 22px; }
-}
-
-/* 小屏适配 */
-@media (max-width: 480px) {
-  .calc-main { padding: 10px 12px 12px; gap: 10px; }
+@media (max-width: 699px) {
+  .calc-main { padding: 8px 12px 16px; }
+  .calc-keypad { flex-direction: column; flex-grow: 0; }
+  .keypad-scientific { margin: 0 0 12px; }
+  .display-memory-row { grid-column: 1 / -1; grid-row: 4; justify-content: flex-end; margin: 8px 0 0; }
   .display-result.result-large { font-size: 34px; }
   .display-result.result-medium { font-size: 29px; }
   .display-result.result-small { font-size: 25px; }
-  .display-result.result-xs { font-size: 18px; }
-  .calc-key { font-size: 18px; min-height: 40px; }
-  .key-function { font-size: 15px; }
-  .calc-history {
-    width: 100%;
-    max-width: 100%;
-  }
+  .display-result.result-xs { font-size: 20px; }
+  .calc-history { border-radius: var(--ci-radius-group, 20px) 0 0 var(--ci-radius-group, 20px); }
 }
-@media (max-width: 360px) {
-  .calc-key { font-size: 16px; min-height: 36px; }
-  .key-function { font-size: 13px; }
+@media (prefers-reduced-motion: reduce) {
+  .calc-tab button, .history-fade-enter-active, .history-fade-leave-active { transition: none; }
+  .calc-tab button:active { transform: none; }
 }
 </style>

@@ -23,6 +23,7 @@ import { ui, ensureStyles } from '@/core/market-sdk-ui';
 import { getTokenInjector, collectTokens } from '@/core/token-injector';
 import * as navbarStore from '@/core/app-navbar-store';
 import { createSdkRequest } from '@/core/market-sdk-request';
+import { sanitizeAppCard, buildAppCardAction, encodeAppCardMarker } from '@/utils/app-card';
 
 // ============================================================
 // 一、版本与兼容探测（context.compat）
@@ -1885,6 +1886,44 @@ function createContext(appName, deps) {
     share: function(data) {
       return shareContent(d, appName, data);
     },
+    // 应用卡片：把邀请 / 内容摘要发到聊天或社区（1.8.0）。
+    //   target 'chat'（缺省）：打开聊天的转发弹窗，用户选会话后发送 app_card
+    //   target 'community'：打开社区发帖框，正文预填 [ci-card:...] 标记
+    // 卡片里的 app 由宿主固定为当前应用，action 必须落在本应用路由下。
+    shareCard: function(card, options) {
+      if (_disposed) return Promise.reject(new Error('应用上下文已销毁'));
+      var opts = options || {};
+      var target = opts.target === 'community' ? 'community' : 'chat';
+      var manifest = d.manifest || {};
+      var baseRoute = (manifest.frontend && manifest.frontend.route) ? String(manifest.frontend.route) : '';
+      var inputHadAction = !!(card && typeof card.action === 'string' && card.action);
+      var clean = sanitizeAppCard(Object.assign({}, card || {}, { app: appName }));
+      if (!clean) return Promise.reject(new Error('卡片内容无效：至少需要 title'));
+      if (inputHadAction) {
+        if (!clean.action) return Promise.reject(new Error('卡片 action 必须是站内路径'));
+        if (!buildAppCardAction(clean, baseRoute)) {
+          return Promise.reject(new Error('卡片 action 必须位于本应用路由 ' + (baseRoute || '(未声明)') + ' 下'));
+        }
+      } else {
+        var action = buildAppCardAction(clean, baseRoute);
+        if (action) clean.action = action;
+      }
+      if (!d.router || typeof d.router.push !== 'function') {
+        return Promise.reject(new Error('当前环境不支持页面跳转'));
+      }
+      var url;
+      if (target === 'community') {
+        var marker = encodeAppCardMarker(clean);
+        if (!marker) return Promise.reject(new Error('卡片内容无效'));
+        var intro = typeof opts.intro === 'string' ? opts.intro.trim().slice(0, 80) : '';
+        url = '/community?prefill=' + encodeURIComponent(intro ? intro + '\n\n' + marker : marker);
+      } else {
+        url = '/chat?forward=' + encodeURIComponent(JSON.stringify(clean)) + '&forwardType=app_card';
+      }
+      return Promise.resolve(d.router.push(url)).then(function() {
+        return { ok: true, target: target };
+      });
+    },
     // 桌面角标（capability: system.badge）。传 0 / '' / null 即清除。
     setBadge: function(value) {
       try {
@@ -1966,6 +2005,53 @@ function createContext(appName, deps) {
         if (d.router) return d.router.push(location);
       } catch (e) {}
       return Promise.resolve();
+    },
+    // 全屏（1.8.0）：游戏 / 沉浸场景。enter 需要用户手势（点击回调里调用）。
+    // enter/exit 一律 resolve 布尔值——不支持或浏览器拒绝时给 false，应用自绘提示即可，不要白屏。
+    fullscreen: {
+      isSupported: function() {
+        try {
+          var el = document.documentElement;
+          return !!(el && (el.requestFullscreen || el.webkitRequestFullscreen) &&
+            (document.exitFullscreen || document.webkitExitFullscreen));
+        } catch (e) { return false; }
+      },
+      isFullscreen: function() {
+        try {
+          return !!(document.fullscreenElement || document.webkitFullscreenElement);
+        } catch (e) { return false; }
+      },
+      enter: function() {
+        if (_disposed) return Promise.resolve(false);
+        try {
+          var el = document.documentElement;
+          if (typeof el.requestFullscreen === 'function') {
+            return Promise.resolve(el.requestFullscreen())
+              .then(function() { return true; })
+              .catch(function() { return false; });
+          }
+          if (typeof el.webkitRequestFullscreen === 'function') {
+            el.webkitRequestFullscreen();
+            return Promise.resolve(true);
+          }
+        } catch (e) {}
+        return Promise.resolve(false);
+      },
+      exit: function() {
+        if (_disposed) return Promise.resolve(false);
+        try {
+          if (typeof document.exitFullscreen === 'function') {
+            return Promise.resolve(document.exitFullscreen())
+              .then(function() { return true; })
+              .catch(function() { return false; });
+          }
+          if (typeof document.webkitExitFullscreen === 'function') {
+            document.webkitExitFullscreen();
+            return Promise.resolve(true);
+          }
+        } catch (e) {}
+        return Promise.resolve(false);
+      }
     }
   };
 
@@ -2033,6 +2119,124 @@ function createContext(appName, deps) {
         }
       } catch (e) {}
       return { width: w, height: h, dpr: dpr, orientation: orientation };
+    },
+    // 图片压缩（1.8.0）：拍照 / 选图后上传前的刚需——canvas 等比缩放并重编码。
+    // options = { maxWidth=1280, maxHeight=1280, quality=0.82, mimeType ('auto'|'image/jpeg'|'image/webp'|'image/png') }
+    // 永不放大；PNG 源缺省保持 PNG（透明），其余缺省 JPEG；无法解码 / 环境不支持时 reject 或原样返回。
+    compressImage: function(file, options) {
+      if (_disposed) return Promise.reject(new Error('应用上下文已销毁'));
+      if (!file) return Promise.reject(new Error('缺少图片文件'));
+      if (file.type && String(file.type).indexOf('image/') !== 0) {
+        return Promise.reject(new Error('不是图片文件：' + file.type));
+      }
+      return compressImageFile(file, options).then(function(result) {
+        if (_disposed) throw new Error('应用上下文已销毁');
+        return result;
+      });
+    },
+    // 图片信息（1.8.0）：上传前预检尺寸与体积，避免服务端拒收才发现
+    imageInfo: function(file) {
+      if (_disposed) return Promise.reject(new Error('应用上下文已销毁'));
+      if (!file) return Promise.reject(new Error('缺少图片文件'));
+      return decodeImageSize(file).then(function(meta) {
+        if (_disposed) throw new Error('应用上下文已销毁');
+        return {
+          width: meta.width,
+          height: meta.height,
+          type: file.type || '',
+          size: typeof file.size === 'number' ? file.size : 0,
+          name: file.name || ''
+        };
+      });
+    },
+    // 视口变化订阅（1.8.0）：旋转 / 分屏 / 窗口拉伸。回调收到 { width, height } 快照。
+    // 返回退订函数；context 销毁时自动退订（页面、小组件、悬浮层各自判断自己的容器更稳）。
+    onResize: function(handler) {
+      if (_disposed || typeof handler !== 'function') return function() {};
+      var active = true;
+      var raf = 0;
+      function snapshot() {
+        try { return { width: window.innerWidth || 0, height: window.innerHeight || 0 }; }
+        catch (e) { return { width: 0, height: 0 }; }
+      }
+      function onWinResize() {
+        if (!active || _disposed) return;
+        // rAF 合并连续 resize（拖动窗口 / 旋转过程中的高频事件）
+        try {
+          if (raf) cancelAnimationFrame(raf);
+          raf = requestAnimationFrame(function() {
+            raf = 0;
+            if (!active || _disposed) return;
+            try { handler(snapshot()); } catch (e) {}
+          });
+        } catch (e) {
+          try { handler(snapshot()); } catch (_) {}
+        }
+      }
+      function stop() {
+        if (!active) return;
+        active = false;
+        try { window.removeEventListener('resize', onWinResize); } catch (e) {}
+        if (raf) { try { cancelAnimationFrame(raf); } catch (e) {} raf = 0; }
+        if (cancelCleanup) cancelCleanup();
+      }
+      window.addEventListener('resize', onWinResize);
+      var cancelCleanup = d.registerCleanup(stop);
+      return stop;
+    },
+    // 网络变化订阅（1.8.0）：在线状态 / 网络类型变化。回调收到与 network() 相同的快照。
+    onNetworkChange: function(handler) {
+      if (_disposed || typeof handler !== 'function') return function() {};
+      var active = true;
+      var conn = null;
+      try { conn = navigator.connection || navigator.mozConnection || navigator.webkitConnection || null; } catch (e) {}
+      function emit() {
+        if (!active || _disposed) return;
+        try { handler(deviceApi.network()); } catch (e) {}
+      }
+      function stop() {
+        if (!active) return;
+        active = false;
+        try { window.removeEventListener('online', emit); } catch (e) {}
+        try { window.removeEventListener('offline', emit); } catch (e) {}
+        if (conn && typeof conn.removeEventListener === 'function') {
+          try { conn.removeEventListener('change', emit); } catch (e) {}
+        }
+        if (cancelCleanup) cancelCleanup();
+      }
+      window.addEventListener('online', emit);
+      window.addEventListener('offline', emit);
+      if (conn && typeof conn.addEventListener === 'function') conn.addEventListener('change', emit);
+      var cancelCleanup = d.registerCleanup(stop);
+      return stop;
+    },
+    // 屏幕常亮（1.8.0）：读题 / 看视频 / 对局时防止自动锁屏（Screen Wake Lock）。
+    // 返回 { release() }；浏览器不支持时 resolve(null)，不要当成失败。
+    // context 销毁时自动释放；页面切后台时浏览器会自行释放（回到前台需要应用重新申请）。
+    keepAwake: function() {
+      if (_disposed) return Promise.resolve(null);
+      var wl = null;
+      try { wl = navigator.wakeLock || null; } catch (e) {}
+      if (!wl || typeof wl.request !== 'function') return Promise.resolve(null);
+      return wl.request('screen').then(function(sentinel) {
+        if (_disposed) {
+          try { sentinel.release(); } catch (e) {}
+          return null;
+        }
+        var released = false;
+        function doRelease() {
+          if (released) return;
+          released = true;
+          try { sentinel.release(); } catch (e) {}
+          if (cancelCleanup) cancelCleanup();
+        }
+        // 浏览器自行释放（切后台 / 电量策略）时同步本地状态，避免 release 二次调用
+        try {
+          sentinel.addEventListener('release', function() { released = true; });
+        } catch (e) {}
+        var cancelCleanup = d.registerCleanup(doRelease);
+        return { release: doRelease };
+      }).catch(function() { return null; });
     }
   };
 
@@ -2046,15 +2250,43 @@ function createContext(appName, deps) {
   var uiApi = Object.assign({}, ui);
 
   // hostNavbar：把内容注入「宿主」的统一导航栏（区别于 ui.navbar——
-  // 那是在应用自己页面里画一条导航栏）。前提：manifest.layout.navbar
-  // 不要设成 'custom'（custom = 隐藏宿主导航栏，注入了也看不见）。
+  // 那是在应用自己页面里画一条导航栏）。
+  // 三种导航栏方案由 manifest.layout.navbar 决定：
+  //   provided（缺省）→ 宿主栏可见，注入生效
+  //   custom         → 应用自绘导航栏，宿主栏隐藏（set* 返回 false）
+  //   none           → 不显示导航栏，应用自行提供返回入口（set* 返回 false）
   // 标题传空串表示交还 manifest.label；卸载时 MarketRuntime 会自动 clear。
+  var navWarned = false;
+  function navUnavailable() {
+    if (navWarned) return;
+    navWarned = true;
+    try {
+      console.warn('[market:' + appName + '] 宿主导航栏当前不可注入（layout.navbar 为 custom/none 或宿主栏尚未就绪）；' +
+        '请在应用内自绘导航并自行提供返回入口（system.goDesktop / system.navigate）');
+    } catch (e) {}
+  }
+  function hostNavbarWrite(write) {
+    var ok = write();
+    if (!ok) navUnavailable();
+    return ok;
+  }
   uiApi.hostNavbar = {
-    setTitle: function(title) { navbarStore.setTitle(appName, title); },
+    // 宿主栏模式：provided / custom / none（宿主按 manifest 归一化，历史别名 default 视为 provided）
+    get mode() { return navbarStore.get().mode; },
+    // 当前能否注入：mode === 'provided' 且宿主栏归属本应用
+    isAvailable: function() { return navbarStore.isAvailable(appName); },
+    // 以下 set* 返回是否注入成功；custom/none 下返回 false，不会搬走应用自己的节点
+    setTitle: function(title) {
+      return hostNavbarWrite(function() { return navbarStore.setTitle(appName, title); });
+    },
     // 状态段（DOM 节点）注入标题右侧：如棋类的「轮到黑方 · 红方」灰色小字，
     // 节点仍归应用所有（appendChild 搬运，render 照常更新它）
-    setStatus: function(element) { navbarStore.setStatus(appName, element); },
-    setActions: function(actions) { navbarStore.setActions(appName, actions); },
+    setStatus: function(element) {
+      return hostNavbarWrite(function() { return navbarStore.setStatus(appName, element); });
+    },
+    setActions: function(actions) {
+      return hostNavbarWrite(function() { return navbarStore.setActions(appName, actions); });
+    },
     clear: function() { navbarStore.clear(appName); }
   };
 
@@ -2166,6 +2398,72 @@ function createContext(appName, deps) {
   };
 
   return context;
+}
+
+// ============================================================
+// 图片工具（device.compressImage / device.imageInfo 共用）
+// 模块级纯函数：不持有 context 状态，销毁守卫由调用方负责。
+// ============================================================
+
+// 把 File/Blob 解码成 Image 并量出自然尺寸；加载完立即回收 object URL。
+function decodeImageSize(file) {
+  return new Promise(function (resolve, reject) {
+    if (!file) { reject(new Error('缺少图片文件')); return; }
+    var url = null;
+    var img = new Image();
+    img.onload = function () {
+      var meta = { img: img, width: img.naturalWidth || 0, height: img.naturalHeight || 0 };
+      if (url) { try { URL.revokeObjectURL(url); } catch (e) {} }
+      resolve(meta);
+    };
+    img.onerror = function () {
+      if (url) { try { URL.revokeObjectURL(url); } catch (e) {} }
+      reject(new Error('图片解码失败（不是可显示的图片或已损坏）'));
+    };
+    try {
+      url = URL.createObjectURL(file);
+      img.src = url;
+    } catch (e) { reject(e); }
+  });
+}
+
+// canvas 压缩：never upscale（scale <= 1），PNG 保透明、其余默认 JPEG。
+// options = { maxWidth=1280, maxHeight=1280, quality=0.82, mimeType ('auto' 缺省 / 'image/jpeg' / 'image/webp' / 'image/png') }
+function compressImageFile(file, options) {
+  var opts = options || {};
+  return decodeImageSize(file).then(function (meta) {
+    var w = meta.width, h = meta.height;
+    // 无自然尺寸（典型如无 viewBox 的 SVG）或画布不可用：原样返回，别替用户做主
+    if (!w || !h) return file;
+    if (typeof document === 'undefined' || typeof document.createElement !== 'function') return file;
+    var maxW = Math.min(8192, Math.max(1, Number(opts.maxWidth) || 1280));
+    var maxH = Math.min(8192, Math.max(1, Number(opts.maxHeight) || 1280));
+    var scale = Math.min(1, Math.min(maxW / w, maxH / h));
+    var mime = opts.mimeType || opts.type || 'auto';
+    if (mime === 'auto') mime = (file.type === 'image/png') ? 'image/png' : 'image/jpeg';
+    // 快路径：PNG 转 PNG 且无需缩放时重编码没有收益，直接返回原文件
+    if (scale >= 1 && mime === 'image/png' && file.type === 'image/png') return file;
+    var canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(w * scale));
+    canvas.height = Math.max(1, Math.round(h * scale));
+    var ctx = canvas.getContext('2d');
+    if (!ctx) return file;
+    ctx.drawImage(meta.img, 0, 0, canvas.width, canvas.height);
+    var quality = Number(opts.quality);
+    if (!(quality >= 0.1 && quality <= 1)) quality = 0.82;
+    return new Promise(function (resolve) {
+      var finish = function (blob) {
+        // toBlob 不可用 / 类型不支持 / 重编码反而更大：退回原文件而不是报错
+        if (!blob || !blob.size) { resolve(file); return; }
+        if (file.size > 0 && blob.size >= file.size) { resolve(file); return; }
+        resolve(blob);
+      };
+      if (typeof canvas.toBlob !== 'function') { finish(null); return; }
+      try {
+        canvas.toBlob(finish, mime, quality);
+      } catch (e) { finish(null); }
+    });
+  });
 }
 
 export {

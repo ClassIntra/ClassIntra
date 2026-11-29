@@ -39,6 +39,16 @@ export default {
       _dragGlassTimer: null
     };
   },
+  watch: {
+    // 翻页过渡（点页码、滚轮、轻扫兜底）期间整页图标都从 Dock 背后滑过：
+    // 折射底板逐帧重算就是掉帧主源，与跟手滑页共用同一条临时平化通道
+    // （_tablet-ui.scss 消费 [data-dragging]），过渡结束（250ms）后恢复。
+    '$store.state.desktop.currentPage': function(next, prev) {
+      if (next === prev) return;
+      this._setDragGlassFlat(true);
+      this._setDragGlassFlat(false, 360);
+    }
+  },
   methods: {
     // 容器 touchstart：由 Desktop.vue 在 @touchstart 调用
     onDesktopGestureTouchStart: function(e) {

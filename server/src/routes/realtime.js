@@ -21,9 +21,15 @@ router.get('/poll', function(req, res) {
   }
   var since = parseInt(req.query.since, 10) || 0;
   var started = Date.now();
+  // 设备断线/切网时立刻停止轮询循环（否则一次请求会在服务端空转 25s，
+  // 100 台设备抖动时就会积压出成百上千个无主定时器）
+  var aborted = false;
+  req.on('close', function() { aborted = true; });
   function waitForEvents() {
+    if (aborted) return;
     var events = realtimeBus.consume(userId, since);
     if (events.length > 0 || Date.now() - started >= 25000) {
+      if (aborted) return;
       return res.json({ code: 200, message: 'ok', data: { events: events, server_time: Date.now() } });
     }
     setTimeout(waitForEvents, 1000);
@@ -70,12 +76,18 @@ var CHANNEL_RE = /^app:([a-z][a-z0-9-]{0,31}):([A-Za-z0-9_.:-]{1,40})$/;
 
 // 与 market-service 的 isAppEnabled 同一语义：
 // app_control 里没有记录 = 视为启用（官方应用不一定登记，只有市场应用安装时才写）。
+// EDITION=edu 时走「有效启用」（未过审应用视同停用，spec §5 最小合规模式）；
+// 惰性 require 避免加载环，market-service 不可用时退回本地 DB 判定。
 function isAppEnabled(appName) {
   try {
-    var row = db.prepare('SELECT enabled FROM app_control WHERE app_name = ?').get(appName);
-    return !row || !!row.enabled;
+    return require('../core/market-service').isAppEffectivelyEnabled(appName);
   } catch (e) {
-    return true;
+    try {
+      var row = db.prepare('SELECT enabled FROM app_control WHERE app_name = ?').get(appName);
+      return !row || !!row.enabled;
+    } catch (e2) {
+      return true;
+    }
   }
 }
 

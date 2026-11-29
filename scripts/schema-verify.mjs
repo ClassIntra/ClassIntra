@@ -32,6 +32,8 @@ ok(JSON.stringify(shared.KNOWN_CAPABILITIES) === JSON.stringify(server.KNOWN_CAP
   'KNOWN_CAPABILITIES 一致（' + shared.KNOWN_CAPABILITIES.length + ' 项）');
 ok(JSON.stringify(shared.LAYOUT_MODES) === JSON.stringify(server.LAYOUT_MODES),
   'LAYOUT_MODES 一致');
+ok(JSON.stringify(shared.NAVBAR_MODES) === JSON.stringify(server.NAVBAR_MODES),
+  'NAVBAR_MODES 一致（' + (shared.NAVBAR_MODES || []).join(' / ') + '）');
 // KNOWN_ROLES 曾经漏检 → 两份 schema 真的分叉过：shared 有 classAdmin，server 没有，
 // 导致 apps/market 每次启动刷 warning，且声明 classAdmin 的市场应用会被 market-service
 // 按 errors 判不合格、装不上。5 个导出常量必须一个不落地比对。
@@ -112,6 +114,19 @@ ok(layoutBadType.manifest.layout === undefined, 'layout 非对象时被忽略');
 const layoutBadNum = shared.validateManifest({ name: 'm', label: 'M', layout: { minWidth: 'wide' } });
 ok(layoutBadNum.manifest.layout.minWidth === undefined, 'layout.minWidth 非法类型被剔除');
 ok(layoutBadNum.warnings.some((w) => w.includes('minWidth')), 'layout.minWidth 非法产生警告');
+
+// ---- layout.navbar 三选一：provided / custom / none ----
+for (const navbar of ['provided', 'custom', 'none']) {
+  const r = shared.validateManifest({ name: 'nb-' + navbar, label: 'NB', layout: { navbar } });
+  ok(r.valid && r.manifest.layout.navbar === navbar, 'layout.navbar "' + navbar + '" 通过并保留');
+  ok(server.validateManifest({ name: 'nb-' + navbar, label: 'NB', layout: { navbar } }).valid,
+    'server 同样接受 layout.navbar "' + navbar + '"');
+}
+const navbarAlias = shared.validateManifest({ name: 'nb-alias', label: 'NB', layout: { navbar: 'default' } });
+ok(navbarAlias.manifest.layout.navbar === 'provided', '历史别名 default 归一化为 provided');
+const navbarBad = shared.validateManifest({ name: 'nb-bad', label: 'NB', layout: { navbar: 'floating' } });
+ok(navbarBad.manifest.layout.navbar === undefined, '非法 navbar 被回退（字段剔除 = 缺省 provided）');
+ok(navbarBad.warnings.some((w) => w.includes('floating')), '非法 navbar 产生警告');
 
 console.log('\n=== 6. compareVersions ===');
 ok(shared.compareVersions('1.2.3', '1.2.3') === 0, '1.2.3 == 1.2.3');

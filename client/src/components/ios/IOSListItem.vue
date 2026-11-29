@@ -2,7 +2,11 @@
   <div
     class="ios-list-item"
     :class="{ 'ios-list-item-clickable': clickable }"
+    :role="clickable ? 'button' : null"
+    :tabindex="clickable ? 0 : null"
     @click="clickable && $emit('click', $event)"
+    @keydown.enter="clickable && $emit('click', $event)"
+    @keydown.space.prevent="clickable && $emit('click', $event)"
   >
     <div class="ios-list-item-icon" v-if="icon" :style="iconStyle">
       <i :class="icon"></i>

@@ -121,7 +121,18 @@ function _initData() {
 
   // ========== 班级群创建 ==========
   // 按班级分组预注册成员（动态提取 6 位 YYCCNN 格式中的 CC 班级号）
+  // ⚠️ 曾只按预注册名单重建 members_json 并 UPSERT 覆盖，导致两类用户被反复踢出班级群：
+  //    ① 已注册但不在预注册名单里的用户（预注册名单与 users 表不同步时）；
+  //    ② 账号被禁用（disabled）的用户——他们无法登录、无法触发 WS 的
+  //       ensureUserInClassGroups() 自愈补拉，只能靠服务端启动时补回。
+  //    （实测 8班曾有 28/51 人因此不在群内。）
+  // 现改为：users 表 ∪ 预注册名单 合并构建，且对已存在的班级群只增不减（保底并集）。
   var classMembers = {};
+  function addClassMember(cls, uid) {
+    if (!cls || cls === '00' || !uid) return;
+    if (!classMembers[cls]) classMembers[cls] = [];
+    if (classMembers[cls].indexOf(uid) === -1) classMembers[cls].push(uid);
+  }
   for (var pi = 0; pi < allPreRecords.length; pi++) {
     var pr = allPreRecords[pi];
     var cls = '';
@@ -131,9 +142,26 @@ function _initData() {
       // 兼容旧格式：后两位为班级号
       cls = pr.user_id.substring(2, 4);
     }
-    if (cls && cls !== '00') {
-      if (!classMembers[cls]) classMembers[cls] = [];
-      classMembers[cls].push(pr.user_id);
+    addClassMember(cls, pr.user_id);
+  }
+  // 允许建群的班级 = 预注册名单出现的班级 ∪ 数据库里已存在的班级群。
+  // 不能对 users 表里所有班级号无差别建群：90/99 等是测试/开发账号（999001/999999），
+  // 不是真实班级，否则会凭空多出 class_90、class_99 这类群。
+  var allowedClasses = {};
+  var preKeys = Object.keys(classMembers);
+  for (var pk = 0; pk < preKeys.length; pk++) allowedClasses[preKeys[pk]] = true;
+  var existingClassGroups = db.prepare("SELECT id FROM groups WHERE id LIKE 'class_%'").all();
+  for (var ec = 0; ec < existingClassGroups.length; ec++) {
+    allowedClasses[existingClassGroups[ec].id.substring('class_'.length)] = true;
+  }
+  // 已注册用户全部并入对应班级群（无论是否在预注册名单、无论 active/disabled）
+  var allRegUsers = db.prepare('SELECT user_id FROM users').all();
+  for (var ri = 0; ri < allRegUsers.length; ri++) {
+    var uid2 = allRegUsers[ri].user_id;
+    var rcls = '';
+    if (uid2.length === 6 && /^\d{6}$/.test(uid2)) {
+      rcls = uid2.substring(2, 4);
+      if (rcls !== '00' && uid2.substring(4, 6) !== '00' && allowedClasses[rcls]) addClassMember(rcls, uid2);
     }
   }
   // 将班管加入对应班级群
@@ -155,11 +183,32 @@ function _initData() {
     'INSERT INTO groups (id, name, creator_id, members_json) VALUES (?, ?, ?, ?) ' +
     'ON CONFLICT(id) DO UPDATE SET name = excluded.name, members_json = excluded.members_json'
   );
+  // 保底并集：已存在群里的老成员（含跨班用户、班管）不被移除。
+  // 但要过滤真正的幽灵号：只保留 users 表已注册账号、预注册名单里的人（已预注册但还没注册账号，
+  // 是真实学生，例如 18班 251850 周天心）、以及系统号 000001。
+  // 曾错误地把预注册学生当幽灵删掉（周天心被误删），故此处必须并入 pre_records。
+  var getGroupMembers = db.prepare('SELECT members_json FROM groups WHERE id = ?');
+  var registeredIds = {};
+  for (var ru = 0; ru < allRegUsers.length; ru++) registeredIds[allRegUsers[ru].user_id] = true;
+  for (var ak = 0; ak < adminIds.length; ak++) registeredIds[adminIds[ak]] = true;
+  for (var prk = 0; prk < allPreRecords.length; prk++) registeredIds[allPreRecords[prk].user_id] = true; // 预注册=真实学生
+  registeredIds['000001'] = true; // 历史系统管理员号（班级群 creator_id），不在 users 表
   for (var gi = 0; gi < classKeys.length; gi++) {
     var classNum = classKeys[gi];
     var groupId = 'class_' + classNum;
     var groupName = parseInt(classNum, 10) + '班群';
-    upsertClassGroup.run(groupId, groupName, adminIds[0] || '000001', JSON.stringify(classMembers[classNum]));
+    var merged = classMembers[classNum].slice();
+    var existing = getGroupMembers.get(groupId);
+    if (existing && existing.members_json) {
+      try {
+        var oldMembers = JSON.parse(existing.members_json);
+        for (var oi = 0; oi < oldMembers.length; oi++) {
+          if (!registeredIds[oldMembers[oi]]) continue; // 幽灵号：未注册账号，不再保留
+          if (merged.indexOf(oldMembers[oi]) === -1) merged.push(oldMembers[oi]);
+        }
+      } catch (e) {}
+    }
+    upsertClassGroup.run(groupId, groupName, adminIds[0] || '000001', JSON.stringify(merged));
   }
 
   // 清理旧的 cross_class 跨班群

@@ -140,7 +140,11 @@ function fromCent(cent) {
 // 三者都没给返回 null，由调用方决定报什么错。
 function parseAmountCent(o, rate) {
   var opt = o || {};
-  if (typeof opt.amountCent === 'number') return Math.round(opt.amountCent);
+  if (typeof opt.amountCent === 'number') {
+    var c = Math.round(opt.amountCent);
+    // 超出安全整数的账本单位不是「大额」，是脏数据：直接按非法金额处理
+    return Number.isSafeInteger(c) ? c : null;
+  }
   if (opt.amount !== undefined && opt.amount !== null && opt.amount !== '') {
     return toCent(opt.amount);
   }
@@ -155,7 +159,9 @@ function parseAmountCent(o, rate) {
 function requireAmountCent(o, label, rate) {
   var tag = label || '金额';
   var cent = parseAmountCent(o, rate);
-  if (cent === null || !isFinite(cent) || cent <= 0 || Math.floor(cent) !== cent) {
+  // 必须同时满足：有限、正数、整数、安全整数。
+  // 少最后一条，+67677891131366785024.00 这类天文数字会被当成「合法大额」继续往下走。
+  if (cent === null || !isFinite(cent) || cent <= 0 || Math.floor(cent) !== cent || !Number.isSafeInteger(cent)) {
     throw new Error(tag + '不合法：请填写大于 0 的学元数额（最多两位小数）');
   }
   return cent;

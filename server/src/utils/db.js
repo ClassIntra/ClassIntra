@@ -15,6 +15,11 @@ db.pragma('busy_timeout = 5000');
 db.pragma('synchronous = NORMAL');
 db.pragma('cache_size = -64000');
 db.pragma('temp_store = MEMORY');
+// 100 台设备并发读：内存映射让热点页（用户/消息索引）少走系统调用；
+// WAL 自动检查点保持默认 1000 页，journal_size_limit 防止 -wal 长期膨胀。
+try { db.pragma('mmap_size = 268435456'); } catch (e) {}
+try { db.pragma('journal_size_limit = 67108864'); } catch (e) {}
+try { db.pragma('wal_autocheckpoint = 1000'); } catch (e) {}
 
 // ---- Statement 缓存 ----
 // 全仓 1169 处 db.prepare()，better-sqlite3 每次都重新编译 SQL。按 SQL 字符串复用

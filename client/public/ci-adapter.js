@@ -66,12 +66,24 @@
     }
   });
 
+  // 焦点进入 iframe 后，宿主 window 收不到 keydown，Esc/全局快捷键会「失灵」。
+  // 适配器零配置自动把 Escape 转交宿主；第三方也可自行调 CI.key(code)。
+  try {
+    if (window.parent && window.parent !== window) {
+      document.addEventListener('keydown', function(e) {
+        if (e.key === 'Escape') rpc('key', { code: 'Escape' });
+      }, true);
+    }
+  } catch (e) {}
+
   window.CI = {
     version: '1',
     user: function() { return rpc('user'); },
     theme: function() { return rpc('theme'); },
     back: function() { return rpc('back'); },
     toast: function(options) { return rpc('toast', options || {}); },
+    // 把按键交给宿主（用于第三方页面自定义 Escape 行为）
+    key: function(code) { return rpc('key', { code: code }); },
     onTheme: function(fn) {
       if (typeof fn !== 'function') return function() {};
       themeListeners.push(fn);

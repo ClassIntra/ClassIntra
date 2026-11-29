@@ -3,6 +3,7 @@ import VueRouter from 'vue-router';
 import api from '@/utils/api';
 import { appRoutes, ROUTE_APP_MAP } from '@/core/router-aggregator';
 import { loadManifests } from '@/core/manifest-loader';
+import { setEdition } from '@/core/edition';
 import { marketRegistry } from '@/core/market-registry';
 import MarketRuntime from '@/components/MarketRuntime.vue';
 
@@ -49,12 +50,16 @@ function getAppControl(opts) {
     if (!Array.isArray(data.enabled_apps)) {
       data.enabled_apps = [];
     }
+    // 版本轨道随管控数据同一下发（单次请求三用途：enabled_apps / lock_screen / edition）
+    setEdition(data.edition);
     appControlCache = data;
     appControlLoading = null;
     // 返回本地引用，避免下游 .then 执行期间缓存被清空（如 Desktop 拉完即失效）
     return data;
   }).catch(function() {
     var data = { enabled_apps: deriveFallbackApps() };
+    // 降级路径按 standard 处理（spec §4：宁多勿少，edu 闸门宁可少放开）
+    setEdition();
     appControlCache = data;
     appControlLoading = null;
     return data;
@@ -129,7 +134,23 @@ var routes = [
 ] : []).concat(appRoutes).concat([
   {
     path: '*',
-    redirect: '/'
+    // 未匹配的路径常见于「未登录时打开市场应用深链」：市场路由要登录同步后才注册，
+    // 此时 /gomoku?room=A12 会落到这里。直接交给登录页并保留原目标，
+    // 登录后回跳才是完整地址（若先绕到桌面，目标会被覆盖成 /?room=A12）。
+    redirect: function(to) {
+      var token = null;
+      try { token = localStorage.getItem('token'); } catch (e) {}
+      if (!token) {
+        try {
+          var back = to.fullPath;
+          if (back && back.charAt(0) === '/' && back.indexOf('//') !== 0) {
+            localStorage.setItem('ci:redirect-after-login', back);
+          }
+        } catch (e) {}
+        return { name: 'Login' };
+      }
+      return '/';
+    }
   }
 ]);
 

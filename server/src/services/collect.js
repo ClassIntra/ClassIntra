@@ -1,11 +1,16 @@
-// 群收款（AA）—— 平台级服务
+// 收款 / 群收款 —— 平台级服务（原 AA）
 // ============================================================
 // 详见 migrations/033 的设计说明：**钱走既有的 xy.transfer**，
 // 本服务只维护「谁该付、付了没有」，一行资金流都不自己造。
 // 好处是所有风控（支付密码、当日额度、冻结、幂等）自动沿用，不会分叉。
 //
+// 两种模式（迁移 054）：
+//   fixed —— 每人固定一份（旧 AA 语义；私聊里的个人收款就是 1 位成员）
+//   split —— 发起人填总额，按人数均摊；余数归最后一位成员，页面明示每人应付
+// 群聊来源记在 group_id；旧单 mode='fixed'、group_id=''、amount_cent=0，读取时回退。
+//
 // 状态机极简：collect.status = open | closed；member.status = pending | paid。
-// 没有「部分付款」——AA 是平摊，不是众筹。
+// 没有「部分付款」——每人一份，不是众筹。
 //
 // 编码约定：var / function
 
@@ -36,6 +41,8 @@ function summarize(row) {
     id: row.id,
     creator: row.creator,
     title: row.title,
+    mode: row.mode || 'fixed',
+    group_id: row.group_id || '',
     per_cent: row.per_cent,
     per: xy.fromCent(row.per_cent),
     total_cent: total,
@@ -90,33 +97,58 @@ function normalizeMembers(input, creator) {
   return out;
 }
 
+// 均摊：余数归最后一位成员。所有成员金额之和严格等于收款总额。
+function splitAmounts(totalCent, n) {
+  var base = Math.floor(totalCent / n);
+  var out = [];
+  for (var i = 0; i < n; i++) out.push(base);
+  out[n - 1] = totalCent - base * (n - 1);
+  return out;
+}
+
 function create(opts) {
   ensureSchema();
   var o = opts || {};
   var creator = String(o.creator || '');
   var title = String(o.title || '').trim();
-  var perCent = typeof o.perCent === 'number' ? Math.round(o.perCent) : xy.yuanToCent(o.perYuan);
+  var mode = o.mode === 'split' ? 'split' : 'fixed';
+  var groupId = String(o.groupId || '').slice(0, 64);
 
   if (!db.prepare('SELECT 1 FROM users WHERE user_id = ?').get(creator)) {
     throw new Error('发起人不存在');
   }
   if (!title) throw new Error('请填写收款事由');
   if (title.length > MAX_TITLE) throw new Error('收款事由不能超过 ' + MAX_TITLE + ' 字');
-  if (!isFinite(perCent) || perCent <= 0 || Math.floor(perCent) !== perCent) {
-    throw new Error('每人金额必须是正整数分');
-  }
-  if (perCent > xy.LIMITS.MAX_TRANSFER_CENT) {
-    throw new Error('每人金额不能超过 ' + xy.fromCent(xy.LIMITS.MAX_TRANSFER_CENT) + ' 学元');
-  }
 
-  // 成员必须是本班真用户（有 password_hash），外班镜像收不到本班的 AA
+  // 成员可以是本班真人，也可以是同步过来的外班镜像。
+  // 镜像成员不能在本班付款（见 pay()），必须回自己班走跨班转账通道。
   var members = normalizeMembers(o.members, creator);
   for (var i = 0; i < members.length; i++) {
     var u = db.prepare('SELECT user_id, net_name, status, password_hash FROM users WHERE user_id = ?').get(members[i]);
     if (!u) throw new Error('学号不存在：' + members[i]);
-    if (!u.password_hash) throw new Error('外班同学不能参与本班 AA：' + members[i]);
-    if (u.status === 'disabled') throw new Error('账号已停用，不能参与 AA：' + members[i]);
+    if (u.status === 'disabled') throw new Error('账号已停用，不能参与收款：' + members[i]);
   }
+
+  var perCent = 0;
+  var total = 0;
+  if (mode === 'fixed') {
+    perCent = typeof o.perCent === 'number' ? Math.round(o.perCent) : xy.yuanToCent(o.perYuan);
+    if (!Number.isSafeInteger(perCent) || perCent <= 0) throw new Error('每人金额必须是正整数分');
+    if (perCent > xy.LIMITS.MAX_TRANSFER_CENT) {
+      throw new Error('每人金额不能超过 ' + xy.fromCent(xy.LIMITS.MAX_TRANSFER_CENT) + ' 学元');
+    }
+    total = perCent * members.length;
+  } else {
+    total = typeof o.totalCent === 'number' ? Math.round(o.totalCent) : null;
+    if (!Number.isSafeInteger(total) || total <= 0) throw new Error('收款总额必须是正整数分');
+    // 每人至少 0.01 学元（1 账本单位），否则「均摊」会有人收到 0 元付款单
+    if (total < members.length) throw new Error('收款总额不够分：每人至少要 0.01 学元');
+    if (total > xy.LIMITS.MAX_TRANSFER_CENT * members.length) {
+      throw new Error('收款总额不能超过 ' + xy.fromCent(xy.LIMITS.MAX_TRANSFER_CENT * members.length) + ' 学元');
+    }
+    perCent = Math.floor(total / members.length);
+  }
+  var amounts = mode === 'fixed' ? members.map(function () { return perCent; }) : splitAmounts(total, members.length);
 
   var requestId = o.requestId ? String(o.requestId).slice(0, 40) : null;
   if (requestId) {
@@ -126,17 +158,18 @@ function create(opts) {
 
   var hours = Math.min(Math.max(parseInt(o.expiresHours, 10) || DEFAULT_EXPIRE_HOURS, 1), MAX_EXPIRE_HOURS);
   var at = now();
-  var total = perCent * members.length;
 
   var run = db.transaction(function () {
     xy.ensureAccount(creator);
     var info = db.prepare([
-      'INSERT INTO xy_collect (creator, title, per_cent, total_cent, status, expires_at, request_id, created_at)',
-      "VALUES (?, ?, ?, ?, 'open', ?, ?, ?)"
-    ].join(' ')).run(creator, title, perCent, total, at + hours * 3600 * 1000, requestId, at);
+      'INSERT INTO xy_collect (creator, title, mode, group_id, per_cent, total_cent, status, expires_at, request_id, created_at)',
+      "VALUES (?, ?, ?, ?, ?, ?, 'open', ?, ?, ?)"
+    ].join(' ')).run(creator, title, mode, groupId, perCent, total, at + hours * 3600 * 1000, requestId, at);
     var id = Number(info.lastInsertRowid);
-    var ins = db.prepare('INSERT INTO xy_collect_member (collect_id, user_id, status) VALUES (?, ?, \'pending\')');
-    members.forEach(function (uid) { ins.run(id, uid); });
+    var ins = db.prepare([
+      "INSERT INTO xy_collect_member (collect_id, user_id, status, amount_cent) VALUES (?, ?, 'pending', ?)"
+    ].join(' '));
+    members.forEach(function (uid, idx) { ins.run(id, uid, amounts[idx]); });
     return id;
   });
 
@@ -153,14 +186,20 @@ function detail(collectId, viewer) {
   attachCounts([row]);
   var out = summarize(row);
   out.members = db.prepare([
-    'SELECT m.user_id, m.status, m.paid_at, COALESCE(u.net_name, \'\') AS net_name',
+    'SELECT m.user_id, m.status, m.paid_at, m.amount_cent, COALESCE(u.net_name, \'\') AS net_name,',
+    "(u.password_hash IS NULL OR u.password_hash = '') AS remote",
     'FROM xy_collect_member m LEFT JOIN users u ON u.user_id = m.user_id',
     'WHERE m.collect_id = ? ORDER BY m.status ASC, m.user_id ASC'
   ].join('\n')).all(id).map(function (m) {
+    // 旧单没有 member.amount_cent，回退到统一的 per_cent
+    var amt = Number(m.amount_cent) || Number(row.per_cent) || 0;
     return {
       user_id: m.user_id,
       net_name: m.net_name || '',
       status: m.status,
+      amount_cent: amt,
+      amount: xy.fromCent(amt),
+      remote: !!m.remote,
       paid_at: m.paid_at || 0
     };
   });
@@ -169,6 +208,8 @@ function detail(collectId, viewer) {
   out.is_creator = !!me && row.creator === me;
   var mine = out.members.filter(function (m) { return m.user_id === me; })[0];
   out.my_status = mine ? mine.status : (out.is_creator ? 'creator' : '');
+  out.my_amount_cent = mine ? mine.amount_cent : 0;
+  out.my_amount = mine ? mine.amount : 0;
   out.can_pay = !!mine && mine.status === 'pending' && out.status === 'open' && !out.expired;
   return out;
 }
@@ -179,14 +220,22 @@ function list(userId, opts) {
   var o = opts || {};
   var limit = Math.min(Math.max(parseInt(o.limit, 10) || 20, 1), 50);
 
-  var created = db.prepare('SELECT * FROM xy_collect WHERE creator = ? ORDER BY id DESC LIMIT ?').all(uid, limit);
+  var groupId = String(o.groupId || '').slice(0, 64);
+  var args = [uid];
+  if (groupId) args.push(groupId);
+  args.push(limit);
+
+  var createdStmt = db.prepare(
+    'SELECT * FROM xy_collect WHERE creator = ?' + (groupId ? ' AND group_id = ?' : '') + ' ORDER BY id DESC LIMIT ?');
+  var created = createdStmt.all.apply(createdStmt, args);
   attachCounts(created);
 
-  var joinedRows = db.prepare([
-    'SELECT c.*, m.status AS my_status',
+  var joinedStmt = db.prepare([
+    'SELECT c.*, m.status AS my_status, m.amount_cent AS my_amount_cent',
     'FROM xy_collect_member m JOIN xy_collect c ON c.id = m.collect_id',
-    'WHERE m.user_id = ? ORDER BY c.id DESC LIMIT ?'
-  ].join('\n')).all(uid, limit);
+    'WHERE m.user_id = ?' + (groupId ? ' AND c.group_id = ?' : '') + ' ORDER BY c.id DESC LIMIT ?'
+  ].join('\n'));
+  var joinedRows = joinedStmt.all.apply(joinedStmt, args);
   attachCounts(joinedRows);
 
   return {
@@ -194,6 +243,9 @@ function list(userId, opts) {
     joined: joinedRows.map(function (r) {
       var s = summarize(r);
       s.my_status = r.my_status;
+      // 均摊单最后一位的金额与 per_cent 不同，列表里的「待我付款」必须显示我这一份
+      s.my_amount_cent = Number(r.my_amount_cent) || Number(r.per_cent) || 0;
+      s.my_amount = xy.fromCent(s.my_amount_cent);
       return s;
     })
   };
@@ -214,20 +266,28 @@ function pay(collectId, userId, opts) {
   if (isExpired(row)) throw new Error('这张收款单已经过期');
 
   var mine = db.prepare('SELECT * FROM xy_collect_member WHERE collect_id = ? AND user_id = ?').get(id, uid);
-  if (!mine) throw new Error('你不在这次 AA 的名单里，不能付款');
+  if (!mine) throw new Error('你不在这次收款名单里，不能付款');
   if (mine.status === 'paid') return { duplicate: true, collect: detail(id, uid) };
+  // 外班镜像在本班没有登录能力：在这里付款等于把钱锁进永远没人认领的账户。
+  // 他们必须回自己班走跨班转账，到账后由 markCrossPaid 自动核销。
+  var payer = db.prepare('SELECT password_hash FROM users WHERE user_id = ?').get(uid);
+  if (payer && (!payer.password_hash || payer.password_hash === '')) {
+    throw new Error('这位同学在外班，请在自己班用跨班转账付款');
+  }
+  var amountCent = Number(mine.amount_cent) || Number(row.per_cent) || 0;
+  if (!(amountCent > 0)) throw new Error('这份收款金额不合法，请联系发起人重新发起');
 
   var tx;
   try {
     tx = xy.transfer({
       from: uid,
       to: row.creator,
-      amountCent: row.per_cent,
+      amountCent: amountCent,
       pool: o.pool,
       ref: 'collect:' + id + ':' + uid,
       operator: uid,
-      memo: 'AA：' + row.title,
-      meta: { collect_id: id, collect_title: row.title }
+      memo: (row.mode === 'split' ? '群收款：' : '收款：') + row.title,
+      meta: { collect_id: id, collect_title: row.title, mode: row.mode || 'fixed' }
     });
   } catch (e) {
     // 极少数情况下 transfer 已入账但状态没写回来（进程中断），这里兜住
@@ -245,13 +305,15 @@ function pay(collectId, userId, opts) {
 function markPaid(collectId, userId, txId) {
   var at = now();
   var run = db.transaction(function () {
-    var before = db.prepare('SELECT status FROM xy_collect_member WHERE collect_id = ? AND user_id = ?')
+    var before = db.prepare('SELECT status, amount_cent FROM xy_collect_member WHERE collect_id = ? AND user_id = ?')
       .get(collectId, userId);
     if (!before || before.status === 'paid') return;
     db.prepare('UPDATE xy_collect_member SET status = \'paid\', tx_id = ?, paid_at = ? WHERE collect_id = ? AND user_id = ?')
       .run(txId, at, collectId, userId);
-    var per = db.prepare('SELECT per_cent FROM xy_collect WHERE id = ?').get(collectId).per_cent;
-    db.prepare('UPDATE xy_collect SET paid_cent = paid_cent + ? WHERE id = ?').run(per, collectId);
+    var row = db.prepare('SELECT per_cent FROM xy_collect WHERE id = ?').get(collectId);
+    // 均摊单最后一位的金额可能和 per_cent 不同，必须以成员自己的金额为准
+    var amt = Number(before.amount_cent) || Number(row.per_cent) || 0;
+    db.prepare('UPDATE xy_collect SET paid_cent = paid_cent + ? WHERE id = ?').run(amt, collectId);
     // 全员付清就自动结束，省得班管再去点一次
     var left = db.prepare('SELECT COUNT(*) AS c FROM xy_collect_member WHERE collect_id = ? AND status != \'paid\'')
       .get(collectId).c;
@@ -260,6 +322,31 @@ function markPaid(collectId, userId, txId) {
     }
   });
   run();
+}
+
+// 跨班到账后的自动核销：只在金额与「我这一份」完全一致时才标记已付。
+// 由 cross-pay.receive 在签名校验 + 账本入账成功后调用；
+// 金额不符时不核销，钱仍到账，发起人能看出这单没收齐（不会凭空记已付）。
+function markCrossPaid(collectId, userId, amountCent, txId) {
+  ensureSchema();
+  var id = parseInt(collectId, 10);
+  if (!(id > 0)) return { ok: false, reason: '收款单编号非法' };
+  var row = db.prepare('SELECT * FROM xy_collect WHERE id = ?').get(id);
+  if (!row) return { ok: false, reason: '收款单不存在' };
+
+  var uid = String(userId || '');
+  var mine = db.prepare('SELECT status, amount_cent FROM xy_collect_member WHERE collect_id = ? AND user_id = ?')
+    .get(id, uid);
+  if (!mine) return { ok: false, reason: '不在这张收款单名单里' };
+  // 重复到账通知必须幂等：这笔已经核销过，哪怕单子因此已 closed 也算成功
+  if (mine.status === 'paid') return { ok: true, duplicate: true, collect: detail(id, uid) };
+  if (row.status !== 'open') return { ok: false, reason: '收款单已结束' };
+  if (isExpired(row)) return { ok: false, reason: '收款单已过期' };
+
+  var amt = Number(mine.amount_cent) || Number(row.per_cent) || 0;
+  if (amt !== Math.round(Number(amountCent) || 0)) return { ok: false, reason: '到账金额与应付款不一致' };
+  markPaid(id, uid, txId);
+  return { ok: true, collect: detail(id, uid) };
 }
 
 // 关闭：已付出的钱不退（那是他们该付的），只是不再接受新的付款。
@@ -302,6 +389,7 @@ module.exports = {
   detail: detail,
   list: list,
   pay: pay,
+  markCrossPaid: markCrossPaid,
   close: close,
   sweepExpired: sweepExpired
 };

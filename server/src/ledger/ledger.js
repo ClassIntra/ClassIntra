@@ -147,6 +147,26 @@ function systemAccount(kind, slot) {
   return accountOf(kind, slot == null ? '' : String(slot));
 }
 
+// ---------- 系统银行（platform/bank）----------
+// 与 clearing 的分工（这是本条改动最核心的一句话）：
+//   clearing = 发行方，余额恒为负的镜像，只负责「凭空发行 / 注销」，钱进去就消失了；
+//   bank     = 经营方，余额是**真实的、可再投放的**，不可透支。
+//
+// 为什么要单独开一个银行：手续费、强平没收、合约亏损、贷款利息这些「用户支出」
+// 原先全部沉进 clearing 就再也不出来。实测生产库 2026-11-28：
+//   学生持有 PRACTICE 758,530 学元，clearing 侧 -926,609 学元，缺口 16.8 万 —— 
+// 也就是说这些钱被交易摩擦一点点吃掉了，学生整体的钱只会单调变少。
+// 把这些钱收进 bank 之后，银行可以再贷出 / 再投放，经济才是循环的而不是漏水的。
+var BANK_SLOT = 'bank';
+
+function bankAccount() {
+  return systemAccount('platform', BANK_SLOT);
+}
+
+function bankId() {
+  return bankAccount().id;
+}
+
 // ---------- 幂等 ----------
 function findTxByRef(ref) {
   return q('SELECT * FROM xy_ledger_transactions WHERE ref = ?').get(String(ref)) || null;
@@ -444,6 +464,8 @@ module.exports = {
   accountOf: accountOf,
   findAccount: findAccount,
   systemAccount: systemAccount,
+  bankAccount: bankAccount,
+  bankId: bankId,
   findTxByRef: findTxByRef,
   getTx: getTx,
   balanceOf: balanceOf,

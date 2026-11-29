@@ -1,0 +1,73 @@
+/* ==========================================================================
+   iOS 27 — Segmented Control
+   Requires foundation CSS (tokens.css). Component classes are `ios27-`
+   prefixed to avoid collisions in consumer apps.
+   ========================================================================== */
+
+.ios27-segmented{
+  display: inline-flex;
+  align-items: stretch;
+  padding: 2px;
+  border-radius: calc(var(--radius-md) - 2px);
+  background-color: var(--fill-tertiary);
+}
+
+.ios27-segmented-item {
+  flex: 1 1 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 28px;
+  padding: var(--space-1) var(--space-3);
+  border: none;
+  border-radius: var(--radius-sm);
+  background-color: transparent;
+  color: var(--label-primary);
+  font-family: var(--font-family);
+  font-weight: var(--weight-medium);
+  white-space: nowrap;
+  cursor: pointer;
+  user-select: none;
+  -webkit-user-select: none;
+  appearance: none;
+  -webkit-appearance: none;
+  transition: transform var(--duration-fast) var(--ease-standard);
+}
+
+.ios27-segmented-item:focus-visible:not([data-ci-focus]) { outline: none; }
+
+.ios27-segmented-item:active {
+  transform: scale(0.97);
+}
+
+.ios27-segmented-item.is-active {
+  background-color: var(--bg-primary);
+  font-weight: var(--weight-semibold);
+  box-shadow: 0 1px 4px rgba(0, 0, 0, 0.12);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ios27-segmented-item {
+    animation: none !important;
+    transition: none !important;
+  }
+  .ios27-segmented-item:active {
+    transform: none;
+  }
+}
+
+/* Keep host motion gates local; checked and dragged transforms are state. */
+[data-no-motion='true'] .ios27-segmented-item,
+[data-perf='low'] .ios27-segmented-item {
+  animation: none !important;
+  transition: none !important;
+}
+
+[data-no-motion='true'] .ios27-segmented-item:active,
+[data-perf='low'] .ios27-segmented-item:active {
+  transform: none;
+}
+
+
+/* ---- Chrome 80 兼容:flex gap → 相邻 margin(自动转换,勿手改) ---- */
+.ios27-segmented > * + * { margin-left: var(--space-1); }

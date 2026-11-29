@@ -23,8 +23,10 @@ var FIELD_DEFS = {
   sdk: { type: 'string', required: false, default: '1', description: '所需 SDK 主版本（缺省视为 "1"，向后兼容旧应用）' },
   minHostVersion: { type: 'string', required: false, description: '最低宿主版本（semver，如 "1.7.0"）：宿主低于此版本时拒绝安装/预览/挂载；格式校验在此，与宿主版本比较在安装与预览链路' },
   capabilities: { type: 'array', required: false, default: [], description: '能力披露清单（仅展示，不拦截）' },
-  layout: { type: 'object', required: false, description: '布局偏好：mode(fullscreen/sheet/window) / resizable / minWidth / minHeight' },
+  layout: { type: 'object', required: false, description: '布局偏好：mode(fullscreen/sheet/window) / navbar(provided/custom/none) / resizable / minWidth / minHeight' },
   visibleRoles: { type: 'array', required: false, default: [], description: '可见角色白名单（空数组=所有角色可见）：classAdmin / admin / officer / student' },
+  eduVisible: { type: 'boolean', required: false, default: false, description: '是否可在 ClassIntra Atrium 合规版（EDITION=edu）的市场目录显示与安装。选入制：缺省 false=未过审，合规版不显示不可装；仅影响合规版，主版行为不变' },
+  eduNote: { type: 'string', required: false, description: '合规说明（≤100 字）：一句话说明为什么适合校园，主仓审核参考 + 合规版老师端「合规」列展示' },
   config: { type: 'array', required: false, default: [], description: '配置项声明 [{key,label,type,required,default,description}]：安装时引导管理员填写，值存数据库 app_config 表（读取回退：DB → process.env → default）' },
   shareTarget: { type: 'object', required: false, description: '接收分享声明 { title, accept: ["text","url"] }：让本应用出现在宿主的分享面板里' }
 };
@@ -43,7 +45,9 @@ var CONFIG_TYPES = ['string', 'number', 'boolean', 'secret'];
 //   ① 每次启动刷 warning（apps/market 声明的正是 visibleRoles: ["classAdmin"]）；
 //   ② 更严重 —— market-service.js 对同一字段按 errors 处理，任何声明 classAdmin 的
 //      市场应用会被判不合格、装不上（前后端两份 schema 分叉，见下方「必须同步」说明）。
-var KNOWN_ROLES = ['classAdmin', 'admin', 'officer', 'student'];
+var KNOWN_ROLES = ['classAdmin', 'admin', 'officer', 'student', 'teacher'];
+// teacher：合规版老师身份（users.role 新枚举值，迁移 v52）。
+// Desktop.vue 的 isVisibleForUser 对该令牌的映射 = role==='teacher' 或班管。
 
 // 当前 SDK 主版本（与 client/src/core/market-sdk.js 的 context.version 对齐）
 var CURRENT_SDK_VERSION = '1';
@@ -66,6 +70,10 @@ var KNOWN_CAPABILITIES = [
 
 // 布局模式枚举
 var LAYOUT_MODES = ['fullscreen', 'sheet', 'window'];
+
+// 应用导航栏模式：provided 宿主提供 / custom 应用自绘 / none 不显示（应用自行提供返回）
+// 历史别名 'default' 与 'provided' 等价。两份 schema 必须同步。
+var NAVBAR_MODES = ['provided', 'custom', 'none'];
 
 var SEMVER_RE = /^v?\d+\.\d+\.\d+(?:-[a-zA-Z0-9.]+)?(?:\+[a-zA-Z0-9.]+)?$/;
 var MAJOR_RE = /^\d+$/;
@@ -256,6 +264,12 @@ function validateManifest(m) {
         mode = 'fullscreen';
       }
       layout = Object.assign({}, m.layout, { mode: mode });
+      // navbar：三选一；'default' 是历史别名，归一化为 'provided'
+      if (layout.navbar === 'default') layout.navbar = 'provided';
+      if (layout.navbar !== undefined && NAVBAR_MODES.indexOf(layout.navbar) === -1) {
+        warnings.push('layout.navbar "' + layout.navbar + '" 不在枚举中（' + NAVBAR_MODES.join(' / ') + '），已回退为 "provided"');
+        delete layout.navbar;
+      }
       if (layout.resizable !== undefined && typeof layout.resizable !== 'boolean') {
         warnings.push('layout.resizable 应为布尔类型，已忽略');
         delete layout.resizable;
@@ -287,6 +301,14 @@ function validateManifest(m) {
         }
       }
     }
+  }
+
+  // ---- eduVisible/eduNote：合规版（Atrium）市场准入（选入制，缺省 false）----
+  if (m.eduVisible !== undefined && typeof m.eduVisible !== 'boolean') {
+    warnings.push('eduVisible 应为布尔类型，已按 false 处理');
+  }
+  if (m.eduNote !== undefined && typeof m.eduNote !== 'string') {
+    warnings.push('eduNote 应为字符串类型，已忽略');
   }
 
   // ---- config 字段：配置项声明 ----
@@ -343,8 +365,13 @@ function validateManifest(m) {
     sdk: sdk,
     capabilities: capabilities,
     visibleRoles: visibleRoles,
-    config: config
+    config: config,
+    // 合规版（Atrium）市场准入标记：显式归一化，缺省 false（选入制，manifest 未声明 = 未过审）
+    eduVisible: m.eduVisible === true
   });
+  if (typeof m.eduNote === 'string' && m.eduNote) {
+    normalized.eduNote = m.eduNote;
+  }
   if (layout) {
     normalized.layout = layout;
   } else if (layoutWasInvalid) {
@@ -368,6 +395,7 @@ module.exports = {
   KNOWN_CAPABILITIES: KNOWN_CAPABILITIES,
   KNOWN_ROLES: KNOWN_ROLES,
   LAYOUT_MODES: LAYOUT_MODES,
+  NAVBAR_MODES: NAVBAR_MODES,
   CONFIG_TYPES: CONFIG_TYPES,
   compareVersions: compareVersions,
   validateManifest: validateManifest

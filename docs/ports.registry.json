@@ -1,0 +1,90 @@
+{
+  "schemaVersion": 1,
+  "updated": "2026-11-29",
+  "summary": "ClassIntra 本机端口登记表。端口归属以本文件为准；新增/变更先改这里再改代码。与全局技能登记表冲突时以本机实际监听为准。",
+  "sourceOfTruth": "ecosystem.config.js / server/.env；本文件随仓库分发，供换机部署与排障使用。",
+  "rules": [
+    "R1 同一端口不得被两个服务分别绑定（含 127.0.0.1 与 0.0.0.0 双绑）",
+    "R2 仅本机服务显式绑 127.0.0.1，不与对外服务共用端口",
+    "R3 端口必须来自配置（.env / ecosystem），不硬编码在源码或启动脚本",
+    "R4 代理/探活目标写 127.0.0.1 或明确局域网 IP，不写 localhost",
+    "R7 8000–8999 为第三方软件禁区，即使空闲也不占用",
+    "R9 有页面服务 9000–9099；无页面服务（WS/relay/网关/内部 API）10000–19999",
+    "R10 附属端口 = 1 + (4−N) 个 0 + N 个主服务个位；9001 → 10001 / 10011 / 10111 / 11111",
+    "R12 第三方应用/插件从 9101 起顺序分配，附属同段 +10，不进 10000 段"
+  ],
+  "services": [
+    {
+      "name": "classintra-server",
+      "port": 9001,
+      "bind": "0.0.0.0",
+      "manager": "pm2",
+      "source": "ecosystem.config.js:82 (PORT) / .env.example:9",
+      "note": "HTTP + 静态前端；附属 10001 WS / 10011 relay / 11111 预留"
+    },
+    {
+      "name": "classintra-https",
+      "port": 9443,
+      "bind": "0.0.0.0",
+      "manager": "pm2",
+      "source": "ecosystem.config.js:146 (HTTPS_PORT) / app-https.js:38 兜底",
+      "note": "TLS 镜像实例；WS_MIRROR_MODE=true，不持有 WS/relay/mesh 席位"
+    },
+    {
+      "name": "classintra-server (WS)",
+      "port": 10001,
+      "bind": "0.0.0.0",
+      "manager": "pm2",
+      "source": "ecosystem.config.js:83 (WS_PORT)",
+      "note": "9001 的 R10 第一附属"
+    },
+    {
+      "name": "classintra-server (relay)",
+      "port": 10011,
+      "bind": "0.0.0.0",
+      "manager": "pm2",
+      "source": "ecosystem.config.js:84 (RELAY_PORT)",
+      "note": "9001 的 R10 第二附属；跨班中继"
+    },
+    {
+      "name": "tunnel-gateway",
+      "port": 10121,
+      "bind": "127.0.0.1",
+      "manager": "pm2",
+      "source": "ecosystem.config.js:178 / tunnel-gateway.js:8 兜底",
+      "note": "⚠️ 曾用 10111 被 CSB_CoreService.exe 占用导致 EACCES 无声崩溃；frpc 两条 local_port 必须同步为 10121"
+    },
+    {
+      "name": "classintra-detect",
+      "port": 7998,
+      "bind": "0.0.0.0",
+      "manager": "pm2 (可选)",
+      "source": "ecosystem.config.js (DETECT_ENABLED=1 时才纳入) / detect-server.js:7",
+      "note": "浏览器检测 HTTPS 服务；依赖 server/certs 与 Resources/Pages，默认不启用"
+    },
+    {
+      "name": "web-proxy 插件",
+      "port": "9101–9105",
+      "bind": "127.0.0.1",
+      "manager": "server 内嵌",
+      "source": "plugins/web-proxy backend WEB_PROXY_PORT",
+      "note": "R12 段落；被占自动顺延；不要占回 9005–9099"
+    },
+    {
+      "name": "pcagent",
+      "port": 6186,
+      "bind": "127.0.0.1",
+      "manager": "pm2",
+      "source": "ecosystem.config.js:227 (PCAGENT_CWD 同目录配置)",
+      "note": "noVNC 设备端代理，固定端口例外区；控制台在 8999/6185 以 hostname:6186 调用"
+    }
+  ],
+  "frpc": {
+    "configFile": "由部署方本地维护（不入库），路径写在 ecosystem.config.js 顶部 frpcDir",
+    "tunnels": [
+      { "name": "classintra-http", "localPort": 10121, "target": "tunnel-gateway" },
+      { "name": "classintra-ws", "localPort": 10121, "target": "tunnel-gateway" }
+    ],
+    "warning": "改隧道端口必须同时改 ecosystem、tunnel-gateway.js 兜底与上述两条 local_port，否则公网能连但返回空响应。"
+  }
+}

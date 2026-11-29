@@ -13,6 +13,45 @@ var AUTH_COOKIE_OPTS = {
   path: '/'
 };
 
+// ===== 鉴权热路径的用户行缓存 =====
+// 100 人在线时，拾光同步（10Hz/人）+ 心跳（3~6s/台）+ 聊天轮询会让 requireAuth
+// 每秒执行上千次「JWT 验签 + 按 user_id 查 users」。SQLite 点查虽是微秒级，但叠加
+// 到千级 QPS 后仍是可观 CPU/锁开销；而 status/role 这类字段本来就不需要毫秒级新鲜度。
+// 做法：按 user_id 缓存用户行 5s（AUTH_CACHE_TTL_MS 可调，0 = 关闭）。
+// 封禁/解封/改角色等写路径会调用 invalidateUserAuthCache 立即失效，不依赖 TTL。
+var AUTH_CACHE_TTL_MS = (function() {
+  var v = parseInt(process.env.AUTH_CACHE_TTL_MS, 10);
+  return isFinite(v) && v >= 0 ? v : 5000;
+})();
+var AUTH_CACHE_MAX = 4000;
+var authUserCache = new Map();
+var STMT_SELECT_AUTH_USER = 'SELECT user_id, net_name, real_name, gender, status, ban_expires_at, ban_reason, ' +
+  'role, officer_permissions, officer_title, is_admin, info_json, created_at, last_login ' +
+  'FROM users WHERE user_id = ?';
+
+function loadAuthUserRow(userId) {
+  if (!userId) return undefined;
+  if (AUTH_CACHE_TTL_MS <= 0) return db.prepare(STMT_SELECT_AUTH_USER).get(userId);
+  var now = Date.now();
+  var hit = authUserCache.get(userId);
+  if (hit && now - hit.at < AUTH_CACHE_TTL_MS) return hit.row;
+  var row = db.prepare(STMT_SELECT_AUTH_USER).get(userId);
+  if (row) {
+    if (authUserCache.size >= AUTH_CACHE_MAX) {
+      authUserCache.delete(authUserCache.keys().next().value);
+    }
+    authUserCache.set(userId, { row: row, at: now });
+  }
+  return row;
+}
+
+// 用户状态/角色变更后必须调用，否则最多 5s 内读到旧身份（封禁延迟可达 5s）。
+// userId 传 '*' 清空整个缓存（批量变更场景）。
+function invalidateUserAuthCache(userId) {
+  if (userId === '*') { authUserCache.clear(); return; }
+  if (userId) authUserCache.delete(String(userId));
+}
+
 function setAuthCookie(res, token) {
   res.cookie(AUTH_COOKIE, token, Object.assign(
     { maxAge: 7 * 24 * 60 * 60 * 1000 },
@@ -65,23 +104,40 @@ function requireAuth(req, res, next) {
   // 检测班管（user_id 以00结尾）
   req.user.is_class_admin = constants.isClassAdmin(req.user.user_id);
   try {
-    var dbRow = db.prepare('SELECT status, ban_expires_at, ban_reason, role, officer_permissions, officer_title, is_admin FROM users WHERE user_id = ?').get(req.user.user_id);
-    if (dbRow) {
-      req.user.role = dbRow.role || 'user';
-      req.user.officer_permissions = dbRow.officer_permissions || '[]';
-      req.user.officer_title = dbRow.officer_title || '';
-      req.user.is_admin = (dbRow.is_admin === 1 || req.user.is_class_admin) ? 1 : 0;
-      if (dbRow.status === 'disabled') {
-        if (dbRow.ban_expires_at) {
-          var expiresAt = new Date(dbRow.ban_expires_at + 'Z');
-          if (expiresAt <= new Date()) {
-            db.prepare('UPDATE users SET status = \'active\', ban_expires_at = NULL, ban_reason = NULL WHERE user_id = ?').run(req.user.user_id);
-          } else {
-            return res.status(403).json({ code: 403, message: '该账号已被禁用', ban_expires_at: dbRow.ban_expires_at, ban_reason: dbRow.ban_reason });
-          }
+    var dbRow = loadAuthUserRow(req.user.user_id);
+    if (!dbRow) {
+      // 账号已不存在（被删除/注销）：token 签名再对也不能继续用。
+      // 否则删号后旧 token 仍可全权写接口 —— /api/user/settings 会给不存在的
+      // user_id 自动建默认行，孤儿行再被中继同步两端跑，表现为「删了又出现」。
+      clearAuthCookie(res);
+      return res.status(401).json({ code: 401, message: '账号不存在或已注销' });
+    }
+    req.dbUser = dbRow;
+    req.user.role = dbRow.role || 'user';
+    // teacher 角色视同班管级（spec §6.1：合规版老师身份；尾号 00 班管判定向后兼容不变）。
+    // 放在 is_admin 派生之前，保证派生口径一致。
+    if (req.user.role === 'teacher') {
+      req.user.is_class_admin = true;
+    }
+    req.user.officer_permissions = dbRow.officer_permissions || '[]';
+    req.user.officer_title = dbRow.officer_title || '';
+    req.user.is_admin = (dbRow.is_admin === 1 || req.user.is_class_admin) ? 1 : 0;
+    if (dbRow.status === 'disabled') {
+      if (dbRow.ban_expires_at) {
+        var expiresAt = new Date(dbRow.ban_expires_at + 'Z');
+        if (expiresAt <= new Date()) {
+          db.prepare('UPDATE users SET status = \'active\', ban_expires_at = NULL, ban_reason = NULL WHERE user_id = ?').run(req.user.user_id);
+          // 本次请求后续还要用 req.dbUser（check-status），先把对象改回 active，
+          // 否则这一个请求会拿旧值返回 403，前端会闪一下封禁页
+          dbRow.status = 'active';
+          dbRow.ban_expires_at = null;
+          dbRow.ban_reason = null;
+          invalidateUserAuthCache(req.user.user_id);
         } else {
-          return res.status(403).json({ code: 403, message: '该账号已被禁用', ban_reason: dbRow.ban_reason || '' });
+          return res.status(403).json({ code: 403, message: '该账号已被禁用', ban_expires_at: dbRow.ban_expires_at, ban_reason: dbRow.ban_reason });
         }
+      } else {
+        return res.status(403).json({ code: 403, message: '该账号已被禁用', ban_reason: dbRow.ban_reason || '' });
       }
     }
   } catch (e) {
@@ -111,7 +167,7 @@ function requireAdmin(req, res, next) {
   try {
     var row = db.prepare('SELECT is_admin, role, officer_permissions FROM users WHERE user_id = ?').get(req.user.user_id);
     if (row) {
-      if (row.is_admin === 1 || constants.isClassAdmin(req.user.user_id)) {
+      if (row.is_admin === 1 || row.role === 'teacher' || constants.isClassAdmin(req.user.user_id)) {
         req.user.is_admin = 1;
         req.user.is_class_admin = true;
         return next();
@@ -152,4 +208,35 @@ function requirePermission(permission) {
   };
 }
 
-module.exports = { requireAuth: requireAuth, requireAdmin: requireAdmin, requirePermission: requirePermission, setAuthCookie: setAuthCookie, clearAuthCookie: clearAuthCookie };
+// requireTeacher：教师层（teacher / 班管 / 系统管理员）。
+// 与 requireAdmin 的差别：不放行 officer（班干的细粒度授权走 requirePermission）。
+// Atrium 合规版中「应用管理 / 市场安装」类路由应挂这一层（spec §6.2）；
+// standard 版路由请继续用 requireAdmin，历史行为不变。
+function requireTeacher(req, res, next) {
+  if (!req.user) {
+    return res.status(401).json({ code: 401, message: '未登录' });
+  }
+  if (req.user.is_class_admin || req.user.is_admin === 1 || req.user.role === 'teacher') {
+    return next();
+  }
+  try {
+    var row = db.prepare('SELECT is_admin, role FROM users WHERE user_id = ?').get(req.user.user_id);
+    if (row && (row.is_admin === 1 || row.role === 'teacher' || constants.isClassAdmin(req.user.user_id))) {
+      if (row.role === 'teacher') req.user.role = 'teacher';
+      return next();
+    }
+  } catch (e) {
+    console.error('Teacher check DB error:', e.message);
+  }
+  return res.status(403).json({ code: 403, message: '无权限访问' });
+}
+
+module.exports = {
+  requireAuth: requireAuth,
+  requireAdmin: requireAdmin,
+  requireTeacher: requireTeacher,
+  requirePermission: requirePermission,
+  setAuthCookie: setAuthCookie,
+  clearAuthCookie: clearAuthCookie,
+  invalidateUserAuthCache: invalidateUserAuthCache
+};

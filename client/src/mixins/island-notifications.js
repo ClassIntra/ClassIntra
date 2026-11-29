@@ -380,6 +380,8 @@ export default {
       }
       if (!notification.category) notification.category = 'system';
       if (!notification.priority) notification.priority = 'normal';
+      // 消息通知统一走灵动岛通知卡（应用内也要出现）。
+      // 常驻广播/音乐/天气仍只在桌面显示，见 SuperIsland.shouldShow。
       if (this.islandMode === 'notification' && this.notification) {
         this.notificationQueue.push(notification);
       } else {
@@ -435,6 +437,7 @@ export default {
       if (self.timestampTimer) { clearInterval(self.timestampTimer); self.timestampTimer = null; }
       if (self.collapseTimer) { clearTimeout(self.collapseTimer); self.collapseTimer = null; }
       if (self.prevMode && self.prevMode !== 'notification') {
+        // 恢复到通知前的形态：应用内也允许恢复音乐岛/天气岛。
         self.islandMode = self.prevMode;
       } else {
         self.goCompact();

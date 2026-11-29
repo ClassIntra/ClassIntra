@@ -49,20 +49,27 @@ function fail(res, err) {
 // 语义不变：只认班管/系统管理员（不接受普通班干），member 角色下封锁，
 // 系统管理员豁免；从班班管的其他班级管理不受影响。
 var requireTreasury = require('../middleware/treasury').requireTreasury;
+// 组网银行需要后台定时同步主班政策/合并口径；应用启动即挂上（幂等、unref）。
+xyMesh.ensureBankSync();
 
 // ---------------- 组网命令通道（xy-mesh） ----------------
 // 唯一不吃 JWT 的入口：只认 HMAC(RELAY_SECRET) 签名（与跨班支付同一把钥匙）。
 // 必须挂在 router.use(auth.requireAuth) 之前 —— 主班服务器是机器对机器调用，
 // 没有也不该有从班的登录态。
 router.post('/mesh/command', function (req, res) {
-  try {
-    var r = xyMesh.handleCommand(req);
-    res.json(r);
-  } catch (err) {
+  function reply(r) { res.json(r); }
+  function fail(err) {
     var msg = err && err.message ? err.message : '组网命令失败';
-    var known = /签名|过期|缺少|未知|余额|上限|不存在|停用|镜像|金额|学号|请|未生效|不能|已失败/.test(msg);
+    var known = /签名|过期|缺少|未知|余额|上限|不存在|停用|镜像|金额|学号|请|未生效|不能|已失败|不允许代理|超时/.test(msg);
     if (!known) console.error('[xueyuan-mesh] 未预期错误:', err);
     res.status(known ? 400 : 500).json({ code: known ? 400 : 500, message: msg });
+  }
+  try {
+    var r = xyMesh.handleCommand(req);
+    if (r && typeof r.then === 'function') r.then(reply, fail);
+    else reply(r);
+  } catch (err) {
+    fail(err);
   }
 });
 
@@ -175,11 +182,10 @@ router.post('/transfer', function (req, res) {
   try {
     var body = req.body || {};
     var to = String(body.to || body.userId || '').trim();
-    var amountCent = xy.toCent(body.amount);
+    var amountCent = xy.requireAmountCent({ amount: body.amount }, '转账金额');
     var memo = String(body.memo || '').slice(0, 60);
 
     if (!to) throw new Error('请填写收款人学号');
-    if (amountCent === null || amountCent <= 0) throw new Error('转账金额不合法');
     if (to === String(req.user.user_id)) throw new Error('不能给自己转账');
 
     // 镜像用户（外班同步过来的）绝不能直接入账：那个账户在本班永远不会有人登录，
@@ -231,8 +237,7 @@ router.post('/invest', function (req, res) {
     var body = req.body || {};
     var dir = String(body.direction || 'in');
     if (dir !== 'in' && dir !== 'out') throw new Error('direction 只能是 in 或 out');
-    var amountCent = xy.toCent(body.amount);
-    if (amountCent === null || amountCent <= 0) throw new Error('金额不合法');
+    var amountCent = xy.requireAmountCent({ amount: body.amount }, '金额');
 
     var uid = String(req.user.user_id);
     var ref = body.ref ? String(body.ref) : ('invest:' + uid + ':' + Date.now());

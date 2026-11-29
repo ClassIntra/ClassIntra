@@ -1,8 +1,8 @@
 <template>
   <transition name="pay-page">
-    <div v-if="visible" class="pay-page" :class="{ 'pay-page--tint': tint }">
+    <div v-if="visible" ref="dialog" class="pay-page" :class="{ 'pay-page--tint': tint }" role="dialog" aria-modal="true" :aria-label="title || '支付'" tabindex="-1">
       <div class="pay-nav" :class="{ 'pay-nav--light': light }">
-        <button class="pay-back" @click="$emit('close')" aria-label="返回">
+        <button class="pay-back" @click="cancel" aria-label="返回">
           <i class="fa-solid fa-chevron-left"></i>
         </button>
         <div class="pay-nav-title">
@@ -21,6 +21,8 @@
 </template>
 
 <script>
+import { bindControlledDialog, releaseControlledDialogs } from '@/utils/dialog-focus';
+
 // 微信式全屏支付页容器
 // ------------------------------------------------------------
 // 为什么不是浮窗：支付是需要「专注」的动作。浮窗盖在聊天上、
@@ -35,6 +37,21 @@ export default {
     // light=true 用于红包那种深色/红色背景（导航文字转白）
     light: { type: Boolean, default: false },
     tint: { type: String, default: '' }
+  },
+  watch: {
+    visible: function(active) {
+      bindControlledDialog(this, 'visible', active, 'dialog', this.cancel);
+    }
+  },
+  mounted: function() {
+    if (this.visible) bindControlledDialog(this, 'visible', true, 'dialog', this.cancel);
+  },
+  beforeDestroy: function() {
+    releaseControlledDialogs(this);
+  },
+  methods: {
+    // 取消只通知业务方关闭，不接触支付提交或表单数据。
+    cancel: function() { this.$emit('close'); }
   }
 };
 </script>
@@ -57,10 +74,10 @@ export default {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
-  height: 52px;
-  padding: 0 10px;
-  border-bottom: 1px solid var(--border-color);
-  background: var(--bg-color);
+  min-height: 68px;
+  padding: 10px 16px;
+  border-bottom: 0;
+  background: var(--card-bg);
 }
 .pay-nav--light {
   border-bottom-color: rgba(255, 255, 255, 0.14);
@@ -68,15 +85,16 @@ export default {
   color: #fff;
 }
 .pay-back {
-  width: 40px;
-  height: 40px;
+  width: 44px;
+  height: 44px;
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 10px;
+  border-radius: var(--radius-pill);
   color: inherit;
   font-size: 16px;
-  background: transparent;
+  background: var(--ci-glass-fill);
+  box-shadow: var(--ci-glass-shadow);
 }
 .pay-back:active { background: rgba(127, 127, 127, 0.14); }
 .pay-nav-title {
@@ -87,17 +105,17 @@ export default {
   align-items: center;
 }
 .pay-nav-title span {
-  font-size: var(--font-size-headline, 15px);
+  font-size: 17px;
   font-weight: 600;
 }
 .pay-nav-title em {
   margin-top: 1px;
-  font-size: 10px;
+  font-size: 13px;
   font-style: normal;
-  opacity: 0.6;
+  opacity: 0.8;
 }
 .pay-nav-right {
-  min-width: 40px;
+  min-width: 44px;
   display: flex;
   justify-content: flex-end;
 }
@@ -110,7 +128,7 @@ export default {
 
 .pay-page-enter-active,
 .pay-page-leave-active {
-  transition: transform 0.24s cubic-bezier(0.32, 0.72, 0, 1), opacity 0.18s linear;
+  transition: transform var(--duration-normal) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
 }
 .pay-page-enter,
 .pay-page-leave-to {

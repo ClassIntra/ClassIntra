@@ -24,9 +24,9 @@ var loan = require('./loan');
 // 已接入的第三方应用白名单。新增应用要在这里显式登记。
 var APPS = {
   stock: { label: '学元证券', asset: 'PRACTICE', loan: true },
-  // 拾光群岛：跨班同学的游戏世界。走赠送学元通道（GRANT 不可购买、无真钱风险），
+  // 拾光物语（原「拾光群岛」）：跨班同学的游戏世界。走赠送学元通道（GRANT 不可购买、无真钱风险），
   // 服务端限额兜底 —— 「游戏里的礼物不该要支付密码，但也不能没有闸门」。
-  shiguang: { label: '拾光群岛', asset: 'PRACTICE' }
+  shiguang: { label: '拾光物语', asset: 'PRACTICE' }
 };
 
 function assertApp(appId) {
@@ -98,6 +98,8 @@ function settleBuy(appId, opts) {
     feeCent: o.feeCent,
     ref: o.ref,
     memo: o.memo,
+    sink: o.sink,
+    feeSink: o.feeSink,
     meta: { app: String(appId) }
   });
   // 兼容旧口径：证券要按「成本来自哪个池」记持仓。
@@ -118,18 +120,24 @@ function settleSell(appId, userId, netCent, opts) {
   return trading.settleSell(userId, netCent, {
     ref: o.ref,
     memo: o.memo,
+    source: o.source,
     meta: { app: String(appId) }
   });
 }
 
 // 发行练习金：练习金不可兑付，不占用充值配额，但必须带稳定 ref（月度补发）
-function issue(appId, userId, amountCent, ref, memo) {
+// 发行练习金：练习金不可兑付，不占用充值配额，但必须带稳定 ref（月度补发）。
+// opts.source = 'bank' 时改为「银行付款」（投资收益 / 做市兑付），不再新增发行量。
+function issue(appId, userId, amountCent, ref, memo, opts) {
+  var o = opts || {};
   var a = traderAccount(appId, userId);
   if (a.cfg.asset !== 'PRACTICE') throw new Error('该应用不允许发行资产');
   var r = trading.issue(userId, amountCent, {
     ref: ref,
     operator: 'app:' + a.id,
-    memo: memo
+    memo: memo,
+    source: o.source,
+    kind: o.kind
   });
   r.view = practiceAccount(appId, userId);
   return r;
@@ -154,7 +162,7 @@ function giftGrant(appId, from, to, amountCent, opts) {
     pool: 'grant',
     ref: ref,
     app: 'shiguang',
-    memo: String(o.memo || '拾光群岛·田间赠礼').slice(0, 40)
+    memo: String(o.memo || '拾光物语·田间赠礼').slice(0, 40)
   });
   return r;
 }
@@ -415,6 +423,32 @@ function loanRepayFromPractice(appId, userId, opts) {
   });
 }
 
+// 练习金付给系统银行（杠杆利息 / 借款偿还 / 期权权利金）。
+// 只允许 PRACTICE、只能流向银行、金额必须为正 —— 不提供任意账户转账能力。
+function payBank(appId, userId, amountCent, ref, memo, opts) {
+  var a = traderAccount(appId, userId);
+  var uid = String(userId);
+  var amt = Math.floor(Number(amountCent));
+  if (!isFinite(amt) || amt <= 0) throw new Error('金额必须是正整数');
+  if (!String(ref || '').trim()) throw new Error('必须提供 ref（幂等键）');
+  var acc = ledger.findAccount('user', uid);
+  var bank = ledger.bankAccount();
+  var bal = ledger.balanceOf(acc.id, 'PRACTICE');
+  if (bal < amt) throw new Error('练习金不足（可用 ' + Math.round(bal) / 100 + ' 学元）');
+  var o = opts || {};
+  var tx = ledger.post({
+    ref: String(ref),
+    kind: o.kind || 'fee',
+    initiator: 'app:' + a.id,
+    memo: memo || '练习金支出',
+    entries: [
+      { account_id: acc.id, asset: 'PRACTICE', direction: -1, amount_cent: amt },
+      { account_id: bank.id, asset: 'PRACTICE', direction: 1, amount_cent: amt }
+    ]
+  });
+  return { tx_id: tx.tx_id, duplicate: tx.duplicate, view: practiceAccount(appId, uid) };
+}
+
 module.exports = {
   APPS: APPS,
   practiceAccount: practiceAccount,
@@ -424,6 +458,7 @@ module.exports = {
   settleBuy: settleBuy,
   settleSell: settleSell,
   issue: issue,
+  payBank: payBank,
   giftGrant: giftGrant,
   accountView: accountView,
   invest: investMove,

@@ -59,8 +59,8 @@ export default {
 }
 
 .ios-btn:active {
-  transform: scale(0.94);
-  opacity: 0.7;
+  transform: scale(0.97);
+  opacity: 0.8;
 }
 
 .ios-btn:disabled {
@@ -72,7 +72,7 @@ export default {
 .ios-btn-sm {
   padding: 6px 16px;
   font-size: var(--font-size-caption);
-  min-height: 32px;
+  min-height: 44px;
 }
 .ios-btn-md {
   padding: 10px 20px;
@@ -86,7 +86,7 @@ export default {
 }
 
 .ios-btn-filled {
-  background: var(--primary-color);
+  background: var(--ci-action-fill);
   color: #FFFFFF;
 }
 .ios-btn-filled:active {

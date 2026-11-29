@@ -1,0 +1,66 @@
+/* ==========================================================================
+   iOS 27 — Toolbar (top navigation bar)
+   Requires foundation CSS (tokens.css, materials.css). Component classes are
+   `ios27-` prefixed to avoid collisions in consumer apps.
+   ========================================================================== */
+
+.ios27-toolbar {
+  display: flex;
+  flex-direction: column;
+  width: 100%;
+  border-radius: var(--glass-large-radius);
+  transition: none;
+}
+
+.ios27-toolbar-bar{
+  display: flex;
+  align-items: center;
+  min-height: var(--toolbar-height);
+  padding: 0 var(--space-4);
+}
+
+.ios27-toolbar-leading,
+.ios27-toolbar-trailing{
+  display: flex;
+  align-items: center;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.ios27-toolbar-trailing {
+  justify-content: flex-end;
+}
+
+.ios27-toolbar-title {
+  flex: 0 1 auto;
+  min-width: 0;
+  text-align: center;
+  color: var(--label-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ios27-toolbar-large-title {
+  padding: var(--space-2) var(--space-4) var(--space-3);
+  color: var(--label-primary);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .ios27-toolbar {
+    animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* Keep host motion gates local; checked and dragged transforms are state. */
+[data-no-motion='true'] .ios27-toolbar,
+[data-perf='low'] .ios27-toolbar {
+  animation: none !important;
+  transition: none !important;
+}
+
+
+/* ---- Chrome 80 兼容:flex gap → 相邻 margin(自动转换,勿手改) ---- */
+.ios27-toolbar-bar > * + * { margin-left: var(--space-2); }
+.ios27-toolbar-trailing > * + * { margin-left: var(--space-2); }

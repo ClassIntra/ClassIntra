@@ -186,7 +186,8 @@ for (const file of files) {
     const raw = m[1].trim();
     // 已用令牌 -> 进入 E7 检查
     if (!raw.includes('var(')) {
-      if (raw === '50%' || raw === '0') continue;
+      // inherit 表示沿用父级令牌，并非硬编码数值，不算违规。
+      if (raw === '50%' || raw === '0' || raw === 'inherit') continue;
       // 圆形与异形可能出现在多值里，如 "50% 50% 50% 50% / 40% 40% 60% 60%"
       const nearLines = lines.slice(Math.max(0, i - 3), i + 1).join('\n');
       if (nearLines.indexOf(EXEMPT_MARK) !== -1) {

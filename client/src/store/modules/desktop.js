@@ -132,6 +132,15 @@ function cleanLayoutApps(layout, enabledAppNames) {
     folder.apps = (folder.apps || []).filter(function(name) { return enabled[name]; });
     if (!folder.apps.length) delete layout.folders[folderId];
   });
+  // 悬空文件夹槽位清理：管控清空文件夹后 folders 里已无对象，pages 里的 {type:'folder'}
+  // 引用必须一并置空，否则桌面渲染出永远解散不掉的「空文件夹」tile（DELETE_FOLDER
+  // 查不到 folders[id] 会整段跳过）。此 sweep 兜掉历史遗留的悬空引用（含旧版本持久化的）。
+  layout.pages.forEach(function(page) {
+    page.slots = page.slots.map(function(slot) {
+      if (slot && slot.type === 'folder' && !layout.folders[slot.id]) return null;
+      return slot;
+    });
+  });
   Object.keys(layout.widgets).forEach(function(pageId) {
     layout.widgets[pageId] = (layout.widgets[pageId] || []).filter(function(widget) {
       return !widget.appName || enabled[widget.appName];
@@ -658,27 +667,32 @@ var mutations = {
   },
 
   // 解散文件夹（应用放回当前页；当前页满则尝试其他页或新增页）
+  // 槽位清理/收起展开层不依赖 folders[id] 存在：悬空引用（管控清空后残留的空文件夹
+  // tile）也要能解散，否则查不到对象整段跳过、空文件夹永远删不掉。
   DELETE_FOLDER: function(state, payload) {
     if (!state.layout) return;
     var layout = cloneLayout(state.layout);
     var f = layout.folders[payload.folderId];
+    var removed = false;
     if (f) {
       // 应用放回任意空槽位（优先当前页）
       for (var i = 0; i < f.apps.length; i++) {
         placeAppAnywhere(layout, f.apps[i], state.currentPage);
       }
       delete layout.folders[payload.folderId];
-      // 清理 pages 中对该文件夹的引用
-      layout.pages.forEach(function(p) {
-        p.slots.forEach(function(s, si) {
-          if (s && s.type === 'folder' && s.id === payload.folderId) {
-            p.slots[si] = null;
-          }
-        });
-      });
-      if (state.openFolderId === payload.folderId) state.openFolderId = null;
-      state.layout = layout;
+      removed = true;
     }
+    // 清理 pages 中对该文件夹的引用
+    layout.pages.forEach(function(p) {
+      p.slots.forEach(function(s, si) {
+        if (s && s.type === 'folder' && s.id === payload.folderId) {
+          p.slots[si] = null;
+          removed = true;
+        }
+      });
+    });
+    if (state.openFolderId === payload.folderId) state.openFolderId = null;
+    if (removed) state.layout = layout;
   },
 
   // 同页内交换两个槽位
@@ -1013,6 +1027,75 @@ function placeAppAnywhere(layout, item, preferPageIndex) {
   return false;  // 已达最大页数且无空槽
 }
 
+// ===== 溢出去向：按屏幕可视行数顺延到下一页 =====
+// 槽位占格数：普通应用 1 格；大文件夹按跨度占格（覆盖格在 slots 里是 null，不重复计）
+function slotCellCost(slot, folders) {
+  if (slot && slot.type === 'folder') {
+    var f = folders && folders[slot.id];
+    var span = folderSpanWH(f && f.size);
+    return span.w * span.h;
+  }
+  return 1;
+}
+
+// 在单页的可视容量内找落点：只允许落在 index < capacityRows*6 的区域，
+// 且整页「小组件 + 图标 + 大文件夹跨度」占格不得超过容量。
+function placeWithinCapacity(page, item, folders, capacityRows, widgets) {
+  if (!page || !item || !Array.isArray(page.slots)) return false;
+  var capacity = GRID_COLS * capacityRows;
+  var covered = pageFolderCoverage(page, folders, capacityRows).covered;
+  var used = 0;
+  for (var wi = 0; wi < (widgets || []).length; wi++) {
+    used += Math.max(1, (widgets[wi].w || 2) * (widgets[wi].h || 2));
+  }
+  for (var si = 0; si < capacity && si < page.slots.length; si++) {
+    if (page.slots[si] && !covered[si]) used += slotCellCost(page.slots[si], folders);
+  }
+  var span = item.type === 'folder'
+    ? folderSpanWH(folders && folders[item.id] && folders[item.id].size)
+    : { w: 1, h: 1 };
+  var cost = span.w * span.h;
+  if (used + cost > capacity) return false;
+  for (var i = 0; i < capacity && i < page.slots.length; i++) {
+    if (page.slots[i] !== null || covered[i]) continue;
+    var r0 = Math.floor(i / GRID_COLS);
+    var c0 = i % GRID_COLS;
+    if (c0 + span.w > GRID_COLS || r0 + span.h > capacityRows) continue;
+    // 大文件夹覆盖格必须为空，避免 tile 压住其他图标
+    var fits = true;
+    for (var dr = 0; dr < span.h && fits; dr++) {
+      for (var dc = 0; dc < span.w && fits; dc++) {
+        if (dr === 0 && dc === 0) continue;
+        var cell = i + dr * GRID_COLS + dc;
+        if (cell >= capacity || page.slots[cell] !== null || covered[cell]) fits = false;
+      }
+    }
+    if (!fits) continue;
+    page.slots[i] = item;
+    return true;
+  }
+  return false;
+}
+
+// 溢出项顺延：优先进入后续页的可视空位；都放不下且未到页数上限时新建一页
+function placeOverflowOnLaterPages(layout, item, startPage, capacityRows) {
+  var pages = layout.pages;
+  for (var pi = Math.max(0, startPage); pi < pages.length; pi++) {
+    var page = pages[pi];
+    if (!page) continue;
+    var widgets = (layout.widgets && layout.widgets[page.id]) || [];
+    if (placeWithinCapacity(page, item, layout.folders, capacityRows, widgets)) return true;
+  }
+  if (pages.length >= MAX_PAGES) return false;
+  var newPage = {
+    id: 'page-' + Date.now() + '-' + pages.length,
+    slots: new Array(gridSlotCount(layout)).fill(null)
+  };
+  if (!placeWithinCapacity(newPage, item, layout.folders, capacityRows, [])) return false;
+  pages.push(newPage);
+  return true;
+}
+
 // 大文件夹合法性兜底（运行时腾挪路径复用）：覆盖越界/被占/size 非法 → 回退 1×1
 function sanitizeLargeFolders(pages, folders, rows) {
   Object.keys(folders).forEach(function(fid) {
@@ -1178,6 +1261,89 @@ var actions = {
     context.commit('SET_GRID_ROWS', clones);
     try { localStorage.setItem('gridRows', String(rows)); } catch (e) {}
     context.dispatch('saveDesktopLayout');
+    return moved;
+  },
+  // 按屏幕可视行数把放不下的图标顺延到下一页（必要时新建页）。
+  // capacityRows：当前屏幕能完整显示的行数（≤ layout.rows）。
+  // 只调整内存布局、不自动下发保存，避免把某一台设备的屏幕尺寸固化进跨设备布局；
+  // 后续任何桌面操作保存时会一并落盘。返回迁移数量。
+  // 双向：顺延之外还做「回收」——前页有空位时，把后页的普通应用图标回填
+  // （历史行为只推不拉，短屏时期被挤到第 2 页的图标在屏幕恢复 4 行后永远回不来）。
+  // 文件夹与小组件保持原页不动：用户按页归类的整理语义只对它们有意义。
+  reflowOverflow: function(context, capacityRows) {
+    var layout = context.state.layout;
+    if (!layout) return 0;
+    var baseRows = layoutRows(layout);
+    var rows = parseInt(capacityRows, 10);
+    if (!(rows >= 1)) rows = baseRows;
+    if (rows > baseRows) rows = baseRows;
+    var clones = cloneLayout(layout);
+    var capacity = GRID_COLS * rows;
+    var moved = 0;
+    for (var pi = 0; pi < clones.pages.length; pi++) {
+      var page = clones.pages[pi];
+      if (!page || !Array.isArray(page.slots)) continue;
+      var widgets = (clones.widgets && clones.widgets[page.id]) || [];
+      var used = 0;
+      for (var wi = 0; wi < widgets.length; wi++) {
+        used += Math.max(1, (widgets[wi].w || 2) * (widgets[wi].h || 2));
+      }
+      for (var si = 0; si < page.slots.length; si++) {
+        var slot = page.slots[si];
+        if (!slot) continue;
+        var cost = slotCellCost(slot, clones.folders);
+        var span = slot.type === 'folder'
+          ? folderSpanWH(clones.folders && clones.folders[slot.id] && clones.folders[slot.id].size)
+          : { w: 1, h: 1 };
+        var row = Math.floor(si / GRID_COLS);
+        var overflow = si >= capacity || used + cost > capacity ||
+          row + span.h > rows || (si % GRID_COLS) + span.w > GRID_COLS;
+        if (!overflow) {
+          used += cost;
+          continue;
+        }
+        page.slots[si] = null;
+        if (placeOverflowOnLaterPages(clones, slot, pi + 1, rows)) {
+          moved++;
+        } else {
+          // 页数已达上限：留在原位，渲染端按可视行数兜底隐藏
+          page.slots[si] = slot;
+        }
+      }
+    }
+    // 回收：从后往前扫，普通应用（1×1）优先回填更早页面的空位
+    for (var from = clones.pages.length - 1; from >= 1; from--) {
+      var srcPage = clones.pages[from];
+      if (!srcPage || !Array.isArray(srcPage.slots)) continue;
+      for (var ti = 0; ti < srcPage.slots.length; ti++) {
+        var item = srcPage.slots[ti];
+        if (!item) continue;
+        if (item.type === 'folder') continue;   // 文件夹不跨页回收
+        var pulled = false;
+        for (var back = 0; back < from && !pulled; back++) {
+          var dstPage = clones.pages[back];
+          if (!dstPage || !Array.isArray(dstPage.slots)) continue;
+          var dstWidgets = (clones.widgets && clones.widgets[dstPage.id]) || [];
+          if (placeWithinCapacity(dstPage, item, clones.folders, rows, dstWidgets)) {
+            srcPage.slots[ti] = null;
+            moved++;
+            pulled = true;
+          }
+        }
+      }
+    }
+    // 回收后整页空掉（且无小组件）的尾页直接删除，分页点不残留空页
+    for (var last = clones.pages.length - 1; last >= 1; last--) {
+      var tail = clones.pages[last];
+      var hasWidget = !!(clones.widgets && clones.widgets[tail.id] && clones.widgets[tail.id].length);
+      var hasItem = Array.isArray(tail.slots) && tail.slots.some(function(s) { return !!s; });
+      if (!hasWidget && !hasItem) {
+        clones.pages.splice(last, 1);
+      } else {
+        break;   // 只清连续尾页，中间页保留用户分页
+      }
+    }
+    if (moved > 0) context.commit('SET_LAYOUT', clones);
     return moved;
   },
   // 删除页面并保存

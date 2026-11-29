@@ -310,8 +310,9 @@ router.post('/refresh-token', function(req, res) {
 router.get('/check-status', auth.requireAuth, function(req, res) {
   try {
     // 1. Token already verified by requireAuth middleware, req.user is set
-    // 2. Check user not disabled in database
-    var user = db.prepare('SELECT * FROM users WHERE user_id = ?').get(req.user.user_id);
+    // 2. 用户行直接复用 requireAuth 的查询结果（req.dbUser），不再重复 SELECT。
+    //    这是 100 台设备每 2~6 秒一次的最高频端点，双查询在这里是纯浪费。
+    var user = req.dbUser || db.prepare('SELECT * FROM users WHERE user_id = ?').get(req.user.user_id);
     if (!user) {
       return res.json({ code: 401, message: '用户不存在', data: null });
     }
@@ -373,6 +374,7 @@ router.get('/ban-info', authMiddleware, function(req, res) {
     var expiresAt = new Date(user.ban_expires_at + 'Z');
     if (expiresAt <= new Date()) {
       db.prepare('UPDATE users SET status = \'active\', ban_expires_at = NULL, ban_reason = NULL WHERE user_id = ?').run(userId);
+      auth.invalidateUserAuthCache(userId);
       return res.json({ code: 200, message: 'ok', data: { banned: false } });
     }
   }
@@ -427,7 +429,9 @@ function tryRelayLogin(account, password, res, opts) {
   // 否则用户只会以为自己记错密码（2026-10-31：8i 离线 6h，8 班账号全部登不上，
   // 前端却一律提示「账号或密码错误」，排查绕了很大一圈）。
   var crossClass = !!(opts && opts.crossClass);
-  var RELAY_SERVERS = config.relay.servers;
+  // 登录校验走 authServers：与「谁主动连谁」的中继拓扑解耦（中枢节点 servers 为空，
+  // 但仍要能验证叶子节点上的账号）。authServers 缺失时回退 servers。
+  var RELAY_SERVERS = config.relay.authServers || config.relay.servers;
   if (!RELAY_SERVERS || RELAY_SERVERS.length === 0) {
     return res.json({ code: 401, message: '账号或密码错误', data: null });
   }
@@ -435,12 +439,14 @@ function tryRelayLogin(account, password, res, opts) {
   var http = require('http');
   var https = require('https');
   var completed = false;
+  var answered = false;      // 至少一个对端给出了明确答复（密码错 / 账号不存在）
+  var answeredCode = 0;
 
   function attemptRelayVerify(relayUrl, callback) {
     var targetUrl = relayUrl.replace(/\/relay$/, '').replace(/ws:\/\//, 'http://').replace(/wss:\/\//, 'https://');
     var verifyUrl = targetUrl + '/api/auth/relay-verify';
     var urlObj;
-    try { urlObj = new URL(verifyUrl); } catch (e) { return callback(null); }
+    try { urlObj = new URL(verifyUrl); } catch (e) { return callback(null, { reachable: false, code: 0 }); }
 
     var postData = JSON.stringify({ account: account, password: password });
     var options = {
@@ -464,20 +470,26 @@ function tryRelayLogin(account, password, res, opts) {
         try {
           var result = JSON.parse(body);
           if (result.code === 200 && result.data) {
-            callback(result.data);
+            callback(result.data, { reachable: true, code: 200 });
           } else {
-            callback(null);
+            // 401/404 是「对端明确说凭证不对」，必须与「网络不通」区分开：
+            // 否则用户输错密码会看到「对方班级服务器不可达」，排查方向完全跑偏。
+            var code = Number(result.code) || resp.statusCode || 0;
+            if (code !== 401 && code !== 404 && code !== 400) {
+              console.warn('[Relay Login] 对端答复异常 ' + verifyUrl + ' code=' + code);
+            }
+            callback(null, { reachable: code === 401 || code === 404 || code === 400, code: code });
           }
         } catch (e) {
-          callback(null);
+          callback(null, { reachable: false, code: resp.statusCode || 0 });
         }
       });
     });
     req.on('error', function(err) {
       console.warn('[Relay Login] 对端不可达: ' + verifyUrl + ' ' + ((err && err.code) || (err && err.message) || ''));
-      callback(null);
+      callback(null, { reachable: false, code: 0 });
     });
-    req.on('timeout', function() { console.warn('[Relay Login] 对端超时: ' + verifyUrl); req.destroy(); callback(null); });
+    req.on('timeout', function() { console.warn('[Relay Login] 对端超时: ' + verifyUrl); req.destroy(); callback(null, { reachable: false, code: 0 }); });
     req.write(postData);
     req.end();
   }
@@ -485,9 +497,10 @@ function tryRelayLogin(account, password, res, opts) {
   var pending = RELAY_SERVERS.length;
   for (var i = 0; i < RELAY_SERVERS.length; i++) {
     (function(relayUrl) {
-      attemptRelayVerify(relayUrl, function(userData) {
+      attemptRelayVerify(relayUrl, function(userData, meta) {
         if (completed) return;
         pending--;
+        if (meta && meta.reachable) { answered = true; answeredCode = meta.code; }
         if (userData) {
           completed = true;
           // 防御：对端返回数据不完整时立即返回明确错误，避免异步回调抛错导致响应挂起
@@ -534,6 +547,11 @@ function tryRelayLogin(account, password, res, opts) {
         }
         if (pending === 0 && !completed) {
           completed = true;
+          if (answered) {
+            // 对端明确答复（账号不存在 / 密码错误）——不是网络问题，不能报「不可达」
+            console.warn('[Relay Login] 对端拒绝（code=' + answeredCode + '）: account=' + account);
+            return res.json({ code: 401, message: '账号或密码错误', data: null });
+          }
           if (crossClass) {
             console.warn('[Relay Login] 跨班账号验证失败（对端不可达）: account=' + account);
             return res.json({

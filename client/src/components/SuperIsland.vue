@@ -4,7 +4,12 @@
     <div class="island-wrapper" ref="islandEl">
     <div
       class="island"
+      ref="islandSurface"
       :class="islandClasses"
+      :role="islandIsButton ? 'button' : 'group'"
+      :tabindex="islandIsButton ? 0 : -1"
+      :aria-label="islandLabel"
+      @keydown="onIslandKeydown"
       @click="handleClick"
       @touchstart.passive="onTouchStart"
       @touchmove.passive="onTouchMove"
@@ -17,8 +22,8 @@
       <transition name="island-content">
         <!-- Compact Mode -->
         <div v-if="islandMode === 'compact'" key="compact" class="island-body">
-          <div class="compact-content">
-            <span class="compact-icon" :class="{ 'compact-icon-pulse': hasLiveActivities }">
+          <div class="compact-content" :class="{ 'compact-content--text-only': !hasLiveActivities }">
+            <span v-if="hasLiveActivities" class="compact-icon compact-icon-pulse" aria-hidden="true">
               <!-- 空闲品牌态：用白色品牌标替代无名圆点 -->
               <img v-if="compactDisplayText === 'ClassIntra'" class="compact-brand-mark" :src="'/resources/public/brand/logo-mark-white.png'" alt="" />
               <i v-else :class="compactIcon"></i>
@@ -30,15 +35,15 @@
         <!-- Split Mode -->
         <div v-else-if="islandMode === 'split'" key="split" class="island-body">
           <div class="split-content">
-            <div class="split-half" @click.stop="expandActivity(0)">
-              <i :class="splitFirst.icon" :style="{ color: splitFirst.color }"></i>
+            <button type="button" class="split-half" @click.stop="expandActivity(0)">
+              <i :class="splitFirst.icon" aria-hidden="true"></i>
               <span class="split-text">{{ splitFirst.compactText }}</span>
-            </div>
+            </button>
             <div class="split-sep"></div>
-            <div class="split-half" @click.stop="expandActivity(1)">
-              <i :class="splitSecond.icon" :style="{ color: splitSecond.color }"></i>
+            <button type="button" class="split-half" @click.stop="expandActivity(1)">
+              <i :class="splitSecond.icon" aria-hidden="true"></i>
               <span class="split-text">{{ splitSecond.compactText }}</span>
-            </div>
+            </button>
           </div>
         </div>
 
@@ -62,6 +67,7 @@
           key="actions"
           @navigate="navigateTo"
           @open-browser="openBrowserMode"
+          @cancel="closeIslandPanel"
         />
 
         <!-- Browser Mode -->
@@ -71,7 +77,8 @@
           ref="browserPanel"
           :url.sync="browserUrl"
           @submit="openBrowser"
-          @cancel="goCompact"
+          @cancel="closeIslandPanel"
+          @open-home="navigateTo('/browser')"
         />
 
         <!-- Weather Compact Mode -->
@@ -106,12 +113,15 @@
           :formatted-time="musicFormattedTime"
           :formatted-duration="musicFormattedDuration"
           :play-mode-icon="playModeIcon"
+          :play-mode="$store.state.music.playMode"
           @go-to-music="goToMusic"
           @toggle-play-mode="togglePlayMode"
           @seek="onMusicProgressClick"
+          @seek-percent="onMusicSeekPercent"
           @prev="musicPrev"
           @toggle="musicToggle"
           @next="musicNext"
+          @cancel="closeIslandPanel"
         />
 
         <!-- Share Capsule Mode（由 Campusbili 视频分享按钮触发） -->
@@ -120,7 +130,7 @@
           key="share-capsule"
           :url="shareCapsuleData && shareCapsuleData.url"
           :title="shareCapsuleData && shareCapsuleData.title"
-          @cancel="dismissShareCapsule"
+          @cancel="closeIslandPanel"
           @share-to-chat="shareToChat"
           @share-to-community="shareToCommunity"
         />
@@ -180,6 +190,23 @@ export default {
     currentRoute: function() {
       return this.$route.path;
     },
+    islandIsButton: function() {
+      return ['compact', 'music-compact', 'weather-compact', 'notification'].indexOf(this.islandMode) !== -1;
+    },
+    islandLabel: function() {
+      if (this.islandMode === 'notification' && this.notification) {
+        var priority = this.notificationPriority === 'urgent' ? '紧急通知，' : this.notificationPriority === 'low' ? '低优先级通知，' : '通知，';
+        var queue = this.queueCount > 0 ? '，另有' + this.queueCount + '条通知' : '';
+        return priority + this.notification.title + '，' + (this.notification.text || '') + queue;
+      }
+      if (this.islandMode === 'weather-compact') return '查看天气预警：' + ((this.currentWeatherAlert && this.currentWeatherAlert.headline) || '天气预警') + '，' + ((this.currentWeatherAlert && this.currentWeatherAlert.description) || '');
+      if (this.islandMode === 'music-compact') return '展开音乐：' + ((this.musicCurrentSong && this.musicCurrentSong.title) || '正在播放');
+      if (this.islandMode === 'compact') return (this.compactDisplayText || '超能岛') + '，' + (this.browserEnabled ? '打开快捷操作' : '查看公告');
+      if (this.islandMode === 'browser') return '浏览器网址输入';
+      if (this.islandMode === 'share-capsule') return '分享视频';
+      if (this.islandMode === 'music-expanded') return '音乐播放控制';
+      return '超能岛快捷操作';
+    },
     currentChatId: function() {
       return this.$store.state.chat.currentChat;
     },
@@ -197,12 +224,12 @@ export default {
       return (this.activeActivities && this.activeActivities[1]) || { icon: 'fa-solid fa-circle', color: '', compactText: '' };
     },
     shouldShow: function() {
-      if (this.islandMode !== 'compact' && this.islandMode !== 'split') return true;
-      if (this.isOnDesktop) return true;
-      if (this.activeActivities.length > 0) return true;
-      if (this.hasMusicPlaying && !this.musicIslandDismissed) return true;
-      if (this.currentWeatherAlert) return true;
-      return false;
+      // 应用内允许：消息通知、视频分享胶囊，以及音乐岛/天气岛；
+      // 广播、分屏、快捷操作、浏览器等桌面专属形态仍留在桌面，避免占据内容区。
+      if (!this.isOnDesktop) {
+        return ['notification', 'share-capsule', 'music-compact', 'music-expanded', 'weather-compact'].indexOf(this.islandMode) !== -1;
+      }
+      return true;
     },
     compactIcon: function() {
       if (this.hasMusicPlaying && this.islandMode === 'compact' && !this.musicIslandDismissed) return 'fa-solid fa-music';
@@ -280,6 +307,14 @@ export default {
     }
   },
   watch: {
+    isOnDesktop: function(onDesktop) {
+      if (onDesktop) return;
+      // 进入应用：音乐岛、天气岛、通知、分享胶囊都保留，可继续在应用内显示；
+      // 只收起桌面专属的快捷操作/浏览器面板（应用内没有它们的布局上下文）。
+      if (this.islandMode === 'actions' || this.islandMode === 'browser') {
+        this.goCompact();
+      }
+    },
     activeActivities: function(newVal) {
       if (this.islandMode === 'compact' || this.islandMode === 'split') {
         if (newVal.length >= 2) {
@@ -290,6 +325,7 @@ export default {
       }
     },
     islandMode: function(newMode, oldMode) {
+      this.cancelSwipeTransition();
       // apple-design §3: FLIP morph —— 从当前视觉尺寸平滑过渡到新尺寸，
       // 用 transform scale 驱动（合成层），避免 layout 回流导致卡顿
       if (newMode !== oldMode) {
@@ -302,7 +338,7 @@ export default {
       if (isNewCollapsible && !wasOldCollapsible) {
         var self = this;
         self.$nextTick(function() {
-          document.addEventListener('click', self.onDocumentClick);
+          if (!self._isDestroyed && !self._isBeingDestroyed && collapsibleModes.indexOf(self.islandMode) !== -1) document.addEventListener('click', self.onDocumentClick);
         });
       } else if (!isNewCollapsible && wasOldCollapsible) {
         document.removeEventListener('click', this.onDocumentClick);
@@ -343,6 +379,7 @@ export default {
     });
   },
   mounted: function() {
+    this.installGestureMotionPolicy();
     this.loadBroadcasts();
     this.connectWS();
   },
@@ -353,6 +390,39 @@ export default {
     document.removeEventListener('click', this.onDocumentClick);
   },
   methods: {
+    // 仅岛体本身处理确认键，内部按钮和输入框保留原生键盘行为。
+    onIslandKeydown: function(e) {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopPropagation();
+        this.closeIslandPanel();
+        return;
+      }
+      if (e.target !== e.currentTarget || !this.islandIsButton || (e.key !== 'Enter' && e.key !== ' ')) return;
+      e.preventDefault();
+      e.stopPropagation();
+      this.handleClick();
+      this.$nextTick(this.focusIslandControl);
+    },
+    focusIslandSurface: function() {
+      var el = this.$refs.islandSurface;
+      if (el) el.focus({ preventScroll: true });
+    },
+    focusIslandControl: function() {
+      var el = this.$refs.islandSurface;
+      if (!el) return;
+      var control = el.querySelector('input') || el.querySelector('button, [role="slider"]');
+      if (control) control.focus({ preventScroll: true });
+      else el.focus({ preventScroll: true });
+    },
+    closeIslandPanel: function() {
+      // 使用原有关闭分支，保留通知队列、天气计时和分享数据清理。
+      if (this.islandMode === 'notification') this.dismissNotification();
+      else if (this.islandMode === 'weather-compact') this.dismissWeather();
+      else if (this.islandMode === 'share-capsule') this.dismissShareCapsule();
+      else this.goCompact();
+      this.$nextTick(this.focusIslandSurface);
+    },
     goCompact: function() {
       if (this.islandMode === 'music-expanded') {
         this.islandMode = 'music-compact';
@@ -530,6 +600,11 @@ export default {
       var pct = Math.max(0, Math.min(1, (e.clientX - rect.left) / rect.width));
       audioManager.seek(pct * d);
     },
+    onMusicSeekPercent: function(percent) {
+      var d = this.$store.state.music.duration;
+      if (!d) return;
+      audioManager.seek(Math.max(0, Math.min(100, percent)) / 100 * d);
+    },
     togglePlayMode: function() {
       var modes = ['sequence', 'repeat-all', 'repeat-one', 'shuffle'];
       var current = this.$store.state.music.playMode;
@@ -542,434 +617,242 @@ export default {
 </script>
 
 <style scoped>
-/* ===== Appear Transition ===== */
-/* apple-design: 进/出对称路径，spring 缓动，可中断
-   注：原写法存在多余右括号且属性段间缺逗号（CSS 会丢弃后续声明），此处已修正 */
-.island-appear-enter-active {
-  transition: opacity var(--duration-normal) var(--ease-standard),
-              transform var(--duration-normal) var(--ease-spring);
-}
-.island-appear-leave-active {
-  transition: opacity var(--duration-fast) var(--ease-accelerate),
-              transform var(--duration-fast) var(--ease-accelerate);
-}
-.island-appear-enter {
-  opacity: 0;
-  transform: translateY(-8px) scale(0.96);
-}
-.island-appear-leave-to {
-  opacity: 0;
-  transform: translateY(-4px) scale(0.98);
-}
-
-/* ===== Island Container ===== */
-.island-wrapper {
-  position: fixed;
-  top: 12px;
-  left: 50%;
-  transform: translateX(-50%);
-  z-index: 10000;
-}
-
-/**
- * Apple Dynamic Island 核心：
- * - 纯黑实心背景（OLED-friendly，非毛玻璃）
- * - morph 由 JS FLIP 驱动（island-gestures.js animateIslandHeight）：
- *   尺寸通过 class 瞬时切换，用 transform: scale() 反向缩放再动画到 scale(1)，
- *   全程在合成层（GPU），不触发 layout 回流 —— apple-design §11
- * - transform-origin 锚定 top center，从顶部展开
- * - :active 按压反馈 scale(0.97)
- */
+/* 岛专属黑色令牌在宿主内定义，深浅主题和全局玻璃透明度均不参与计算。 */
 .island {
+  --island-black-bg: #000000;
+  --island-black-control: #121214;
+  --island-black-hover: #202023;
+  --island-black-pressed: #2a2a2e;
+  --island-black-text: #f5f5f7;
+  --island-black-secondary: #b8b8bf;
+  --island-black-muted: #98989f;
+  --island-black-line: #303034;
+  --island-black-urgent: #ffb4ab;
+  --island-black-warning: #f4c57d;
+  --island-black-radius: 28px;
+  --island-black-inner-radius: 16px;
+  --island-black-pill: 9999px;
   position: relative;
+  box-sizing: border-box;
+  max-width: 100%;
   overflow: hidden;
-  /* 纯黑实心背景：Apple Dynamic Island 的标志性视觉 */
-  background: #000000;
-  /* 无 backdrop-filter —— Dynamic Island 是不透明实心材料 */
-  box-shadow: 0 6px 32px rgba(0, 0, 0, 0.28),
-              0 2px 12px rgba(0, 0, 0, 0.18),
-              0 0 0 0.5px rgba(255, 255, 255, 0.06) inset;
-  cursor: pointer;
+  background: var(--island-black-bg);
+  color: var(--island-black-text);
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.3), 0 0 0 1px rgba(255, 255, 255, 0.14) inset;
+  border-radius: var(--island-black-radius);
   contain: layout style paint;
   -webkit-tap-highlight-color: transparent;
   user-select: none;
   -webkit-user-select: none;
-  /* apple-design §11: 只 transition 合成层属性（transform/opacity），
-     绝不 transition width/height/padding —— 那会每帧触发 layout 回流导致卡顿。
-     box-shadow 也不过渡：阴影变化（按压收紧/展开加深）一次性生效即可，
-     过渡它 = 每帧重绘模糊阴影，还和 FLIP morph 同窗叠加（2026-10-24 动效整备移除）。
-     容器尺寸 morph 由 JS FLIP 用 transform scale 驱动（见 island-gestures.js）。 */
-  transition:
-    transform var(--duration-fast) var(--ease-emphasized),
-    opacity var(--duration-fast) var(--ease-standard);
+  transition: transform var(--duration-fast) var(--ease-emphasized), opacity var(--duration-fast) var(--ease-standard);
   transform-origin: top center;
-  /* will-change 只用于合成层属性；FLIP 运行时由 JS 动态设置/清理 */
-  will-change: transform;
 }
 
-/* 按压反馈（pointer-down 即时）—— scale + 阴影收紧，增加"按下"物理感 */
-.island:active {
-  transform: scale(0.97);
-  transition-duration: 0.08s;
-  box-shadow: 0 3px 16px rgba(0, 0, 0, 0.32),
-              0 1px 6px rgba(0, 0, 0, 0.22),
-              0 0 0 0.5px rgba(255, 255, 255, 0.08) inset;
+.island[role='button'] { cursor: pointer; }
+.island[role='button']:active { transform: scale(0.98); }
+
+/* Chrome80 使用 :focus，描边向内避免 overflow 裁掉键盘提示。 */
+.island:focus,
+.split-half:focus {
+  outline: 2px solid var(--island-black-text);
+  outline-offset: -3px;
+}
+@supports selector(:focus-visible) {
+  .island:focus:not(:focus-visible), .split-half:focus:not(:focus-visible) { outline: none; }
 }
 
-/* apple-design §12: 展开面板更大更"厚"，阴影随 box-shadow transition（0.25s）平滑加深 */
-.island.island-mode-notification,
-.island.island-mode-actions,
-.island.island-mode-history,
-.island.island-mode-browser,
-.island.island-mode-share-capsule,
-.island.island-mode-music-expanded {
-  box-shadow: 0 12px 44px rgba(0, 0, 0, 0.36),
-              0 4px 18px rgba(0, 0, 0, 0.24),
-              0 0 0 0.5px rgba(255, 255, 255, 0.08) inset;
+.island-wrapper {
+  position: fixed;
+  top: 12px;
+  left: 50%;
+  width: max-content;
+  max-width: calc(100vw - 24px);
+  transform: translateX(-50%);
+  z-index: 10000;
 }
 
-/* ===== Mode Sizes ===== */
-/* 每种模式设置目标尺寸；class 切换后由 JS FLIP 用 transform 平滑 morph */
 .island-mode-compact {
-  min-width: 120px;
-  height: 40px;
-  border-radius: var(--radius-pill);
-  padding: 0 20px;
+  min-width: 144px;
+  max-width: 320px;
+  height: 44px;
+  padding: 0 16px;
   display: inline-flex;
   align-items: center;
-}
-
-/* emil-design: hover 用 subtle 抬升，不用 scale(1.03) 这种过强反馈 */
-.island-mode-compact:hover {
-  transform: translateY(-0.5px);
+  border-radius: var(--island-black-pill);
 }
 
 .island-mode-split {
-  min-width: 220px;
-  height: 40px;
-  border-radius: var(--radius-pill);
-  padding: 0 16px;
+  width: 300px;
+  height: 52px;
+  padding: 4px;
   display: inline-flex;
   align-items: center;
+  border-radius: var(--island-black-pill);
 }
 
-.island-mode-split:hover {
-  transform: translateY(-0.5px);
-}
-
-.island-mode-notification {
-  min-width: 300px;
-  border-radius: var(--radius-3xl);
-  padding: 0 18px;
-}
-
-.island-mode-actions {
-  /* 快捷操作现只有 2 个入口（公告页 / 浏览器），
-     原 280px 是按 3 列排布定的，会留下明显空档，收窄到 200px。 */
-  min-width: 200px;
-  border-radius: var(--radius-3xl);
-  padding: 16px;
-}
-
-.island-mode-history {
-  width: 340px;
-  border-radius: var(--radius-3xl);
-  padding: 0;
-}
-
-.island-mode-browser {
-  min-width: 280px;
-  border-radius: var(--radius-3xl);
-  padding: 0 16px;
-}
+.island-mode-notification { width: 380px; padding: 12px 16px; }
+.island-mode-actions { width: 280px; padding: 12px; }
+.island-mode-browser { width: 360px; padding: 12px; }
+.island-mode-music-expanded { width: 320px; padding: 12px; }
+.island-mode-share-capsule { width: 320px; padding: 12px; }
 
 .island-mode-music-compact {
-  min-width: 120px;
-  max-width: 260px;
-  height: 40px;
-  border-radius: var(--radius-pill);
-  padding: 0 16px 0 4px;
+  min-width: 144px;
+  max-width: 280px;
+  height: 44px;
+  padding: 0 8px;
   display: inline-flex;
   align-items: center;
+  border-radius: var(--island-black-pill);
 }
 
-.island-mode-music-compact:hover {
-  transform: translateY(-0.5px);
-}
-
-/* ===== Weather Compact ===== */
 .island-mode-weather-compact {
-  min-width: 120px;
-  max-width: 320px;
-  height: 40px;
-  border-radius: var(--radius-pill);
-  padding: 0 16px 0 8px;
+  width: 320px;
+  height: 44px;
+  padding: 0 14px;
   display: inline-flex;
   align-items: center;
+  border-radius: var(--island-black-pill);
 }
 
-.island-mode-weather-compact:hover {
-  transform: translateY(-0.5px);
-}
-
-.island-mode-music-expanded {
-  width: 280px;
-  border-radius: var(--radius-3xl);
-  padding: 12px 14px 10px;
-}
-
-.island-mode-share-capsule {
-  min-width: 280px;
-  border-radius: var(--radius-3xl);
-  padding: 12px 14px;
-}
-
-/* ===== Priority States ===== */
-/* 紧急通知：静态红色外阴影（切入时随 box-shadow transition 平滑加深）+
-   内描边呼吸层。呼吸只动 opacity（合成层）—— 原实现直接 infinite 动画
-   box-shadow，每帧重绘 32~40px 模糊阴影，平板掉帧；且 animation 会覆盖
-   .island 的 box-shadow transition，两套阴影互相打架。2026-10-24 重构。 */
-.island-urgent {
-  box-shadow: 0 6px 32px rgba(var(--danger-rgb, 255, 59, 48), 0.45),
-              0 2px 12px rgba(var(--danger-rgb, 255, 59, 48), 0.25),
-              0 0 0 1px rgba(var(--danger-rgb, 255, 59, 48), 0.2) inset;
-}
-
+/* 紧急级别保留文字、计时和克制描边，去掉大面积红色外光晕。 */
 .island-urgent::after {
   content: '';
   position: absolute;
-  /* 不用 inset 简写（Chrome 87+，平板基线 Chrome 80 不识别） */
   top: 0;
   right: 0;
   bottom: 0;
   left: 0;
-  /* 规范例外：圆角跟随宿主岛体（notification 模式为 --radius-3xl），
-     写死具体档位会在 urgent 复用到其它模式时漂移 */
   border-radius: inherit;
-  box-shadow: inset 0 0 0 1px rgba(var(--danger-rgb, 255, 59, 48), 0.55);
+  box-shadow: 0 0 0 1px var(--island-black-urgent) inset;
   pointer-events: none;
   animation: island-urgent-breathe 1.6s var(--ease-standard) infinite;
 }
 
 @keyframes island-urgent-breathe {
-  0%, 100% { opacity: 0.25; }
-  50% { opacity: 0.85; }
-}
-
-.island-normal {
-  box-shadow: 0 6px 32px rgba(0, 0, 0, 0.28),
-              0 2px 12px rgba(0, 0, 0, 0.18),
-              0 0 0 0.5px rgba(255, 255, 255, 0.06) inset;
-}
-
-.island-low {
-  box-shadow: 0 4px 18px rgba(0, 0, 0, 0.2),
-              0 0 0 0.5px rgba(255, 255, 255, 0.04) inset;
+  0%, 100% { opacity: 0.4; }
+  50% { opacity: 0.7; }
 }
 
 .island-dismissing {
   opacity: 0.55;
-  transform: translateY(-2px) scale(0.97);
-  /* 淡出采用加速曲线（§5.5.1 第 7 项） */
-  transition: opacity var(--duration-fast) var(--ease-accelerate),
-              transform var(--duration-fast) var(--ease-accelerate) !important;
+  transform: translateY(-2px) scale(0.98);
+  transition: opacity var(--duration-fast) var(--ease-accelerate), transform var(--duration-fast) var(--ease-accelerate) !important;
 }
 
-/* ===== Content Transition ===== */
-/* 模式内 panel 切换：spring 进、加速出（emil-design）
-   注：原写法存在多余右括号且属性段间缺逗号（CSS 会丢弃后续声明），此处已修正 */
+/* 容器尺寸仍由原有 FLIP 控制；内容只过渡合成层属性。 */
+.island-appear-enter-active,
 .island-content-enter-active {
-  /* delay 0.09s: 让容器先撑开一点，内容再 spring 入场 —— apple-design §8 hint in direction
-     delay 属节奏参数（§5.5.1 第 9 项），保留硬编码值 */
-  transition: opacity var(--duration-normal) var(--ease-standard) 0.09s,
-              transform var(--duration-normal) var(--ease-spring) 0.09s;
+  transition: opacity var(--duration-normal) var(--ease-standard), transform var(--duration-normal) var(--ease-spring);
 }
+.island-appear-leave-active,
 .island-content-leave-active {
-  transition: opacity var(--duration-fast) var(--ease-accelerate),
-              transform var(--duration-fast) var(--ease-accelerate);
+  transition: opacity var(--duration-fast) var(--ease-accelerate), transform var(--duration-fast) var(--ease-accelerate);
 }
-.island-content-enter {
-  opacity: 0;
-  transform: scale(0.92) translateY(-6px);
-}
-.island-content-leave-to {
-  opacity: 0;
-  transform: scale(0.96) translateY(-2px);
-}
+/* 离场内容不能继续占据流内高度，否则新旧面板叠出一次错误尺寸。 */
+.island-content-leave-active { position: absolute; top: 0; right: 0; left: 0; pointer-events: none; }
+.island-appear-enter,
+.island-content-enter { opacity: 0; transform: translateY(-4px) scale(0.98); }
+.island-appear-leave-to,
+.island-content-leave-to { opacity: 0; transform: translateY(-2px) scale(0.98); }
 
 .island-body {
   width: 100%;
-  color: var(--island-text, #FFFFFF);
+  min-width: 0;
+  color: var(--island-black-text, #f5f5f7);
 }
 
-/* ===== Compact Mode ===== */
 .compact-content {
-  display: flex;
+  display: grid;
+  grid-template-columns: 22px minmax(0, 1fr) 22px;
+  grid-column-gap: 8px;
   align-items: center;
-  gap: 8px;
-  white-space: nowrap;
-  height: 40px;
+  width: 100%;
+  height: 44px;
+  min-width: 0;
 }
-
+.compact-content::after { content: ''; width: 22px; height: 22px; }
+.compact-content--text-only { grid-template-columns: minmax(0, 1fr); }
+.compact-content--text-only::after { display: none; }
 .compact-icon {
-  font-size: 13px;
-  opacity: 0.85;
-  flex-shrink: 0;
   display: flex;
   align-items: center;
   justify-content: center;
   width: 22px;
   height: 22px;
-  border-radius: 50%;
-  transition: opacity var(--duration-normal) var(--ease-standard);
+  flex-shrink: 0;
+  font-size: 13px;
+  color: var(--island-black-text);
 }
-
-/* 空闲品牌态的白色标识（灵动岛黑底上保持锐利；品牌标为横向构图，按 1.25:1 给尺寸） */
-.compact-brand-mark {
-  width: 19px;
-  height: 15px;
-  object-fit: contain;
-}
-
-.compact-icon-pulse {
-  animation: compact-pulse 2s var(--ease-standard) infinite;
-}
-
+.compact-brand-mark { width: 19px; height: 15px; object-fit: contain; }
+.compact-icon-pulse { animation: compact-pulse 2s var(--ease-standard) infinite; }
 @keyframes compact-pulse {
-  0%, 100% { opacity: 0.85; }
+  0%, 100% { opacity: 0.8; }
   50% { opacity: 1; }
 }
-
 .compact-text {
-  font-size: var(--font-size-footnote);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
   flex: 1;
   min-width: 0;
-}
-
-/* ===== Split Mode ===== */
-.split-content {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  height: 40px;
-}
-
-.split-half {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0 10px;
-  min-height: 44px;
-  border-radius: var(--radius-pill);
-  transition: background var(--duration-fast) var(--ease-standard),
-              transform var(--duration-fast) var(--ease-emphasized);
-  cursor: pointer;
-}
-
-.split-half:hover {
-  background: rgba(255, 255, 255, 0.1);
-}
-
-.split-half:active {
-  transform: scale(0.96);
-  background: rgba(255, 255, 255, 0.16);
-  transition-duration: 0.08s;
-}
-
-.split-half i {
-  font-size: var(--font-size-caption1);
-}
-
-.split-text {
-  font-size: var(--font-size-caption1);
-  white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
-  max-width: 80px;
+  white-space: nowrap;
+  text-align: center;
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 20px;
 }
 
-.split-sep {
-  width: 1px;
-  height: 18px;
-  background: rgba(255, 255, 255, 0.15);
-  flex-shrink: 0;
+.split-content { display: flex; align-items: center; width: 100%; }
+.split-half {
+  display: grid;
+  grid-template-columns: 20px minmax(0, 1fr) 20px;
+  grid-column-gap: 6px;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 8px;
+  border: none;
+  border-radius: var(--island-black-pill);
+  background: transparent;
+  color: var(--island-black-text);
+  font: inherit;
+  cursor: pointer;
+  transition: background var(--duration-fast) var(--ease-standard);
 }
+.split-half:hover { background: var(--island-black-hover); }
+.split-half:active { background: var(--island-black-pressed); }
+.split-half::after { content: ''; width: 20px; height: 20px; }
+.split-half i { display: flex; align-items: center; justify-content: center; width: 20px; height: 20px; font-size: 13px; }
+.split-text { min-width: 0; font-size: 12px; line-height: 20px; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.split-sep { width: 1px; height: 20px; background: var(--island-black-line); flex-shrink: 0; }
 
-/* ===== Reduced Motion ===== */
-/* apple-design: reduced motion 仍保留反馈，但用 cross-fade 替代位移/spring */
 @media (prefers-reduced-motion: reduce) {
-  .island {
-    transition: opacity var(--duration-fast) var(--ease-standard) !important;
-  }
-  .island-dismissing { transition: opacity var(--duration-fast) var(--ease-standard) !important; transform: none !important; }
-  .island-urgent::after { animation: none !important; }
-  .compact-icon-pulse { animation: none !important; }
+  .island,
+  .island-dismissing,
+  .island-appear-enter-active,
+  .island-appear-leave-active,
   .island-content-enter-active,
-  .island-content-leave-active {
-    transition: opacity var(--duration-fast) var(--ease-standard) !important;
-  }
+  .island-content-leave-active { transition: opacity var(--duration-fast) var(--ease-standard) !important; }
+  .island-dismissing,
+  .island-appear-enter,
+  .island-appear-leave-to,
   .island-content-enter,
   .island-content-leave-to { transform: none !important; }
+  .island-urgent::after,
+  .compact-icon-pulse { animation: none !important; }
 }
 
-/* ===== Reduced Transparency ===== */
-/* apple-design: 透明度降低时，纯黑实心已经是最高对比度，无需调整 */
 @media (prefers-reduced-transparency: reduce) {
-  .island { background: #000000; }
+  .island { background: var(--island-black-bg); }
 }
 
-/* ===== Hover: none（触摸设备） ===== */
-@media (hover: none) {
-  .island-mode-compact:hover,
-  .island-mode-split:hover,
-  .island-mode-music-compact:hover,
-  .island-mode-weather-compact:hover,
-  .island-mode-video-compact:hover {
-    transform: none;
-  }
-}
-
-/* ===== Responsive ===== */
 @media (max-width: 480px) {
-  .island-mode-notification {
-    min-width: 260px;
-  }
-  /* 2 个入口在窄屏也不需要加宽：按钮本身有内边距，横向 2 列足够 */
-  .island-mode-actions {
-    min-width: 190px;
-  }
-  .island-mode-history {
-    width: 300px;
-  }
-}
-
-@media (min-width: 768px) {
-  .island-mode-notification {
-    min-width: 340px;
-  }
-  .island-mode-history {
-    width: 380px;
-  }
+  .island { max-width: 100%; min-width: 0; }
 }
 
 @media (max-height: 640px) {
-  .island-wrapper {
-    top: 6px;
-  }
-  .island-mode-compact {
-    min-width: 100px;
-    padding: 0 14px;
-    font-size: var(--font-size-caption1);
-  }
-  .island-mode-music-compact {
-    max-width: 180px;
-  }
-  .island-mode-music-expanded {
-    width: 240px;
-    padding: 10px 12px 8px;
-  }
+  .island-wrapper { top: 6px; }
 }
 </style>

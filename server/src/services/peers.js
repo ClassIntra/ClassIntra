@@ -29,9 +29,93 @@ CREATE TABLE IF NOT EXISTS xy_peer (
   source TEXT,
   last_seen INTEGER NOT NULL
 );
+-- 同一个班可能有多个可达地址（局域网 / Tailscale / 公网域名）。
+-- 只存一个 base 时，局域网先写进去而防火墙没放行，跨班会直接断掉；
+-- 只存 Tailscale 时，又永远走 DERP 中继（实测 1000ms+，抢红包根本来不及）。
+-- 这张表把候选地址全记下来，暖连接循环会实测每个地址的延迟，
+-- 领取时优先用「最近测通且最快」的那个 —— 局域网一旦放行，自动切过去。
+CREATE TABLE IF NOT EXISTS xy_peer_base (
+  server_id TEXT NOT NULL,
+  base_url TEXT NOT NULL,
+  last_ok INTEGER NOT NULL DEFAULT 0,
+  latency INTEGER NOT NULL DEFAULT 0,
+  source TEXT,
+  PRIMARY KEY (server_id, base_url)
+);
 `);
   ready = true;
   seedFromEnv();
+  migrateLegacyBases();
+}
+
+// 老库只有 xy_peer 一个地址：搬进候选表，保证升级后行为不变
+function migrateLegacyBases() {
+  try {
+    var rows = db.prepare('SELECT server_id, base_url, source FROM xy_peer').all();
+    var ins = db.prepare('INSERT OR IGNORE INTO xy_peer_base (server_id, base_url, last_ok, latency, source) VALUES (?, ?, 0, 0, ?)');
+    for (var i = 0; i < rows.length; i++) ins.run(rows[i].server_id, rows[i].base_url, 'legacy');
+  } catch (e) { /* 忽略 */ }
+}
+
+// 候选地址：按「最近测通优先，其次延迟低」排序。
+// 从未测通的排最后（不是排除 —— 万一暖连接循环还没跑到，仍要能试）。
+function basesOf(serverIdRaw) {
+  ensure();
+  var id = String(serverIdRaw || '');
+  if (!id) return [];
+  return db.prepare([
+    'SELECT server_id, base_url, last_ok, latency FROM xy_peer_base WHERE server_id = ?',
+    'ORDER BY last_ok DESC, CASE WHEN latency > 0 THEN latency ELSE 999999 END ASC'
+  ].join('\n')).all(id);
+}
+
+function addBase(serverIdRaw, baseUrl, source) {
+  ensure();
+  var id = String(serverIdRaw || '').trim().slice(0, 32);
+  var base = normalizeBase(baseUrl);
+  if (!id || !base) return;
+  if (id === serverId()) return;
+  if (base === localBaseHint()) return;
+  db.prepare('INSERT OR IGNORE INTO xy_peer_base (server_id, base_url, last_ok, latency, source) VALUES (?, ?, 0, 0, ?)')
+    .run(id, base, String(source || 'seed').slice(0, 16));
+}
+
+// 暖连接 / 探测结果回填：ok=true 记测通时间与延迟；失败只清零 last_ok，保留地址
+function markBaseResult(serverIdRaw, baseUrl, ok, latencyMs) {
+  ensure();
+  var id = String(serverIdRaw || '');
+  var base = normalizeBase(baseUrl);
+  if (!id || !base) return;
+  try {
+    if (ok) {
+      db.prepare('UPDATE xy_peer_base SET last_ok = ?, latency = ? WHERE server_id = ? AND base_url = ?')
+        .run(Date.now(), Math.max(0, Math.round(Number(latencyMs) || 0)), id, base);
+    } else {
+      db.prepare('UPDATE xy_peer_base SET last_ok = 0 WHERE server_id = ? AND base_url = ?').run(id, base);
+    }
+  } catch (e) { /* 忽略 */ }
+}
+
+function allBases() {
+  ensure();
+  return db.prepare('SELECT server_id, base_url, last_ok, latency FROM xy_peer_base').all();
+}
+
+// 最近多久内测通过算「可用」（暖连接 45s 一轮，给两轮余量）
+var BASE_FRESH_MS = 120 * 1000;
+// 挑「可用地址里延迟最低的」。不能直接用 basesOf 的第一条：
+// 那一版按 last_ok DESC 排序，同一轮探测里**越慢的地址完成得越晚、last_ok 越新**，
+// 结果正好选中慢的那条（局域网 5ms 反而输给 Tailscale 1000ms）。
+function bestBaseOf(serverIdRaw) {
+  var list = basesOf(serverIdRaw);
+  var now = Date.now();
+  var best = null;
+  for (var i = 0; i < list.length; i++) {
+    var row = list[i];
+    if (!row.last_ok || now - row.last_ok > BASE_FRESH_MS) continue;
+    if (!best || (row.latency || 999999) < (best.latency || 999999)) best = row;
+  }
+  return best;
 }
 
 function serverId() {
@@ -48,6 +132,8 @@ function normalizeBase(base) {
 }
 
 // 种子格式：id=base,id=base（也接受只有 base 的简写，id 用 host 代替）
+// 同一个班可以配多个地址，用分号隔开：8i=http://192.168.40.23:9001;http://100.115.93.90:9001
+// 第一个是主地址（向后兼容 xy_peer），其余进候选表由暖连接择优。
 function seedFromEnv() {
   var raw = String(process.env.WALLET_PEERS || '').trim();
   if (!raw) return 0;
@@ -63,13 +149,21 @@ function seedFromEnv() {
       id = seg.slice(0, eq).trim();
       base = seg.slice(eq + 1).trim();
     }
-    var b = normalizeBase(base);
-    if (!b) continue;
+    // 多地址：第一个是主地址，其余只进候选表
+    var bases = base.split(';').map(function (b) { return b.trim(); }).filter(Boolean);
     if (!id) {
-      try { id = new URL(b).hostname; } catch (e) { id = b; }
+      try { id = new URL(bases[0]).hostname; } catch (e) { id = bases[0]; }
     }
     if (id === serverId()) continue;   // 别把自己记成 peer
-    upsert(id, b, '', 'env');
+    for (var bi = 0; bi < bases.length; bi++) {
+      var b = normalizeBase(bases[bi]);
+      if (!b) continue;
+      if (bi === 0) {
+        upsert(id, b, '', 'env');
+      } else {
+        addBase(id, b, 'env');
+      }
+    }
     n++;
   }
   return n;
@@ -94,6 +188,8 @@ function upsert(serverIdRaw, baseRaw, name, source) {
     '  source = excluded.source,',
     '  last_seen = excluded.last_seen'
   ].join('\n')).run(id, base, String(name || '').slice(0, 32), String(source || 'learn').slice(0, 16), t);
+  // 学到的新地址进候选表（老地址保留，由暖连接循环择优）
+  addBase(id, base, source || 'learn');
   return { server_id: id, base_url: base };
 }
 
@@ -101,9 +197,13 @@ function list() {
   ensure();
   return db.prepare('SELECT server_id, base_url, name, source, last_seen FROM xy_peer ORDER BY last_seen DESC')
     .all().map(function (r) {
+      // 对外一律给「当前最快且测通」的地址：xy_peer.base_url 只是种子里的主地址，
+      // 可能正好是没放行的那条（局域网被防火墙拦）。公告转发、口令探测都走这个 base，
+      // 死地址会让每次跨班操作白等到超时。
+      var best = bestBaseOf(r.server_id);
       return {
         server_id: r.server_id,
-        base_url: r.base_url,
+        base_url: (best && best.base_url) || r.base_url,
         name: r.name || '',
         source: r.source || '',
         last_seen: r.last_seen
@@ -114,7 +214,9 @@ function list() {
 function byServer(id) {
   ensure();
   var r = db.prepare('SELECT * FROM xy_peer WHERE server_id = ?').get(String(id || ''));
-  return r ? { server_id: r.server_id, base_url: r.base_url, name: r.name || '' } : null;
+  if (!r) return null;
+  var best = bestBaseOf(r.server_id);
+  return { server_id: r.server_id, base_url: (best && best.base_url) || r.base_url, name: r.name || '' };
 }
 
 // 猜一个 base 是不是本班（同 base 就不该走跨班）
@@ -150,5 +252,11 @@ module.exports = {
   isMine: isMine,
   seedFromEnv: seedFromEnv,
   localBaseHint: localBaseHint,
-  learnLocalBase: learnLocalBase
+  learnLocalBase: learnLocalBase,
+  // 多地址候选（局域网 / Tailscale 并存，暖连接择优）
+  addBase: addBase,
+  basesOf: basesOf,
+  bestBaseOf: bestBaseOf,
+  allBases: allBases,
+  markBaseResult: markBaseResult
 };

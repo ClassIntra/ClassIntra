@@ -3,22 +3,29 @@
     <AppNavBar title="我的云盘">
       <template slot="actions">
         <button v-if="selectMode" class="nav-action-btn" @click="exitSelectMode">取消</button>
-        <button v-else class="nav-action-btn" @click="enterSelectMode" title="批量管理">
+        <button v-else class="nav-action-btn" @click="enterSelectMode" title="批量管理" aria-label="批量管理">
           <i class="fa-solid fa-list-check"></i>
         </button>
-        <button class="nav-action-btn" @click="triggerUpload" title="上传">
+        <button class="nav-action-btn" @click="triggerUpload" title="上传" aria-label="上传">
           <i class="fa-solid fa-cloud-arrow-up"></i>
         </button>
-        <button class="nav-action-btn" @click="openClussImport" title="从 Cluss 导入">
+        <button class="nav-action-btn" @click="openClussImport" title="从 Cluss 导入" aria-label="从 Cluss 导入">
           <i class="fa-solid fa-cloud-arrow-down"></i>
         </button>
-        <button v-if="isAdmin" class="nav-action-btn" :class="{ 'review-active': reviewMode }" @click="toggleReviewMode" title="上传审核">
+        <button class="nav-action-btn" @click="showImport = true" title="导入分享分组" aria-label="导入分享分组">
+          <i class="fa-solid fa-file-import"></i>
+        </button>
+        <button v-if="isAdmin" class="nav-action-btn" :class="{ 'review-active': reviewMode }" @click="toggleReviewMode" title="上传审核" aria-label="上传审核">
           <i class="fa-solid fa-shield-halved"></i>
         </button>
       </template>
     </AppNavBar>
 
     <div class="cloud-content">
+      <!-- 导航带只留返回 + 数量，不再用大标题占位 -->
+      <div class="cloud-chrome">
+        <span v-if="!loading" class="cloud-count-pill">{{ reviewMode ? reviewFiles.length : files.length }} 项</span>
+      </div>
       <!-- 上传码卡片（审核模式下隐藏） -->
       <div v-if="!reviewMode" class="upload-code-card">
         <div class="upload-code-header">
@@ -48,7 +55,7 @@
       </div>
 
       <!-- 分组标签栏（审核模式下隐藏） -->
-      <div v-if="!reviewMode" class="folder-tabs">
+      <div v-if="!reviewMode" class="folder-tabs" role="group" aria-label="云盘分组">
         <div class="folder-tabs-scroll">
           <button
             class="folder-tab"
@@ -65,15 +72,16 @@
             :key="folder.id"
             class="folder-tab"
             :class="{ active: currentFolder === folder.name }"
+            :title="folder.name"
             @click="switchFolder(folder.name)"
             @contextmenu.prevent="showFolderMenu($event, folder)"
-          >
+           :aria-label="folder.name">
             <i v-if="folder.hide_from_all" class="fa-solid fa-eye-slash folder-hidden-icon" title="不在全部中显示"></i>
             {{ folder.name }}
             <span class="folder-count">{{ folder.file_count }}</span>
           </button>
         </div>
-        <button class="folder-add-btn" @click="showCreateFolder = true" title="创建分组">
+        <button class="folder-add-btn" @click="showCreateFolder = true" title="创建分组" aria-label="创建分组">
           <i class="fa-solid fa-plus"></i>
         </button>
       </div>
@@ -110,7 +118,7 @@
         <div v-else class="review-list">
           <div v-for="f in reviewFiles" :key="f.hash" class="review-item" :class="{ moderated: f.status === 'hidden' }">
             <div class="review-thumb">
-              <img v-if="getMediaType(f) === 'image'" :src="f.url + '?w=200'" loading="lazy" :alt="f.name" />
+              <img v-if="getMediaType(f) === 'image'" :src="f.url + '?w=200'" loading="lazy" decoding="async" :alt="f.name" />
               <div v-else class="media-thumb" :class="getMediaType(f) + '-thumb'">
                 <i :class="getMediaType(f) === 'video' ? 'fa-solid fa-play' : (getMediaType(f) === 'audio' ? 'fa-solid fa-music' : 'fa-solid fa-file')"></i>
               </div>
@@ -154,13 +162,19 @@
           class="file-card"
           :class="{ selected: isSelected(file) }"
           @click="onFileClick(file)"
+          role="button"
+          tabindex="0"
+          :aria-label="file.display_name || file.name"
+          :aria-pressed="selectMode ? (isSelected(file) ? 'true' : 'false') : null"
+          @keydown.enter.self.prevent="onFileClick(file)"
+          @keydown.space.self.prevent="onFileClick(file)"
         >
           <!-- 多选复选框 -->
           <div v-if="selectMode" class="file-check">
             <i :class="isSelected(file) ? 'fa-solid fa-circle-check' : 'fa-regular fa-circle'"></i>
           </div>
           <div class="file-preview">
-            <img v-if="getMediaType(file) === 'image'" :src="file.url + '?w=300'" :alt="file.name" loading="lazy" />
+            <img v-if="getMediaType(file) === 'image'" :src="file.url + '?w=300'" :alt="file.name" loading="lazy" decoding="async" />
             <div v-else-if="getMediaType(file) === 'video'" class="media-thumb video-thumb">
               <i class="fa-solid fa-play"></i>
               <span class="media-thumb-label">视频</span>
@@ -175,10 +189,10 @@
             </div>
           </div>
           <div class="file-info">
-            <span class="file-name">{{ file.display_name || file.name }}</span>
+            <span class="file-name" :title="file.display_name || file.name">{{ file.display_name || file.name }}</span>
             <span class="file-size">{{ formatSize(file.size) }}</span>
           </div>
-          <button v-if="!selectMode" class="file-delete" @click.stop="deleteFile(file)">
+          <button v-if="!selectMode" class="file-delete" :aria-label="'删除 ' + (file.display_name || file.name)" @click.stop="deleteFile(file)">
             <i class="fa-solid fa-trash"></i>
           </button>
         </div>
@@ -198,7 +212,7 @@
 
     <!-- 创建分组弹窗 -->
     <div v-if="showCreateFolder" class="modal-overlay" @click.self="showCreateFolder = false">
-      <div class="modal-sheet">
+      <div ref="folderDialog" class="modal-sheet" role="dialog" aria-modal="true" tabindex="-1" aria-label="创建分组">
         <h3>创建分组</h3>
         <input v-model="newFolderName" class="modal-input" placeholder="分组名称" maxlength="50" @keyup.enter="createFolder" />
         <div class="modal-actions">
@@ -210,7 +224,7 @@
 
     <!-- 批量移动到分组 -->
     <div v-if="showBatchMove" class="modal-overlay" @click.self="showBatchMove = false">
-      <div class="modal-sheet">
+      <div ref="moveDialog" class="modal-sheet" role="dialog" aria-modal="true" tabindex="-1" aria-label="移动到分组">
         <h3>移动到分组</h3>
         <div class="modal-folder-list">
           <button class="modal-folder-option" @click="batchMove('')">
@@ -234,7 +248,7 @@
 
     <!-- 分享弹窗 -->
     <div v-if="shareDialog.folder" class="modal-overlay" @click.self="shareDialog = {}">
-      <div class="modal-sheet">
+      <div ref="shareDialog" class="modal-sheet" role="dialog" aria-modal="true" tabindex="-1" aria-label="分享分组">
         <h3>分享分组「{{ shareDialog.folder.name }}」</h3>
         <div v-if="shareDialog.loading" class="share-loading">生成分享码中...</div>
         <div v-else class="share-code-display">
@@ -251,7 +265,7 @@
 
     <!-- 导出到 Cluss：先本地预检（类型/大小），确认后逐个推送 -->
     <div v-if="clussModal === 'export'" class="modal-overlay" @click.self="closeClussModal">
-      <div class="modal-sheet cluss-sheet">
+      <div ref="clussDialog" class="modal-sheet cluss-sheet" role="dialog" aria-modal="true" tabindex="-1" aria-label="导出到 Cluss">
         <h3>导出到 Cluss</h3>
         <div v-if="clussBusy" class="cluss-loading"><i class="fa-solid fa-spinner fa-spin"></i> 正在导出...</div>
         <template v-else>
@@ -273,7 +287,7 @@
 
     <!-- 从 Cluss 导入：拉 Cluss 云盘列表勾选导入 -->
     <div v-if="clussModal === 'import'" class="modal-overlay" @click.self="closeClussModal">
-      <div class="modal-sheet cluss-sheet cluss-sheet--tall">
+      <div ref="clussDialog" class="modal-sheet cluss-sheet cluss-sheet--tall" role="dialog" aria-modal="true" tabindex="-1" aria-label="从 Cluss 导入">
         <h3>从 Cluss 导入</h3>
         <div v-if="clussLoading" class="cluss-loading"><i class="fa-solid fa-spinner fa-spin"></i> 正在读取 Cluss 云盘...</div>
         <div v-else-if="clussLoadError" class="cluss-empty">{{ clussLoadError }}</div>
@@ -283,7 +297,7 @@
           <div class="cluss-file-list cluss-file-list--scroll">
             <label v-for="f in clussFiles" :key="f.hash" class="cluss-file-row cluss-check-row">
               <input type="checkbox" :value="f.hash" v-model="clussSelected" />
-              <img v-if="f.kind === 'image'" class="cluss-thumb" :src="'/api/cloud/cluss/thumb/' + f.hash" alt="" loading="lazy" />
+              <img v-if="f.kind === 'image'" class="cluss-thumb" :src="'/api/cloud/cluss/thumb/' + f.hash" alt="" loading="lazy" decoding="async" />
               <i v-else class="cluss-file-icon" :class="f.kind === 'text' ? 'fa-solid fa-file-lines' : 'fa-solid fa-file'"></i>
               <span class="cluss-file-name">{{ f.name }}</span>
               <span class="cluss-file-size">{{ formatSize(f.size) }}</span>
@@ -307,22 +321,17 @@
     </div>
 
     <!-- 失效资源入口条（检测到丢失文件时常驻，点击重新打开提醒弹窗） -->
-    <div v-if="invalidFiles.length && !invalidDialog.show" class="invalid-banner" @click="reopenInvalidDialog">
+    <div v-if="invalidFiles.length && !invalidDialog.show" class="invalid-banner" role="button" tabindex="0" @keydown.enter.prevent="reopenInvalidDialog" @keydown.space.prevent="reopenInvalidDialog" @click="reopenInvalidDialog">
       <i class="fa-solid fa-triangle-exclamation"></i>
       <span>{{ invalidFiles.length }} 个资源已失效（可能被 bot 删除）</span>
       <span class="invalid-banner-action">查看/清除</span>
     </div>
 
-    <!-- 导入分组弹窗 -->
-    <div class="import-section">
-      <button class="import-btn" @click="showImport = true">
-        <i class="fa-solid fa-download"></i> 导入分享分组
-      </button>
-    </div>
+    <!-- 导入分组弹窗（入口在顶部导航） -->
     <div v-if="showImport" class="modal-overlay" @click.self="showImport = false">
-      <div class="modal-sheet">
+      <div ref="importDialog" class="modal-sheet" role="dialog" aria-modal="true" tabindex="-1" aria-label="导入分享分组">
         <h3>导入分享分组</h3>
-        <input v-model="importCode" class="modal-input code-input" placeholder="输入 8 位分享码" maxlength="8" @input="importCode = importCode.toUpperCase()" />
+        <input v-model="importCode" class="modal-input code-input" placeholder="输入 8 位分享码" maxlength="8" @input="onImportCodeInput($event)" />
         <div v-if="importPreview" class="import-preview">
           <div class="import-preview-header">
             <i class="fa-solid fa-folder"></i>
@@ -354,7 +363,7 @@
 
     <!-- 失效资源提醒弹窗（一次性：同一批失效资源只提醒一次） -->
     <div v-if="invalidDialog.show" class="modal-overlay" @click.self="dismissInvalidDialog">
-      <div class="modal-sheet">
+      <div ref="invalidDialog" class="modal-sheet" role="dialog" aria-modal="true" tabindex="-1" aria-label="资源失效提醒">
         <h3>资源失效提醒</h3>
         <p class="invalid-dialog-desc">
           检测到 <b>{{ invalidDialog.files.length }}</b> 个云盘资源已被 bot 删除或已失效，无法打开。
@@ -378,23 +387,24 @@
     </div>
 
     <!-- 媒体预览 -->
-    <div v-if="previewFile_data" class="preview-overlay" @click.self="closePreview">
-      <img v-if="previewFile_data.type === 'image'" :src="previewFile_data.url" class="preview-img" />
-      <video v-else-if="previewFile_data.type === 'video'" :src="previewFile_data.url" class="preview-video" controls autoplay></video>
-      <div v-else-if="previewFile_data.type === 'audio'" class="preview-audio-wrap">
-        <div class="audio-icon"><i class="fa-solid fa-music"></i></div>
-        <audio :src="previewFile_data.url" controls autoplay></audio>
-      </div>
-      <button class="preview-close" @click="closePreview"><i class="fa-solid fa-xmark"></i></button>
-    </div>
+    <ImagePreview
+      :visible="!!previewFile_data"
+      :image-url="previewFile_data ? previewFile_data.url : ''"
+      :media-type="previewFile_data ? previewFile_data.type : 'image'"
+      :file-name="previewFile_data ? previewFile_data.name : ''"
+      :show-save="false"
+      @close="closePreview"
+    />
 
     <!-- Toast 提示 -->
-    <div v-if="toastMsg" class="cloud-toast">{{ toastMsg }}</div>
+    <div v-if="toastMsg" class="cloud-toast" role="status">{{ toastMsg }}</div>
   </div>
 </template>
 
 <script>
 import AppNavBar from '@/components/AppNavBar.vue';
+import ImagePreview from '@/components/ImagePreview.vue';
+import { bindControlledDialog, releaseControlledDialogs } from '@/utils/dialog-focus';
 import api from '@/utils/api';
 
 var IMAGE_EXTS = ['.jpg', '.jpeg', '.png', '.gif', '.webp', '.bmp'];
@@ -424,7 +434,7 @@ function getMediaType(file) {
 
 export default {
   name: 'CloudDrive',
-  components: { AppNavBar: AppNavBar },
+  components: { AppNavBar: AppNavBar, ImagePreview: ImagePreview },
   data: function() {
     return {
       files: [],
@@ -495,6 +505,15 @@ export default {
       return n;
     }
   },
+  watch: {
+    showCreateFolder: function(value) { bindControlledDialog(this, 'folder', value, 'folderDialog', function() { this.showCreateFolder = false; }); },
+    showBatchMove: function(value) { bindControlledDialog(this, 'move', value, 'moveDialog', function() { this.showBatchMove = false; }); },
+    'shareDialog.folder': function(value) { bindControlledDialog(this, 'share', !!value, 'shareDialog', function() { this.shareDialog = {}; }); },
+    clussModal: function(value) { bindControlledDialog(this, 'cluss', !!value, 'clussDialog', this.closeClussModal); },
+    showImport: function(value) { bindControlledDialog(this, 'import', value, 'importDialog', function() { this.showImport = false; this.importPreview = null; }); },
+    'invalidDialog.show': function(value) { bindControlledDialog(this, 'invalid', value, 'invalidDialog', this.dismissInvalidDialog); },
+  },
+  beforeDestroy: function() { releaseControlledDialogs(this); },
   mounted: function() {
     this.loadFiles();
     this.loadFolders();
@@ -502,6 +521,13 @@ export default {
     this.checkInvalidResources();
   },
   methods: {
+    onImportCodeInput: function(e) {
+      var el = e && e.target;
+      var raw = el && typeof el.value === 'string' ? el.value : (this.importCode || '');
+      var code = raw.toUpperCase();
+      this.importCode = code;
+      if (el && el.value !== code) el.value = code;
+    },
     showToast: function(msg) {
       var self = this;
       self.toastMsg = msg;
@@ -1120,722 +1146,168 @@ export default {
 </script>
 
 <style scoped>
-.cloud-drive {
-  width: 100%;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  background: var(--bg-color);
-  position: relative;
-}
-.nav-action-btn {
-  width: 44px;
-  height: 44px;
-  border-radius: var(--radius-md);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: var(--font-size-callout);
-  color: var(--primary-color);
-  background: transparent;
-  border: none;
-  cursor: pointer;
-  transition: background var(--duration-fast) var(--ease-standard);
-}
-.nav-action-btn:hover { background: var(--primary-light); }
-.nav-action-btn:active { transform: scale(0.94); opacity: 0.7; }
-.cloud-content {
-  flex: 1;
-  overflow-y: auto;
-  padding: 16px 16px 80px;
-  -webkit-overflow-scrolling: touch;
-}
-
-/* 上传码 */
-.upload-code-card {
-  background: var(--card-bg);
-  border-radius: var(--radius-lg);
-  padding: 16px;
-  margin-bottom: 12px;
-  box-shadow: var(--shadow-sm);
-}
-.upload-code-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  margin-bottom: 12px;
-}
-.upload-code-title {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  font-size: var(--font-size-body);
-  font-weight: 600;
-  color: var(--text-primary);
-}
-.upload-code-title i { color: var(--primary-color); }
-.code-refresh-btn {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 12px;
-  background: var(--primary-light);
-  color: var(--primary-color);
-  border: none;
-  border-radius: var(--radius-md);
-  font-size: var(--font-size-sm);
-  cursor: pointer;
-  min-height: 32px;
-  transition: opacity var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard);
-}
-.code-refresh-btn:active { transform: scale(0.94); opacity: 0.7; }
-.code-refresh-btn:disabled { opacity: 0.5; cursor: not-allowed; }
-.upload-code-display {
-  text-align: center;
-  padding: 16px 0;
-  background: var(--bg-color);
-  border-radius: var(--radius-md);
-  margin-bottom: 8px;
-}
-.code-loading {
-  font-size: var(--font-size-body);
-  color: var(--text-secondary);
-}
-.code-value {
-  font-family: 'SF Mono', 'Menlo', 'Consolas', monospace;
-  font-size: 32px;
-  font-weight: 700;
-  letter-spacing: 6px;
-  color: var(--primary-color);
-}
-.upload-code-meta {
-  font-size: var(--font-size-caption2);
-  color: var(--text-secondary);
-  margin-bottom: 12px;
-  text-align: center;
-}
-.upload-code-tips {
-  display: flex;
-  gap: 8px;
-  padding: 10px;
-  background: var(--bg-color);
-  border-radius: var(--radius-sm);
-}
-.upload-code-tips > i {
-  color: var(--primary-color);
-  font-size: var(--font-size-sm);
-  margin-top: 2px;
-}
-.tips-content { flex: 1; }
-.tips-content p {
-  margin: 0 0 4px 0;
-  font-size: var(--font-size-sm);
-  color: var(--text-secondary);
-  line-height: 1.5;
-}
-.tips-warn { color: var(--warning-color, #ff9500) !important; }
-
-/* 分组标签栏 */
-.folder-tabs {
-  display: flex;
-  align-items: center;
-  gap: 0;
-  margin-bottom: 12px;
-  background: var(--card-bg);
-  border-radius: var(--radius-lg);
-  padding: 8px;
-  box-shadow: var(--shadow-sm);
-}
-.folder-tabs-scroll {
-  flex: 1;
-  display: flex;
-  gap: 6px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  -ms-overflow-style: none;
-}
+.cloud-drive { display: flex; flex-direction: column; position: relative; width: 100%; height: 100%; min-height: 0; overflow: hidden; background: var(--bg-color); color: var(--text-primary); font-size: 15px; line-height: 24px; letter-spacing: 0; }
+button, input, select { font: inherit; }
+button { min-width: 44px; min-height: 44px; border: none; cursor: pointer; }
+button:disabled { opacity: .5; cursor: default; }
+button:focus, input:focus, select:focus, .file-card:focus { outline: 2px solid var(--ci-link-text); outline-offset: 2px; }
+.nav-action-btn { display: flex; align-items: center; justify-content: center; min-width: 44px; height: 44px; padding: 0 10px; border-radius: var(--ci-radius-control); background: transparent; color: var(--ci-link-text); }
+.nav-action-btn:hover, .nav-action-btn.review-active { background: var(--primary-light); }
+.cloud-content { flex: 1; min-height: 0; overflow-y: auto; padding: 4px 20px 16px; -webkit-overflow-scrolling: touch; }
+.cloud-chrome { display: flex; align-items: center; height: 56px; padding-left: 56px; box-sizing: border-box; }
+.cloud-count-pill { display: inline-flex; align-items: center; height: 32px; padding: 0 14px; border: 1px solid var(--ci-glass-border); border-radius: var(--radius-pill); background: var(--ci-glass-fill); color: var(--ci-secondary-text); font-size: 13px; font-weight: 500; }
+/* 上传码与说明并列，保留时间与安全提示，避免挤掉首屏文件。 */
+.upload-code-card { display: grid; grid-template-columns: 224px minmax(0, 1fr); grid-column-gap: 24px; margin-bottom: 12px; padding: 12px 16px; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-group); background: var(--card-bg); }
+.upload-code-header { display: flex; align-items: center; justify-content: space-between; grid-column: 1; grid-row: 1; min-height: 44px; }
+.upload-code-title { display: flex; align-items: center; color: var(--text-primary); font-size: 15px; font-weight: 600; }
+.upload-code-title i { margin-right: 8px; color: var(--ci-link-text); }
+.code-refresh-btn { display: flex; align-items: center; justify-content: center; padding: 4px 10px; border-radius: var(--ci-radius-control); background: transparent; color: var(--ci-link-text); font-size: 13px; }
+.code-refresh-btn i { margin-right: 6px; }
+.upload-code-display { grid-column: 1; grid-row: 2; padding: 0 0 2px; }
+.code-loading { color: var(--ci-secondary-text); font-size: 13px; }
+.code-value { color: var(--ci-link-text); font-family: 'SF Mono', 'Menlo', 'Consolas', monospace; font-size: 28px; line-height: 36px; font-weight: 600; letter-spacing: 3px; }
+.upload-code-meta { grid-column: 1; grid-row: 3; font-size: 12px; line-height: 20px; color: var(--ci-secondary-text); }
+.upload-code-tips { display: flex; align-items: flex-start; align-self: center; grid-column: 2; grid-row: 1 / 4; min-width: 0; padding-left: 20px; border-left: 1px solid var(--ci-divider); color: var(--ci-secondary-text); font-size: 13px; line-height: 20px; }
+.upload-code-tips > i { margin: 3px 8px 0 0; color: var(--ci-link-text); flex-shrink: 0; }
+.tips-content { min-width: 0; }
+.tips-content p { margin: 0; }
+.tips-content p + p { margin-top: 6px; }
+.tips-warn { color: var(--ci-secondary-text); }
+.folder-tabs { display: flex; align-items: center; min-height: 56px; margin-bottom: 12px; padding: 4px; border: 1px solid var(--ci-glass-border); border-radius: var(--ci-radius-control); background: var(--ci-panel-fill); box-shadow: var(--ci-glass-shadow); }
+.folder-tabs-scroll { display: flex; flex: 1; min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .folder-tabs-scroll::-webkit-scrollbar { display: none; }
-.folder-tab {
-  flex-shrink: 0;
-  padding: 6px 14px;
-  border: none;
-  border-radius: var(--radius-pill);
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: var(--font-size-sm);
-  cursor: pointer;
-  white-space: nowrap;
-  transition: background-color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard);
-}
-.folder-tab.active {
-  background: var(--primary-color);
-  color: #fff;
-}
-.folder-tab:active { transform: scale(0.95); }
-.folder-hidden-icon {
-  margin-right: 2px;
-  font-size: 9px;
-  opacity: 0.5;
-}
-.folder-count {
-  margin-left: 4px;
-  font-size: var(--font-size-caption2);
-  opacity: 0.7;
-}
-.folder-add-btn {
-  flex-shrink: 0;
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  border: 1.5px dashed var(--border-color);
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: var(--font-size-sm);
-  cursor: pointer;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  margin-left: 4px;
-  transition: background-color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard);
-}
-.folder-add-btn:hover { border-color: var(--primary-color); color: var(--primary-color); }
-
-/* 分组右键菜单 */
-.folder-context-menu {
-  position: fixed;
-  z-index: 9998;
-  background: var(--card-bg);
-  border-radius: var(--radius-md);
-  box-shadow: var(--shadow-lg);
-  padding: 4px 0;
-  min-width: 140px;
-}
-.folder-context-menu button {
-  display: block;
-  width: 100%;
-  padding: 10px 16px;
-  border: none;
-  background: transparent;
-  color: var(--text-primary);
-  font-size: var(--font-size-body);
-  text-align: left;
-  cursor: pointer;
-}
-.folder-context-menu button:hover { background: var(--bg-color); }
-.folder-context-menu button.danger { color: var(--danger-color, #ff3b30); }
-.folder-context-menu button i { width: 20px; margin-right: 6px; text-align: center; }
-
-/* 文件网格 */
-.loading-state {
-  display: flex;
-  justify-content: center;
-  padding: 60px 0;
-}
-.skeleton-pulse {
-  width: 40px;
-  height: 40px;
-  border-radius: 50%;
-  background: var(--accent-resource, #5856D6);
-  animation: pulse 1s infinite;
-}
-@keyframes pulse {
-  0%, 100% { opacity: 0.3; transform: scale(0.8); }
-  50% { opacity: 1; transform: scale(1.2); }
-}
-.empty-state {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 80px 20px;
-  color: var(--text-secondary);
-}
-.empty-state i { font-size: 48px; margin-bottom: 16px; opacity: 0.3; }
-.upload-btn {
-  margin-top: 16px;
-  padding: 10px 24px;
-  background: var(--accent-resource, #5856D6);
-  color: #fff;
-  border: none;
-  border-radius: var(--radius-md);
-  font-size: var(--font-size-body);
-  cursor: pointer;
-}
-.upload-btn:active { transform: scale(0.95); opacity: 0.8; }
-.file-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(140px, 1fr));
-  gap: 12px;
-}
-.file-card {
-  background: var(--card-bg);
-  border-radius: var(--radius-lg);
-  overflow: hidden;
-  position: relative;
-  box-shadow: var(--shadow-sm);
-  transition: transform var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard);
-  cursor: pointer;
-}
-.file-card:active { transform: scale(0.97); }
-.file-card.selected { box-shadow: 0 0 0 3px var(--primary-color); }
-.file-check {
-  position: absolute;
-  top: 6px;
-  left: 6px;
-  z-index: 2;
-  font-size: 22px;
-  color: var(--primary-color);
-  background: rgba(255,255,255,0.9);
-  border-radius: 50%;
-  width: 28px;
-  height: 28px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.file-preview {
-  width: 100%;
-  height: 0;
-  padding-bottom: 100%; /* 1:1 正方形容器（Chrome 80 兼容：替代 aspect-ratio: 1） */
-  background: var(--bg-color);
-  overflow: hidden;
-  position: relative;
-}
-.file-preview img {
-  position: absolute; /* padding-trick 容器内容盒高度为 0，子元素需脱流铺满 */
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.media-thumb {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-}
-.video-thumb { background: linear-gradient(135deg, var(--primary-color), var(--primary-dark)); color: #fff; }
-.audio-thumb { background: linear-gradient(135deg, #AF52DE, #8E3DC8); color: #fff; }
-.other-thumb { background: linear-gradient(135deg, #8E8E93, #6D6D72); color: #fff; }
-.media-thumb i { font-size: 36px; opacity: 0.9; }
-.media-thumb-label { font-size: var(--font-size-caption2); opacity: 0.8; }
-.file-info { padding: 8px; }
-.file-name {
-  display: block;
-  font-size: var(--font-size-caption2);
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.file-size {
-  font-size: var(--font-size-caption2);
-  color: var(--text-secondary);
-}
-.file-delete {
-  position: absolute;
-  top: 6px;
-  right: 6px;
-  width: 28px;
-  height: 28px;
-  border-radius: 50%;
-  background: rgba(0,0,0,0.5);
-  color: #fff;
-  border: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  cursor: pointer;
-  opacity: 0;
-  transition: opacity var(--duration-normal) var(--ease-standard);
-}
-.file-card:active .file-delete { opacity: 1; }
-
-/* 批量操作栏 */
-.batch-bar {
-  position: fixed;
-  bottom: 0;
-  left: 0;
-  right: 0;
-  background: var(--card-bg);
-  border-top: 1px solid var(--border-color);
-  padding: 12px 16px;
-  padding-bottom: max(12px, env(safe-area-inset-bottom));
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  z-index: 100;
-  box-shadow: var(--shadow-lg);
-}
-.batch-count {
-  font-size: var(--font-size-body);
-  font-weight: 600;
-  color: var(--text-primary);
-}
-.batch-actions {
-  display: flex;
-  gap: 8px;
-}
-.batch-actions button {
-  padding: 8px 14px;
-  border: none;
-  border-radius: var(--radius-md);
-  font-size: var(--font-size-sm);
-  cursor: pointer;
-  background: var(--primary-light);
-  color: var(--primary-color);
-}
-.batch-actions button.danger {
-  background: rgba(255,59,48,0.1);
-  color: var(--danger-color, #ff3b30);
-}
-.batch-actions button:active { opacity: 0.7; }
-
-/* 弹窗 */
-.modal-overlay {
-  position: fixed;
-  top: 0; left: 0; right: 0; bottom: 0;
-  background: rgba(0,0,0,0.4);
-  z-index: 9999;
-  display: flex;
-  align-items: flex-end;
-  justify-content: center;
-}
-.modal-sheet {
-  background: var(--card-bg);
-  width: 100%;
-  max-width: 500px;
-  max-height: 70vh;
-  border-radius: var(--radius-lg) var(--radius-lg) 0 0;
-  padding: 20px;
-  overflow-y: auto;
-}
-.modal-sheet h3 {
-  margin: 0 0 16px;
-  font-size: var(--font-size-headline);
-  text-align: center;
-}
-.modal-input {
-  width: 100%;
-  padding: 12px;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-  background: var(--bg-color);
-  color: var(--text-primary);
-  font-size: var(--font-size-body);
-  margin-bottom: 16px;
-}
-.modal-input:focus { outline: none; border-color: var(--primary-color); }
-.code-input {
-  text-align: center;
-  font-size: 24px;
-  letter-spacing: 8px;
-  font-family: 'SF Mono', 'Menlo', 'Consolas', monospace;
-}
-.modal-actions {
-  display: flex;
-  gap: 12px;
-  justify-content: flex-end;
-}
-.modal-actions button {
-  padding: 10px 20px;
-  border: none;
-  border-radius: var(--radius-md);
-  font-size: var(--font-size-body);
-  cursor: pointer;
-}
-.btn-cancel { background: var(--bg-color); color: var(--text-secondary); }
-.btn-confirm { background: var(--primary-color); color: #fff; }
-.btn-confirm:disabled { opacity: 0.5; cursor: not-allowed; }
-
-/* 失效资源提醒 */
-.invalid-banner {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 0 12px;
-  padding: 10px 14px;
-  border-radius: var(--radius-md);
-  background: rgba(255, 152, 0, 0.12);
-  border: 1px solid rgba(255, 152, 0, 0.35);
-  color: #ff9800;
-  font-size: var(--font-size-body);
-  cursor: pointer;
-}
-.invalid-banner .invalid-banner-action {
-  margin-left: auto;
-  font-weight: 600;
-  text-decoration: underline;
-}
-.invalid-dialog-desc {
-  margin: 0 0 14px;
-  font-size: var(--font-size-body);
-  color: var(--text-secondary);
-  line-height: 1.6;
-}
-.invalid-dialog-desc b { color: #ff9800; }
-.invalid-dialog-files {
-  max-height: 30vh;
-  overflow-y: auto;
-  margin-bottom: 16px;
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-md);
-}
-.invalid-dialog-file {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 10px 12px;
-  font-size: var(--font-size-body);
-  border-bottom: 1px solid var(--border-color);
-}
-.invalid-dialog-file:last-child { border-bottom: none; }
-.invalid-dialog-file .fa-triangle-exclamation { color: #ff9800; flex-shrink: 0; }
-.invalid-file-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  color: var(--text-primary);
-}
-.invalid-file-size { color: var(--text-secondary); flex-shrink: 0; }
-.invalid-more {
-  padding: 10px 12px;
-  font-size: var(--font-size-body);
-  color: var(--text-secondary);
-  text-align: center;
-}
-
-/* 移动分组弹窗 */
-.modal-folder-list {
-  max-height: 40vh;
-  overflow-y: auto;
-  margin-bottom: 12px;
-}
-.modal-folder-option {
-  display: flex;
-  align-items: center;
-  width: 100%;
-  padding: 14px 16px;
-  border: none;
-  border-bottom: 1px solid var(--border-color-light, var(--border-color));
-  background: transparent;
-  color: var(--text-primary);
-  font-size: var(--font-size-body);
-  cursor: pointer;
-  text-align: left;
-}
-.modal-folder-option:hover { background: var(--bg-color); }
-.modal-folder-option i { margin-right: 10px; color: var(--primary-color); }
-.folder-opt-count { margin-left: auto; font-size: var(--font-size-caption2); color: var(--text-secondary); }
-
-/* 分享弹窗 */
-.share-loading { text-align: center; padding: 20px; color: var(--text-secondary); }
-.share-code-display {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 12px;
-  padding: 16px;
-  background: var(--bg-color);
-  border-radius: var(--radius-md);
-  margin-bottom: 12px;
-}
-.share-code {
-  font-family: 'SF Mono', 'Menlo', 'Consolas', monospace;
-  font-size: 28px;
-  font-weight: 700;
-  letter-spacing: 4px;
-  color: var(--primary-color);
-}
-.share-copy-btn {
-  padding: 6px 16px;
-  border: none;
-  border-radius: var(--radius-md);
-  background: var(--primary-color);
-  color: #fff;
-  font-size: var(--font-size-sm);
-  cursor: pointer;
-}
-.share-hint {
-  text-align: center;
-  font-size: var(--font-size-caption2);
-  color: var(--text-secondary);
-  margin-bottom: 12px;
-}
-
-/* 导入 */
-.import-section {
-  padding: 0 16px 20px;
-  text-align: center;
-}
-.import-btn {
-  padding: 10px 20px;
-  border: 1.5px dashed var(--border-color);
-  border-radius: var(--radius-md);
-  background: transparent;
-  color: var(--text-secondary);
-  font-size: var(--font-size-body);
-  cursor: pointer;
-  width: 100%;
-  transition: background-color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard);
-}
-.import-btn:hover { border-color: var(--primary-color); color: var(--primary-color); }
+.folder-tab { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; max-width: 240px; padding: 8px 16px; border-radius: var(--ci-radius-control); background: transparent; color: var(--ci-secondary-text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.folder-tab + .folder-tab { margin-left: 4px; }
+.folder-tab.active { background: var(--card-bg); color: var(--ci-link-text); box-shadow: 0 1px 4px rgba(0, 0, 0, .08); font-weight: 600; }
+.folder-hidden-icon { margin-right: 6px; font-size: 12px; }
+.folder-count { margin-left: 8px; color: inherit; font-size: 12px; font-variant-numeric: tabular-nums; }
+.folder-add-btn { display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; margin-left: 4px; flex-shrink: 0; padding: 0; border-radius: var(--ci-radius-control); background: var(--card-bg); color: var(--ci-link-text); }
+.folder-context-menu { position: fixed; z-index: 9998; min-width: 192px; max-width: calc(100vw - 24px); max-height: calc(100vh - 24px); overflow-y: auto; padding: 6px; border: 1px solid var(--ci-glass-border); border-radius: var(--ci-radius-group); background: var(--card-bg); box-shadow: var(--ci-glass-shadow); }
+.folder-context-menu button { display: block; width: 100%; padding: 10px 12px; border-radius: var(--ci-radius-row); background: transparent; color: var(--text-primary); font-size: 15px; text-align: left; }
+.folder-context-menu button:hover { background: var(--primary-light); }
+.folder-context-menu button.danger { color: var(--danger-color); }
+.folder-context-menu button i { width: 22px; margin-right: 6px; }
+.loading-state, .empty-state { display: flex; flex-direction: column; align-items: center; justify-content: center; min-height: 160px; padding: 24px; color: var(--ci-secondary-text); text-align: center; }
+.empty-state { border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-group); background: var(--card-bg); }
+.empty-state > i { font-size: 32px; color: var(--ci-link-text); }
+.empty-state p { margin: 12px 0; }
+.skeleton-pulse { width: 36px; height: 36px; border-radius: var(--ci-radius-row); background: var(--primary-light); animation: pulse 1.4s ease infinite; }
+.upload-btn { padding: 8px 24px; border-radius: var(--ci-radius-control); background: var(--ci-action-fill); color: #fff; font-weight: 600; }
+.file-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(152px, 1fr)); grid-gap: 12px; }
+.file-card { position: relative; min-width: 0; border: 2px solid transparent; border-radius: var(--ci-radius-group); background: var(--card-bg); overflow: hidden; cursor: pointer; box-shadow: 0 1px 3px rgba(0, 0, 0, .05); transition: transform .18s ease; }
+.file-card:active { transform: scale(.98); }
+.file-card.selected { border-color: var(--ci-link-text); }
+.file-check { position: absolute; top: 8px; left: 8px; z-index: 2; display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: var(--ci-radius-control); background: var(--card-bg); color: var(--ci-link-text); font-size: 24px; pointer-events: none; }
+.file-preview { position: relative; width: 100%; height: 112px; background: var(--bg-color); overflow: hidden; }
+.file-preview img { width: 100%; height: 100%; object-fit: cover; }
+.media-thumb { display: flex; flex-direction: column; align-items: center; justify-content: center; width: 100%; height: 100%; background: var(--primary-lighter); color: var(--ci-link-text); }
+.audio-thumb { background: rgba(var(--accent-ai-rgb), .1); color: var(--accent-ai); }
+.other-thumb { background: var(--ci-sidebar-bg); color: var(--ci-secondary-text); }
+.media-thumb i { font-size: 28px; }
+.media-thumb-label { margin-top: 8px; font-size: 13px; line-height: 20px; }
+.file-info { padding: 10px 12px 12px; }
+.file-name { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; line-height: 24px; font-weight: 600; color: var(--text-primary); }
+.file-size { display: block; margin-top: 2px; font-size: 13px; line-height: 20px; color: var(--ci-secondary-text); }
+.file-delete { position: absolute; top: 8px; right: 8px; display: flex; align-items: center; justify-content: center; width: 44px; height: 44px; padding: 0; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-control); background: var(--card-bg); color: var(--ci-secondary-text); }
+.file-delete:hover { color: var(--danger-color); }
+.batch-bar { position: relative; z-index: 100; display: flex; flex-shrink: 0; margin: 0 20px 8px; align-items: center; justify-content: space-between; padding: 8px 12px 8px 16px; border: 1px solid var(--ci-glass-border); border-radius: var(--ci-radius-group); background: var(--ci-panel-fill); color: var(--text-primary); box-shadow: var(--ci-glass-shadow); }
+.batch-count { flex-shrink: 0; margin-right: 12px; font-size: 15px; font-weight: 600; }
+.batch-actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; margin: -4px; }
+.batch-actions button { margin: 4px; padding: 8px 14px; border-radius: var(--ci-radius-control); background: var(--card-bg); color: var(--ci-link-text); font-size: 14px; white-space: nowrap; }
+.batch-actions button i { margin-right: 4px; }
+.batch-actions button.danger { color: var(--danger-color); }
+.modal-overlay { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 9999; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgba(0, 0, 0, .42); }
+.modal-sheet { width: 100%; max-width: 500px; max-height: calc(100% - 16px); padding: 24px; border: 1px solid var(--ci-glass-border); border-radius: var(--ci-radius-panel); background: var(--card-bg); color: var(--text-primary); box-shadow: var(--ci-glass-shadow); overflow-y: auto; }
+.modal-sheet h3 { margin: 0 0 16px; font-size: 22px; line-height: 28px; overflow-wrap: anywhere; }
+.modal-input { width: 100%; min-height: 48px; padding: 10px 14px; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-row); background: var(--bg-color); color: var(--text-primary); }
+.code-input { font-family: 'SF Mono', 'Consolas', monospace; text-align: center; text-transform: uppercase; }
+.modal-actions { display: flex; justify-content: flex-end; flex-shrink: 0; margin-top: 20px; }
+.modal-actions > * + * { margin-left: 8px; }
+.modal-actions button { padding: 8px 18px; border-radius: var(--ci-radius-control); font-weight: 600; }
+.btn-cancel { background: var(--bg-color); color: var(--ci-link-text); }
+.btn-confirm { background: var(--ci-action-fill); color: #fff; }
+.modal-folder-list { max-height: 42vh; overflow-y: auto; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-row); }
+.modal-folder-option { display: flex; align-items: center; width: 100%; min-height: 52px; padding: 10px 14px; background: transparent; color: var(--text-primary); text-align: left; overflow-wrap: anywhere; }
+.modal-folder-option + .modal-folder-option { border-top: 1px solid var(--ci-divider); }
+.modal-folder-option:hover { background: var(--primary-light); }
+.modal-folder-option i { margin-right: 10px; color: var(--ci-link-text); }
+.folder-opt-count { margin-left: auto; padding-left: 8px; color: var(--ci-secondary-text); font-size: 13px; }
+.share-loading, .cluss-loading, .cluss-empty { padding: 24px 0; text-align: center; color: var(--ci-secondary-text); }
+.share-code-display { display: flex; align-items: center; justify-content: space-between; padding: 12px; border-radius: var(--ci-radius-row); background: var(--bg-color); }
+.share-code { min-width: 0; color: var(--ci-link-text); font-family: 'SF Mono', 'Consolas', monospace; font-size: 24px; line-height: 32px; font-weight: 600; overflow-wrap: anywhere; }
+.share-copy-btn { flex-shrink: 0; margin-left: 8px; padding: 8px 16px; border-radius: var(--ci-radius-control); background: var(--ci-action-fill); color: #fff; }
+.share-hint, .cluss-hint, .invalid-dialog-desc { margin: 12px 0 0; font-size: 13px; line-height: 22px; color: var(--ci-secondary-text); }
+.import-section { flex-shrink: 0; padding: 8px 20px 16px; }
+.import-btn { width: 100%; min-height: 44px; padding: 8px 16px; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-control); background: var(--card-bg); color: var(--ci-link-text); font-size: 15px; font-weight: 600; }
 .import-btn i { margin-right: 6px; }
-.import-preview { margin-bottom: 12px; }
-.import-preview-header {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 12px;
-  background: var(--bg-color);
-  border-radius: var(--radius-md);
-  margin-bottom: 8px;
-  font-size: var(--font-size-body);
-  font-weight: 600;
-}
-.import-owner {
-  margin-left: auto;
-  font-size: var(--font-size-caption2);
-  color: var(--text-secondary);
-  font-weight: normal;
-}
-.import-preview-count {
-  font-size: var(--font-size-sm);
-  color: var(--text-secondary);
-  margin-bottom: 8px;
-}
-.import-preview-files {
-  max-height: 30vh;
-  overflow-y: auto;
-  margin-bottom: 12px;
-}
-.import-preview-file {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 8px 0;
-  border-bottom: 1px solid var(--border-color-light, var(--border-color));
-  font-size: var(--font-size-sm);
-}
-.import-preview-file i { color: var(--primary-color); width: 20px; }
-.import-file-size { margin-left: auto; color: var(--text-secondary); font-size: var(--font-size-caption2); }
-.import-more { text-align: center; padding: 8px; font-size: var(--font-size-caption2); color: var(--text-secondary); }
+.invalid-banner { display: flex; align-items: center; flex-shrink: 0; min-height: 44px; margin: 0 20px 8px; padding: 10px 12px; border: 1px solid var(--warning-color); border-radius: var(--ci-radius-row); background: var(--card-bg); color: var(--text-primary); font-size: 13px; line-height: 20px; cursor: pointer; }
+.invalid-banner > i { margin-right: 8px; color: var(--warning-color); }
+.invalid-banner-action { flex-shrink: 0; margin-left: auto; padding-left: 8px; color: var(--ci-link-text); }
+.invalid-dialog-desc { margin: 0 0 12px; font-size: 15px; line-height: 24px; }
+.invalid-dialog-desc b { color: var(--text-primary); }
+.invalid-dialog-files, .import-preview-files { max-height: 30vh; overflow-y: auto; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-row); }
+.invalid-dialog-file, .import-preview-file { display: flex; align-items: center; min-height: 44px; padding: 10px 12px; font-size: 13px; line-height: 20px; }
+.invalid-dialog-file + .invalid-dialog-file, .import-preview-file + .import-preview-file { border-top: 1px solid var(--ci-divider); }
+.invalid-dialog-file > i, .import-preview-file > i { margin-right: 8px; flex-shrink: 0; color: var(--ci-link-text); }
+.invalid-file-name, .import-preview-file > span:first-of-type { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.invalid-file-size, .import-file-size { flex-shrink: 0; margin-left: 8px; color: var(--ci-secondary-text); font-size: 12px; }
+.invalid-more, .import-more { padding: 10px 12px; color: var(--ci-secondary-text); font-size: 13px; }
+.import-preview { margin-top: 12px; }
+.import-preview-header { display: flex; align-items: center; flex-wrap: wrap; padding: 12px; border-radius: var(--ci-radius-row); background: var(--bg-color); font-size: 15px; overflow-wrap: anywhere; }
+.import-preview-header > i { margin-right: 8px; color: var(--ci-link-text); }
+.import-owner { margin-left: auto; padding-left: 8px; font-size: 13px; color: var(--ci-secondary-text); }
+.import-preview-count { margin: 10px 0; color: var(--ci-secondary-text); font-size: 13px; }
 
-/* 预览 */
-.preview-overlay {
-  position: fixed;
-  top: 0; left: 0; right: 0; bottom: 0;
-  background: rgba(0,0,0,0.9);
-  z-index: 10001;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-}
-.preview-img { max-width: 95%; max-height: 95%; object-fit: contain; }
-.preview-video { max-width: 95%; max-height: 95%; }
-.preview-audio-wrap { display: flex; flex-direction: column; align-items: center; gap: 24px; }
-.audio-icon {
-  width: 96px; height: 96px;
-  border-radius: 50%;
-  background: linear-gradient(135deg, #AF52DE, #8E3DC8);
-  display: flex; align-items: center; justify-content: center;
-  color: #fff; font-size: 40px;
-}
-.preview-audio-wrap audio { width: 320px; max-width: 90vw; }
-.preview-close {
-  position: absolute; top: 20px; right: 20px;
-  width: 40px; height: 40px;
-  border-radius: 50%;
-  background: rgba(255,255,255,0.2);
-  color: #fff; border: none; font-size: 20px;
-  cursor: pointer;
-}
-
-/* Toast */
-.cloud-toast {
-  position: fixed;
-  bottom: 100px;
-  left: 50%;
-  transform: translateX(-50%);
-  padding: 10px 24px;
-  background: rgba(0,0,0,0.8);
-  color: #fff;
-  border-radius: var(--radius-pill);
-  font-size: var(--font-size-body);
-  z-index: 10002;
-  animation: toast-in 0.2s ease;
-}
-@keyframes toast-in {
-  from { opacity: 0; transform: translateX(-50%) translateY(10px); }
-  to { opacity: 1; transform: translateX(-50%) translateY(0); }
-}
-
-/* ====== 上传审核（班管） ====== */
-.review-panel { padding-bottom: 90px; }
-.review-toolbar { display: flex; align-items: center; gap: 8px; padding: 4px 16px 10px; }
-.review-filter {
-  border: none; background: rgba(118, 118, 128, 0.12); color: #3a3a3c;
-  padding: 6px 14px; border-radius: var(--radius-pill); font-size: 13px; cursor: pointer;
-}
-.review-filter.active { background: #5856D6; color: #fff; }
-.review-count { margin-left: auto; font-size: 12px; color: #8e8e93; }
-.review-list { padding: 0 16px; display: flex; flex-direction: column; gap: 10px; }
-.review-item {
-  display: flex; align-items: center; gap: 12px;
-  background: var(--card-bg); border-radius: var(--radius-md); padding: 10px 12px;
-  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.05);
-}
-.review-item.moderated { opacity: 0.6; }
-.review-thumb {
-  position: relative; width: 56px; height: 56px; border-radius: var(--radius-sm); overflow: hidden;
-  background: #f2f2f7; flex-shrink: 0;
-}
+.cloud-toast { position: fixed; bottom: 100px; left: 50%; z-index: 10002; max-width: calc(100% - 32px); padding: 12px 20px; border: 1px solid var(--ci-glass-border); border-radius: var(--ci-radius-control); background: var(--card-bg); color: var(--text-primary); font-size: 15px; line-height: 24px; text-align: center; box-shadow: var(--ci-glass-shadow); transform: translateX(-50%); animation: toast-in .2s ease; }
+.review-toolbar { display: flex; align-items: center; margin-bottom: 12px; }
+.review-filter { min-height: 44px; padding: 8px 16px; border-radius: var(--ci-radius-control); background: transparent; color: var(--ci-secondary-text); }
+.review-filter + .review-filter { margin-left: 4px; }
+.review-filter.active { background: var(--ci-sidebar-selected); color: var(--ci-link-text); font-weight: 600; }
+.review-count { margin-left: auto; color: var(--ci-secondary-text); font-size: 13px; }
+.review-list { display: flex; flex-direction: column; }
+.review-item { display: flex; align-items: center; padding: 12px; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-group); background: var(--card-bg); }
+.review-item + .review-item { margin-top: 10px; }
+.review-item.moderated { border-color: var(--danger-color); }
+.review-thumb { position: relative; width: 64px; height: 64px; margin-right: 12px; border-radius: var(--ci-radius-row); background: var(--bg-color); overflow: hidden; flex-shrink: 0; }
 .review-thumb img { width: 100%; height: 100%; object-fit: cover; }
-.review-thumb .media-thumb { width: 100%; height: 100%; border-radius: 0; }
-.review-badge {
-  position: absolute; left: 0; right: 0; bottom: 0;
-  background: rgba(255, 59, 48, 0.85); color: #fff; font-size: 10px;
-  text-align: center; padding: 1px 0;
-}
-.review-badge.deleted-badge { background: rgba(142, 142, 147, 0.85); }
-.review-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 3px; }
-.review-name { font-size: 14px; font-weight: 600; color: #1c1c1e; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.review-meta { font-size: 12px; color: #8e8e93; }
-.review-actions { flex-shrink: 0; }
-.review-btn {
-  border: none; border-radius: var(--radius-pill); padding: 6px 14px; font-size: 13px; cursor: pointer;
-  display: inline-flex; align-items: center; gap: 5px;
-}
-.review-btn.danger { background: rgba(255, 59, 48, 0.12); color: #FF3B30; }
-.review-btn.restore { background: rgba(88, 86, 214, 0.12); color: #5856D6; }
-.review-btn:disabled { opacity: 0.4; cursor: not-allowed; }
-.nav-action-btn.review-active { color: #5856D6; }
-
-/* ===== Cluss 互通（导出/导入弹窗） ===== */
+.review-thumb .media-thumb i { font-size: 24px; }
+.review-badge { position: absolute; right: 0; bottom: 0; left: 0; padding: 1px 0; background: var(--danger-color); color: #fff; font-size: 11px; line-height: 18px; text-align: center; }
+.deleted-badge { background: var(--ci-secondary-text); color: var(--card-bg); }
+.review-info { display: flex; flex-direction: column; flex: 1; min-width: 0; }
+.review-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 15px; font-weight: 600; }
+.review-meta { margin-top: 4px; font-size: 13px; line-height: 20px; color: var(--ci-secondary-text); overflow-wrap: anywhere; }
+.review-actions { flex-shrink: 0; margin-left: 12px; }
+.review-btn { display: inline-flex; align-items: center; justify-content: center; padding: 8px 14px; border-radius: var(--ci-radius-control); background: var(--primary-light); color: var(--ci-link-text); font-size: 14px; }
+.review-btn i { margin-right: 6px; }
+.review-btn.danger { background: rgba(var(--danger-rgb), .1); color: var(--danger-color); }
 .cluss-sheet { display: flex; flex-direction: column; }
-.cluss-sheet--tall { max-height: 78vh; }
-.cluss-hint { font-size: 12px; color: var(--text-secondary); margin: 0 0 10px; line-height: 1.6; }
-.cluss-loading { display: flex; align-items: center; justify-content: center; gap: 8px; padding: 28px 0; color: var(--text-secondary); font-size: 13px; }
-.cluss-empty { text-align: center; padding: 28px 0; color: var(--text-secondary); font-size: 13px; }
-.cluss-file-list { display: flex; flex-direction: column; gap: 4px; margin-bottom: 6px; }
-.cluss-file-list--scroll { max-height: 320px; overflow-y: auto; }
-.cluss-results { border-top: 0.5px solid var(--separator-color); padding-top: 8px; }
-.cluss-file-row { display: flex; align-items: center; gap: 8px; padding: 7px 6px; border-radius: var(--radius-md); min-height: 36px; }
+.cluss-hint { margin: 0 0 12px; }
+.cluss-file-list { display: flex; flex-direction: column; min-height: 0; overflow-y: auto; }
+.cluss-file-list--scroll { max-height: 320px; }
+.cluss-results { margin-top: 12px; border-top: 1px solid var(--ci-divider); }
+.cluss-file-row { display: flex; align-items: center; flex-shrink: 0; min-height: 48px; padding: 8px 4px; font-size: 13px; line-height: 20px; }
+.cluss-file-row + .cluss-file-row { border-top: 1px solid var(--ci-divider); }
+.cluss-file-row > i:first-child { margin-right: 8px; }
 .cluss-check-row { cursor: pointer; }
-.cluss-check-row:hover { background: rgba(120, 120, 128, 0.08); }
-.cluss-check-row input[type="checkbox"] { flex-shrink: 0; width: 16px; height: 16px; accent-color: var(--primary-color, #007aff); }
-.cluss-ok { color: #34C759; flex-shrink: 0; }
-.cluss-warn { color: #FF9500; flex-shrink: 0; }
-.cluss-thumb { width: 34px; height: 34px; object-fit: cover; border-radius: var(--radius-sm); background: rgba(120, 120, 128, 0.12); flex-shrink: 0; }
-.cluss-file-icon { width: 34px; text-align: center; font-size: 18px; color: var(--text-secondary); flex-shrink: 0; }
-.cluss-file-name { flex: 1; min-width: 0; font-size: 13px; color: var(--text-primary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.cluss-file-size { flex-shrink: 0; font-size: 11px; color: var(--text-secondary); }
-.cluss-reason { flex-shrink: 0; max-width: 55%; font-size: 11px; color: #FF9500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cluss-check-row:hover { background: var(--primary-lighter); }
+.cluss-check-row input { width: 20px; height: 20px; margin: 0 10px 0 0; flex-shrink: 0; }
+.cluss-ok { color: var(--success-color); }
+.cluss-warn { color: var(--danger-color); }
+.cluss-thumb, .cluss-file-icon { width: 36px; height: 36px; margin-right: 8px; border-radius: var(--radius-sm); background: var(--bg-color); object-fit: cover; flex-shrink: 0; }
+.cluss-file-icon { display: flex; align-items: center; justify-content: center; font-size: 20px; color: var(--ci-link-text); }
+.cluss-file-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cluss-file-size { margin-left: 8px; flex-shrink: 0; color: var(--ci-secondary-text); }
+.cluss-reason { max-width: 48%; margin-left: 8px; color: var(--ci-secondary-text); overflow-wrap: anywhere; }
+@keyframes pulse { 0%, 100% { opacity: .5; } 50% { opacity: 1; } }
+@keyframes toast-in { from { opacity: 0; transform: translateX(-50%) translateY(8px); } to { opacity: 1; transform: translateX(-50%) translateY(0); } }
+@media (max-width: 600px) { .cloud-content { padding: 0 12px 12px; } .cloud-heading h2 { font-size: 24px; } .upload-code-card { grid-template-columns: minmax(0, 1fr); padding: 10px 14px; } .upload-code-tips { grid-column: 1; grid-row: 4; margin-top: 10px; padding: 10px 0 0; border-left: 0; border-top: 1px solid var(--ci-divider); } .file-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); grid-gap: 10px; } .batch-bar { margin-right: 12px; margin-left: 12px; flex-direction: column; align-items: stretch; padding: 12px; } .batch-count { margin: 0 0 8px; } .batch-actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); justify-content: stretch; } .batch-actions button { padding: 8px; font-size: 13px; } .modal-sheet { padding: 20px; } .modal-actions button { padding: 8px 16px; } .share-code { font-size: 22px; } .import-section { padding-right: 12px; padding-left: 12px; } .invalid-banner { margin-right: 12px; margin-left: 12px; flex-wrap: wrap; } .review-item { flex-wrap: wrap; } .review-thumb { width: 52px; height: 52px; } .review-actions { margin-left: 8px; } .review-btn { padding: 8px 10px; } }
+@media (max-height: 450px) and (min-width: 601px) { .cloud-heading { padding-bottom: 8px; } .cloud-heading h2 { font-size: 22px; line-height: 28px; } .cloud-heading p { display: none; } .upload-code-card { grid-template-columns: 208px 160px minmax(0, 1fr); grid-column-gap: 16px; padding: 8px 12px; margin-bottom: 8px; } .upload-code-header { grid-row: 1 / 3; } .upload-code-display { grid-column: 2; grid-row: 1; } .upload-code-meta { grid-column: 2; grid-row: 2; font-size: 11px; } .upload-code-tips { grid-column: 3; grid-row: 1 / 3; padding-left: 12px; font-size: 12px; line-height: 18px; } .code-value { font-size: 24px; line-height: 28px; } .folder-tabs { min-height: 52px; margin-bottom: 8px; padding: 2px; } .file-preview { height: 88px; } .empty-state, .loading-state { min-height: 100px; padding: 16px; } }
+@media (prefers-reduced-motion: reduce) { .file-card { transition: none; } .skeleton-pulse, .cloud-toast { animation: none; } }
+@media (prefers-reduced-transparency: reduce) { .folder-tabs, .batch-bar { background: var(--card-bg); } }
+[data-glass='flat'] .folder-tabs, [data-glass='flat'] .batch-bar, [data-perf='low'] .folder-tabs, [data-perf='low'] .batch-bar, [data-glass-transparency='fully-tinted'] .folder-tabs, [data-glass-transparency='fully-tinted'] .batch-bar { background: var(--card-bg); }
+
+/* 云盘阅读面到顶，首屏标题避让工具，滚动后文件可从控件间显示。 */
+.cloud-heading { min-height: 56px; padding-top: 4px; padding-left: 56px; padding-right: 232px; box-sizing: border-box; }
+@media (max-width: 700px) { .cloud-heading { padding-top: 64px; padding-left: 4px; padding-right: 4px; } }
+
 </style>

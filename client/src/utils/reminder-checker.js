@@ -4,12 +4,15 @@
  */
 import api from './api';
 import islandNotify from './island-notify';
+import store from '../store';
 
 var timer = null;
 var running = false;
 
 // 检查所有到期待提醒事件
 function checkAll() {
+  // 登录页也会启动本定时器；没有会话时不要打两个必然 401 的请求污染控制台/服务端日志。
+  if (!store.state.auth.token) return;
   if (running) return;
   running = true;
   Promise.all([

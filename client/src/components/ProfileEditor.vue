@@ -1,9 +1,9 @@
 <template>
   <div class="pe-overlay" @click.self="$emit('close')">
-    <div class="pe-sheet" @click.stop>
+    <div class="pe-sheet" role="dialog" aria-modal="true" aria-label="编辑我的资料" @click.stop>
       <div class="pe-header">
         <span class="pe-title">编辑我的资料</span>
-        <button class="pe-close" @click="$emit('close')" title="关闭"><i class="fa-solid fa-xmark"></i></button>
+        <button class="pe-close" aria-label="关闭资料编辑" @click="$emit('close')" title="关闭"><i class="fa-solid fa-xmark"></i></button>
       </div>
 
       <div class="pe-body scrollbar-thin">
@@ -30,13 +30,14 @@
                   <div
                     v-for="color in avatarPresets"
                     :key="color"
-                    class="pe-swatch"
+                    class="pe-swatch" role="button" tabindex="0" :aria-label="'头像底色 ' + color" :aria-pressed="avatarColor === color"
+                    @keydown.enter="selectAvatarColor(color)" @keydown.space.prevent="selectAvatarColor(color)"
                     :class="{ active: avatarColor === color }"
                     :style="{ background: color }"
                     @click="selectAvatarColor(color)"
                   ></div>
                   <label class="pe-swatch pe-swatch-custom" :class="{ active: avatarColor && avatarPresets.indexOf(avatarColor) === -1 }">
-                    <input type="color" :value="avatarColor || '#007AFF'" @input="selectAvatarColor($event.target.value)" class="pe-color-input">
+                    <input type="color" aria-label="自选头像底色" :value="avatarColor || '#007AFF'" @input="selectAvatarColor($event.target.value)" class="pe-color-input" />
                     <i class="fa-solid fa-palette"></i>
                   </label>
                   <button v-if="avatarColor" class="pe-color-reset" @click="resetAvatarColor" title="恢复默认底色">
@@ -74,7 +75,7 @@
           <!-- ══ 个人签名 ══ -->
           <section class="pe-section">
             <h3 class="pe-section-title">个人签名</h3>
-            <input v-model="form.signature" class="pe-input" placeholder="一句话介绍自己" maxlength="100" />
+            <input v-model="form.signature" class="pe-input" aria-label="个人签名" placeholder="一句话介绍自己" maxlength="100" />
           </section>
 
           <!-- ══ 资料（含隐私开关）══ -->
@@ -90,11 +91,12 @@
                 <input
                   v-model="form.birthday"
                   type="date"
+                  aria-label="生日"
                   class="pe-input"
                   :disabled="birthdayLocked"
                   :title="birthdayLocked ? '本月已修改过生日（' + lastBirthdayChangeText + '），请下个月再试' : ''"
                 />
-                <button class="pe-lock" :class="{ private: form.birthday_private }" @click="togglePrivacy('birthday')" :title="form.birthday_private ? '当前仅自己可见，点击公开' : '当前公开可见，点击设为私密'">
+                <button class="pe-lock" :aria-label="form.birthday_private ? '公开该字段' : '将该字段设为私密'" :aria-pressed="!!form.birthday_private" :class="{ private: form.birthday_private }" @click="togglePrivacy('birthday')" :title="form.birthday_private ? '当前仅自己可见，点击公开' : '当前公开可见，点击设为私密'">
                   <i :class="form.birthday_private ? 'fa-solid fa-lock' : 'fa-solid fa-lock-open'"></i>
                 </button>
               </div>
@@ -104,8 +106,8 @@
             <div class="pe-field">
               <label class="pe-label">微信号</label>
               <div class="pe-control">
-                <input v-model="form.wechat" class="pe-input" placeholder="选填" maxlength="60" />
-                <button class="pe-lock" :class="{ private: form.wechat_private }" @click="togglePrivacy('wechat')" :title="form.wechat_private ? '当前仅自己可见，点击公开' : '当前公开可见，点击设为私密'">
+                <input v-model="form.wechat" class="pe-input" aria-label="微信号" placeholder="选填" maxlength="60" />
+                <button class="pe-lock" :aria-label="form.wechat_private ? '公开该字段' : '将该字段设为私密'" :aria-pressed="!!form.wechat_private" :class="{ private: form.wechat_private }" @click="togglePrivacy('wechat')" :title="form.wechat_private ? '当前仅自己可见，点击公开' : '当前公开可见，点击设为私密'">
                   <i :class="form.wechat_private ? 'fa-solid fa-lock' : 'fa-solid fa-lock-open'"></i>
                 </button>
               </div>
@@ -114,8 +116,8 @@
             <div class="pe-field">
               <label class="pe-label">QQ 号</label>
               <div class="pe-control">
-                <input v-model="form.qq" class="pe-input" placeholder="选填，同学可在你主页一键复制" maxlength="30" />
-                <button class="pe-lock" :class="{ private: form.qq_private }" @click="togglePrivacy('qq')" :title="form.qq_private ? '当前仅自己可见，点击公开' : '当前公开可见，点击设为私密'">
+                <input v-model="form.qq" class="pe-input" aria-label="QQ号" placeholder="选填，同学可在你主页一键复制" maxlength="30" />
+                <button class="pe-lock" :aria-label="form.qq_private ? '公开该字段' : '将该字段设为私密'" :aria-pressed="!!form.qq_private" :class="{ private: form.qq_private }" @click="togglePrivacy('qq')" :title="form.qq_private ? '当前仅自己可见，点击公开' : '当前公开可见，点击设为私密'">
                   <i :class="form.qq_private ? 'fa-solid fa-lock' : 'fa-solid fa-lock-open'"></i>
                 </button>
               </div>
@@ -124,8 +126,8 @@
             <div class="pe-field">
               <label class="pe-label">手机号</label>
               <div class="pe-control">
-                <input v-model="form.phone" class="pe-input" placeholder="选填" maxlength="30" />
-                <button class="pe-lock" :class="{ private: form.phone_private }" @click="togglePrivacy('phone')" :title="form.phone_private ? '当前仅自己可见，点击公开' : '当前公开可见，点击设为私密'">
+                <input v-model="form.phone" class="pe-input" aria-label="电话" placeholder="选填" maxlength="30" />
+                <button class="pe-lock" :aria-label="form.phone_private ? '公开该字段' : '将该字段设为私密'" :aria-pressed="!!form.phone_private" :class="{ private: form.phone_private }" @click="togglePrivacy('phone')" :title="form.phone_private ? '当前仅自己可见，点击公开' : '当前公开可见，点击设为私密'">
                   <i :class="form.phone_private ? 'fa-solid fa-lock' : 'fa-solid fa-lock-open'"></i>
                 </button>
               </div>
@@ -134,8 +136,8 @@
             <div class="pe-field">
               <label class="pe-label">住址</label>
               <div class="pe-control">
-                <input v-model="form.address" class="pe-input" placeholder="选填" maxlength="100" />
-                <button class="pe-lock" :class="{ private: form.address_private }" @click="togglePrivacy('address')" :title="form.address_private ? '当前仅自己可见，点击公开' : '当前公开可见，点击设为私密'">
+                <input v-model="form.address" class="pe-input" aria-label="地址" placeholder="选填" maxlength="100" />
+                <button class="pe-lock" :aria-label="form.address_private ? '公开该字段' : '将该字段设为私密'" :aria-pressed="!!form.address_private" :class="{ private: form.address_private }" @click="togglePrivacy('address')" :title="form.address_private ? '当前仅自己可见，点击公开' : '当前公开可见，点击设为私密'">
                   <i :class="form.address_private ? 'fa-solid fa-lock' : 'fa-solid fa-lock-open'"></i>
                 </button>
               </div>
@@ -143,7 +145,7 @@
 
             <div class="pe-field pe-field-inline">
               <label class="pe-label">真实姓名仅自己可见</label>
-              <button class="pe-switch" :class="{ on: form.hide_real_name }" @click="form.hide_real_name = !form.hide_real_name">
+              <button class="pe-switch" role="switch" :aria-checked="!!form.hide_real_name" aria-label="真实姓名仅自己可见" :class="{ on: form.hide_real_name }" @click="form.hide_real_name = !form.hide_real_name">
                 <span class="pe-switch-knob"></span>
               </button>
             </div>
@@ -405,54 +407,65 @@ export default {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 16px;
+  padding: 12px 16px;
+  box-sizing: border-box;
 }
 
 .pe-sheet {
-  width: 560px;
+  width: 640px;
   max-width: 100%;
-  max-height: 88vh;
+  max-height: 100%;
   display: flex;
   flex-direction: column;
-  background: var(--bg-color, #fff);
-  border-radius: var(--radius-lg, 16px);
+  background: var(--bg-color);
+  border-radius: var(--ci-radius-panel);
   box-shadow: var(--shadow-lg);
   overflow: hidden;
+  border: 1px solid var(--ci-divider);
+  color: var(--text-primary);
+  font-size: 16px;
+  line-height: 24px;
 }
 
 .pe-header {
   display: flex;
   align-items: center;
-  gap: 8px;
-  padding: 14px 16px;
+  padding: 12px 16px;
   border-bottom: 0.5px solid var(--separator-color);
   flex-shrink: 0;
+  border-color: var(--ci-divider);
+}
+
+.pe-header > * + * {
+  margin-left: 8px;
 }
 
 .pe-title {
   flex: 1;
-  font-size: var(--font-size-base);
+  font-size: 22px;
   font-weight: var(--font-weight-semibold);
   color: var(--text-primary);
-  text-align: center;
+  text-align: left;
+  line-height: 28px;
 }
 
 .pe-close {
-  width: 32px;
-  height: 32px;
+  width: 44px;
+  height: 44px;
   border: 0;
-  border-radius: var(--radius-sm, 8px);
-  background: transparent;
-  color: var(--text-secondary);
+  border-radius: var(--ci-radius-control);
+  background: var(--ci-sidebar-bg);
+  color: var(--ci-secondary-text);
   font-size: 15px;
   cursor: pointer;
+  flex-shrink: 0;
 }
 .pe-close:hover { background: var(--primary-lighter); color: var(--text-primary); }
 
 .pe-body {
   flex: 1;
   overflow-y: auto;
-  padding: 4px 18px 8px;
+  padding: 16px;
   min-height: 0;
 }
 
@@ -460,61 +473,82 @@ export default {
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 10px;
   padding: 44px 16px;
   color: var(--text-tertiary);
   font-size: var(--font-size-caption1);
 }
+
+.pe-state > * + * {
+  margin-top: 10px;
+}
 .pe-state i { font-size: 24px; }
 
 .pe-section {
-  padding: 14px 0;
+  padding: 16px;
   border-bottom: 0.5px solid var(--separator-color);
+  margin-bottom: 12px;
+  border: 1px solid var(--ci-divider);
+  border-radius: var(--ci-radius-group);
+  background: var(--card-bg);
 }
-.pe-section:last-child { border-bottom: 0; }
+.pe-section:last-child { border-bottom: 1px solid var(--ci-divider); margin-bottom: 0; }
 
 .pe-section-title {
   margin: 0 0 10px;
-  font-size: var(--font-size-caption1);
+  font-size: 16px;
   font-weight: var(--font-weight-semibold);
-  color: var(--text-secondary);
+  color: var(--text-primary);
   display: flex;
   align-items: baseline;
-  gap: 8px;
+  line-height: 24px;
+  flex-wrap: wrap;
+}
+
+.pe-section-title > * + * {
+  margin-left: 8px;
 }
 
 .pe-section-note {
-  font-size: var(--font-size-caption2);
+  font-size: 13px;
   font-weight: var(--font-weight-regular, 400);
-  color: var(--text-tertiary);
+  color: var(--ci-secondary-text);
+  line-height: 20px;
 }
 
 /* ---- 头像 ---- */
-.pe-avatar-row { display: flex; align-items: flex-start; gap: 14px; }
+.pe-avatar-row { display: flex; align-items: flex-start; }
+.pe-avatar-row > * + * {
+  margin-left: 14px;
+}
 .pe-avatar-side { flex: 1; min-width: 0; }
 
-.pe-btn-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.pe-btn-row { display: flex; flex-wrap: wrap; }
 
 .pe-btn {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
-  min-height: 36px;
-  padding: 0 13px;
+  min-height: 44px;
+  padding: 8px 14px;
   border: 0.5px solid var(--separator-color);
-  border-radius: var(--radius-md, 10px);
-  background: var(--surface-elevated, transparent);
-  color: var(--text-secondary);
-  font-size: var(--font-size-footnote, 14px);
+  border-radius: var(--ci-radius-control);
+  background: var(--ci-sidebar-bg);
+  color: var(--ci-link-text);
+  font-size: 15px;
   font-weight: var(--font-weight-medium);
   cursor: pointer;
   transition: opacity var(--duration-fast) var(--ease-standard);
+  line-height: 24px;
+  border-color: var(--ci-divider);
+}
+
+.pe-btn > * + * {
+  margin-left: 6px;
 }
 .pe-btn:active { opacity: 0.8; }
-.pe-btn-ghost { color: var(--text-tertiary); }
+.pe-btn-ghost { color: var(--ci-secondary-text); }
 
 .pe-btn-primary {
-  background: var(--primary-color);
+  background: var(--ci-action-fill);
   border-color: var(--primary-color);
   color: #fff;
 }
@@ -523,25 +557,27 @@ export default {
 .pe-color-row {
   display: flex;
   align-items: center;
-  gap: 4px;
   flex-wrap: wrap;
   margin-top: 10px;
 }
 
 .pe-color-label {
-  font-size: var(--font-size-caption2);
-  color: var(--text-tertiary);
+  font-size: 13px;
+  color: var(--ci-secondary-text);
   margin-right: 0;
+  line-height: 20px;
 }
 
 .pe-swatch {
-  width: 20px;
-  height: 20px;
+  width: 44px;
+  height: 44px;
   border-radius: 50%;
   cursor: pointer;
   border: 2px solid transparent;
   box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.06);
   transition: transform var(--duration-fast) var(--ease-standard);
+  min-width: 44px;
+  box-sizing: border-box;
 }
 .pe-swatch.active { border-color: var(--text-primary); }
 .pe-swatch:active { transform: scale(0.92); }
@@ -552,7 +588,7 @@ export default {
   justify-content: center;
   background: var(--primary-lighter);
   color: var(--text-secondary);
-  font-size: 10px;
+  font-size: 16px;
   position: relative;
   overflow: hidden;
 }
@@ -572,27 +608,30 @@ export default {
 }
 
 .pe-color-reset {
-  width: 20px;
-  height: 20px;
+  width: 44px;
+  height: 44px;
   display: flex;
   align-items: center;
   justify-content: center;
   border: 0.5px solid var(--separator-color);
   border-radius: 50%;
   background: transparent;
-  color: var(--text-tertiary);
-  font-size: 9px;
+  color: var(--ci-secondary-text);
+  font-size: 14px;
   cursor: pointer;
 }
 
 /* ---- 封面 ---- */
-.pe-cover-row { display: flex; align-items: flex-start; gap: 14px; }
+.pe-cover-row { display: flex; align-items: flex-start; }
+.pe-cover-row > * + * {
+  margin-left: 14px;
+}
 
 .pe-cover-preview {
-  width: 180px;
-  height: 56px;
+  width: 160px;
+  height: 72px;
   flex-shrink: 0;
-  border-radius: var(--radius-sm, 8px);
+  border-radius: var(--ci-radius-row);
   overflow: hidden;
   background: var(--primary-lighter);
   display: flex;
@@ -617,49 +656,62 @@ export default {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 12px;
   margin-top: 14px;
+}
+
+.pe-field-inline > * + * {
+  margin-left: 12px;
 }
 
 .pe-label {
   display: block;
   margin-bottom: 5px;
-  font-size: var(--font-size-caption2);
-  color: var(--text-tertiary);
+  font-size: 13px;
+  color: var(--ci-secondary-text);
+  line-height: 20px;
 }
 .pe-field-inline .pe-label { margin-bottom: 0; }
 
-.pe-control { display: flex; align-items: center; gap: 8px; }
+.pe-control { display: flex; align-items: center; }
+
+.pe-control > * + * {
+  margin-left: 8px;
+}
 
 .pe-input {
   flex: 1;
   min-width: 0;
-  height: 38px;
+  height: 44px;
   padding: 0 12px;
   border: 0.5px solid var(--separator-color);
-  border-radius: var(--radius-md, 10px);
+  border-radius: var(--ci-radius-row);
   /* 用 --bg-color（与设置页输入框一致）：--bg-secondary 在部分主题下没定义，
      兜底值 #f7f7f9 会让深色模式里出现白底白字的输入框 */
   background: var(--bg-color);
   color: var(--text-primary);
-  font-size: var(--font-size-footnote, 14px);
+  font-size: 16px;
   outline: none;
   transition: border-color var(--duration-fast) var(--ease-standard);
+  width: 100%;
+  box-sizing: border-box;
+  line-height: 24px;
+  border-color: var(--ci-divider);
 }
-.pe-input:focus { border-color: var(--primary-color); }
+
 .pe-input:disabled { opacity: 0.55; }
 
 .pe-lock {
   flex-shrink: 0;
-  width: 38px;
-  height: 38px;
+  width: 44px;
+  height: 44px;
   border: 0.5px solid var(--separator-color);
-  border-radius: var(--radius-md, 10px);
+  border-radius: var(--ci-radius-row);
   background: transparent;
-  color: var(--text-tertiary);
+  color: var(--ci-secondary-text);
   font-size: 13px;
   cursor: pointer;
   transition: opacity var(--duration-fast) var(--ease-standard);
+  border-color: var(--ci-divider);
 }
 .pe-lock.private {
   color: var(--primary-color);
@@ -670,21 +722,21 @@ export default {
 /* 开关 */
 .pe-switch {
   position: relative;
-  width: 46px;
-  height: 28px;
+  width: 52px;
+  height: 44px;
   flex-shrink: 0;
   border: 0;
-  border-radius: var(--radius-pill, 999px);
-  background: var(--separator-color);
+  border-radius: var(--ci-radius-control);
+  background: transparent;
   cursor: pointer;
   transition: background var(--duration-normal) var(--ease-standard);
 }
-.pe-switch.on { background: var(--primary-color); }
+.pe-switch.on { background: transparent; }
 
 .pe-switch-knob {
   position: absolute;
   left: 3px;
-  top: 3px;
+  top: 11px;
   width: 22px;
   height: 22px;
   border-radius: 50%;
@@ -692,23 +744,37 @@ export default {
   box-shadow: 0 1px 3px rgba(0, 0, 0, 0.25);
   transition: transform var(--duration-normal) var(--ease-standard);
 }
-.pe-switch.on .pe-switch-knob { transform: translateX(18px); }
+.pe-switch.on .pe-switch-knob { transform: translateX(24px); }
 
 .pe-hint {
   margin: 7px 0 0;
-  font-size: var(--font-size-caption2);
-  color: var(--text-tertiary);
-  line-height: 1.55;
+  font-size: 13px;
+  color: var(--ci-secondary-text);
+  line-height: 20px;
 }
-.pe-hint-warn { color: var(--warning-color, #FF9500); }
+.pe-hint-warn { color: var(--ci-warning-text, #7c3900); }
 
 /* ---- 底部 ---- */
 .pe-footer {
   display: flex;
   justify-content: flex-end;
-  gap: 10px;
   padding: 12px 18px;
   border-top: 0.5px solid var(--separator-color);
   flex-shrink: 0;
+  background: var(--card-bg);
+  border-color: var(--ci-divider);
 }
+.pe-footer > * + * {
+  margin-left: 10px;
+}
+.pe-switch::before { content: ''; position: absolute; top: 8px; right: 0; bottom: 8px; left: 0; border-radius: var(--ci-radius-control); background: var(--ci-divider); }
+.pe-switch.on::before { background: var(--ci-action-fill); }
+.pe-btn-row { margin: -4px; }
+.pe-btn-row > * { margin: 4px; }
+.pe-color-row { margin-left: -2px; margin-right: -2px; }
+.pe-color-row > * { margin: 2px; }
+@media (max-width: 600px) { .pe-overlay { padding: 12px; } .pe-body { padding: 12px; } .pe-section { padding: 16px 12px; } .pe-avatar-row, .pe-cover-row { flex-direction: column; } .pe-avatar-side, .pe-cover-side { width: 100%; margin: 12px 0 0; } .pe-cover-preview { width: 100%; height: 96px; } .pe-section-note { width: 100%; margin-left: 0; } }
+.pe-sheet button:focus, .pe-sheet [role="button"]:focus, .pe-sheet input:focus, .pe-sheet textarea:focus, .pe-sheet a:focus { outline: 2px solid var(--ci-link-text, #0057b8); outline-offset: 2px; }
+[data-perf="low"] .pe-sheet, [data-no-motion="true"] .pe-sheet { --duration-fast: 0s; --duration-normal: 0s; }
+@media (prefers-reduced-motion: reduce) { .pe-sheet { --duration-fast: 0s; --duration-normal: 0s; }  }
 </style>

@@ -422,6 +422,11 @@ button {
 button:active {
   transform: scale(0.97);
   opacity: 0.85;
+  /* 「按下立即、抬起回弹」：默认 transition 时长（0.15s）只管松手后的回收，
+     按下这一下必须几乎无延迟，否则整体点击会显得粘手——这是触摸反馈失真
+     最容易被察觉的一环。0.06s 是 iPadOS 触摸高亮的实际感知档位。
+     自定义了 :active 的类（.pressable/.icon-btn 等）若有自己的时长会被它们覆盖。 */
+  transition-duration: 0.06s;
 }
 
 button:disabled {
@@ -442,10 +447,7 @@ input, textarea, select {
   transition: border-color var(--transition-fast), box-shadow var(--transition-fast);
 }
 
-input:focus, textarea:focus, select:focus {
-  border-color: var(--primary-color);
-  box-shadow: 0 0 0 3px var(--primary-light);
-}
+
 
 /* 全局 placeholder 颜色 - 使用 text-tertiary 让占位符柔和 */
 input::placeholder,
@@ -466,31 +468,105 @@ textarea::-moz-placeholder {
   opacity: 1;
 }
 
-/* 全局 :focus-visible 焦点环 - 键盘无障碍 + 视觉反馈（不触发鼠标点击） */
-*:focus-visible {
-  outline: 2px solid var(--primary-color);
-  outline-offset: 2px;
-  border-radius: var(--radius-xs);
+/* 全站取消焦点框：鼠标与键盘一致，不再绘制任何轮廓。
+   这里把旧的三层焦点环（全局 :focus-visible 环、按钮/链接专用环、
+   鼠标点击时清除环）统一改为 none；最终压制见 styles/_no-focus-ring.scss，
+   它在 main.js 最后导入，覆盖各应用 scoped 样式与 ios27-lib 里的焦点环。 */
+*:focus-visible:not([data-ci-focus]) {
+  outline: none;
+  outline-offset: 0;
 }
 
-/* 鼠标点击时不显示焦点环 */
+/* 鼠标点击时不显示焦点环（保留，语义不变） */
 *:focus:not(:focus-visible) {
   outline: none;
 }
 
-button:focus-visible,
-.btn-primary:focus-visible,
-.btn-secondary:focus-visible,
-.btn-danger:focus-visible,
-a:focus-visible {
-  outline: 2px solid var(--primary-color);
-  outline-offset: 2px;
-  box-shadow: 0 0 0 3px var(--primary-light);
+button:focus-visible:not([data-ci-focus]),
+.btn-primary:focus-visible:not([data-ci-focus]),
+.btn-secondary:focus-visible:not([data-ci-focus]),
+.btn-danger:focus-visible:not([data-ci-focus]),
+a:focus-visible:not([data-ci-focus]) { outline: none; outline-offset: 0; }
+
+/* 搜索框的内层输入是无边框透明输入：不再吃全局的输入光晕与键盘焦点环。
+   浏览器对文本输入在鼠标/触摸点击时也会命中 :focus-visible，若沿用全局规则，
+   输入框内部会多出一圈蓝框（就在放大镜图标旁边）；焦点反馈交给外层搜索容器
+   （:focus-within）或光标本身。键盘用户仍可通过容器焦点态定位。
+   同时兼容 iOS27 SearchBar、IOSSearchBar、市场/云盘/全局搜索等常见结构。 */
+#app input[type='search']:focus,
+#app input[type='search']:focus-visible,
+#app input[class*='search']:focus,
+#app input[class*='search']:focus-visible,
+#app [class*='search'] input:focus,
+#app [class*='search'] input:focus-visible { outline: none; }
+
+/* 全站去蓝框：
+   - 键盘焦点轮廓改为元素自身文字色（链接固定用正文色），不再使用主题蓝；
+   - 输入类控件取消蓝色描边与光晕，只保留光标和控件自身背景/边框；
+   - 外层搜索/登录容器的蓝色 focus-within 光晕一并移除；
+   - 错误态（.input-error 的红色提示）不受影响。 */
+#app :focus {
+  outline-color: currentColor !important;
 }
+#app :focus-within {
+  outline-color: currentColor !important;
+}
+#app a:focus {
+  outline-color: var(--text-primary) !important;
+}
+#app input:focus,
+#app input:focus-visible,
+#app textarea:focus,
+#app textarea:focus-visible,
+#app select:focus,
+#app select:focus-visible { outline: none; }
+/* 复选/单选同样不画焦点框（键盘可见焦点已全站取消，见 _no-focus-ring.scss） */
+#app input[type='checkbox']:focus-visible,
+#app input[type='radio']:focus-visible {
+  outline: none;
+  outline-offset: 0;
+}
+
+
+
+
+
+
 
 .input-error {
   border-color: var(--danger-color) !important;
   box-shadow: 0 0 0 3px rgba(var(--danger-rgb), 0.1) !important;
+}
+
+/* ============================================================
+   默认滚动条基线（iPadOS overlay 语义）
+   未自定义的元素在 Windows Chrome 上会拿到 17px 的灰色经典滚动条，
+   这是「网页感」最强的破绽。这里统一压到 6px 半透明圆角条、无轨道。
+   特异性 (0,0,1) 最低，任何页面自己的 `.xxx::-webkit-scrollbar` 仍然优先，
+   已定制过的页面（聊天隐藏条、资源页细条）不受影响。
+   ============================================================ */
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+*::-webkit-scrollbar-thumb {
+  background: rgba(120, 120, 128, 0.32);
+  border-radius: var(--radius-pill);
+}
+*::-webkit-scrollbar-thumb:hover {
+  background: rgba(120, 120, 128, 0.5);
+}
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+[data-theme="dark"] *::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.18);
+}
+[data-theme="dark"] *::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.3);
 }
 
 .scrollbar-thin {
@@ -725,6 +801,34 @@ a:focus-visible {
 .error-fade-enter-active,
 .error-fade-leave-active {
   transition: opacity var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard);
+}
+
+/* 全屏浮层（ImagePreview 图片预览）：name="fade" 此前没有对应 CSS——
+   预览是瞬开瞬关的，观感生硬。大面积遮罩入场稍长看清、退出加速利落。 */
+.fade-enter-active {
+  transition: opacity var(--duration-normal) var(--ease-decelerate);
+}
+.fade-leave-active {
+  transition: opacity var(--duration-fast) var(--ease-accelerate);
+}
+.fade-enter,
+.fade-leave-to {
+  opacity: 0;
+}
+
+/* 快速浮层（Chat/Community 的回底按钮、加号菜单、长按菜单）：小元素瞬变更显突兀，
+   用更短档——入场 0.1s、出场 0.1s，快到不打断操作又不至于闪现。
+   注意：这两个 transition 的 name 在 Chat.vue / Community.vue 里，CSS 放这里
+   全局定义即可生效，不需要动那些组件文件。 */
+.fade-quick-enter-active {
+  transition: opacity var(--duration-instant) var(--ease-decelerate);
+}
+.fade-quick-leave-active {
+  transition: opacity var(--duration-instant) var(--ease-accelerate);
+}
+.fade-quick-enter,
+.fade-quick-leave-to {
+  opacity: 0;
 }
 .error-fade-enter,
 .error-fade-leave-to {
@@ -968,6 +1072,9 @@ input[type="radio"]:checked::after {
   --dock-bg: rgba(255, 255, 255, 0.95);
   --nav-bg: rgba(249, 249, 249, 0.95);
   --sidebar-bg: rgba(242, 242, 247, 0.95);
+  /* iOS 27 透明度滑块:低性能档锁到 fully-tinted(0)=干净纯色 chrome,
+     降级语义与 [data-glass="flat"] 等一致(见 _ios27.scss);旧 --*-bg 变量保留给未迁移组件 */
+  --ios27-glass-transparency: 0;
 }
 
 /* 暗色壳层质感：玻璃上缘受光边（Fluent 暗色材质立体感来源） */
@@ -1383,11 +1490,7 @@ input[type="radio"]:checked::after {
 .ios-input::placeholder {
   color: var(--text-tertiary);
 }
-.ios-input:focus {
-  border-color: var(--primary-color);
-  background: var(--card-bg);
-  box-shadow: 0 0 0 3px rgba(var(--primary-rgb, 0, 122, 255), 0.12);
-}
+
 
 // 状态指示色：用于收藏按钮、激活态等
 .state-active {
@@ -1695,4 +1798,50 @@ input[type="radio"]:checked::after {
   font-size: var(--font-size-footnote);
   color: var(--text-secondary);
   line-height: var(--line-height-normal);
+}
+
+/* KaTeX 懒加载占位：公式先以淡色等宽原文出现（内容不缺席），
+   katex 到位后由 latex-renderer.hydrateLatex 原地替换为排版结果。
+   这个「原文 → 排版」的过渡比「空白 → 公式」体面得多。 */
+.latex-pending {
+  opacity: 0.55;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.92em;
+  white-space: pre-wrap;
+  word-break: break-word;
+  transition: opacity var(--duration-fast) var(--ease-standard);
+}
+.latex-hydrate-error {
+  color: var(--color-danger, #ff3b30);
+}
+
+/* ============================================================
+   嵌入态（被外部页面 iframe 直嵌）紧凑布局
+   ============================================================
+   外部父页面给的视口常常只有几百像素高，整屏平板假设下的固定偏移
+   （灵动岛 top 12 + toast top 64 + 模态 100vh-220）会吃掉大半画面
+   甚至让模态归零。这里只在 html.ci-embedded 时收紧，独立访问零影响。 */
+html.ci-embedded {
+  /* 灵动岛贴近顶边，矮视口里少占 1/8 画面 */
+  .island-wrapper {
+    top: 4px;
+  }
+  /* toast 紧贴岛下沿，并限制宽度避免小 iframe 里横向溢出 */
+  .global-toast {
+    top: 48px;
+    max-width: calc(100vw - 24px);
+    padding: 8px 14px;
+    font-size: 13px;
+  }
+  /* 模态在矮视口仍保留可读高度 */
+  .modal-dialog,
+  .confirm-dialog,
+  .modal-card {
+    max-height: max(240px, calc(100vh - 80px));
+  }
+  /* iframe 内安全区通常不传递，避免底距被重复计算 */
+  .dock,
+  .desktop-page-indicator {
+    padding-bottom: 4px;
+  }
 }

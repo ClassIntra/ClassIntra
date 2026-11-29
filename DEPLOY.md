@@ -280,12 +280,20 @@ HTTPS 服务由 PM2 进程 `classintra-https` 提供，默认监听 **9443**（�
 
 ### 4.2 数据库备份
 
+::: danger WAL 模式下不能直接 cp
+本库启用了 `journal_mode=WAL`（`server/src/utils/db.js`），直接复制 `.db` 会漏掉尚未 checkpoint 到主文件的提交，得到**不一致快照**。必须用 SQLite 的 `VACUUM INTO` 或 Online Backup API 生成原子一致副本。
+:::
+
 ```bash
-# SQLite 数据库文件位于
-server/database/classintra.db
-# 直接复制该文件即可完成备份
-cp server/database/classintra.db backup/classintra_$(date +%Y%m%d).db
+# 一致快照：VACUUM INTO 会连同 WAL 中的提交一起写入目标文件
+mkdir -p backup
+node -e "const D=require('better-sqlite3');const db=new D('server/database/classintra.db',{readonly:true});const dst='backup/classintra_'+new Date().toISOString().slice(0,10)+'.db';db.exec('VACUUM INTO \''+dst+'\'');db.close()"
+
+# 同时备份配置与密钥（不含在 .db 里），权限设为仅管理员可读
+cp server/.env server/keys backup/ 2>/dev/null || true
 ```
+
+恢复前必须**停掉所有 PM2 进程**，替换 `classintra.db` 并删除同目录残留的 `classintra.db-wal` / `classintra.db-shm`，再启动服务由 SQLite 重建。完整步骤见 [运维手册](./docs/ops.md)。
 
 ***
 
@@ -342,8 +350,11 @@ pnpm verify:modules:apps      # 仅 L2
 
 ### 6.1 常见问题
 
-**Q: 启动报错 "FATAL: JWT_SECRET environment variable must be set"**
-A: 必须在 `server/.env` 中设置 `JWT_SECRET`，值为32位以上的随机字符串。
+**Q: JWT_SECRET 是否必须设置？**
+A: 2.0.0 起 JWT 一律 RS256 签发：首次启动自动生成 RSA-2048 密钥对到 `server/keys/`，
+`JWT_SECRET` **可以留空**（仅用于过渡期验旧 HS256 token）。若仍看到旧的
+"FATAL: JWT_SECRET must be set" 报错，说明运行的是老版本代码，请重新拉取并重启。
+生产建议在确认旧 token 全部过期后清空该值，关闭 HS256 过渡后门。
 
 **Q: 启动报错 "Cannot find module 'better-sqlite3'"**
 A: 运行 `pnpm install` 重新安装依赖。better-sqlite3 需要原生编译，确保已安装 Node.js 构建工具。

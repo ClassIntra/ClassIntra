@@ -1,23 +1,5 @@
-/**
- * Island 手势与动画逻辑 Mixin
- *
- * 职责：
- * - 触摸事件处理（touchstart/move/end）
- * - 长按检测（500ms）
- * - 滑动手势（水平滑动关闭通知、上滑关闭音乐）
- * - 鼠标按下时间记录 / 右键
- * - FLIP 高度过渡动画（Web Animations API）
- *
- * 长按语义（第十三轮扩充，入口从 1 条扩到 4 条）：
- *   1. 通知展示时长按    → 进入历史（原有）
- *   2. 任意模式长按      → 直接进入历史（新增，用户的「长按超能岛」）
- *   3. 快捷操作面板      → 面板内「通知记录」按钮（新增，见 IslandActionsPanel）
- *   4. 右键 / 长按鼠标   → 桌面环境下等效长按（新增）
- * （注：曾有「桌面空白双击进历史」入口，Desktop.vue 已无 dblclick 联动，删除）
- *
- * 依赖：无外部依赖，需要宿主组件提供 islandMode/goCompact 等方法
- * 注入到：SuperIsland.vue
- */
+// 超能岛触控与可中断形变。所有延迟回调都受生命周期和当前模式约束。
+// 形变只处理合成层，不逐帧更改宽高；无动作的长按保留 click 抑制语义。
 
 var LONG_PRESS_MS = 500;
 var SWIPE_THRESHOLD = 50;
@@ -27,6 +9,19 @@ var SWIPE_THRESHOLD = 50;
 function findIslandEl(vm) {
   var el = vm && vm.$el;
   return el && el.nodeType === 1 ? el.querySelector('.island') : null;
+}
+
+function motionAllowed() {
+  var root = document.documentElement;
+  if (root.getAttribute('data-perf') === 'low' || root.getAttribute('data-no-motion') === 'true') return false;
+  return !(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches);
+}
+
+function clearGestureStyle(el) {
+  if (!el) return;
+  el.style.transition = '';
+  el.style.transform = '';
+  el.style.opacity = '';
 }
 
 export default {
@@ -49,7 +44,20 @@ export default {
   },
 
   methods: {
+    installGestureMotionPolicy: function() {
+      var self = this;
+      this._gesturePolicyChanged = function() {
+        if (motionAllowed() || self._gesturesDisposed) return;
+        self.cancelSwipeTransition();
+        self.animateIslandHeight();
+      };
+      this._gesturePolicyObserver = new window.MutationObserver(this._gesturePolicyChanged);
+      this._gesturePolicyObserver.observe(document.documentElement, { attributes: true, attributeFilter: ['data-perf', 'data-no-motion'] });
+      this._gestureMotionMedia = window.matchMedia('(prefers-reduced-motion: reduce)');
+      if (this._gestureMotionMedia.addListener) this._gestureMotionMedia.addListener(this._gesturePolicyChanged);
+    },
     onTouchStart: function(e) {
+      this.cancelSwipeTransition();
       this.touchStartX = e.touches[0].clientX;
       this.touchStartY = e.touches[0].clientY;
       this.touchStartTime = Date.now();
@@ -75,6 +83,7 @@ export default {
       }
       if ((this.islandMode === 'music-compact' || this.islandMode === 'music-expanded') && dy < -10) {
         this.swipeDy = dy;
+        if (!motionAllowed()) return;
         var islandEl = findIslandEl(this);
         if (islandEl) {
           islandEl.style.transform = 'translateY(' + Math.min(0, dy) + 'px)';
@@ -90,36 +99,30 @@ export default {
         this.longPressTimer = null;
       }
       var islandEl = findIslandEl(this);
-      // 上滑关闭音乐岛
+      // 只结束发起手势的模式；期间若到达通知，不得把新内容收掉。
       if ((this.islandMode === 'music-compact' || this.islandMode === 'music-expanded') && this.swipeDy < -50) {
-        if (islandEl) {
-          islandEl.style.transition = 'transform 0.25s var(--ease-standard), opacity 0.25s var(--ease-standard)';
-          islandEl.style.transform = 'translateY(-80px)';
-          islandEl.style.opacity = '0';
-        }
         var self = this;
-        setTimeout(function() {
+        var mode = this.islandMode;
+        var epoch = this._swipeEpoch || 0;
+        var finish = function() {
+          self._swipeTimer = null;
+          clearGestureStyle(islandEl);
+          if (self._isDestroyed || self._isBeingDestroyed || self._gesturesDisposed || self._swipeEpoch !== epoch || self.islandMode !== mode) return;
           self.islandMode = 'compact';
           self.musicIslandDismissed = true;
           self.swipeDy = 0;
-          if (islandEl) {
-            islandEl.style.transition = '';
-            islandEl.style.transform = '';
-            islandEl.style.opacity = '';
-          }
-        }, 260);
+        };
+        if (motionAllowed() && islandEl) {
+          islandEl.style.transition = 'transform var(--duration-normal) var(--ease-standard), opacity var(--duration-normal) var(--ease-standard)';
+          islandEl.style.transform = 'translateY(-80px)';
+          islandEl.style.opacity = '0';
+          this._swipeTimer = setTimeout(finish, 260);
+        } else finish();
         this.isSwiping = false;
         return;
       }
-      // 音乐岛未触发上滑，恢复样式
       if (islandEl && (this.islandMode === 'music-compact' || this.islandMode === 'music-expanded')) {
-        islandEl.style.transition = 'transform 0.2s var(--ease-standard), opacity 0.2s var(--ease-standard)';
-        islandEl.style.transform = '';
-        islandEl.style.opacity = '';
-        var cleanupEl = islandEl;
-        setTimeout(function() {
-          cleanupEl.style.transition = '';
-        }, 220);
+        clearGestureStyle(islandEl);
       }
       // 通知模式水平滑动关闭
       if (this.isSwiping && this.islandMode === 'notification') {
@@ -134,11 +137,13 @@ export default {
       // 长按已触发时，300ms 内抑制 click（浏览器仍会补发 click）
       if (this.longPressFired) {
         var guard = this;
-        setTimeout(function() { guard.longPressFired = false; }, 320);
+        if (guard._pressGuardTimer) clearTimeout(guard._pressGuardTimer);
+        guard._pressGuardTimer = setTimeout(function() { guard._pressGuardTimer = null; if (!guard._gesturesDisposed) guard.longPressFired = false; }, 320);
       }
     },
 
     onMouseDown: function() {
+      this.cancelSwipeTransition();
       this.mouseDownTime = Date.now();
       // 桌面端没有 touchstart，用 mousedown 计时补上长按能力
       var self = this;
@@ -157,7 +162,8 @@ export default {
       }
       if (this.longPressFired) {
         var guard = this;
-        setTimeout(function() { guard.longPressFired = false; }, 320);
+        if (guard._pressGuardTimer) clearTimeout(guard._pressGuardTimer);
+        guard._pressGuardTimer = setTimeout(function() { guard._pressGuardTimer = null; if (!guard._gesturesDisposed) guard.longPressFired = false; }, 320);
       }
     },
 
@@ -174,128 +180,99 @@ export default {
       // 无动作（历史面板入口已移除）
     },
 
-    /**
-     * FLIP 尺寸 morph 动画（transform 驱动，合成层，零 layout 回流）
-     *
-     * apple-design §11: 只动画 transform/opacity，绝不动画 width/height —— 后者每帧
-     * 触发 layout recalculation 导致卡顿。FLIP 用 transform: scale() 模拟尺寸变化：
-     *   1. 测量 first rect（当前视觉尺寸）
-     *   2. class 切换后测量 last rect（目标尺寸）
-     *   3. 用 scaleX/scaleY 反向缩放让元素看起来还是 first 尺寸
-     *   4. 用 WAAPI animate transform → scale(1)，平滑 morph 到目标尺寸
-     *
-     * apple-design §3: 可中断 —— 新切换时 cancel 进行中的动画，从当前视觉状态继续。
-     * apple-design §4: critically damped（damping 1.0）—— tap 触发无动量，不应 overshoot。
-     */
+    cancelSwipeTransition: function() {
+      this._swipeEpoch = (this._swipeEpoch || 0) + 1;
+      if (this._swipeTimer) clearTimeout(this._swipeTimer);
+      this._swipeTimer = null;
+      clearGestureStyle(findIslandEl(this));
+    },
+
+    // watcher 在视图更新前采集当前视觉框，新模式渲染后再从该框形变。
+    // 新请求先测量再取消旧动画，避免快按时从旧目标尺寸突然跳回。
     animateIslandHeight: function() {
       var self = this;
       var islandEl = findIslandEl(self);
-      if (!islandEl) return;
-
-      // 低性能模式跳过动画
-      var perfLevel = document.documentElement.getAttribute('data-perf');
-      if (perfLevel === 'low') { self._flipFirstRect = null; return; }
-
-      // 2. 取消进行中的 FLIP（可中断）—— apple-design §3
-      if (self._flipAnimation) {
-        self._flipAnimation.cancel();
-        self._flipAnimation = null;
+      if (!islandEl || self._gesturesDisposed || self._isDestroyed || self._isBeingDestroyed) return;
+      var firstRect = islandEl.getBoundingClientRect();
+      var epoch = self._islandMotionEpoch = (self._islandMotionEpoch || 0) + 1;
+      if (self._pendingAnimate) cancelAnimationFrame(self._pendingAnimate);
+      self._pendingAnimate = null;
+      if (self._flipFallbackTimer) clearTimeout(self._flipFallbackTimer);
+      self._flipFallbackTimer = null;
+      var previous = self._flipAnimation;
+      if (previous) {
+        previous.cancel();
+        if (previous._cleanup) previous._cleanup();
       }
-
-      // 1. 测量 first rect（当前视觉尺寸，可能正处于上次动画中间）。
-      //    ⚠️ 只在「新一轮形变」时测量：bounce/dismiss 等待期间的重试必须沿用
-      //    最初测到的视觉尺寸。此前每次 rAF 重试都重新测量，而通知入场时
-      //    isBouncing 要持续 500ms —— 等能开跑时 DOM 早已长完，
-      //    first == last，形变被下面的「尺寸变化过小」分支静默跳过，
-      //    表现为尺寸瞬变、毫无 morph（2026-10-24 探针实测抓到的 P0）。
-      //    模式号兜底防串味：等待期间又切了模式就重新测。
-      if (!self._flipFirstRect || self._flipFirstMode !== self.islandMode) {
-        var measure = islandEl.getBoundingClientRect();
-        if (measure.width === 0 || measure.height === 0) return;
-        self._flipFirstRect = measure;
-        self._flipFirstMode = self.islandMode;
-      }
-
-      self.$nextTick(function() {
-        if (self.isDismissing || self.isBouncing) {
-          // 等待 dismissing/bouncing 结束后再执行，避免与 pop-in 冲突
-          if (self._pendingAnimate) cancelAnimationFrame(self._pendingAnimate);
-          self._pendingAnimate = requestAnimationFrame(function() {
-            self._pendingAnimate = null;
-            self.animateIslandHeight();
-          });
+      self._flipAnimation = null;
+      self._flipFirstRect = null;
+      self._flipFirstMode = null;
+      if (!motionAllowed() || typeof islandEl.animate !== 'function' || !firstRect.width || !firstRect.height) return;
+      function play() {
+        if (self._gesturesDisposed || self._isDestroyed || self._isBeingDestroyed || self._islandMotionEpoch !== epoch || !motionAllowed()) return;
+        if (self.isDismissing) {
+          self._pendingAnimate = requestAnimationFrame(function() { self._pendingAnimate = null; play(); });
           return;
         }
-
-        // 消耗掉本轮 first rect（等待期间的重试就是为这一刻保留的）
-        var firstRect = self._flipFirstRect;
-        self._flipFirstRect = null;
-        self._flipFirstMode = null;
-
         var lastRect = islandEl.getBoundingClientRect();
-        if (lastRect.width === 0 || lastRect.height === 0) return;
-
-        var sx = lastRect.width > 0 ? firstRect.width / lastRect.width : 1;
-        var sy = lastRect.height > 0 ? firstRect.height / lastRect.height : 1;
-
-        // 尺寸变化过小，跳过动画
+        if (!lastRect.width || !lastRect.height) return;
+        var sx = firstRect.width / lastRect.width;
+        var sy = firstRect.height / lastRect.height;
         if (Math.abs(sx - 1) < 0.02 && Math.abs(sy - 1) < 0.02) return;
-
         islandEl.style.transformOrigin = 'top center';
         islandEl.style.willChange = 'transform';
-
-        // 3. WAAPI 动画：从反向 scale morph 到 scale(1)
-        // 方向感知：展开（尺寸变大）稍长、收起更利落 —— apple-design §7 可逆过渡镜像
-        // 容器尺寸 morph 保持 critically damped（无 overshoot）：overflow:hidden 下 overshoot 会
-        // 裁切内容，灵动感由内容入场 spring 提供（见 SuperIsland.vue .island-content-enter-active）
-        var isExpanding = (lastRect.width * lastRect.height) >= (firstRect.width * firstRect.height);
-        var animation = islandEl.animate(
-          [
+        var expanding = lastRect.width * lastRect.height >= firstRect.width * firstRect.height;
+        var animation;
+        try {
+          animation = islandEl.animate([
             { transform: 'scaleX(' + sx + ') scaleY(' + sy + ')' },
             { transform: 'scaleX(1) scaleY(1)' }
-          ],
-          {
-            duration: isExpanding ? 340 : 270,
-            // apple-design §4: damping 1.0（无 overshoot），response 0.27~0.34s
-            easing: 'cubic-bezier(0.32, 0.72, 0, 1)',
-            fill: 'backwards'
-          }
-        );
+          ], { duration: expanding ? 300 : 220, easing: 'cubic-bezier(0.22, 1, 0.36, 1)', fill: 'backwards' });
+        } catch (e) {
+          islandEl.style.transformOrigin = '';
+          islandEl.style.willChange = '';
+          return;
+        }
+        if (!animation) return;
         self._flipAnimation = animation;
-
-        // 4. 完成后清理 inline 样式，让 CSS 接管
         var cleanup = function() {
-          if (self._flipAnimation === animation) {
-            self._flipAnimation = null;
-          }
+          if (self._flipAnimation !== animation) return;
+          self._flipAnimation = null;
+          if (self._flipFallbackTimer) clearTimeout(self._flipFallbackTimer);
+          self._flipFallbackTimer = null;
           islandEl.style.transformOrigin = '';
           islandEl.style.willChange = '';
         };
         animation._cleanup = cleanup;
-        animation.onfinish = cleanup;
-        animation.oncancel = cleanup;
-
-        // 5. 兜底：500ms 后强制清理（防止 onfinish/oncancel 未触发）
-        if (self._flipFallbackTimer) clearTimeout(self._flipFallbackTimer);
+        animation.onfinish = animation.oncancel = cleanup;
         self._flipFallbackTimer = setTimeout(function() {
-          if (self._flipAnimation === animation) {
-            animation.cancel();
-            cleanup();
-          }
-        }, 500);
-      });
+          if (self._flipAnimation === animation) { animation.cancel(); cleanup(); }
+        }, 420);
+      }
+      self.$nextTick(play);
     },
 
     cleanupGestureTimers: function() {
+      this._gesturesDisposed = true;
+      this._islandMotionEpoch = (this._islandMotionEpoch || 0) + 1;
+      if (this._gesturePolicyObserver) this._gesturePolicyObserver.disconnect();
+      if (this._gestureMotionMedia && this._gestureMotionMedia.removeListener) this._gestureMotionMedia.removeListener(this._gesturePolicyChanged);
+      this.cancelSwipeTransition();
       if (this.longPressTimer) clearTimeout(this.longPressTimer);
+      this.longPressTimer = null;
+      if (this._pressGuardTimer) clearTimeout(this._pressGuardTimer);
+      this._pressGuardTimer = null;
       if (this._pendingAnimate) cancelAnimationFrame(this._pendingAnimate);
-      if (this._flipAnimation) {
-        if (this._flipAnimation._cleanup) this._flipAnimation._cleanup();
-        this._flipAnimation.cancel();
-        this._flipAnimation = null;
+      this._pendingAnimate = null;
+      // 保存句柄：cancel/_cleanup 任一回调都可能将实例字段置空。
+      var animation = this._flipAnimation;
+      if (animation) {
+        animation.cancel();
+        if (animation._cleanup) animation._cleanup();
       }
+      this._flipAnimation = null;
       if (this._flipFallbackTimer) clearTimeout(this._flipFallbackTimer);
-      // 丢弃可能残留的首帧缓存，避免下次形变拿到过期尺寸
+      this._flipFallbackTimer = null;
       this._flipFirstRect = null;
       this._flipFirstMode = null;
     }

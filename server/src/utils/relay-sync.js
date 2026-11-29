@@ -280,9 +280,9 @@ function getMissedBroadcasts(sinceId) {
 function getMissedGroups(sinceTime) {
   try {
     if (sinceTime) {
-      return db.prepare('SELECT id, name, creator_id, members_json, announcement, announcement_at, created_at FROM groups WHERE created_at > ? ORDER BY created_at ASC LIMIT ?').all(sinceTime, currentBatchSize);
+      return db.prepare('SELECT id, name, creator_id, members_json, announcement, announcement_at, created_at, join_policy, mute_all, description FROM groups WHERE created_at > ? ORDER BY created_at ASC LIMIT ?').all(sinceTime, currentBatchSize);
     }
-    return db.prepare('SELECT id, name, creator_id, members_json, announcement, announcement_at, created_at FROM groups ORDER BY created_at ASC LIMIT ?').all(currentBatchSize);
+    return db.prepare('SELECT id, name, creator_id, members_json, announcement, announcement_at, created_at, join_policy, mute_all, description FROM groups ORDER BY created_at ASC LIMIT ?').all(currentBatchSize);
   } catch (e) {
     return [];
   }
@@ -365,8 +365,8 @@ function getSyncStmts() {
     // 历史教训：该索引缺失时 OR IGNORE 退化为普通 INSERT，catchup 回灌每轮都新增行，
     // 又抬高同步水位线，形成两台服务器互推的正反馈风暴（实测每秒约 40 条）。
     bcInsert: db.prepare('INSERT OR IGNORE INTO broadcasts (content, priority, created_at) VALUES (?, ?, ?)'),
-    groupInsert: db.prepare('INSERT OR IGNORE INTO groups (id, name, creator_id, members_json, announcement, announcement_at, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)'),
-    groupUpdate: db.prepare('UPDATE groups SET members_json = ?, announcement = ?, announcement_at = ? WHERE id = ?'),
+    groupInsert: db.prepare('INSERT OR IGNORE INTO groups (id, name, creator_id, members_json, announcement, announcement_at, created_at, join_policy, mute_all, description) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'),
+    groupUpdate: db.prepare('UPDATE groups SET members_json = ?, announcement = ?, announcement_at = ?, join_policy = ?, mute_all = ?, description = ? WHERE id = ?'),
     groupCheck: db.prepare('SELECT id FROM groups WHERE id = ?'),
     userInsert: db.prepare('INSERT OR IGNORE INTO users (user_id, net_name, real_name, gender, password_hash, status, is_admin, info_json, wechat, qq, phone, address, signature, privacy_settings, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'),
     userUpdate: db.prepare('UPDATE users SET net_name = ?, real_name = ?, gender = ?, status = ?, is_admin = ?, info_json = ?, wechat = ?, qq = ?, phone = ?, address = ?, signature = ?, privacy_settings = ? WHERE user_id = ?'),
@@ -617,14 +617,54 @@ function applySyncData(syncData) {
   }
 
   if (syncData.groups && syncData.groups.length > 0) {
+    // 预加载有效账号集合：班级群并集时的幽灵过滤依据。
+    // 有效 = users 已注册 ∪ pre_records 预注册（已预注册但还没注册账号的真实学生，
+    // 例如 18班 251850 周天心——曾误把预注册学生当幽灵过滤，不可再犯）∪ 系统号 000001。
+    var registeredIdSet = { '000001': true }; // 000001 = 历史系统管理员号，不在 users 表
+    var allRegistered = db.prepare('SELECT user_id FROM users').all();
+    for (var ar = 0; ar < allRegistered.length; ar++) registeredIdSet[allRegistered[ar].user_id] = true;
+    var allPreReg = db.prepare('SELECT user_id FROM pre_records').all();
+    for (var apr = 0; apr < allPreReg.length; apr++) registeredIdSet[allPreReg[apr].user_id] = true;
+    // 本批同步里即将写入的 users 也算已注册（groups 先于 users 应用，避免误过滤新用户）
+    if (syncData.users) {
+      for (var au = 0; au < syncData.users.length; au++) {
+        if (syncData.users[au] && syncData.users[au].user_id) registeredIdSet[syncData.users[au].user_id] = true;
+      }
+    }
     for (var g = 0; g < syncData.groups.length; g++) {
       var grp = syncData.groups[g];
       try {
+        // 已删除群（有墓碑）不再接收：防止「本地删除 → 对端回灌复活」循环
+        var grpTombstoned = db.prepare('SELECT 1 FROM sync_tombstones WHERE data_type = ? AND record_id = ? LIMIT 1').get('groups', grp.id);
+        if (grpTombstoned) continue;
         var grpExisting = s.groupCheck.get(grp.id);
         if (grpExisting) {
-          s.groupUpdate.run(grp.members_json, grp.announcement || '', grp.announcement_at || null, grp.id);
+          var mergedMembers;
+          if (grp.id.indexOf('class_') === 0) {
+            // 班级群不可退出/踢人，成员只增不减：与本地成员做并集，
+            // 防止对端旧名单（如按预注册名单重建的 members_json）把本地补回的成员再次抹掉。
+            // 幽灵过滤：对端名单可能混有从未注册的空号（旧预注册残留），
+            // 只并入 users 表里存在的账号 + 系统号 000001，其余丢弃。
+            var local = db.prepare('SELECT members_json FROM groups WHERE id = ?').get(grp.id);
+            var localIds = [];
+            var remoteIds = [];
+            try { localIds = JSON.parse((local && local.members_json) || '[]'); } catch (e2) {}
+            try { remoteIds = JSON.parse(grp.members_json || '[]'); } catch (e2) {}
+            var seen = {};
+            mergedMembers = [];
+            var unionIds = localIds.concat(remoteIds);
+            for (var mi = 0; mi < unionIds.length; mi++) {
+              var mid = unionIds[mi];
+              if (!seen[mid] && registeredIdSet[mid]) { seen[mid] = true; mergedMembers.push(mid); }
+            }
+          } else {
+            mergedMembers = grp.members_json;
+          }
+          s.groupUpdate.run(mergedMembers, grp.announcement || '', grp.announcement_at || null,
+            grp.join_policy || 'auto', grp.mute_all ? 1 : 0, grp.description || '', grp.id);
         } else {
-          s.groupInsert.run(grp.id, grp.name, grp.creator_id, grp.members_json, grp.announcement || '', grp.announcement_at || null, grp.created_at);
+          s.groupInsert.run(grp.id, grp.name, grp.creator_id, grp.members_json, grp.announcement || '', grp.announcement_at || null, grp.created_at,
+            grp.join_policy || 'auto', grp.mute_all ? 1 : 0, grp.description || '');
         }
         result.groups++;
       } catch (e) { console.error('[relay-sync] 非致命异常已跳过:', e && e.message); }

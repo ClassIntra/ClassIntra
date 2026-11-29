@@ -1,33 +1,42 @@
 <template>
   <div class="chat-page">
-    <AppNavBar title="聊天">
-      <template slot="actions">
-        <button class="nav-action-btn" @click="showCreateGroup = true" title="创建群组">
-          <i class="fa-solid fa-users"></i>
-        </button>
-      </template>
-    </AppNavBar>
+    <!-- iOS 27 浮层控件范式:无导航栏容器,按钮独立悬浮于内容上方,
+         绝对定位 + 安全区边距(左上角 32/28 起)。创建群组入口在「群组」tab。 -->
+    <button v-optical-glass class="ios27-btn ios27-liquid-glass-sm ios27-float ios27-float-tl chat-back-float" @click="goBackFromFloat" title="返回上一页" aria-label="返回">
+      <!-- 与 AppNavBar 的 anb-back 保持同一枚 chevron（同一 16px 描边图标），
+           不再用 SystemSymbol 的箭头，避免聊天页返回键和其他应用长得不一样 -->
+      <svg viewBox="0 0 16 16" width="16" height="16" fill="none" aria-hidden="true"><path d="M10 3 5 8l5 5" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
     <div class="chat-body">
       <!-- 竖屏/窄屏：会话列表抽屉的遮罩，点击关闭 -->
       <div v-if="sidebarOpen" class="sidebar-overlay" @click="sidebarOpen = false"></div>
       <!-- Sidebar -->
       <div class="chat-sidebar" :class="{ 'sidebar-open': sidebarOpen }">
-        <div class="sidebar-tabs" role="tablist">
+        <!-- 应用标题已按需求移除；返回键自带安全区，标签只留给辅助技术 -->
+        <div class="sidebar-tabs ios27-segmented" role="tablist">
           <button
             v-for="tab in tabs"
             :key="tab.key"
-            class="sidebar-tab"
-            :class="{ active: isTabActive(tab.key) }"
+            class="ios27-segmented-item text-subheadline"
+            :class="{ 'is-active': isTabActive(tab.key) }"
             role="tab"
             :aria-selected="isTabActive(tab.key) ? 'true' : 'false'"
             @click="switchTab(tab.key)"
           >{{ tab.label }}</button>
         </div>
+        <!-- iOS 27 侧栏搜索场(spec §3.5:44pt pill,置于行区顶部,三 tab 共用) -->
+        <div class="sidebar-search ios27-searchbar">
+          <div class="ios27-searchbar-field">
+            <span class="ios27-searchbar-icon"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" aria-hidden="true"><circle cx="7" cy="7" r="5" stroke="currentColor" stroke-width="1.5"/><line x1="10.8" y1="10.8" x2="14" y2="14" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg></span>
+            <input v-model="contactSearch" class="ios27-searchbar-input text-body" placeholder="搜索" aria-label="搜索会话与联系人" />
+            <button v-if="contactSearch" class="search-clear" aria-label="清除搜索" @click="contactSearch = ''"><i class="fa-solid fa-xmark" aria-hidden="true"></i></button>
+          </div>
+        </div>
         <div class="sidebar-list scrollbar-thin">
           <transition name="fade-slide" mode="out-in">
             <!-- Public Room -->
             <div v-if="activeTab === 'public'" key="public">
-              <div class="chat-item" :class="{ active: currentChat === 'public' }" @click="selectChat('public')">
+              <div v-if="!contactSearch || '公共聊天室'.indexOf(contactSearch) !== -1" class="chat-item" :class="{ active: currentChat === 'public' }" @click="selectChat('public')">
                 <div class="chat-item-icon"><i class="fa-solid fa-globe"></i></div>
                 <div class="chat-item-info">
                   <div class="chat-item-name">公共聊天室</div>
@@ -38,8 +47,9 @@
                   <div v-if="unread['public']" class="chat-item-badge">{{ unread['public'] }}</div>
                 </div>
               </div>
+              <div v-if="filteredClassGroups.length > 0" class="sidebar-section-header">班级群</div>
               <div
-                v-for="group in classGroups"
+                v-for="group in filteredClassGroups"
                 :key="group.group_id"
                 class="chat-item"
                 :class="{ active: currentChat === group.group_id }"
@@ -64,15 +74,8 @@
                 </div>
               </div>
             </div>
-            <!-- Private Chats -->
+            <!-- Private Chats(搜索场已上移至侧栏顶部,三 tab 共用) -->
             <div v-else-if="activeTab === 'private'" key="private">
-              <div class="sidebar-search-bar">
-                <div class="search-input-wrap">
-                  <i class="fa-solid fa-magnifying-glass search-input-icon"></i>
-                  <input v-model="contactSearch" class="search-input" placeholder="搜索联系人..." aria-label="搜索联系人" />
-                  <button v-if="contactSearch" class="search-clear" @click="contactSearch = ''"><i class="fa-solid fa-xmark"></i></button>
-                </div>
-              </div>
               <div
                 v-for="contact in filteredContacts"
                 :key="contact.user_id"
@@ -102,11 +105,11 @@
             </div>
             <!-- Group Chats -->
             <div v-else-if="activeTab === 'group'" key="group">
-              <div class="sidebar-action" @click="showCreateGroup = true">
+              <div v-if="!contactSearch" class="sidebar-action" @click="showCreateGroup = true">
                 <span>+ 创建群组</span>
               </div>
               <div
-                v-for="group in sortedNonClassGroups"
+                v-for="group in filteredNonClassGroups"
                 :key="group.group_id"
                 class="chat-item"
                 :class="{ active: currentChat === group.group_id }"
@@ -136,51 +139,52 @@
       </div>
       <!-- Main Chat Area -->
       <div class="chat-main">
-        <div class="chat-header">
-          <!-- 竖屏/窄屏：展开或收起会话列表抽屉（宽屏下隐藏） -->
-          <button
-            class="header-action-btn sidebar-toggle"
-            :title="sidebarOpen ? '收起会话列表' : '展开会话列表'"
-            @click.stop="sidebarOpen = !sidebarOpen"
-          >
-            <i class="fa-solid fa-bars"></i>
-          </button>
-          <div class="chat-title">
-            <span>{{ chatTitle }}</span>
-            <span v-if="typingUsers.length > 0" class="typing-indicator">{{ typingDisplayText }}</span>
-          </div>
-          <div class="chat-header-actions">
-            <button class="header-action-btn" @click="toggleSearch">
-              <i class="fa-solid fa-magnifying-glass"></i>
-            </button>
-            <button class="header-action-btn" @click="openSettings">
-              <i class="fa-solid fa-gear"></i>
-            </button>
-          </div>
+        <!-- 会话标题保留上下文；搜索与设置只绘制一组玻璃，不堆独立药丸。 -->
+        <button
+          class="ios27-btn ios27-liquid-glass-sm ios27-float sidebar-toggle chat-drawer-float"
+          :title="sidebarOpen ? '收起会话列表' : '展开会话列表'"
+          :aria-label="sidebarOpen ? '收起会话列表' : '展开会话列表'"
+          @click.stop="sidebarOpen = !sidebarOpen"
+        >
+          <SystemSymbol name="menu" :size="20" />
+        </button>
+        <div class="chat-title-float ios27-liquid-glass-me">
+          <span>{{ chatTitle }}</span>
+          <span v-if="typingUsers.length > 0" class="typing-indicator">{{ typingDisplayText }}</span>
         </div>
-        <div v-if="showSearch" class="chat-search-bar">
+        <div v-optical-glass class="chat-tools-float" role="group" aria-label="会话工具">
+        <button ref="searchToggle" class="chat-tool-button" @click="toggleSearch" title="搜索消息" aria-label="搜索消息" :aria-expanded="showSearch ? 'true' : 'false'">
+          <SystemSymbol name="search" :size="20" />
+        </button>
+        <button class="chat-tool-button" @click="openSettings" title="聊天设置" aria-label="聊天设置" aria-haspopup="dialog" :aria-expanded="showGroupSettings || showPrivateSettings || showPublicSettings ? 'true' : 'false'">
+          <SystemSymbol name="gear" :size="20" />
+          <span v-if="hasAnyUnreadAnnouncement" class="settings-unread-dot" aria-hidden="true"></span>
+        </button>
+        </div>
+        <div v-if="showSearch" v-optical-glass="{ variant: 'regular' }" class="chat-search-bar" role="search" @keydown.esc.stop.prevent="closeSearch">
           <div class="search-input-wrap">
-            <i class="fa-solid fa-magnifying-glass search-input-icon"></i>
+            <SystemSymbol name="search" :size="20" class="search-input-icon" />
             <input
               v-model="searchText"
               class="search-input"
-              placeholder="搜索消息..."
+              placeholder="搜索消息"
+              aria-label="搜索此会话消息"
               ref="searchInput"
               @keydown.enter.exact.prevent="gotoNextMatch"
               @keydown.enter.shift.prevent="gotoPrevMatch"
             />
-            <button v-if="searchText" class="search-clear" @click="searchText = ''">
-              <i class="fa-solid fa-xmark"></i>
+            <button v-if="searchText" type="button" class="search-clear" @click="clearMessageSearch" aria-label="清除消息搜索">
+              <SystemSymbol name="close" :size="20" />
             </button>
           </div>
           <!-- 搜索导航（对齐 QQ：显示第几条/共几条，Enter 下一条、Shift+Enter 上一条） -->
           <div v-if="searchText" class="search-nav">
-            <span class="search-nav-count">{{ searchMatchTotal > 0 ? (searchMatchIndex + 1) : 0 }}/{{ searchMatchTotal }}</span>
-            <button class="search-nav-btn" :disabled="searchMatchTotal === 0" @click="gotoPrevMatch" title="上一条 (Shift+Enter)">
-              <i class="fa-solid fa-chevron-up"></i>
+            <span class="search-nav-count" aria-live="polite">{{ searchMatchTotal > 0 ? (searchMatchIndex + 1) : 0 }} / {{ searchMatchTotal }}</span>
+            <button type="button" class="search-nav-btn" :disabled="searchMatchTotal === 0" @click="gotoPrevMatch" title="上一条 (Shift+Enter)" aria-label="上一条匹配消息">
+              <SystemSymbol name="chevron-up" :size="20" />
             </button>
-            <button class="search-nav-btn" :disabled="searchMatchTotal === 0" @click="gotoNextMatch" title="下一条 (Enter)">
-              <i class="fa-solid fa-chevron-down"></i>
+            <button type="button" class="search-nav-btn" :disabled="searchMatchTotal === 0" @click="gotoNextMatch" title="下一条 (Enter)" aria-label="下一条匹配消息">
+              <SystemSymbol name="chevron-down" :size="20" />
             </button>
           </div>
           <button class="search-close-btn" @click="closeSearch">取消</button>
@@ -199,7 +203,7 @@
           <i class="fa-regular fa-comments chat-empty-icon"></i>
           <div class="chat-empty-text">{{ viewState.text }}</div>
         </div>
-        <div v-else class="chat-messages scrollbar-thin" ref="messageContainer" role="log" aria-live="polite" @scroll="onMessageScroll">
+        <div v-else class="chat-messages scrollbar-thin" ref="messageContainer" role="log" aria-live="polite" aria-label="消息记录" tabindex="0" @scroll="onMessageScroll">
           <div v-if="wsConnecting || wsDegraded" class="chat-reconnecting-bar">
             <div class="loading-spinner-sm"></div>
             <span>{{ wsConnecting ? '重新连接中...' : '网络不稳定，正在用备用通道收消息' }}</span>
@@ -207,34 +211,42 @@
           <div v-if="chatLoadingMore || groupLoadingMore[currentChat] || privateLoadingMore[currentChat]" class="loading-more-indicator">
             <div class="spinner-small"></div>
           </div>
-          <div v-if="!hasMoreMessages && currentMessages.length > 0" class="no-more-indicator">没有更早的消息了</div>
+          <div v-if="!hasMoreMessages && hiddenOlderCount === 0 && currentMessages.length > 0" class="no-more-indicator">没有更早的消息了</div>
           <div v-if="searchText && filteredMessages.length === 0" class="chat-empty">
             <i class="fa-solid fa-magnifying-glass chat-empty-icon"></i>
             <div class="chat-empty-text">未找到匹配的消息</div>
           </div>
-          <transition-group name="msg-list" tag="div">
+          <div v-if="hiddenOlderCount > 0" class="load-older-hint" @click="growRenderWindow(0)">
+            <i class="fa-solid fa-angles-up"></i>
+            <span>{{ olderHintText }}</span>
+          </div>
+          <!-- 不再用 transition-group：消息列表没有定义 enter/move 过渡，
+               它反而会让每次追加都遍历全部子节点算位置，500 条时直接卡住主线程。
+               现在只渲染视口附近的一段（renderRows），DOM 规模恒定。 -->
+          <div class="msg-list">
             <ChatBubble
-              v-for="(msg, index) in filteredMessages"
-              :key="msg.id || msg.message_id"
-              :message="msg"
-              :isOwn="isOwnMessage(msg)"
-              :botHtml="botHtmlFor(msg)"
-              :canRecall="canRecallMessage(msg)"
-              :status="getMessageStatus(msg)"
-              :showDateSeparator="shouldShowDateSeparator(index)"
-              :groupedWithPrev="isGroupedWithPrev(index)"
-              :dateLabel="getDateLabel(index)"
+              v-for="row in renderRows"
+              :key="row.key"
+              :message="row.msg"
+              :isOwn="row.isOwn"
+              :botHtml="row.botHtml"
+              :canRecall="row.canRecall"
+              :status="row.status"
+              :showDateSeparator="row.showDateSeparator"
+              :groupedWithPrev="row.groupedWithPrev"
+              :dateLabel="row.dateLabel"
               :searchTerm="searchText"
               :isPrivate="isPrivateChat"
               :peerName="isPrivateChat ? getContactDisplayName(currentPrivateContact) : ''"
-              :isRead="!!readReceipts[msg.id || msg.message_id]"
-              :showTimestamp="shouldShowTimestamp(index)"
-              :showUnreadDivider="showUnreadDivider && index === unreadDividerIndex"
+              :isRead="row.isRead"
+              :showTimestamp="row.showTimestamp"
+              :showUnreadDivider="row.showUnreadDivider"
               :unreadCount="unreadCountOnEnter"
-              :senderLevel="chatUserLevels[msg.sender_id || msg.user_id] ? chatUserLevels[msg.sender_id || msg.user_id].level : -1"
-              :showLevel="chatUserLevels[msg.sender_id || msg.user_id] ? chatUserLevels[msg.sender_id || msg.user_id].show_level_chat : false"
-              :senderRole="getSenderRole(msg.sender_id || msg.user_id)"
-              :senderTitle="getSenderTitle(msg.sender_id || msg.user_id)"
+              :senderLevel="row.senderLevel"
+              :showLevel="row.showLevel"
+              :senderRole="row.senderRole"
+              :senderTitle="row.senderTitle"
+              :nowTick="nowTick"
               @recall="recallMessage"
               @retry="retryMessage"
               @context-menu="openContextMenu"
@@ -244,7 +256,7 @@
               @open-profile="openUserProfile"
               @pay-card="onPayCard"
             />
-          </transition-group>
+          </div>
           <!-- 机器人不发 user_typing：本地给一个会自己熄灭的等待气泡，发完不再盯着死寂 -->
           <div v-if="botTyping" class="bot-typing-row">
             <div class="bot-typing-bubble"><span></span><span></span><span></span></div>
@@ -255,7 +267,7 @@
         <transition name="fade-quick">
           <button
             v-if="showScrollToBottom"
-            class="scroll-to-bottom-btn"
+            class="ios27-liquid-glass-sm scroll-to-bottom-btn"
             :class="{ 'has-new': pendingNewCount > 0 }"
             @click="scrollToBottomAndClear"
           >
@@ -269,7 +281,7 @@
             </template>
           </button>
         </transition>
-        <div class="chat-input-area">
+        <div class="chat-input-area" :class="{ 'chat-input-area--popover': showEmoji || showPlusMenu }">
           <div v-if="replyingTo" class="reply-preview-bar">
             <div class="reply-preview-content">
               <i class="fa-solid fa-reply reply-preview-icon"></i>
@@ -278,48 +290,92 @@
             <button class="reply-preview-cancel" @click="cancelReply"><i class="fa-solid fa-xmark"></i></button>
           </div>
           <div class="input-wrapper">
-            <button class="emoji-toggle" @click="showEmoji = !showEmoji; showPlusMenu = false"><i class="fa-regular fa-face-smile"></i></button>
-            <EmojiPicker :visible="showEmoji" @select="insertEmoji" />
+            <div v-if="showEmoji || showPlusMenu" class="composer-popover-dismiss" @click="showEmoji = false; showPlusMenu = false"></div>
             <div class="plus-wrap">
-              <button class="plus-toggle" :class="{ active: showPlusMenu }" @click.stop="togglePlusMenu" title="更多">
-                <i class="fa-solid fa-plus"></i>
+              <button type="button" v-optical-glass class="composer-tool plus-toggle" :class="{ active: showPlusMenu }" @click.stop="togglePlusMenu" title="更多" aria-label="更多操作" aria-haspopup="dialog" :aria-expanded="showPlusMenu ? 'true' : 'false'">
+                <SystemSymbol name="plus" :size="22" />
               </button>
-              <div v-if="showPlusMenu" class="plus-overlay" @click="showPlusMenu = false"></div>
-              <transition name="fade-quick">
-                <div v-if="showPlusMenu" class="plus-menu">
-                  <button class="plus-item" @click="openMoneyForm('transfer')">
-                    <span class="plus-ico"><i class="fa-solid fa-money-bill-transfer"></i></span>
+              <transition name="composer-popover">
+                <div v-if="showPlusMenu" v-optical-glass="{ variant: 'regular' }" class="plus-menu" role="dialog" aria-modal="true" aria-label="更多操作" ref="composerPlus" tabindex="-1">
+                  <button type="button" class="plus-item" @click="openMoneyForm('transfer')">
+                    <span class="plus-ico"><SystemSymbol name="right-left" :size="24" /></span>
                     <span>转账</span>
                   </button>
-                  <button class="plus-item" @click="openMoneyForm('packet')">
-                    <span class="plus-ico red"><i class="fa-solid fa-envelope-open-text"></i></span>
+                  <button type="button" class="plus-item" @click="openMoneyForm('packet')">
+                    <span class="plus-ico"><SystemSymbol name="mail" :size="24" /></span>
                     <span>红包</span>
                   </button>
-                  <button class="plus-item" @click="showPlusMenu = false; showCloudPicker = true">
-                    <span class="plus-ico"><i class="fa-solid fa-cloud"></i></span>
-                    <span>云盘</span>
+                  <button type="button" class="plus-item" @click="openMoneyForm('collect')">
+                    <span class="plus-ico"><SystemSymbol name="people" :size="24" /></span>
+                    <span>收款</span>
                   </button>
-                  <!-- 聊天是全班最常待的地方：把领津贴放进主动线，不必专程去钱包 -->
-                  <button class="plus-item" @click="claimDailyInChat">
-                    <span class="plus-ico gold"><i class="fa-solid fa-coins"></i></span>
-                    <span>领津贴</span>
+                  <button type="button" class="plus-item" @click="showPlusMenu = false; showCloudPicker = true">
+                    <span class="plus-ico"><SystemSymbol name="cloud" :size="24" /></span>
+                    <span>云盘</span>
                   </button>
                 </div>
               </transition>
             </div>
-            <button class="newline-btn" type="button" title="插入换行" aria-label="插入换行" @click="insertNewlineAtCaret">
-              <i class="fa-solid fa-arrow-turn-down"></i>
-            </button>
+            <div class="composer-field" ref="composerField">
+            <div v-optical-glass="{ variant: 'regular' }" class="chat-input-surface" aria-hidden="true"></div>
             <textarea
               v-model="inputText"
+              ref="composerInput"
               class="chat-input"
+              aria-label="输入消息"
               :placeholder="replyingTo ? '回复消息…' : '输入消息…'"
               rows="1"
-              @keydown.enter.exact="onEnterKey"
               @focus="showEmoji = false"
               @input="onInputChange"
+              @keydown.down.prevent="moveMentionSelection(1)"
+              @keydown.up.prevent="moveMentionSelection(-1)"
+              @keydown.enter.exact="onMentionEnter"
+              @keydown.esc.stop.prevent="showMentionPicker = false"
             ></textarea>
-            <button class="send-btn" @click="sendMessage" :disabled="!inputText.trim()">发送</button>
+            <!-- 微信/QQ 式：@ 候选贴在输入框上方，不遮挡正文、不用模态遮罩 -->
+            <transition name="composer-popover">
+              <div v-if="showMentionPicker" ref="mentionDialog" class="mention-popover" role="listbox" aria-label="@成员" @click.stop>
+                <div class="mention-popover-head">
+                  <input
+                    ref="mentionSearchInput"
+                    v-model="mentionSearch"
+                    class="mention-search"
+                    placeholder="搜索成员：真实姓名 / 学号 / 昵称"
+                    aria-label="搜索要提及的成员"
+                    @keydown.down.prevent="moveMentionSelection(1)"
+                    @keydown.up.prevent="moveMentionSelection(-1)"
+                    @keydown.enter.prevent="pickMentionAtActive"
+                    @keydown.esc.stop.prevent="showMentionPicker = false"
+                  />
+                </div>
+                <div ref="mentionList" class="mention-list scrollbar-thin">
+                  <button
+                    v-for="(opt, index) in mentionOptions"
+                    :key="opt.id"
+                    type="button"
+                    role="option"
+                    :aria-selected="index === mentionActiveIndex ? 'true' : 'false'"
+                    class="member-select-item member-select-item-clickable"
+                    :class="{ 'is-active': index === mentionActiveIndex }"
+                    @mouseenter="mentionActiveIndex = index"
+                    @click="insertMention(opt.id)"
+                  >
+                    <span v-if="opt.all" class="mention-all-avatar">全</span>
+                    <UserAvatar v-else :user-id="opt.id" :name="opt.name" :size="28" class="member-select-avatar" />
+                    <span class="member-select-text">
+                      <span class="member-select-name">{{ opt.name }}</span>
+                      <span class="member-select-meta">{{ opt.meta }}</span>
+                    </span>
+                  </button>
+                  <div v-if="mentionOptions.length === 0" class="empty-hint">没有匹配的成员</div>
+                </div>
+              </div>
+            </transition>
+            <button v-if="isGroupChat(currentChat) || currentChat === 'public'" type="button" class="composer-tool mention-toggle" aria-label="@成员" title="@成员" @click="openMentionPicker"><span class="mention-glyph">@</span></button>
+            <button type="button" class="composer-tool emoji-toggle" aria-label="选择表情" aria-haspopup="dialog" :aria-expanded="showEmoji ? 'true' : 'false'" @click="toggleEmoji"><SystemSymbol name="face-smile" :size="22" /></button>
+            <EmojiPicker ref="emojiPicker" :visible="showEmoji" :anchor="emojiAnchor" @select="insertEmoji" @close="showEmoji = false" />
+            <button type="button" class="send-btn" :class="{ 'send-btn--pulse': sendPulse }" aria-label="发送消息" title="发送消息" @click="sendMessage" :disabled="!inputText.trim()"><span class="send-glyph"><SystemSymbol name="arrow-up" :size="22" /></span></button>
+            </div>
           </div>
         </div>
       </div>
@@ -331,8 +387,9 @@
     <PayPage :visible="pay.view === 'transfer'" title="转账" subtitle="转给同学学元" @close="closePay">
       <div class="pay-form">
         <div class="pay-amount">
-          <span class="pay-currency">¥</span>
-          <input v-model="pay.amount" type="number" inputmode="decimal" class="pay-amount-input" placeholder="0.00" />
+          <span class="pay-currency">学</span>
+          <input :value="pay.amount" type="text" inputmode="decimal" maxlength="12" class="pay-amount-input"
+            placeholder="0.00" @input="onPayAmountInput" />
         </div>
         <div v-if="pay.toName" class="peer-picked">
           <i class="fa-solid fa-circle-check"></i>
@@ -362,11 +419,70 @@
       </div>
     </PayPage>
 
+    <!-- ===== 转账收款 / 详情（2026-11-27：转账不再即时到账） ===== -->
+    <PayPage :visible="pay.view === 'claim'" title="收款" :subtitle="pay.tx ? (pay.tx.from_name + ' 转给你') : ''" @close="closePay">
+      <div class="claim-tr">
+        <div v-if="pay.txLoading" class="pay-hint" style="text-align:center">加载中…</div>
+        <template v-else-if="pay.tx">
+          <div class="ctr-ava">{{ (pay.tx.from_name || '?').slice(0, 1) }}</div>
+          <div class="ctr-title">{{ pay.tx.from_name }} 转给你</div>
+          <div class="ctr-amount">+{{ Number(pay.tx.amount || 0).toFixed(2) }}<em>学元</em></div>
+          <div v-if="pay.tx.memo" class="ctr-memo">“{{ pay.tx.memo }}”</div>
+          <div class="ctr-meta">{{ txPoolText(pay.tx) }} · {{ pay.tx.status === 'pending' ? txExpireText(pay.tx) : txStateText(pay.tx) }}</div>
+          <div v-if="pay.tx.status !== 'pending'" class="ctr-state">{{ txStateText(pay.tx) }}</div>
+          <div class="ctr-hint">收款不需要支付密码；钱会直接进你的学元余额。</div>
+          <p v-if="pay.txError" class="ctr-err">{{ pay.txError }}</p>
+          <button v-if="pay.tx.status === 'pending'" class="pay-primary" :disabled="pay.busy" @click="claimChatTransfer">
+            {{ pay.busy ? '收款中…' : '确认收款' }}
+          </button>
+          <button class="pin-mode-link" @click="closePay">稍后再说</button>
+        </template>
+        <template v-else>
+          <div class="ctr-title">这笔转账暂时打不开</div>
+          <p v-if="pay.txError" class="ctr-err">{{ pay.txError }}</p>
+          <button class="pay-primary" @click="closePay">知道了</button>
+        </template>
+      </div>
+    </PayPage>
+
+    <PayPage :visible="pay.view === 'txstate'" title="转账详情" @close="closePay">
+      <div class="claim-tr">
+        <div v-if="pay.txLoading" class="pay-hint" style="text-align:center">加载中…</div>
+        <template v-else-if="pay.tx">
+          <div class="ctr-ava ctr-ava--out">{{ (pay.tx.to_name || '?').slice(0, 1) }}</div>
+          <div class="ctr-title">转给 {{ pay.tx.to_name }}</div>
+          <div class="ctr-amount">{{ Number(pay.tx.amount || 0).toFixed(2) }}<em>学元</em></div>
+          <div v-if="pay.tx.memo" class="ctr-memo">“{{ pay.tx.memo }}”</div>
+          <div class="ctr-meta">
+            {{ txPoolText(pay.tx) }} · {{ pay.tx.status === 'pending' ? txExpireText(pay.tx) : txStateText(pay.tx) }}
+          </div>
+          <div class="ctr-state" :class="pay.tx.status">{{ txStateText(pay.tx) }}</div>
+          <p v-if="pay.txError" class="ctr-err">{{ pay.txError }}</p>
+          <button v-if="pay.tx.status === 'pending'" class="pay-secondary" :disabled="pay.busy" @click="cancelChatTransfer">
+            {{ pay.busy ? '处理中…' : '撤回转账' }}
+          </button>
+          <button class="pay-primary" @click="closePay">完成</button>
+        </template>
+        <template v-else>
+          <div class="ctr-title">这笔转账暂时打不开</div>
+          <p v-if="pay.txError" class="ctr-err">{{ pay.txError }}</p>
+          <button class="pay-primary" @click="closePay">知道了</button>
+        </template>
+      </div>
+    </PayPage>
+
     <PayPage :visible="pay.view === 'packet'" title="发红包" subtitle="塞钱进红包" @close="closePay">
       <div class="pay-form">
+        <!-- 当前红包封：买了皮肤要让人知道「我的红包长这样」，换封一键到装扮页 -->
+        <div v-if="expPacketSkin" class="pk-skin-tip" @click="goDressTab">
+          <span class="pk-skin-swatch" :style="myPacketSkinStyle"></span>
+          <span class="pk-skin-name">{{ myPacketSkinName }}</span>
+          <span class="pk-skin-change">换封<i class="fa-solid fa-chevron-right"></i></span>
+        </div>
         <div class="pay-amount pay-amount--packet">
-          <span class="pay-currency">¥</span>
-          <input v-model="pay.amount" type="number" inputmode="decimal" class="pay-amount-input" placeholder="0.00" />
+          <span class="pay-currency">学</span>
+          <input :value="pay.amount" type="text" inputmode="decimal" maxlength="12" class="pay-amount-input"
+            placeholder="0.00" @input="onPayAmountInput" />
         </div>
         <div class="pay-row">
           <span>发给谁</span>
@@ -435,11 +551,14 @@
       @close="closePay"
     >
       <PayPinPad
-        :title="pay.kind === 'packet' ? ('¥ ' + (pay.amount || '0')) : ('转给 ' + (pay.toName || pay.to || '同学'))"
-        :subtitle="pay.kind === 'packet' ? ('共 ' + (pay.count || 1) + ' 个') : ('¥ ' + (pay.amount || '0'))"
+        :title="pay.kind === 'packet' ? '塞钱进红包' : ('转给 ' + (pay.toName || pay.to || '同学'))"
+        :amount="(pay.amount || '0') + ' 学元'"
+        :subtitle="pay.kind === 'packet' ? ('共 ' + (pay.count || 1) + ' 个') : '转账'"
         :error="pay.pinError"
         :disabled="pay.busy"
         :pool.sync="pay.pool"
+        :cash-available="payAvailCash"
+        :grant-available="payAvailGrant"
         show-pool
         @submit="submitPin"
         @cancel="closePay"
@@ -468,28 +587,192 @@
     </PayPage>
 
     <PayPage :visible="pay.view === 'result'" :title="(pay.result && pay.result.title) || '结果'" @close="closePay">
-      <div class="pay-result">
-        <div class="pay-result-icon" :class="{ fail: pay.result && !pay.result.ok }">
-          <i :class="pay.result && pay.result.ok ? 'fa-solid fa-check' : 'fa-solid fa-xmark'"></i>
-        </div>
-        <div v-if="pay.result && pay.result.amount" class="pay-result-amount">{{ pay.result.amount }}</div>
-        <div class="pay-result-text">{{ pay.result && pay.result.text }}</div>
-        <button v-if="pay.result && pay.result.packetId" class="pay-secondary" @click="openPacketDetail(pay.result.packetId)">查看谁领了</button>
-        <button class="pay-primary" @click="closePay">完成</button>
+      <!-- party：抢到了红包。顶部是翻开的红包封（金印盖朝天），金币从封里撒出来，
+           金额从 0 滚到面额——「拆」的余韵留在这里收尾。 -->
+      <div class="pay-result" :class="{ 'pay-result--party': pay.result && pay.result.party }">
+        <template v-if="pay.result && pay.result.party">
+          <div class="party-pack" aria-hidden="true" :style="partySkinVars">
+            <div class="party-pack-lid"></div>
+            <div class="party-pack-pocket"><span class="party-pack-seal">学</span></div>
+          </div>
+          <div class="gold-rain" aria-hidden="true">
+            <span v-for="n in 8" :key="'gc' + n" class="gold-coin" :class="'gold-coin--' + n"></span>
+          </div>
+          <div class="pay-result-amount party-amount">{{ partyAmount }}</div>
+          <div class="pay-result-text">{{ pay.result && pay.result.text }}</div>
+        </template>
+        <template v-else>
+          <div class="pay-result-icon" :class="{ fail: pay.result && !pay.result.ok }">
+            <i :class="pay.result && pay.result.ok ? 'fa-solid fa-check' : 'fa-solid fa-xmark'"></i>
+          </div>
+          <div v-if="pay.result && pay.result.amount" class="pay-result-amount">{{ pay.result.amount }}</div>
+          <div class="pay-result-text">{{ pay.result && pay.result.text }}</div>
+        </template>
+        <button v-if="pay.result && (pay.result.packetId || pay.result.crossClaims)" class="pay-secondary" @click="openResultPacketDetail">查看谁领了</button>
+        <button v-if="pay.result && pay.result.again === 'transfer'" class="pay-secondary" @click="againTransferChat">再转一笔</button>
+        <button class="pay-primary party-done" :class="{ 'pay-primary--packet': !(pay.result && pay.result.party) }" @click="closePay">完成</button>
       </div>
     </PayPage>
 
     <PayPage :visible="pay.view === 'open'" title="" light @close="closePay">
-      <div class="open-pk">
-        <div class="open-pk-avatar"><i :class="pay.open && pay.open.kind === 'phrase' ? 'fa-solid fa-key' : 'fa-solid fa-envelope-open-text'"></i></div>
-        <div class="open-pk-note">{{ pay.open ? (pay.open.note || '恭喜发财') : '' }}</div>
-        <div class="open-pk-from">{{ pay.open ? ((pay.open.sender_name || '同学') + ' 的' + (pay.open.kind === 'designated' ? '专属红包' : (pay.open.kind === 'phrase' ? '口令红包' : '红包'))) : '' }}</div>
+      <!-- 学元红包：绒面纸红 + 品牌金印。封上一枚「学」字圆章，
+           按钮是同一枚印的放大——按下去，金币从印里爆出来。 -->
+      <div class="open-pk" :class="{ 'open-pk--busy': pay.busy }" :style="openSkinVars">
+        <div class="open-pk-aura"></div>
+        <div class="open-pk-pack" :class="{ 'open-pk-pack--phrase': pay.open && pay.open.kind === 'phrase' }">
+          <div class="pack-flap"></div>
+          <div class="pack-seal"><span>{{ packSealChar }}</span></div>
+          <div class="pack-greet">{{ pay.open ? (pay.open.note || '恭喜发财') : '' }}</div>
+          <div class="pack-from">{{ pay.open ? ((pay.open.sender_name || '同学') + ' 的' + (pay.open.kind === 'designated' ? '专属红包' : (pay.open.kind === 'phrase' ? '口令红包' : '红包'))) : '' }}</div>
+        </div>
+        <!-- 拆开中：点击瞬间就开始（不等网络结果），红包封抖动 + 金光脉冲。
+             跨班直领一次 RTT ~300ms，动画还在播结果就到了 —— 学生感知就是「立马领」。 -->
+        <div v-if="pay.busy" class="open-pk-opening" aria-live="polite">
+          <div class="open-pk-opening-ring"></div>
+          <div class="open-pk-opening-text">{{ pay.openStatus || '拆开中…' }}</div>
+        </div>
+        <button v-else class="open-pk-btn" @click="claimOpenPacket">
+          <span class="open-pk-btn-face">拆</span>
+        </button>
         <div v-if="pay.open && pay.open.kind === 'phrase'" class="open-pk-phrase">
           <input v-model.trim="pay.openPhrase" maxlength="12" placeholder="输入口令" @keyup.enter="claimOpenPacket" />
         </div>
-        <div v-if="pay.open && pay.open.kind === 'phrase'" class="open-pk-phrase-tip">口令就是上面那句，原样输入</div>
-        <button class="open-pk-btn" :disabled="pay.busy" @click="claimOpenPacket">
-          {{ pay.busy ? '拆开中…' : '拆 开 红 包' }}
+        <div v-if="pay.open && pay.open.kind === 'phrase'" class="open-pk-phrase-tip">口令就是封上那句，原样输入</div>
+      </div>
+    </PayPage>
+
+    <!-- ===== 收款 / 群收款（聊天内发起） ===== -->
+    <PayPage :visible="pay.view === 'collect'" title="发起收款" subtitle="每人付一份，付了才算" @close="closePay">
+      <div class="pay-form">
+        <div class="pay-row">
+          <span>方式</span>
+          <div class="scope-seg">
+            <button :class="{ active: pay.collectMode === 'fixed' }" :aria-pressed="pay.collectMode === 'fixed'"
+              @click="pay.collectMode = 'fixed'">每人固定</button>
+            <button :class="{ active: pay.collectMode === 'split' }" :aria-pressed="pay.collectMode === 'split'"
+              @click="pay.collectMode = 'split'">群收款均摊</button>
+          </div>
+        </div>
+        <div class="pay-row">
+          <span>事由</span>
+          <input v-model.trim="pay.collectTitle" maxlength="40" placeholder="如：运动会买水" aria-label="收款事由" />
+        </div>
+        <div class="pay-row">
+          <span>{{ pay.collectMode === 'split' ? '总额' : '每人' }}</span>
+          <input :value="pay.collectMode === 'split' ? pay.collectTotal : pay.collectAmount" type="text"
+            inputmode="decimal" maxlength="12"
+            :placeholder="pay.collectMode === 'split' ? '收款总额（学元）' : '每人金额（学元）'"
+            :aria-label="pay.collectMode === 'split' ? '收款总额（学元）' : '每人金额（学元）'" @input="onChatCollectAmountInput" />
+        </div>
+        <div v-if="pay.collectMembers.length > 1" class="pay-row" style="border-bottom:none">
+          <span>付款人</span>
+          <button class="pay-secondary" @click="pay.collectPickOpen = !pay.collectPickOpen">
+            {{ pay.collectMembers.length }} 人 · {{ pay.collectPickOpen ? '收起' : '调整' }}
+          </button>
+        </div>
+        <div v-if="pay.collectPickOpen && chatCollectCandidates.length" class="people-list pick">
+          <button v-for="p in chatCollectCandidates" :key="'cc' + p.user_id" class="people-item"
+            :class="{ picked: pay.collectMembers.indexOf(p.user_id) >= 0 }" @click="toggleChatCollectMember(p.user_id)">
+            <span class="pi-name">{{ p.name }}</span>
+            <span class="pi-id">{{ p.user_id }}</span>
+            <em v-if="p.remote" class="cp-cross">外班</em>
+            <i class="pi-check fa-solid fa-check"></i>
+          </button>
+        </div>
+        <div class="pay-hint">
+          {{ !pay.collectMembers.length
+            ? '还没选到付款人，请重试或改成每人固定'
+            : (pay.collectMode === 'split'
+              ? ((currentChat === 'public' ? '班群' : '群内') + ' ' + pay.collectMembers.length + ' 人 · 每人约 ' + fmtMoney(Number(pay.collectTotal || 0) / pay.collectMembers.length) + ' 学元（余数由最后一位承担）')
+              : ('收款对象：' + (pay.collectNames || '同学'))) }}
+          · 每人最多 {{ payLimit }} 学元
+        </div>
+        <button class="pay-primary" :disabled="pay.busy || !chatCollectReady" @click="submitCollectRequest">
+          {{ pay.busy ? '发出中…' : '发出收款单' }}
+        </button>
+      </div>
+    </PayPage>
+
+    <!-- ===== 收款单详情：进度 / 成员 / 付款 ===== -->
+    <PayPage :visible="pay.view === 'collectDetail'" :title="pay.collectStep === 'pin' ? '付款' : (pay.collectDetail && pay.collectDetail.is_creator ? '收款进度' : '收款单')"
+      subtitle="学元收款" @close="closePay">
+      <div v-if="pay.collectStep === 'pin'">
+        <PayPinPad
+          :title="'支付 ' + fmtMoney(pay.collectDetail ? pay.collectDetail.my_amount : 0) + ' 学元'"
+          :amount="fmtMoney(pay.collectDetail ? pay.collectDetail.my_amount : 0) + ' 学元'"
+          :subtitle="pay.collectDetail ? pay.collectDetail.title : ''"
+          :error="pay.pinError"
+          :disabled="pay.busy"
+          :pool.sync="pay.pool"
+          :cash-available="Number(payAvailCash)"
+          :grant-available="Number(payAvailGrant)"
+          show-pool
+          @submit="submitCollectPay"
+          @cancel="pay.collectStep = 'detail'"
+          @forgot="forgotPin"
+        />
+      </div>
+      <div v-else-if="pay.collectDetail" class="pay-form">
+        <div class="ct-summary">
+          <div class="ct-summary-title">{{ pay.collectDetail.title }}</div>
+          <div class="ct-summary-sub">
+            {{ pay.collectDetail.creator }} 发起 · {{ pay.collectDetail.mode === 'split' ? '群收款均摊' : '每人固定' }} ·
+            {{ pay.collectDetail.paid_count }}/{{ pay.collectDetail.member_count }} 人已付
+          </div>
+        </div>
+        <div class="pay-amount">
+          <span class="pay-currency">学</span>
+          <span class="ct-amount">{{ fmtMoney(pay.collectDetail.is_creator ? pay.collectDetail.total : (pay.collectDetail.my_amount || pay.collectDetail.per)) }}</span>
+          <span class="pay-unit">学元</span>
+        </div>
+        <div v-if="pay.collectLoading" class="pk-detail-empty">加载中…</div>
+        <div v-else class="pk-detail-list">
+          <div v-for="m in pay.collectDetail.members" :key="m.user_id" class="pk-detail-row collect-detail-row">
+            <span class="pk-detail-name">{{ m.net_name || m.user_id }}<em v-if="m.status === 'paid'">已付</em><em v-else class="pending-tag">待付</em></span>
+            <span class="pk-detail-amount">{{ fmtMoney(m.amount) }}</span>
+          </div>
+        </div>
+        <button v-if="pay.collectDetail.can_pay" class="pay-primary" @click="pay.collectStep = 'pin'">
+          付 {{ fmtMoney(pay.collectDetail.my_amount) }} 学元
+        </button>
+        <button v-if="pay.collectDetail.is_creator && pay.collectDetail.status === 'open'" class="pay-secondary" @click="endCollectDetail">结束收款</button>
+        <div v-if="pay.collectError" class="pay-hint">{{ pay.collectError }}</div>
+      </div>
+      <div v-else class="pay-form"><div class="pk-detail-empty">{{ pay.collectError || '收款单加载中…' }}</div></div>
+    </PayPage>
+
+    <!-- ===== 外班收款单：在自己班走跨班转账付款 ===== -->
+    <PayPage :visible="pay.view === 'collectCross'" :title="pay.collectStep === 'pin' ? '跨班付款' : '外班收款单'"
+      subtitle="通过跨班转账付款，到账后自动核销" @close="closePay">
+      <div v-if="pay.collectStep === 'pin'">
+        <PayPinPad
+          :title="'付 ' + fmtMoney(pay.collectCross ? pay.collectCross.amount : 0) + ' 学元'"
+          :amount="fmtMoney(pay.collectCross ? pay.collectCross.amount : 0) + ' 学元'"
+          :subtitle="pay.collectCross ? pay.collectCross.title : ''"
+          :error="pay.pinError"
+          :disabled="pay.busy"
+          :pool.sync="pay.pool"
+          :cash-available="Number(payAvailCash)"
+          :grant-available="Number(payAvailGrant)"
+          show-pool
+          @submit="submitCollectCrossPay"
+          @cancel="pay.collectStep = 'detail'"
+          @forgot="forgotPin"
+        />
+      </div>
+      <div v-else-if="pay.collectCross" class="pay-form">
+        <div class="ct-summary">
+          <div class="ct-summary-title">{{ pay.collectCross.title }}</div>
+          <div class="ct-summary-sub">{{ pay.collectCross.creator }} 发起 · 来自其他班</div>
+        </div>
+        <div class="pay-amount">
+          <span class="pay-currency">学</span>
+          <span class="ct-amount">{{ fmtMoney(pay.collectCross.amount) }}</span>
+          <span class="pay-unit">学元</span>
+        </div>
+        <div class="pay-hint">在你所在的班扣款，跨班到账后对方的收款单会自动记为已付，不用再手动说一声。</div>
+        <button class="pay-primary" @click="pay.collectStep = 'pin'">
+          跨班付款 {{ fmtMoney(pay.collectCross.amount) }} 学元
         </button>
       </div>
     </PayPage>
@@ -506,9 +789,9 @@
         <div v-if="pay.detailLoading" class="pk-detail-empty">加载中…</div>
         <div v-else-if="!pay.detail || !pay.detail.claims.length" class="pk-detail-empty">还没有人领取</div>
         <div v-else class="pk-detail-list">
-          <div v-for="c in pay.detail.claims" :key="c.user_id" class="pk-detail-row">
+          <div v-for="c in pay.detail.claims" :key="c.user_id" class="pk-detail-row" :class="{ 'pk-best-row': isBestClaim(c) }">
             <span class="pk-detail-avatar">{{ (c.name || '?').slice(0, 1) }}</span>
-            <span class="pk-detail-name">{{ c.name }}<em v-if="c.remote">外班</em></span>
+            <span class="pk-detail-name">{{ c.name }}<em v-if="c.remote">外班</em><em v-if="isBestClaim(c)" class="pk-best"><i class="fa-solid fa-crown"></i>手气最佳</em></span>
             <span class="pk-detail-amount">+{{ Number(c.amount).toFixed(2) }}</span>
           </div>
         </div>
@@ -534,7 +817,7 @@
           <button class="ctx-item" @click="handleContextAction('reply')">
             <i class="fa-solid fa-reply"></i> 回复
           </button>
-          <button class="ctx-item" @click="handleContextAction('copy')">
+          <button v-if="!isCardMessage(contextMenuTarget)" class="ctx-item" @click="handleContextAction('copy')">
             <i class="fa-regular fa-copy"></i> 复制
           </button>
           <button class="ctx-item" @click="handleContextAction('forward')">
@@ -551,7 +834,7 @@
     </transition>
 
     <!-- Image Preview -->
-    <ImagePreview :visible="showImagePreview" :image-url="mediaPreviewUrl" :media-type="mediaPreviewType" @close="closeImagePreview" />
+    <ImagePreview :visible="showImagePreview" :image-url="mediaPreviewUrl" :media-type="mediaPreviewType" :media-list="mediaPreviewList" @close="closeImagePreview" />
 
     <!-- Create Group Modal -->
     <transition name="modal-fade">
@@ -563,15 +846,18 @@
           </div>
           <div class="form-group">
             <div class="member-select-label">选择成员 <span class="selected-count">({{ newGroupMembers.length }} 人)</span></div>
-            <input v-model="createGroupSearch" class="form-input member-search-input" placeholder="搜索联系人姓名或 ID..." />
+            <input v-model="createGroupSearch" @input="onUserSearchInput('createGroup')" class="form-input member-search-input" placeholder="搜索真实姓名 / 学号 / 昵称..." />
             <div class="member-select-list scrollbar-thin">
-              <label v-for="contact in filteredCreateGroupContacts" :key="contact.user_id" class="member-select-item">
-                <input type="checkbox" :value="contact.user_id" v-model="newGroupMembers" />
-                <UserAvatar :user-id="contact.user_id" :name="contact.net_name || contact.real_name || contact.user_id" :size="28" class="member-select-avatar" />
-                <span class="member-select-name">{{ contact.net_name || contact.real_name || contact.user_id }}</span>
+              <label v-for="user in createGroupCandidates" :key="user.user_id" class="member-select-item member-select-item-rich">
+                <input type="checkbox" :value="user.user_id" v-model="newGroupMembers" />
+                <UserAvatar :user-id="user.user_id" :name="user.net_name || user.real_name || user.user_id" :size="28" class="member-select-avatar" />
+                <span class="member-select-text">
+                  <span class="member-select-name">{{ user.net_name || user.real_name || user.user_id }}</span>
+                  <span class="member-select-meta">{{ user.user_id }}<template v-if="user.class_label"> · {{ user.class_label }}</template></span>
+                </span>
               </label>
-              <div v-if="contacts.length === 0" class="empty-hint">暂无联系人</div>
-              <div v-else-if="filteredCreateGroupContacts.length === 0" class="empty-hint">没有匹配的联系人</div>
+              <div v-if="userSearchLoading.createGroup" class="empty-hint">正在搜索...</div>
+              <div v-else-if="createGroupCandidates.length === 0" class="empty-hint">没有匹配的用户</div>
             </div>
           </div>
           <div class="modal-actions">
@@ -582,198 +868,343 @@
       </div>
     </transition>
 
-    <!-- Group Settings Panel -->
-    <transition name="slide-right">
-      <div v-if="showGroupSettings" class="settings-panel">
+    <!-- Conversation inspectors share one material and grouped system lists. -->
+    <transition name="chat-inspector">
+      <div v-if="showGroupSettings" class="settings-overlay" @click.self="closeGroupSettings">
+      <div class="settings-panel" ref="groupSettingsDialog" role="dialog" aria-modal="true" aria-labelledby="group-settings-title" tabindex="-1">
         <div class="settings-header">
-          <h3 v-if="!editingGroupName" class="settings-title" :class="{ 'editable-title': isGroupOwnerOfCurrent && !(currentGroup && currentGroup.is_class_group) }" @click="startEditGroupName">
-            {{ currentGroup ? currentGroup.group_name : '' }}
-            <i v-if="isGroupOwnerOfCurrent && !(currentGroup && currentGroup.is_class_group)" class="fa-solid fa-pen title-edit-icon"></i>
-          </h3>
-          <div v-else class="group-name-edit-wrap">
-            <input v-model="editingGroupNameText" class="group-name-edit-input" maxlength="30" @keyup.enter="saveGroupName" @keyup.escape="editingGroupName = false" ref="groupNameInput" />
-            <button class="btn-confirm-sm" @click="saveGroupName">保存</button>
-            <button class="btn-cancel-sm" @click="editingGroupName = false">取消</button>
-          </div>
-          <button class="settings-close" @click="closeGroupSettings"><i class="fa-solid fa-xmark"></i></button>
+          <span class="settings-heading">聊天信息</span>
+          <button class="settings-close" aria-label="关闭聊天信息" @click="closeGroupSettings"><SystemSymbol name="close" :size="20" /></button>
         </div>
         <div class="settings-body scrollbar-thin">
-          <!-- Members -->
-          <div class="settings-section">
-            <div class="settings-section-title">群成员 ({{ currentGroupMembers.length }})</div>
-            <div class="member-list">
-              <div v-for="member in currentGroupMembers" :key="member.user_id" class="member-item">
+          <div class="settings-summary">
+            <UserAvatar :user-id="currentChat" :name="currentGroup ? currentGroup.group_name : chatTitle" :lookup="false" :size="64" class="settings-summary-avatar" />
+            <h2 id="group-settings-title" class="settings-title">{{ currentGroup ? currentGroup.group_name : chatTitle }}</h2>
+            <p class="settings-summary-detail">{{ currentGroup && currentGroup.is_class_group ? '班级群' : '群聊' }} · {{ currentGroupMembers.length }} 位成员</p>
+          </div>
+          <section v-if="currentGroup && !(currentGroup.is_class_group)" class="settings-section" aria-labelledby="group-settings-profile">
+            <h3 id="group-settings-profile" class="settings-section-title">群资料</h3>
+            <div class="settings-list">
+              <div v-if="editingDescription" class="announcement-editor">
+                <textarea v-model="descriptionText" class="announcement-textarea" aria-label="群简介" placeholder="介绍一下这个群..." rows="3" maxlength="200"></textarea>
+                <div class="announcement-editor-actions">
+                  <button class="btn-cancel-sm" @click="editingDescription = false">取消</button>
+                  <button class="btn-confirm-sm" @click="saveDescription">保存</button>
+                </div>
+              </div>
+              <div v-else class="settings-row">
+                <span class="settings-row-label">群简介</span>
+                <span class="settings-row-value">{{ currentGroup.description || '未设置' }}</span>
+                <button v-if="isGroupManagerOfCurrent" class="settings-mini-btn" @click="startEditDescription">编辑</button>
+              </div>
+              <div class="settings-row">
+                <span class="settings-row-label">我的群昵称</span>
+                <input v-model="groupNicknameText" class="form-input settings-remark-input" aria-label="我在本群的昵称" placeholder="设置群昵称" maxlength="20" @change="saveGroupNickname" />
+              </div>
+            </div>
+          </section>
+          <section v-if="isGroupManagerOfCurrent && !(currentGroup && currentGroup.is_class_group)" class="settings-section" aria-labelledby="group-settings-conversation">
+            <h3 id="group-settings-conversation" class="settings-section-title">会话</h3>
+            <div class="settings-list">
+              <button v-if="!editingGroupName" class="settings-action-btn" ref="groupNameEditButton" aria-label="修改群名称" @click="startEditGroupName">
+                <SystemSymbol name="people" :size="20" /><span class="settings-row-label">群名称</span><span class="settings-row-value">{{ currentGroup ? currentGroup.group_name : '' }}</span><SystemSymbol name="chevron-right" :size="16" class="settings-chevron" />
+              </button>
+              <div v-else class="group-name-edit-wrap">
+                <input v-model="editingGroupNameText" class="group-name-edit-input" aria-label="群名称" maxlength="30" @keyup.enter="saveGroupName" ref="groupNameInput" />
+                <div class="announcement-editor-actions">
+                  <button class="btn-cancel-sm" @click="editingGroupName = false">取消</button>
+                  <button class="btn-confirm-sm" @click="saveGroupName">保存</button>
+                </div>
+              </div>
+              <div v-if="isGroupOwnerOfCurrent" class="settings-row">
+                <span class="settings-row-label">入群方式</span>
+                <select class="settings-select" aria-label="入群方式" :value="currentJoinPolicy" @change="saveJoinPolicy($event.target.value)">
+                  <option value="auto">自动通过</option>
+                  <option value="approval">需要群主审批</option>
+                </select>
+              </div>
+              <div v-if="isGroupOwnerOfCurrent" class="settings-row">
+                <SystemSymbol name="bell" :size="20" />
+                <span class="settings-row-label">全员禁言</span>
+                <label class="toggle-switch">
+                  <input type="checkbox" aria-label="全员禁言" :checked="currentMuteAll" @change="saveMuteAll($event.target.checked)" />
+                  <span class="toggle-slider"></span>
+                </label>
+              </div>
+            </div>
+          </section>
+          <section class="settings-section" aria-labelledby="group-settings-preferences">
+            <h3 id="group-settings-preferences" class="settings-section-title">偏好</h3>
+            <div class="settings-list">
+            <div class="settings-row">
+              <SystemSymbol name="bell" :size="20" />
+              <span class="settings-row-label">消息免打扰</span>
+              <label class="toggle-switch">
+                <input type="checkbox" aria-label="消息免打扰" :checked="isCurrentDnd" @change="toggleDnd(currentChat, $event.target.checked)" />
+                <span class="toggle-slider"></span>
+              </label>
+            </div>
+            <div class="settings-row">
+              <SystemSymbol name="pin" :size="20" />
+              <span class="settings-row-label">置顶聊天</span>
+              <label class="toggle-switch">
+                <input type="checkbox" aria-label="置顶聊天" :checked="isCurrentPinned" @change="togglePin(currentChat)" />
+                <span class="toggle-slider"></span>
+              </label>
+            </div>
+            </div>
+          </section>
+          <section class="settings-section" aria-labelledby="group-settings-members">
+            <h3 id="group-settings-members" class="settings-section-title">成员 <span>{{ currentGroupMembers.length }}</span></h3>
+            <div class="settings-list">
+            <input v-if="currentGroupMembers.length > 5" v-model="memberSearch" class="form-input member-search-input" placeholder="搜索群成员：真实姓名 / 学号 / 昵称" aria-label="搜索群成员" />
+            <div class="member-list" role="list" aria-label="群成员">
+              <div v-for="member in visibleSettingsMembers" :key="member.user_id" class="member-item" role="listitem">
                 <div class="member-avatar-wrap">
                   <UserAvatar :user-id="member.user_id" :name="member.net_name || member.real_name" :size="36" />
                   <div v-if="isUserOnline(member.user_id)" class="member-online-dot"></div>
                 </div>
-                <span class="member-name">{{ member.net_name || member.real_name || member.user_id }}</span>
+                <span class="member-text">
+                  <span class="member-name">{{ displayMemberName(member) }}</span>
+                  <span class="member-meta">{{ member.user_id }}<template v-if="member.real_name && member.net_name && member.net_name !== member.real_name"> · {{ member.net_name }}</template></span>
+                </span>
                 <span v-if="currentGroup && member.user_id === currentGroup.creator_id" class="member-role role-owner">群主</span>
-                <span v-else-if="getSenderRole(member.user_id) === 'admin'" class="member-role role-admin">管理员</span>
+                <span v-else-if="isGroupAdminMember(member)" class="member-role role-admin">管理员</span>
                 <span v-else class="member-role role-member">成员</span>
-                <i v-if="currentGroup && member.user_id === currentGroup.creator_id" class="fa-solid fa-crown member-crown"></i>
                 <button
                   v-if="isGroupOwnerOfCurrent && currentGroup && member.user_id !== currentGroup.creator_id"
+                  class="settings-mini-btn"
+                  @click="toggleGroupAdmin(member)"
+                  :title="isGroupAdminMember(member) ? '撤销管理员' : '设为管理员'"
+                >{{ isGroupAdminMember(member) ? '撤销' : '管理员' }}</button>
+                <button
+                  v-if="isGroupManagerOfCurrent && currentGroup && member.user_id !== currentGroup.creator_id"
                   class="member-kick-btn"
                   @click="kickMember(member)"
                   title="移出群聊"
-                ><i class="fa-solid fa-xmark"></i></button>
+                  :aria-label="'移出群聊：' + (member.net_name || member.real_name || member.user_id)"
+                ><SystemSymbol name="minus" :size="20" /></button>
               </div>
+              <div v-if="visibleSettingsMembers.length === 0" class="empty-hint">没有匹配的群成员</div>
             </div>
-            <button v-if="!(currentGroup && currentGroup.is_class_group)" class="settings-action-btn" @click="openInviteModal"><i class="fa-solid fa-user-plus"></i> 邀请入群</button>
-          </div>
-          <!-- Announcement -->
-          <div class="settings-section">
-            <div class="settings-section-title">群公告</div>
-            <div v-if="!showAnnouncementEditor" class="announcement-display">
-              <div v-if="currentGroup && currentGroup.announcement" class="announcement-content">
-                {{ currentGroup.announcement }}
+            <button v-if="currentGroupMembers.length > 4" class="settings-action-btn" :aria-expanded="settingsMembersExpanded ? 'true' : 'false'" @click="settingsMembersExpanded = !settingsMembersExpanded"><SystemSymbol name="people" :size="20" /><span class="settings-row-label">{{ settingsMembersExpanded ? '收起成员列表' : '查看全部 ' + currentGroupMembers.length + ' 位成员' }}</span><SystemSymbol :name="settingsMembersExpanded ? 'chevron-up' : 'chevron-down'" :size="16" class="settings-chevron" /></button>
+            <button v-if="!(currentGroup && currentGroup.is_class_group)" class="settings-action-btn" @click="openInviteModal"><SystemSymbol name="plus" :size="20" /><span class="settings-row-label">邀请入群</span><SystemSymbol name="chevron-right" :size="16" class="settings-chevron" /></button>
+            </div>
+          </section>
+          <section v-if="isGroupManagerOfCurrent && currentJoinPolicy === 'approval'" class="settings-section" aria-labelledby="group-settings-requests">
+            <h3 id="group-settings-requests" class="settings-section-title">入群申请 <span v-if="joinRequests.length">{{ joinRequests.length }}</span></h3>
+            <div class="settings-list">
+              <div v-for="r in joinRequests" :key="r.id" class="join-request-item">
+                <div class="join-request-info">
+                  <span class="member-name">{{ r.user_name }}</span>
+                  <span class="member-meta">{{ r.user_id }}<template v-if="r.invited_by"> · 由 {{ r.invited_by }} 邀请</template></span>
+                </div>
+                <div class="join-request-actions">
+                  <button class="announcement-mini-btn" @click="handleJoinRequest(r, true)">同意</button>
+                  <button class="announcement-mini-btn announcement-mini-danger" @click="handleJoinRequest(r, false)">拒绝</button>
+                </div>
               </div>
-              <div v-else class="announcement-empty"><i class="fa-solid fa-bullhorn announcement-empty-icon"></i><span>暂无公告</span></div>
-              <button v-if="isGroupOwnerOfCurrent" class="settings-action-btn" @click="editAnnouncement"><i class="fa-solid fa-pen"></i> 编辑</button>
+              <div v-if="joinRequests.length === 0" class="announcement-empty">暂无待处理申请</div>
             </div>
-            <div v-else class="announcement-editor">
-              <textarea v-model="announcementText" class="announcement-textarea" placeholder="输入群公告..." rows="4"></textarea>
+          </section>
+          <section class="settings-section" aria-labelledby="group-settings-announcement">
+            <h3 id="group-settings-announcement" class="settings-section-title">群公告 <span v-if="currentAnnouncements.length">{{ currentAnnouncements.length }}</span></h3>
+            <div class="settings-list">
+            <!-- 回执是「本群公告」维度的一组状态，不是每条公告各自的数据，只在分区显示一次 -->
+            <div v-if="currentAnnouncements.length && announcementReaders.total" class="announcement-readers-summary">全员已确认 {{ announcementReaders.acknowledged.length }}/{{ announcementReaders.total }} 人</div>
+            <div v-if="announcementEditor.mode" class="announcement-editor">
+              <textarea v-model="announcementEditor.text" class="announcement-textarea" ref="announcementInput" aria-label="群公告内容" placeholder="输入群公告内容..." rows="4" maxlength="1000"></textarea>
               <div class="announcement-editor-actions">
-                <button class="btn-cancel-sm" @click="showAnnouncementEditor = false">取消</button>
-                <button class="btn-confirm-sm" @click="saveAnnouncement">保存</button>
+                <button class="btn-cancel-sm" @click="cancelAnnouncementEditor">取消</button>
+                <button class="btn-confirm-sm" @click="saveAnnouncement" :disabled="!announcementEditor.text.trim()">保存</button>
               </div>
             </div>
-          </div>
-          <!-- DND -->
-          <div class="settings-section">
-            <div class="settings-row">
-              <span class="settings-row-label">消息免打扰</span>
-              <label class="toggle-switch">
-                <input type="checkbox" :checked="isCurrentDnd" @change="toggleDnd(currentChat, $event.target.checked)" />
-                <span class="toggle-slider"></span>
-              </label>
+            <template v-else>
+              <div v-if="currentAnnouncements.length === 0" class="announcement-empty">暂无公告</div>
+              <div v-for="ann in visibleAnnouncements" :key="ann.id" class="announcement-item">
+                <div class="announcement-item-head">
+                  <span class="announcement-author">{{ ann.author_name }}</span>
+                  <span class="announcement-time">{{ formatAnnouncementTime(ann.created_at) }}{{ ann.updated_at ? ' · 已编辑' : '' }}</span>
+                </div>
+                <div class="announcement-item-content">{{ ann.content }}</div>
+                <div v-if="isGroupManagerOfCurrent && !(currentGroup && currentGroup.is_class_group)" class="announcement-item-actions">
+                  <button class="announcement-mini-btn" @click="editAnnouncement(ann)">编辑</button>
+                  <button class="announcement-mini-btn announcement-mini-danger" @click="deleteAnnouncement(ann)">删除</button>
+                </div>
+              </div>
+              <button v-if="currentAnnouncements.length > 3" class="settings-action-btn" @click="showAllAnnouncements = !showAllAnnouncements">
+                <SystemSymbol :name="showAllAnnouncements ? 'chevron-up' : 'chevron-down'" :size="16" class="settings-chevron" />
+                <span class="settings-row-label">{{ showAllAnnouncements ? '收起公告' : '查看全部 ' + currentAnnouncements.length + ' 条公告' }}</span>
+              </button>
+              <button v-if="isGroupManagerOfCurrent && !(currentGroup && currentGroup.is_class_group)" class="settings-action-btn" ref="announcementEditButton" @click="createAnnouncement">
+                <SystemSymbol name="plus" :size="20" /><span class="settings-row-label">发布新公告</span><SystemSymbol name="chevron-right" :size="16" class="settings-chevron" />
+              </button>
+            </template>
             </div>
-          </div>
-          <!-- Pin -->
-          <div class="settings-section">
-            <div class="settings-row">
-              <span class="settings-row-label">置顶聊天</span>
-              <label class="toggle-switch">
-                <input type="checkbox" :checked="isCurrentPinned" @change="togglePin(currentChat)" />
-                <span class="toggle-slider"></span>
-              </label>
+          </section>
+
+          <section v-if="isGroupOwnerOfCurrent && !(currentGroup && currentGroup.is_class_group)" class="settings-section" aria-labelledby="group-settings-actions">
+            <h3 id="group-settings-actions" class="settings-section-title">操作</h3>
+            <div class="settings-list">
+              <button class="settings-action-btn" @click="openTransferModal"><SystemSymbol name="arrow-up-right" :size="20" /><span class="settings-row-label">转让群聊</span><SystemSymbol name="chevron-right" :size="16" class="settings-chevron" /></button>
+              <button class="settings-danger-btn" @click="dissolveGroup"><SystemSymbol name="trash" :size="20" /><span class="settings-row-label">解散群聊</span></button>
+              <button class="settings-action-btn" @click="copyInviteLink"><SystemSymbol name="link" :size="20" /><span class="settings-row-label">复制邀请链接</span></button>
             </div>
-          </div>
-          <!-- Owner actions -->
-          <div v-if="isGroupOwnerOfCurrent && !(currentGroup && currentGroup.is_class_group)" class="settings-section">
-            <button class="settings-action-btn" @click="openTransferModal"><i class="fa-solid fa-right-left"></i> 转让群聊</button>
-            <button class="settings-danger-btn" @click="dissolveGroup"><i class="fa-solid fa-trash"></i> 解散群聊</button>
-          </div>
-          <!-- Member actions -->
-          <div v-else-if="!(currentGroup && currentGroup.is_class_group)" class="settings-section">
-            <button class="settings-danger-btn" @click="leaveGroup"><i class="fa-solid fa-right-from-bracket"></i> 退出群聊</button>
-          </div>
+          </section>
+          <section v-else-if="!(currentGroup && currentGroup.is_class_group)" class="settings-section" aria-labelledby="group-settings-leave">
+            <h3 id="group-settings-leave" class="settings-section-title">操作</h3>
+            <div class="settings-list">
+              <button class="settings-action-btn" @click="copyInviteLink"><SystemSymbol name="link" :size="20" /><span class="settings-row-label">复制邀请链接</span></button>
+              <button class="settings-danger-btn" @click="leaveGroup"><SystemSymbol name="sign-out" :size="20" /><span class="settings-row-label">退出群聊</span></button>
+            </div>
+          </section>
         </div>
+      </div>
       </div>
     </transition>
 
     <!-- Private Chat Settings Panel -->
-    <transition name="slide-right">
-      <div v-if="showPrivateSettings" class="settings-panel settings-panel-sm">
+    <transition name="chat-inspector">
+      <div v-if="showPrivateSettings" class="settings-overlay" @click.self="showPrivateSettings = false">
+      <div class="settings-panel" ref="privateSettingsDialog" role="dialog" aria-modal="true" aria-labelledby="private-settings-title" tabindex="-1">
         <div class="settings-header">
-          <h3 class="settings-title">聊天设置</h3>
-          <button class="settings-close" @click="showPrivateSettings = false"><i class="fa-solid fa-xmark"></i></button>
+          <span class="settings-heading">聊天信息</span>
+          <button class="settings-close" aria-label="关闭聊天信息" @click="showPrivateSettings = false"><SystemSymbol name="close" :size="20" /></button>
         </div>
-        <div class="settings-body">
-          <div class="settings-section">
-            <div class="settings-user-card" v-if="currentPrivateContact">
-              <UserAvatar :user-id="currentChat" :name="getContactDisplayName(currentPrivateContact)" :size="56" class="settings-user-avatar" />
-              <div class="settings-user-info">
-                <div class="settings-user-name">
-                  {{ getContactDisplayName(currentPrivateContact) }}
-                  <span v-if="isRemoteUser(currentChat)" class="cc-badge">CC</span>
-                </div>
-                <div class="settings-user-status" :class="{ online: isUserOnline(currentChat) }">
+        <div class="settings-body scrollbar-thin">
+            <div class="settings-summary">
+              <UserAvatar :user-id="currentChat" :name="currentPrivateContact ? getContactDisplayName(currentPrivateContact) : (chatTitle || currentChat)" :size="64" class="settings-summary-avatar" />
+                <h2 id="private-settings-title" class="settings-title">{{ currentPrivateContact ? getContactDisplayName(currentPrivateContact) : (chatTitle || currentChat) }}</h2>
+                <p class="settings-summary-detail" :class="{ online: isUserOnline(currentChat) }">
                   {{ isUserOnline(currentChat) ? (isRemoteUser(currentChat) ? '跨班在线' : '在线') : '离线' }}
-                </div>
-                <div v-if="friendRemarks[currentChat]" class="settings-user-realname">{{ currentPrivateContact.net_name || currentPrivateContact.real_name }}</div>
-              </div>
+                  <span v-if="isRemoteUser(currentChat)" class="settings-remote-label"> · 跨班联系人</span>
+                </p>
+                <p v-if="currentPrivateContact && friendRemarks[currentChat]" class="settings-summary-detail">{{ currentPrivateContact.net_name || currentPrivateContact.real_name }}</p>
             </div>
+          <section class="settings-section" aria-labelledby="private-settings-contact">
+            <h3 id="private-settings-contact" class="settings-section-title">联系人</h3>
+            <div class="settings-list">
             <div class="settings-row">
+              <SystemSymbol name="person" :size="20" />
               <span class="settings-row-label">好友备注</span>
               <input
                 class="form-input settings-remark-input"
                 v-model="editingRemark"
+                aria-label="好友备注"
                 @change="saveCurrentRemark"
                 placeholder="添加备注..."
               />
             </div>
+            </div>
+          </section>
+          <section class="settings-section" aria-labelledby="private-settings-preferences">
+            <h3 id="private-settings-preferences" class="settings-section-title">偏好</h3>
+            <div class="settings-list">
             <div class="settings-row">
+              <SystemSymbol name="bell" :size="20" />
               <span class="settings-row-label">消息免打扰</span>
               <label class="toggle-switch">
-                <input type="checkbox" :checked="isCurrentDnd" @change="toggleDnd(currentChat, $event.target.checked)" />
+                <input type="checkbox" aria-label="消息免打扰" :checked="isCurrentDnd" @change="toggleDnd(currentChat, $event.target.checked)" />
                 <span class="toggle-slider"></span>
               </label>
             </div>
             <div class="settings-row">
+              <SystemSymbol name="pin" :size="20" />
               <span class="settings-row-label">置顶聊天</span>
               <label class="toggle-switch">
-                <input type="checkbox" :checked="isPinnedChat(currentChat)" @change="togglePin(currentChat, $event.target.checked)" />
+                <input type="checkbox" aria-label="置顶聊天" :checked="isPinnedChat(currentChat)" @change="togglePin(currentChat, $event.target.checked)" />
                 <span class="toggle-slider"></span>
               </label>
             </div>
-          </div>
-          <div class="settings-section">
-            <button class="settings-danger-btn" @click="clearPrivateChatHistory">
-              <i class="fa-solid fa-eraser"></i> 清除聊天记录
-            </button>
-          </div>
+            </div>
+          </section>
+          <section class="settings-section" aria-labelledby="private-settings-actions">
+            <h3 id="private-settings-actions" class="settings-section-title">操作</h3>
+            <div class="settings-list"><button class="settings-danger-btn" @click="clearPrivateChatHistory"><SystemSymbol name="trash" :size="20" /><span class="settings-row-label">清除聊天记录</span></button></div>
+          </section>
         </div>
+      </div>
       </div>
     </transition>
 
     <!-- Public Chat Settings Panel -->
-    <transition name="slide-right">
-      <div v-if="showPublicSettings" class="settings-panel settings-panel-sm">
+    <transition name="chat-inspector">
+      <div v-if="showPublicSettings" class="settings-overlay" @click.self="showPublicSettings = false">
+      <div class="settings-panel" ref="publicSettingsDialog" role="dialog" aria-modal="true" aria-labelledby="public-settings-title" tabindex="-1">
         <div class="settings-header">
-          <h3 class="settings-title">公共聊天室设置</h3>
-          <button class="settings-close" @click="showPublicSettings = false"><i class="fa-solid fa-xmark"></i></button>
+          <span class="settings-heading">聊天信息</span>
+          <button class="settings-close" aria-label="关闭聊天信息" @click="showPublicSettings = false"><SystemSymbol name="close" :size="20" /></button>
         </div>
-        <div class="settings-body">
-          <div class="settings-section">
+        <div class="settings-body scrollbar-thin">
+          <div class="settings-summary">
+            <div class="settings-summary-avatar settings-public-avatar" aria-hidden="true"><SystemSymbol name="people" :size="30" /></div>
+            <h2 id="public-settings-title" class="settings-title">{{ chatTitle }}</h2>
+            <p class="settings-summary-detail">公共会话</p>
+          </div>
+          <section class="settings-section" aria-labelledby="public-settings-preferences">
+            <h3 id="public-settings-preferences" class="settings-section-title">偏好</h3>
+            <div class="settings-list">
             <div class="settings-row">
+              <SystemSymbol name="bell" :size="20" />
               <span class="settings-row-label">消息免打扰</span>
               <label class="toggle-switch">
-                <input type="checkbox" :checked="isCurrentDnd" @change="toggleDnd('public', $event.target.checked)" />
+                <input type="checkbox" aria-label="消息免打扰" :checked="isCurrentDnd" @change="toggleDnd('public', $event.target.checked)" />
                 <span class="toggle-slider"></span>
               </label>
             </div>
             <div class="settings-row">
+              <SystemSymbol name="pin" :size="20" />
               <span class="settings-row-label">置顶聊天</span>
               <label class="toggle-switch">
-                <input type="checkbox" :checked="isPinnedChat('public')" @change="togglePin('public', $event.target.checked)" />
+                <input type="checkbox" aria-label="置顶聊天" :checked="isPinnedChat('public')" @change="togglePin('public', $event.target.checked)" />
                 <span class="toggle-slider"></span>
               </label>
             </div>
-          </div>
+            </div>
+          </section>
         </div>
+      </div>
       </div>
     </transition>
 
     <!-- Invite Modal -->
     <transition name="modal-fade">
       <div v-if="showInviteModal" class="modal-overlay" @click.self="showInviteModal = false">
-        <div class="modal-card">
+        <div class="modal-card" ref="inviteSettingsDialog" role="dialog" aria-modal="true" aria-label="邀请入群" tabindex="-1">
           <h3 class="modal-title">邀请入群</h3>
-          <input v-model="inviteSearch" class="form-input member-search-input" placeholder="搜索联系人姓名或 ID..." />
+          <p class="modal-desc">可按真实姓名、学号或昵称搜索，不限已有联系人</p>
+          <input v-model="inviteSearch" @input="onUserSearchInput('invite')" class="form-input member-search-input" aria-label="按姓名、学号或昵称搜索用户" placeholder="搜索真实姓名 / 学号 / 昵称..." />
           <div class="member-select-list scrollbar-thin" style="max-height: 300px;">
-            <label v-for="contact in filteredInviteContacts" :key="contact.user_id" class="member-select-item">
-              <input type="checkbox" :value="contact.user_id" v-model="inviteUserIds" />
-              <UserAvatar :user-id="contact.user_id" :name="contact.net_name || contact.real_name || contact.user_id" :size="28" class="member-select-avatar" />
-              <span class="member-select-name">{{ contact.net_name || contact.real_name || contact.user_id }}</span>
+            <label v-for="user in inviteCandidates" :key="user.user_id" class="member-select-item member-select-item-rich">
+              <input type="checkbox" :value="user.user_id" v-model="inviteUserIds" />
+              <UserAvatar :user-id="user.user_id" :name="user.net_name || user.real_name || user.user_id" :size="28" class="member-select-avatar" />
+              <span class="member-select-text">
+                <span class="member-select-name">{{ user.net_name || user.real_name || user.user_id }}</span>
+                <span class="member-select-meta">{{ user.user_id }}<template v-if="user.class_label"> · {{ user.class_label }}</template><template v-if="user.in_contacts"> · 好友</template></span>
+              </span>
             </label>
-            <div v-if="availableInviteContacts.length === 0" class="empty-hint">没有可邀请的联系人</div>
-            <div v-else-if="filteredInviteContacts.length === 0" class="empty-hint">没有匹配的联系人</div>
+            <div v-if="userSearchLoading.invite" class="empty-hint">正在搜索...</div>
+            <div v-else-if="inviteCandidates.length === 0" class="empty-hint">没有匹配的用户</div>
           </div>
           <div class="modal-actions">
             <button class="btn-cancel" @click="showInviteModal = false">取消</button>
+            <button class="btn-secondary" @click="copyInviteLink"><i class="fa-solid fa-link"></i> 复制邀请链接</button>
             <button class="btn-confirm" @click="inviteSelectedUsers" :disabled="inviteUserIds.length === 0">邀请</button>
+          </div>
+        </div>
+      </div>
+    </transition>
+
+
+    <!-- 通过邀请链接申请入群 -->
+    <transition name="modal-fade">
+      <div v-if="showJoinGroupPrompt" class="modal-overlay">
+        <div class="modal-card" role="dialog" aria-modal="true" aria-label="加入群聊">
+          <h3 class="modal-title">加入群聊</h3>
+          <p class="modal-desc">{{ joinGroupPromptName }}</p>
+          <div class="modal-actions">
+            <button class="btn-cancel" @click="showJoinGroupPrompt = false">取消</button>
+            <button class="btn-confirm" @click="confirmJoinGroup">申请加入</button>
           </div>
         </div>
       </div>
@@ -782,19 +1213,20 @@
     <!-- Transfer Modal -->
     <transition name="modal-fade">
       <div v-if="showTransferModal" class="modal-overlay" @click.self="showTransferModal = false">
-        <div class="modal-card">
+        <div class="modal-card" ref="transferSettingsDialog" role="dialog" aria-modal="true" aria-label="转让群聊" tabindex="-1">
           <h3 class="modal-title">转让群聊</h3>
           <p class="modal-desc">选择新的群主：</p>
           <div class="member-select-list scrollbar-thin" style="max-height: 300px;">
-            <div
+            <button
               v-for="member in transferableMembers"
               :key="member.user_id"
               class="member-select-item member-select-item-clickable"
+              type="button"
               @click="confirmTransfer(member.user_id)"
             >
               <UserAvatar :user-id="member.user_id" :name="member.net_name || member.real_name" :size="28" class="member-select-avatar" />
               <span class="member-select-name">{{ member.net_name || member.real_name || member.user_id }}</span>
-            </div>
+            </button>
             <div v-if="transferableMembers.length === 0" class="empty-hint">没有可转让的成员</div>
           </div>
           <div class="modal-actions">
@@ -807,9 +1239,9 @@
     <!-- Confirm Dialog -->
     <transition name="modal-fade">
       <div v-if="confirmDialog" class="modal-overlay" @click.self="confirmDialog = null">
-        <div class="modal-card">
-          <h3 class="modal-title">{{ confirmDialog.title }}</h3>
-          <p class="modal-desc">{{ confirmDialog.message }}</p>
+        <div class="modal-card" ref="confirmSettingsDialog" role="alertdialog" aria-modal="true" aria-labelledby="chat-confirm-title" aria-describedby="chat-confirm-message" tabindex="-1">
+          <h3 id="chat-confirm-title" class="modal-title">{{ confirmDialog.title }}</h3>
+          <p id="chat-confirm-message" class="modal-desc">{{ confirmDialog.message }}</p>
           <div class="modal-actions">
             <button class="btn-cancel" @click="confirmDialog = null">取消</button>
             <button class="btn-confirm btn-confirm-danger" @click="onConfirmDialog">确认</button>
@@ -825,6 +1257,7 @@
           <h3 class="modal-title">
             <i class="fa-solid fa-bullhorn"></i> 群公告
           </h3>
+          <p v-if="announcementPopupMeta" class="announcement-popup-meta">{{ announcementPopupMeta }}</p>
           <div class="announcement-popup-content scrollbar-thin">
             {{ announcementPopupContent }}
           </div>
@@ -926,19 +1359,27 @@
 import ChatBubble from '@/components/ChatBubble.vue';
 import PayPage from '@/components/pay/PayPage.vue';
 import PayPinPad from '@/components/pay/PayPinPad.vue';
+import { packetSkinStyle, packetSkin } from '@/utils/packet-skins';
+import experimental from '@/core/experimental-features';
 // 时间戳归一化比较：created_at 有 SQLite/ISO 两种格式并存，裸 localeCompare 同日内必错序
 import { cmpTimeDesc } from '@/utils/time-compare';
 import EmojiPicker from '@/components/EmojiPicker.vue';
-import AppNavBar from '@/components/AppNavBar.vue';
+// v3 起聊天页不再使用导航栏:返回/动作为独立浮层玻璃胶囊(iOS 27 范式)
 import CloudImagePicker from '@/components/CloudImagePicker.vue';
 import ImagePreview from '@/components/ImagePreview.vue';
 import UserAvatar from '@/components/UserAvatar.vue';
+import SystemSymbol from '@/components/SystemSymbol.vue';
+import { bindControlledDialog, releaseControlledDialogs } from '@/utils/dialog-focus';
 import helpers from '@/utils/helpers';
 import wsManager from '@/utils/websocket';
 import { autoConnect } from '@/utils/websocket';
 import api from '@/utils/api';
 import { hashColor } from '@/utils/ios-palette';
 import richTextRenderer from '@/utils/rich-text-renderer';
+import { cleanBotNoise, isBotNoiseOnly } from '@/utils/chat-content-clean';
+import { appCardFromForward, appCardFromMessage } from '@/utils/app-card';
+import { resolveAppCardMeta } from '@/core/app-card-meta';
+import { readAmountInput, checkAmountInput } from '@shared/amount-input';
 import cloudPickerReceiver from '@/mixins/cloud-picker-receiver';
 import * as ChatX from './chat-experience.js';
 var detectMediaType = richTextRenderer.detectMediaType;
@@ -949,10 +1390,10 @@ export default {
   components: {
     ChatBubble: ChatBubble,
     EmojiPicker: EmojiPicker,
-    AppNavBar: AppNavBar,
     CloudImagePicker: CloudImagePicker,
     ImagePreview: ImagePreview,
     UserAvatar: UserAvatar,
+    SystemSymbol: SystemSymbol,
     PayPage: PayPage,
     PayPinPad: PayPinPad
   },
@@ -963,6 +1404,13 @@ export default {
       // 竖屏/窄屏下会话列表以抽屉形式浮于主区之上，默认收起
       sidebarOpen: false,
       inputText: '',
+      // 发送后的微小回弹：让用户确信「这一下真的发出去了」
+      sendPulse: false,
+      // 每个会话各存一份草稿：打了一半切去别的群，回来还在，也不会串台
+      chatDrafts: {},
+      // 聊天页开着不动时，「刚刚」也要变成「1 分钟前」，撤回按钮也要自己消失。
+      // 用一分钟一次的节拍推动重算，不靠别的状态变化碰巧触发。
+      nowTick: Date.now(),
       showEmoji: false,
       showPlusMenu: false,
       // 聊天内全屏支付（转账/红包/开红包/密码/结果）
@@ -970,20 +1418,34 @@ export default {
         view: '', kind: 'transfer', to: '', toName: '', amount: '', count: '5', note: '', scope: 'local',
         busy: false, pinError: '', result: null, open: null, openPhrase: '',
         cross: false, people: [], peopleQ: '', targets: [], pkt: 'normal',
-        pool: 'cash', setupPin: '', setupPassword: ''
+        pool: 'grant', setupPin: '', setupPassword: '',
+        // 收款 / 群收款：fixed = 每人固定，split = 群内总额均摊
+        collectMode: 'fixed', collectTitle: '', collectAmount: '', collectTotal: '',
+        collectMembers: [], collectNames: '', collectDetail: null,
+        collectStep: 'detail', collectLoading: false, collectError: '', collectPickOpen: false, collectCross: null
       },
       payAvailable: '0.00',
-      payLimit: '500',
+      payAvailCash: -1,
+      payAvailGrant: -1,
+      payLimit: '500000',
+      payCrossLimit: '200000',
       // null = 还没查到；false 才确定「没设过支付密码」，据此直接进设置页
       payPinSet: null,
+      // 拆红包结果页的滚动金额：从 0 滚到面额（rAF 驱动，reduced-motion 时直接落定值）
+      partyAmount: '+0.00',
+      // 我装备的红包封（'' = 经典红）。发红包表单的提示条用，
+      // 惰性拉取缓存一份——发红包是高频动作，别每次都打接口。
+      myPacketSkin: null,
       showCloudPicker: false,
       showCreateGroup: false,
       newGroupName: '',
       newGroupMembers: [],
       createGroupSearch: '',
+      createGroupSearchResults: [],
       wsConnecting: true,
       sending: false,
       showGroupSettings: false,
+      settingsMembersExpanded: false,
       showPrivateSettings: false,
       showPublicSettings: false,
       showInviteModal: false,
@@ -993,10 +1455,32 @@ export default {
       editingRemark: '',
       inviteUserIds: [],
       inviteSearch: '',
+      inviteSearchResults: [],
+      // 姓名/学号搜索：按用途分别缓存，输入防抖 250ms
+      userSearchLoading: { createGroup: false, invite: false },
+      userSearchTimer: {},
+      memberSearch: '',
+      // 完整群聊能力
+      editingDescription: false,
+      descriptionText: '',
+      groupNicknameText: '',
+      groupNicknames: {},
+      joinRequests: [],
+      announcementReaders: { total: 0, acknowledged: [], unacknowledged: [] },
+      showMentionPicker: false,
+      mentionSearch: '',
+      mentionActiveIndex: 0,
+      mentionTargetIds: [],
+      mentionAll: false,
+      showJoinGroupPrompt: false,
+      joinGroupPromptId: '',
+      joinGroupPromptName: '',
       showTransferModal: false,
       transferGroupId: '',
-      showAnnouncementEditor: false,
-      announcementText: '',
+      // 多条群公告：mode 为 '' / 'create' / 'edit'
+      announcementEditor: { mode: '', id: null, text: '' },
+      showAllAnnouncements: false,
+      announcementUnread: {},
       confirmDialog: null,
       tabs: [
         { key: 'public', label: '公共' },
@@ -1019,12 +1503,18 @@ export default {
       // 回到底部 / 新消息提示（对齐 QQ 的浮动胶囊）
       showScrollToBottom: false,
       pendingNewCount: 0,
+      // 红包来了：金光横幅（体验核心 —— 红包靠手速，别的消息可以慢，红包必须第一时间看见）
+      // 普通消息只有一个轻提示音；实测红包首领耗时中位数 ~50s，慢的 8 分钟——
+      // 学生在别的应用/页面根本不知道红包来了，切回来早被抢光。
+      packetAlert: { show: false, text: '', chatId: '', timer: null },
+      claimedPackets: {},   // packetId -> true（已领取的红包，卡片即时置灰，不用刷新）
       // 消息搜索导航：当前命中的序号（在 filteredMessages 中的索引）
       searchMatchIndex: 0,
       editingGroupName: false,
       editingGroupNameText: '',
       showAnnouncementPopup: false,
       announcementPopupContent: '',
+      announcementPopupMeta: '',
       announcementPopupGroupId: '',
       pendingForward: null,
       pendingForwardType: 'community_forward',
@@ -1043,6 +1533,8 @@ export default {
       showImagePreview: false,
       mediaPreviewUrl: null,
       mediaPreviewType: 'image',
+      // 当前会话里所有可预览媒体：预览层据此支持左右切换（不用关掉再点下一张）
+      mediaPreviewList: [],
       // Message reactions (mapping messageId -> reactions object)
       messageReactions: {},
       // Read receipts (mapping messageId -> boolean)
@@ -1051,6 +1543,11 @@ export default {
       chatUserLevels: {},
       chatHasMore: true,
       chatLoadingMore: false,
+      // 会话首屏是否在拉取：切到没缓存的会话时，别先闪一句「暂无消息，开始聊天吧」
+      chatSessionLoading: false,
+      // 只渲染最近这么多个气泡。数据全在 store 里，往上滑会先把已加载但没渲染的
+      // 历史放出来（每次 +60），放完才发接口 —— DOM 规模恒定，几千条也不卡。
+      renderWindowSize: 80,
       privateHasMore: {},
       privateLoadingMore: {},
       groupHasMore: {},
@@ -1069,10 +1566,51 @@ export default {
     };
   },
   computed: {
+    // 红包皮肤为实验性功能（默认关闭）：关闭时隐藏「换封」入口
+    expPacketSkin: function() { return experimental.isEnabled('packetSkin'); },
+    visibleSettingsMembers: function() {
+      var kw = (this.memberSearch || '').trim().toLowerCase();
+      var list = this.currentGroupMembers;
+      if (kw) {
+        list = list.filter(function(m) {
+          return [m.real_name, m.net_name, m.user_id].some(function(v) {
+            return String(v || '').toLowerCase().indexOf(kw) !== -1;
+          });
+        });
+        return list;
+      }
+      return this.settingsMembersExpanded ? list : list.slice(0, 4);
+    },
+    // One batched watcher releases nested dialogs before their parent inspector.
+    settingsDialogState: function() {
+      return [this.showGroupSettings, this.showPrivateSettings, this.showPublicSettings,
+        this.showInviteModal, this.showTransferModal, !!this.confirmDialog].join(',');
+    },
+    // 我装备的红包封（发红包表单的提示条用）
+    myPacketSkinName: function () {
+      return packetSkin(this.myPacketSkin).name;
+    },
+    myPacketSkinStyle: function () {
+      return packetSkinStyle(this.myPacketSkin);
+    },
+    // 红包皮肤令牌（--pk-*）：拆红包页按「被拆的这个红包」的皮肤渲染
+    openSkinVars: function () {
+      return packetSkinStyle(this.pay.open && this.pay.open.skin);
+    },
+    // 结果页红包封：用领取接口回传的皮肤
+    partySkinVars: function () {
+      return packetSkinStyle(this.pay.result && this.pay.result.skin);
+    },
+    // 封上金印的字：普通「学」、口令「令」、专属「专」——拆之前就知道这是什么局。
+    // 必须是 computed：模板插值 {{ packSealChar }} 遇到 methods 会把函数本身渲染出来。
+    packSealChar: function () {
+      var k = this.pay.open && this.pay.open.kind;
+      return k === 'phrase' ? '令' : (k === 'designated' ? '专' : '学');
+    },
     // 消息区该显示什么：错误态优先于空态，杜绝「拉不到被渲染成没有」
     viewState: function() {
       return ChatX.emptyState({
-        loading: this.wsConnecting && this.currentMessages.length === 0,
+        loading: (this.wsConnecting || this.chatSessionLoading) && this.currentMessages.length === 0,
         // 已有旧消息时保留列表，别把「加载失败」渲染成整屏空白
         error: this.currentMessages.length === 0 ? this.chatLoadError : '',
         rows: this.currentMessages,
@@ -1186,6 +1724,24 @@ export default {
         return displayName.indexOf(term) > -1 || realName.indexOf(term) > -1 || userId.indexOf(term) > -1;
       });
     },
+    // 侧栏搜索场(iOS 27 §3.5)对群聊的过滤:公共 tab 的班级群
+    filteredClassGroups: function() {
+      var self = this;
+      var q = (self.contactSearch || '').toLowerCase();
+      if (!q) return self.classGroups;
+      return self.classGroups.filter(function(g) {
+        return (g.group_name || '').toLowerCase().indexOf(q) > -1;
+      });
+    },
+    // 侧栏搜索场:群组 tab 的非班级群
+    filteredNonClassGroups: function() {
+      var self = this;
+      var q = (self.contactSearch || '').toLowerCase();
+      if (!q) return self.sortedNonClassGroups;
+      return self.sortedNonClassGroups.filter(function(g) {
+        return (g.group_name || '').toLowerCase().indexOf(q) > -1;
+      });
+    },
     groups: function() {
       return this.$store.state.chat.groups;
     },
@@ -1232,6 +1788,77 @@ export default {
       var user = this.currentUser;
       return group && user && group.creator_id === user.user_id;
     },
+    isGroupManagerOfCurrent: function() {
+      if (this.isGroupOwnerOfCurrent) return true;
+      var group = this.currentGroup;
+      var user = this.currentUser;
+      if (!group || !user) return false;
+      return (group.admins || []).some(function(a) { return a.user_id === user.user_id; });
+    },
+    currentJoinPolicy: function() {
+      return this.currentGroup ? (this.currentGroup.join_policy || 'auto') : 'auto';
+    },
+    currentMuteAll: function() {
+      return !!(this.currentGroup && this.currentGroup.mute_all);
+    },
+    // 群聊用群成员，公共聊天室用全班联系人；私聊不提供 @ 入口
+    mentionMembers: function() {
+      return this.currentChat === 'public' ? (this.contacts || []) : this.currentGroupMembers;
+    },
+    filteredMentionMembers: function() {
+      var kw = (this.mentionSearch || '').trim().toLowerCase();
+      var self = this;
+      return this.mentionMembers.filter(function(m) {
+        if (kw && ![m.real_name, m.net_name, m.user_id].some(function(v) {
+          return String(v || '').toLowerCase().indexOf(kw) !== -1;
+        })) return false;
+        return m.user_id !== (self.currentUser ? self.currentUser.user_id : '');
+      }).slice(0, 30);
+    },
+    // 选择器里的统一候选列表：@全体（仅群管）+ 过滤后的群成员。
+    // 键盘上下键和鼠标悬停共用同一套索引，视觉与操作永远一致。
+    mentionOptions: function() {
+      var options = [];
+      // 群聊与公共聊天室都提供 @全体；不做角色限制
+      if (this.isGroupChat(this.currentChat) || this.currentChat === 'public') {
+        options.push({ id: 'all', all: true, name: '全体成员', meta: '@全体成员' });
+      }
+      var members = this.filteredMentionMembers || [];
+      for (var i = 0; i < members.length; i++) {
+        options.push({
+          id: members[i].user_id,
+          name: this.displayMemberName(members[i]),
+          meta: members[i].user_id
+        });
+      }
+      return options;
+    },
+    // 多条群公告：来自 /api/chat/groups 的快照，旧版本数据回退到单条 announcement
+    currentAnnouncements: function() {
+      var group = this.currentGroup;
+      if (!group) return [];
+      if (Array.isArray(group.announcements) && group.announcements.length) return group.announcements;
+      if (group.announcement) {
+        return [{
+          id: 0,
+          content: group.announcement,
+          author_name: group.creator_id || '',
+          created_at: group.announcement_at || null,
+          updated_at: null
+        }];
+      }
+      return [];
+    },
+    visibleAnnouncements: function() {
+      return this.showAllAnnouncements ? this.currentAnnouncements : this.currentAnnouncements.slice(0, 3);
+    },
+    hasAnyUnreadAnnouncement: function() {
+      var unread = this.announcementUnread;
+      for (var gid in unread) {
+        if (Object.prototype.hasOwnProperty.call(unread, gid) && unread[gid]) return true;
+      }
+      return false;
+    },
     currentGroupMembers: function() {
       if (!this.currentGroup) return [];
       var members = this.$store.state.chat.groupMembers[this.currentChat] || [];
@@ -1244,6 +1871,25 @@ export default {
         return m;
       });
     },
+    // 公共聊天室 / 群聊里可调整付款人：本班真人和外班镜像都能收（外班走跨班转账）
+    chatCollectCandidates: function() {
+      var me = ((this.$store.state.auth || {}).user || {}).user_id || '';
+      return (this.pay.people || []).filter(function(p) {
+        return p && p.user_id && p.user_id !== me;
+      }).slice(0, 60).map(function(p) {
+        return { user_id: p.user_id, name: p.name || p.net_name || p.user_id, remote: !!p.remote };
+      });
+    },
+    // 收款表单：金额格式 + 场景上限 + 收款对象齐备才允许发出
+    chatCollectReady: function() {
+      var f = this.pay;
+      if (!String(f.collectTitle || '').trim() || !f.collectMembers || !f.collectMembers.length) return false;
+      var limit = Number(this.payLimit) || 0;
+      var chk = f.collectMode === 'split'
+        ? checkAmountInput(f.collectTotal, limit * f.collectMembers.length)
+        : checkAmountInput(f.collectAmount, limit);
+      return chk.ok;
+    },
     availableInviteContacts: function() {
       var self = this;
       if (!self.currentGroup) return [];
@@ -1252,24 +1898,70 @@ export default {
         return memberIds.indexOf(c.user_id) === -1;
       });
     },
-    // 创建群聊：按搜索词过滤联系人
-    filteredCreateGroupContacts: function() {
+    // 创建群聊 / 邀请入群：本地联系人 + 服务端按真实姓名、学号、昵称检索的结果合并去重
+    createGroupCandidates: function() {
       var kw = (this.createGroupSearch || '').trim().toLowerCase();
-      if (!kw) return this.contacts;
-      return this.contacts.filter(function(c) {
-        var name = (c.net_name || '').toLowerCase();
-        var uid = (c.user_id || '').toString().toLowerCase();
-        return name.indexOf(kw) !== -1 || uid.indexOf(kw) !== -1;
+      var map = {};
+      var i;
+      for (i = 0; i < this.contacts.length; i++) {
+        map[this.contacts[i].user_id] = Object.assign({}, this.contacts[i]);
+      }
+      if (kw) {
+        for (i = 0; i < this.createGroupSearchResults.length; i++) {
+          var found = this.createGroupSearchResults[i];
+          if (!map[found.user_id]) map[found.user_id] = Object.assign({}, found);
+        }
+      }
+      var ids = Object.keys(map);
+      if (kw) {
+        ids = ids.filter(function(id) {
+          var u = map[id];
+          return [u.real_name, u.net_name, u.user_id].some(function(v) {
+            return String(v || '').toLowerCase().indexOf(kw) !== -1;
+          });
+        });
+      }
+      return ids.slice(0, 30).map(function(id) {
+        var u = map[id];
+        if (!u.class_label && /^\d{6}$/.test(u.user_id)) u.class_label = u.user_id.substring(2, 4) + '班';
+        return u;
       });
     },
-    // 邀请入群：按搜索词过滤可邀请联系人
-    filteredInviteContacts: function() {
-      var kw = (this.inviteSearch || '').trim().toLowerCase();
-      if (!kw) return this.availableInviteContacts;
-      return this.availableInviteContacts.filter(function(c) {
-        var name = (c.net_name || '').toLowerCase();
-        var uid = (c.user_id || '').toString().toLowerCase();
-        return name.indexOf(kw) !== -1 || uid.indexOf(kw) !== -1;
+    inviteCandidates: function() {
+      var self = this;
+      var memberIds = self.currentGroupMembers.map(function(m) { return m.user_id; });
+      var selfId = self.currentUser ? self.currentUser.user_id : '';
+      var contactIds = self.contacts.map(function(c) { return c.user_id; });
+      var map = {};
+      var i;
+      for (i = 0; i < self.contacts.length; i++) {
+        var c = self.contacts[i];
+        if (memberIds.indexOf(c.user_id) !== -1 || c.user_id === selfId) continue;
+        map[c.user_id] = Object.assign({}, c, { in_contacts: true });
+      }
+      var kw = (self.inviteSearch || '').trim().toLowerCase();
+      if (kw) {
+        for (i = 0; i < self.inviteSearchResults.length; i++) {
+          var u = self.inviteSearchResults[i];
+          if (memberIds.indexOf(u.user_id) !== -1 || u.user_id === selfId) continue;
+          if (!map[u.user_id]) {
+            map[u.user_id] = Object.assign({}, u, { in_contacts: contactIds.indexOf(u.user_id) !== -1 });
+          }
+        }
+      }
+      var ids = Object.keys(map);
+      if (kw) {
+        ids = ids.filter(function(id) {
+          var u = map[id];
+          return [u.real_name, u.net_name, u.user_id].some(function(v) {
+            return String(v || '').toLowerCase().indexOf(kw) !== -1;
+          });
+        });
+      }
+      return ids.slice(0, 30).map(function(id) {
+        var u = map[id];
+        if (!u.class_label && /^\d{6}$/.test(u.user_id)) u.class_label = u.user_id.substring(2, 4) + '班';
+        return u;
       });
     },
     isCurrentDnd: function() {
@@ -1285,6 +1977,12 @@ export default {
     filteredMessages: function() {
       var self = this;
       var msgs = self.currentMessages;
+      // 机器人插件会把内部任务日志（如 [ImageGenerationTask] delivered_paths=[...]）
+      // 当成消息发出来：整条都是日志的直接不渲染，避免空气泡和裸露路径
+      msgs = msgs.filter(function(msg) {
+        if (msg.type && msg.type !== 'text') return true;
+        return !(ChatX.isBotChat(msg.sender_id) && isBotNoiseOnly(msg.content));
+      });
       if (self.searchText) {
         var term = self.searchText.toLowerCase();
         msgs = msgs.filter(function(msg) {
@@ -1293,14 +1991,134 @@ export default {
           return (msg.content || '').toLowerCase().indexOf(term) > -1;
         });
       }
-      var perfLevel = document.documentElement.getAttribute('data-perf');
-      if (perfLevel === 'low' && msgs.length > 100) {
-        return msgs.slice(msgs.length - 100);
-      }
-      if (perfLevel === 'medium' && msgs.length > 300) {
-        return msgs.slice(msgs.length - 300);
-      }
+      // 这里不再按设备档位砍历史（旧实现 low 只剩 100 条、medium 300 条，
+      // 学生往上翻就「没有更早的消息了」）。渲染窗口由 renderWindowSize 控制，
+      // 数据一条不丢，DOM 也不会无限长。
       return msgs;
+    },
+    // 渲染窗口起点：只留最近 N 条。搜索命中也走同一套窗口 ——
+    // 搜「的」命中好几百条时若全量渲染，等于一夜回到优化前。
+    windowStart: function() {
+      return ChatX.renderWindow(this.filteredMessages.length, this.renderWindowSize).start;
+    },
+    hiddenOlderCount: function() {
+      return this.windowStart;
+    },
+    olderHintText: function() {
+      if (this.searchText) return '还有 ' + this.hiddenOlderCount + ' 条匹配消息，上滑查看';
+      return '还有 ' + this.hiddenOlderCount + ' 条已加载消息，上滑查看';
+    },
+    // 联系人角色/头衔一次建成索引：旧实现每条消息都要 contacts.find() 两次，
+    // 500 条 × 2 次线性查找 = 上万次比较，全发生在每次重渲染里。
+    msgUserMetaMap: function() {
+      var map = {};
+      var contacts = this.contacts || [];
+      for (var i = 0; i < contacts.length; i++) {
+        var c = contacts[i];
+        if (!c || !c.user_id) continue;
+        map[String(c.user_id)] = {
+          role: (c.role === 'admin' || c.is_admin === 1) ? 'admin' : (c.role === 'officer' ? 'officer' : ''),
+          title: c.officer_title || ''
+        };
+      }
+      var me = this.currentUser;
+      if (me && me.user_id) {
+        map[String(me.user_id)] = {
+          role: me.is_admin === 1 ? 'admin' : (me.role === 'officer' ? 'officer' : ''),
+          title: me.officer_title || ''
+        };
+      }
+      return map;
+    },
+    // 每一行要用的派生字段一次性算好。
+    // 旧模板对每条消息调 12 个方法、每条解析 6 个 Date、重复查 3 次等级表；
+    // 600 条时每次重渲染要做 3000+ 次 Date 解析 —— 这是「消息一多就卡」的主因。
+    renderRows: function() {
+      var self = this;
+      var all = self.filteredMessages;
+      var start = self.windowStart;
+      var rows = [];
+      if (!all.length) return rows;
+
+      var user = self.currentUser;
+      var myId = user ? String(user.user_id) : '';
+      var meta = self.msgUserMetaMap;
+      var levels = self.chatUserLevels || {};
+      var receipts = self.readReceipts || {};
+      var statuses = self.messageStatuses || {};
+      var dividerAt = self.unreadDividerIndex;
+      var showDivider = self.showUnreadDivider;
+      // 读一下节拍：让 canRecall 的 2 分钟窗口和日期标签跟着实时走
+      var now = new Date(self.nowTick || Date.now());
+      var todayKey = now.getFullYear() * 10000 + (now.getMonth() + 1) * 100 + now.getDate();
+      var yest = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1);
+      var yestKey = yest.getFullYear() * 10000 + (yest.getMonth() + 1) * 100 + yest.getDate();
+
+      var prevMsg = start > 0 ? all[start - 1] : null;
+      var prevTs = prevMsg ? new Date(prevMsg.created_at).getTime() : NaN;
+      var prevDay = prevMsg ? self._dayKeyOf(prevMsg.created_at) : NaN;
+
+      for (var i = start; i < all.length; i++) {
+        var msg = all[i];
+        var mid = msg.id || msg.message_id;
+        var sid = String(msg.sender_id || msg.user_id || '');
+        var ts = new Date(msg.created_at).getTime();
+        var day = self._dayKeyOf(msg.created_at);
+        var isOwn = !!myId && sid === myId;
+
+        var showDateSeparator = i === 0 || (isFinite(day) && isFinite(prevDay) && day !== prevDay);
+        var grouped = false;
+        if (i > 0 && prevMsg && !showDateSeparator && prevMsg.recalled !== 1 && msg.recalled !== 1) {
+          var prevSid = String(prevMsg.sender_id || prevMsg.user_id || '');
+          grouped = prevSid === sid && isFinite(ts) && isFinite(prevTs) && (ts - prevTs) <= 300000;
+        }
+        // 时间戳：首条 / 系统消息 / 换人 / 同人超过 1 分钟
+        var showTimestamp = i === 0 || !prevMsg || msg.type === 'system' || prevMsg.type === 'system' ||
+          String(prevMsg.sender_id || '') !== String(msg.sender_id || '') ||
+          !isFinite(ts) || !isFinite(prevTs) || (ts - prevTs) >= 60000;
+
+        var lv = levels[sid];
+        var mm = meta[sid];
+        var status = (msg.tempId && statuses[msg.tempId]) || statuses[mid] ||
+          ((msg.tempId && !msg._serverId) ? 'sending' : 'sent');
+
+        // 机器人消息先剔除插件内部日志（任务状态、delivered_paths、裸盘符路径），
+        // 只把清理后的文本交给气泡渲染；原始数据不动
+        var renderMsg = msg;
+        var botText = msg.content;
+        if ((!msg.type || msg.type === 'text') && ChatX.isBotChat(msg.sender_id)) {
+          var cleaned = cleanBotNoise(msg.content);
+          if (cleaned !== msg.content) {
+            botText = cleaned;
+            renderMsg = Object.assign({}, msg, { content: cleaned });
+          }
+        }
+
+        rows.push({
+          key: mid || ('idx_' + i),
+          msg: renderMsg,
+          isOwn: isOwn,
+          botHtml: (!msg.recalled && ChatX.isBotChat(msg.sender_id) && ChatX.needsMarkdown(botText))
+            ? ChatX.renderBotReply(botText) : '',
+          canRecall: msg.recalled !== 1 && isOwn && isFinite(ts) && (now.getTime() - ts) < 120000,
+          status: status,
+          showDateSeparator: showDateSeparator,
+          groupedWithPrev: grouped,
+          dateLabel: showDateSeparator ? self._dateLabelOf(ts, todayKey, yestKey) : '',
+          isRead: !!receipts[mid],
+          showTimestamp: showTimestamp,
+          showUnreadDivider: !!(showDivider && i === dividerAt),
+          senderLevel: lv ? lv.level : -1,
+          showLevel: !!(lv && lv.show_level_chat),
+          senderRole: mm ? mm.role : '',
+          senderTitle: mm ? mm.title : ''
+        });
+
+        prevMsg = msg;
+        prevTs = ts;
+        prevDay = day;
+      }
+      return rows;
     },
     isPrivateChat: function() {
       return this.currentChat !== 'public' && !this.isGroupChat(this.currentChat);
@@ -1422,8 +2240,19 @@ export default {
     isCurrentPinned: function() {
       return this.$store.getters['chat/isPinned'](this.currentChat);
     },
+    // 通用应用卡片：第三方 app_card 与旧棋类邀请在这里归一化
+    pendingAppCard: function() {
+      if (!this.pendingForward) return null;
+      var parsed = appCardFromForward(this.pendingForwardType, this.pendingForward);
+      return parsed ? parsed.card : null;
+    },
     forwardModalTypeLabel: function() {
       if (!this.pendingForward) return '帖子';
+      var card = this.pendingAppCard;
+      if (card) {
+        var meta = resolveAppCardMeta(card.app);
+        return (meta.label || card.app) + (card.badge ? ' · ' + card.badge : '');
+      }
       if (this.pendingForwardType === 'music_playlist' || this.pendingForward.playlistId) return '音乐歌单';
       if (this.pendingForwardType === 'ai_batch') return 'AI对话记录';
       var t = this.pendingForward.postType;
@@ -1433,21 +2262,17 @@ export default {
     },
     forwardPreviewTitle: function() {
       if (!this.pendingForward) return '';
-      // 棋类邀请卡片：固定标题，房间码作为副内容展示。
-      // 按应用区分标题：chess 的 cardData 带 app:'chess'（旧兜底「带 roomCode 即五子棋」
-      // 会让象棋邀请显示成五子棋——2026-09-22 用户实测）
-      if (this.pendingForwardType === 'chess_invite' || (this.pendingForward.roomCode && this.pendingForward.app === 'chess')) return '象棋对局邀请';
-      if (this.pendingForwardType === 'gomoku_invite' || this.pendingForward.roomCode) return '五子棋对局邀请';
+      var card = this.pendingAppCard;
+      if (card) return card.title;
       if (this.pendingForward.playlistName) return this.pendingForward.playlistName;
       return this.pendingForward.title || this.pendingForward.dish_name || '帖子';
     },
     forwardPreviewContent: function() {
       if (!this.pendingForward) return '';
-      if (this.pendingForwardType === 'chess_invite' || (this.pendingForward.roomCode && this.pendingForward.app === 'chess')) {
-        return '房间码 ' + this.pendingForward.roomCode + ' · 点击卡片直接进入对局';
-      }
-      if (this.pendingForwardType === 'gomoku_invite' || this.pendingForward.roomCode) {
-        return '房间码 ' + this.pendingForward.roomCode + ' · 点击卡片直接进入对局';
+      var card = this.pendingAppCard;
+      if (card) {
+        if (card.subtitle) return card.subtitle;
+        return card.actionLabel || '点击卡片查看详情';
       }
       if (this.pendingForward.description) return this.pendingForward.description.substring(0, 60);
       return (this.pendingForward.content || this.pendingForward.reason || this.pendingForward.detail || '').substring(0, 60);
@@ -1471,6 +2296,44 @@ export default {
     }
   },
   watch: {
+    showPlusMenu: function(active) {
+      bindControlledDialog(this, 'composerPlus', active, 'composerPlus', function() { this.showPlusMenu = false; });
+    },
+    settingsDialogState: function() {
+      this.syncSettingsDialogFocus();
+    },
+    editingGroupName: function(active) {
+      if (active || !this.showGroupSettings) return;
+      this.$nextTick(function() {
+        if (this.showGroupSettings && this.$refs.groupNameEditButton) this.$refs.groupNameEditButton.focus();
+      });
+    },
+    'announcementEditor.mode': function(mode) {
+      if (!this.showGroupSettings) return;
+      this.$nextTick(function() {
+        var target = mode ? this.$refs.announcementInput : this.$refs.announcementEditButton;
+        if (this.showGroupSettings && target) target.focus();
+      });
+    },
+    mentionSearch: function() {
+      // 搜索词一变候选就重排，旧索引可能指向另一个人，必须归零。
+      this.mentionActiveIndex = 0;
+    },
+    '$route.query.join': function(gid) {
+      if (!gid || typeof gid !== 'string') return;
+      var group = this.groups.find(function(g) { return g.group_id === gid; });
+      this.joinGroupPromptId = gid;
+      this.joinGroupPromptName = group ? group.group_name : '邀请你加入群聊';
+      this.showJoinGroupPrompt = true;
+    },
+    '$route.query.chat': function(target) {
+      // 同一路由组件会被复用，应用内 toast 点击也需要立即切到对应会话。
+      if (typeof target !== 'string' || !target) return;
+      this.selectChat(target);
+      var query = Object.assign({}, this.$route.query);
+      delete query.chat;
+      this.$router.replace({ query: query }).catch(function() {});
+    },
     searchText: function() {
       // 搜索词变化后命中集合会重建，索引必须归零，否则会指向越界位置
       this.searchMatchIndex = 0;
@@ -1481,6 +2344,8 @@ export default {
       self._clearAllTypingTimers();
       self._lastMarkReadChat = null;
       self._lastMarkReadMsgId = null;
+      // 换会话要重置渲染窗口，否则上一个会话翻出来的几十条会把新会话顶出视口
+      self.renderWindowSize = 80;
       // 切换会话即重置浮动提示，避免把上一个会话的待读计数带过来
       self.pendingNewCount = 0;
       self.showScrollToBottom = false;
@@ -1518,12 +2383,30 @@ export default {
       self.$store.dispatch('chat/loadMessages'),
       self.$store.dispatch('chat/loadContacts'),
       self.$store.dispatch('chat/loadGroups')
-    ]).catch(function() {
+    ]).then(function() {
+      // 首屏数据到了先落在最新一条：否则一进聊天室看到的是几十条之前的老消息，
+      // 还得自己往下滑（WS 已连上时不会再有 history 回调来帮我们滚）。
+      self.$nextTick(function() {
+        self.scrollToBottom();
+      });
+      // 通过邀请链接进入：/chat?join=group_xxx
+      var joinId = self.$route.query.join;
+      if (joinId && typeof joinId === 'string') {
+        var joinGroup = self.groups.find(function(g) { return g.group_id === joinId; });
+        self.joinGroupPromptId = joinId;
+        self.joinGroupPromptName = joinGroup ? joinGroup.group_name : '邀请你加入群聊';
+        self.showJoinGroupPrompt = true;
+      }
+    }).catch(function() {
       self.chatLoadError = '聊天记录没加载出来，点下面的按钮重试';
       self.contactsLoadError = '联系人没加载出来';
     });
     self.loadFriendRemarks();
     self.connectWS();
+    // 每分钟推一次钟：相对时间（刚刚/x 分钟前）和「2 分钟内可撤回」都靠它
+    self._nowTimer = setInterval(function() {
+      self.nowTick = Date.now();
+    }, 60000);
     // 超能岛通知点击跳转：打开对应会话（公共聊天室/群聊/私聊）
     var targetChat = self.$route.query.chat;
     var forwardData = self.$route.query.forward;
@@ -1584,11 +2467,18 @@ export default {
     document.addEventListener('click', self.onDocumentClick);
   },
   beforeDestroy: function() {
+    releaseControlledDialogs(this);
+    if (this._sendPulseTimer) { clearTimeout(this._sendPulseTimer); this._sendPulseTimer = null; }
     if (this.typingTimer) {
       clearTimeout(this.typingTimer);
     }
     if (this._levelDebounce) {
       clearTimeout(this._levelDebounce);
+    }
+    // 「刚刚 / x 分钟前」和「2 分钟内可撤回」都靠这个节拍刷新
+    if (this._nowTimer) {
+      clearInterval(this._nowTimer);
+      this._nowTimer = null;
     }
     this._clearAllTypingTimers();
     if (this._botTypingTimer) clearTimeout(this._botTypingTimer);
@@ -1604,15 +2494,72 @@ export default {
     }
   },
   methods: {
+    syncSettingsDialogFocus: function() {
+      var previous = this._settingsFocusStates || {};
+      var dialogs = [
+        ['showGroupSettings', 'groupSettingsDialog', function() {
+          if (this.editingGroupName) this.editingGroupName = false;
+          else if (this.announcementEditor.mode) this.announcementEditor.mode = '';
+          else this.closeGroupSettings();
+        }],
+        ['showPrivateSettings', 'privateSettingsDialog', function() { this.showPrivateSettings = false; }],
+        ['showPublicSettings', 'publicSettingsDialog', function() { this.showPublicSettings = false; }],
+        ['showInviteModal', 'inviteSettingsDialog', function() { this.showInviteModal = false; }],
+        ['showTransferModal', 'transferSettingsDialog', function() { this.showTransferModal = false; }],
+        ['confirmDialog', 'confirmSettingsDialog', function() { this.confirmDialog = null; }]
+      ];
+      var i;
+      for (i = dialogs.length - 1; i >= 0; i--) {
+        if (previous[dialogs[i][0]] && !this[dialogs[i][0]]) {
+          bindControlledDialog(this, dialogs[i][0], false, dialogs[i][1], dialogs[i][2]);
+        }
+      }
+      var next = {};
+      for (i = 0; i < dialogs.length; i++) {
+        var dialog = dialogs[i];
+        next[dialog[0]] = !!this[dialog[0]];
+        if (next[dialog[0]] && !previous[dialog[0]]) {
+          bindControlledDialog(this, dialog[0], true, dialog[1], dialog[2]);
+        }
+      }
+      this._settingsFocusStates = next;
+      this.$nextTick(function() {
+        if (this._isDestroyed || this._isBeingDestroyed) return;
+        // A live member update can remove the nested dialog's original button.
+        for (var index = dialogs.length - 1; index >= 0; index--) {
+          if (!this[dialogs[index][0]]) continue;
+          var target = this.$refs[dialogs[index][1]];
+          if (target && !target.contains(document.activeElement)) target.focus();
+          return;
+        }
+      });
+    },
+    // 浮层返回胶囊:沿用原 AppNavBar 的返回语义(history 回退,无历史则回桌面)
+    goBackFromFloat: function() {
+      if (this.sidebarOpen) { this.sidebarOpen = false; return; }
+      if (window.history.length > 1) {
+        this.$router.go(-1);
+      } else {
+        this.$router.push({ name: 'Desktop' });
+      }
+    },
     // 格式化预览内容：云盘媒体 URL 替换为 [图片]/[视频]/[音频]
-    formatPreviewContent: function(content, type) {
+    formatPreviewContent: function(content, type, senderId) {
       if (!content) return '';
       // community_forward 已在各预览函数单独处理
       if (type === 'community_forward') return content;
-      // 棋类邀请卡片：侧栏预览显示固定文案，不暴露 JSON 原文
-      if (type === 'chess_invite') return '[象棋对局邀请]';
-      if (type === 'gomoku_invite') return '[五子棋对局邀请]';
+      // 应用卡片：侧栏预览显示类型 + 标题，不暴露 JSON 原文
+      if (type === 'app_card' || type === 'chess_invite' || type === 'gomoku_invite' || type === 'weiqi_invite') {
+        var appCardParsed = appCardFromMessage({ type: type, content: content });
+        if (appCardParsed) return '[' + (appCardParsed.card.badge || '应用卡片') + '] ' + appCardParsed.card.title;
+      }
       if (typeof content !== 'string') content = String(content);
+      // 机器人消息：预览里也不露出插件日志与裸盘符路径
+      if (senderId && ChatX.isBotChat(senderId)) {
+        var cleaned = cleanBotNoise(content);
+        if (!cleaned) return '[消息]';
+        content = cleaned;
+      }
       var mediaType = detectMediaType(content);
       if (mediaType === 'image') return '[图片]';
       if (mediaType === 'video') return '[视频]';
@@ -1633,9 +2580,14 @@ export default {
       var chars = Array.from(str);
       return chars[0] || '?';
     },
-    onDocumentClick: function() {
+    onDocumentClick: function(e) {
       if (this.showContextMenu) {
         this.closeContextMenu();
+      }
+      // 点击候选面板与 @ 按钮以外的地方关闭面板（不做全屏遮罩）
+      if (this.showMentionPicker && e && e.target && e.target.closest &&
+          !e.target.closest('.mention-popover') && !e.target.closest('.mention-toggle')) {
+        this.showMentionPicker = false;
       }
     },
     connectWS: function() {
@@ -1704,7 +2656,9 @@ export default {
             var count = self.$store.state.chat.unread['public'] || 0;
             self.$store.commit('chat/SET_UNREAD', { chatId: 'public', count: count + 1 });
           }
-          if (!isOwn) {
+          // 红包专属提醒优先于普通提示音（两者都响会糊，红包消息只响红包音）
+          var packetAlerted = !isOwn && self.showPacketAlert(data.message, 'public');
+          if (!isOwn && !packetAlerted) {
             self.playNotificationSound();
           }
           self.$nextTick(function() {
@@ -1959,6 +2913,89 @@ export default {
         });
       };
       wsManager.on('group_announcement', self._wsHandlers['group_announcement']);
+
+      // 多条群公告：服务端推全量快照，本地整组替换；新公告给未读提示和弹窗
+      self._wsHandlers['group_announcements_changed'] = function(data) {
+        var gid = data.group_id;
+        if (!gid) return;
+        var applySnapshot = function() {
+          self.$store.commit('chat/SET_GROUP_ANNOUNCEMENTS', {
+            groupId: gid, announcements: data.announcements || []
+          });
+          if (self.showGroupSettings && self.currentChat === gid) {
+            self.$store.dispatch('chat/loadGroupAnnouncements', gid);
+          }
+          if (data.action === 'created') {
+            var myId = self.currentUser ? self.currentUser.user_id : '';
+            var settingsOpen = self.showGroupSettings && self.currentChat === gid;
+            if (data.announced_by && data.announced_by !== myId && !settingsOpen) {
+              self.$set(self.announcementUnread, gid, true);
+              self.$store.commit('toast/SHOW_TOAST', { message: '群聊有新公告', type: 'info' });
+            }
+            if (self.currentChat === gid) self.checkAndShowAnnouncement(gid);
+          }
+        };
+        var known = self.groups.some(function(g) { return g.group_id === gid; });
+        if (known) applySnapshot();
+        else self.$store.dispatch('chat/loadGroups').then(applySnapshot);
+      };
+      wsManager.on('group_announcements_changed', self._wsHandlers['group_announcements_changed']);
+
+      // 群资料：管理员 / 入群方式 / 禁言 / 简介
+      self._wsHandlers['group_profile_changed'] = function(data) {
+        self.$store.commit('chat/SET_GROUP_PROFILE', { groupId: data.group_id, profile: data.profile });
+        if (self.showGroupSettings && self.currentChat === data.group_id) self.loadGroupExtras(data.group_id);
+      };
+      wsManager.on('group_profile_changed', self._wsHandlers['group_profile_changed']);
+
+      self._wsHandlers['group_join_requests_changed'] = function(data) {
+        if (self.isGroupManagerOfCurrent && self.currentChat === data.group_id) {
+          self.joinRequests = data.requests || [];
+        }
+      };
+      wsManager.on('group_join_requests_changed', self._wsHandlers['group_join_requests_changed']);
+
+      self._wsHandlers['group_invited'] = function(data) {
+        self.joinGroupPromptId = data.group_id;
+        self.joinGroupPromptName = data.group_name || '某群聊';
+        self.showJoinGroupPrompt = true;
+      };
+      wsManager.on('group_invited', self._wsHandlers['group_invited']);
+
+      self._wsHandlers['group_invite_sent'] = function(data) {
+        self.$store.commit('toast/SHOW_TOAST', { message: data.message || '邀请已发送', type: 'success' });
+      };
+      wsManager.on('group_invite_sent', self._wsHandlers['group_invite_sent']);
+
+      self._wsHandlers['group_join_request_sent'] = function(data) {
+        self.$store.commit('toast/SHOW_TOAST', { message: '已发送入群申请，等待群主审批', type: 'success' });
+      };
+      wsManager.on('group_join_request_sent', self._wsHandlers['group_join_request_sent']);
+
+      self._wsHandlers['group_join_request_handled'] = function(data) {
+        if (data.approved) {
+          self.$store.dispatch('chat/loadGroups');
+          self.$store.commit('toast/SHOW_TOAST', { message: '已加入群聊：' + (data.group_name || ''), type: 'success' });
+        } else if (data.pending) {
+          self.$store.commit('toast/SHOW_TOAST', { message: '入群申请已提交，请等待审批', type: 'info' });
+        } else {
+          self.$store.commit('toast/SHOW_TOAST', { message: '入群申请未被通过', type: 'error' });
+        }
+      };
+      wsManager.on('group_join_request_handled', self._wsHandlers['group_join_request_handled']);
+
+      self._wsHandlers['group_mention'] = function(data) {
+        self.$store.commit('toast/SHOW_TOAST', {
+          message: (data.sender_name || '有人') + ' 在群聊中 @了你：' + (data.content_preview || ''), type: 'info'
+        });
+        if (self.currentChat !== data.group_id) {
+          self.$store.commit('chat/SET_UNREAD', {
+            chatId: data.group_id,
+            count: (self.$store.state.chat.unread[data.group_id] || 0) + 1
+          });
+        }
+      };
+      wsManager.on('group_mention', self._wsHandlers['group_mention']);
 
       self._wsHandlers['group_member_kicked'] = function(data) {
         var groupId = data.group_id;
@@ -2219,6 +3256,8 @@ export default {
             member_count: g.member_count || (g.members ? g.members.length : 0),
             announcement: g.announcement || '',
             announcement_at: g.announcement_at || null,
+            announcements: g.announcements || [],
+            announcement_count: (g.announcements || []).length,
             created_at: g.created_at,
             is_class_group: !!g.is_class_group,
             last_message: existing ? existing.last_message : undefined,
@@ -2344,11 +3383,19 @@ export default {
       } else {
         self.lastReadMessageId = null;
       }
+      // 草稿跟着会话走：切走时存下、切回来还原。
+      // 旧实现切换会话不清空输入框，打了一半的字会直接串到另一个会话。
+      // 存的时候用 currentChat（prevChatId 在这个时机还是上一次的值，会存错会话）
+      if (self.currentChat && self.inputText) {
+        self.chatDrafts[self.currentChat] = self.inputText;
+      }
       self.prevChatId = self.currentChat;
       self.currentChat = chatId;
+      self.inputText = self.chatDrafts[chatId] || '';
       self.chatHasMore = true;
       self.chatLoadingMore = false;
       self.chatLoadError = '';
+      self.chatSessionLoading = false;
       self.botTyping = false;
       // 回到该会话时重新允许往上翻（期间可能又产生了新历史）
       self.$delete(self.privateHasMore, chatId);
@@ -2369,21 +3416,28 @@ export default {
           });
         });
       } else if (self.isGroupChat(chatId)) {
+        if (!(self.$store.state.chat.groupChats[chatId] || []).length) self.chatSessionLoading = true;
         self.$store.dispatch('chat/loadGroupMessages', chatId).then(function() {
+          self.chatSessionLoading = false;
           self.$nextTick(function() {
             self.scrollToBottom();
             self.checkAndShowAnnouncement(chatId);
           });
+        }).catch(function() {
+          self.chatSessionLoading = false;
         });
         return;
       } else {
+        if (!(self.$store.state.chat.privateChats[chatId] || []).length) self.chatSessionLoading = true;
         self.$store.dispatch('chat/loadPrivateMessages', chatId).then(function() {
+          self.chatSessionLoading = false;
           self.chatLoadError = '';
           self.$nextTick(function() {
             self.scrollToBottom();
           });
           self.sendMarkRead();
         }).catch(function() {
+          self.chatSessionLoading = false;
           // 拉不到 ≠ 没有：旧实现静默落进「暂无消息」，且已读回执也跟着丢了
           self.chatLoadError = '这个会话的消息没加载出来';
           self.$store.commit('toast/SHOW_TOAST', { message: '消息加载失败，点「重新加载」再试一次', type: 'error' });
@@ -2478,25 +3532,75 @@ export default {
       return true;
     },
     // ---- 加号菜单（转账 / 红包 / 云盘）----
+    emojiAnchor: function() {
+      return this.$refs.composerField;
+    },
+    toggleEmoji: function() {
+      this.showEmoji = !this.showEmoji;
+      if (this.showEmoji) this.showPlusMenu = false;
+    },
     togglePlusMenu: function() {
       this.showPlusMenu = !this.showPlusMenu;
       if (this.showPlusMenu) this.showEmoji = false;
     },
+    // 面额滚动：700ms ease-out 从 0 滚到 target，数字落定的瞬间钱才「到手里」。
+    // reduced-motion 环境直接显示终值，不演。
+    partyCountUp: function(target) {
+      var self = this;
+      var reduced = false;
+      try { reduced = window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) {}
+      if (reduced || !(target > 0)) {
+        self.partyAmount = '+' + Number(target || 0).toFixed(2);
+        return;
+      }
+      if (self._partyRaf) { try { cancelAnimationFrame(self._partyRaf); } catch (e) {} self._partyRaf = null; }
+      var t0 = null;
+      var dur = 700;
+      var step = function(ts) {
+        if (t0 === null) t0 = ts;
+        var p = Math.min(1, (ts - t0) / dur);
+        var eased = 1 - Math.pow(1 - p, 3);
+        self.partyAmount = '+' + (target * eased).toFixed(2);
+        if (p < 1) self._partyRaf = requestAnimationFrame(step);
+        else self._partyRaf = null;
+      };
+      self._partyRaf = requestAnimationFrame(step);
+    },
+
+    // 再转一笔（聊天内）：保留收款人重开转账表单 —— 小组拼钱、还账都是连着转的
+    againTransferChat: function() {
+      var prev = this.pay;
+      var next = this.payReset();
+      next.view = 'transfer';
+      next.to = prev.to;
+      next.toName = prev.toName;
+      next.cross = !!prev.cross;
+      next.people = prev.people || [];
+      this.pay = next;
+    },
+
     payReset: function() {
       return {
         view: '', kind: 'transfer', to: '', toName: '', amount: '', count: '5', note: '', scope: 'local',
         busy: false, pinError: '', result: null, open: null, openPhrase: '', detail: null, detailLoading: false,
+        openStatus: '',
+        tx: null, txLoading: false, txError: '',
         cross: false, people: this.pay && this.pay.people || [], peopleQ: '', targets: [], pkt: 'normal',
-        pool: 'cash', setupPin: '', setupPassword: ''
+        pool: 'grant', setupPin: '', setupPassword: '',
+        collectMode: 'fixed', collectTitle: '', collectAmount: '', collectTotal: '',
+        collectMembers: [], collectNames: '', collectDetail: null,
+        collectStep: 'detail', collectLoading: false, collectError: '', collectPickOpen: false, collectCross: null
       };
     },
     loadChatPeople: function() {
       var self = this;
-      if (self.pay.people && self.pay.people.length) return;
-      api.get('/wallet/people', { params: { limit: 120 } }).then(function(res) {
+      if (self.pay.people && self.pay.people.length) return Promise.resolve(self.pay.people);
+      return api.get('/wallet/people', { params: { limit: 120 } }).then(function(res) {
         var d = (res && res.data && res.data.data) || {};
-        self.pay = Object.assign({}, self.pay, { people: d.list || [] });
-      }).catch(function() { /* 列表拉不到时用户仍可看默认 */ });
+        var list = d.list || [];
+        self.pay = Object.assign({}, self.pay, { people: list });
+        return list;
+      }).catch(function() { return []; });
     },
     pickChatPeer: function(p) {
       this.pay = Object.assign({}, this.pay, { to: p.user_id, toName: p.name || '', cross: !!p.remote });
@@ -2510,9 +3614,25 @@ export default {
       if (i >= 0) arr.splice(i, 1); else arr.push(p.user_id);
       this.pay = Object.assign({}, this.pay, { targets: arr });
     },
+    // 拉我装备的红包封（缓存：拿到过一次就不再打接口）
+    loadMyPacketSkin: function() {
+      var self = this;
+      if (self.myPacketSkin !== null) return;
+      api.get('/wallet/cosmetics').then(function(res) {
+        var d = (res.data && res.data.data) || {};
+        self.myPacketSkin = String((d.equipped && d.equipped.packet_skin) || '');
+      }).catch(function() { self.myPacketSkin = ''; });
+    },
+
+    // 「换封」：到钱包装扮页去挑（皮肤是钱包侧资产，装备/购买都在那里）
+    goDressTab: function() {
+      this.$router.push('/wallet?tab=dress').catch(function() {});
+    },
+
     openMoneyForm: function(mode) {
       var self = this;
       self.loadChatPeople();
+      if (mode === 'packet') self.loadMyPacketSkin();
       var m = /(\d{6})/.exec(String(this.currentChat || ''));
       var next = self.payReset();
       next.view = mode;
@@ -2520,47 +3640,294 @@ export default {
       next.to = m ? m[1] : '';
       self.pay = next;
       self.showPlusMenu = false;
+      if (mode === 'collect') self.initChatCollect();
       // 拉一次可用余额（转账页要显示「可用 xx」，避免填完才发现不够）
       api.get('/wallet').then(function(res) {
         var d = (res.data && res.data.data) || {};
-        if (d.account) self.payAvailable = Number(d.account.available || 0).toFixed(2);
+        if (d.account) {
+          self.payAvailable = Number(d.account.available || 0).toFixed(2);
+          self.payAvailCash = Number(d.account.available_cash || 0);
+          self.payAvailGrant = Number(d.account.available_grant || 0);
+        }
         if (d.pay_pin) self.payPinSet = !!d.pay_pin.set;
         if (d.limits) {
           self.payLimit = String(d.limits.transfer || 500000);
+          self.payCrossLimit = String(d.limits.cross || d.limits.transfer || 200000);
           if (mode === 'packet') self.payLimit = String(d.limits.packet_total || 500000);
         }
-      }).catch(function() { /* 拉不到就按默认值展示 */ });
+      }).catch(function() { /* 拉不到就按默认值展示；真正提交仍由后端上限兜底 */ });
+    },
+    fmtMoney: function(n) {
+      var v = Number(n);
+      return (isFinite(v) ? v : 0).toFixed(2);
+    },
+    // 当前学号：auth.user 在深链直达聊天页时可能还没回填，
+    // 收款/跨班付款必须拿到自己的 id（否则算不出「我这一份」），用 token 兜底。
+    myUserId: function() {
+      var u = this.currentUser || {};
+      if (u.user_id) return String(u.user_id);
+      try {
+        var seg = String(localStorage.getItem('token') || '').split('.')[1] || '';
+        var b64 = seg.replace(/-/g, '+').replace(/_/g, '/');
+        while (b64.length % 4) b64 += '=';
+        var payload = JSON.parse(atob(b64));
+        return String(payload.user_id || '');
+      } catch (e) { return ''; }
+    },
+    // 群聊默认群收款（群成员当付款人），私聊默认个人收款（只收对方一份）
+    initChatCollect: function() {
+      var self = this;
+      var f = self.pay;
+      var me = self.myUserId();
+      if (self.currentGroup) {
+        var ids = (self.currentGroupMembers || []).map(function(m) { return m.user_id; })
+          .filter(function(id) { return id && id !== me; }).slice(0, 60);
+        self.pay = Object.assign({}, f, {
+          collectMode: 'split', collectTitle: '群收款', collectMembers: ids,
+          collectNames: self.currentGroup.group_name || '群成员'
+        });
+        if (!ids.length) {
+          self.$store.dispatch('chat/loadGroupMembers', self.currentChat).then(function() {
+            var list = (self.currentGroupMembers || []).map(function(m) { return m.user_id; })
+              .filter(function(id) { return id && id !== me; }).slice(0, 60);
+            self.pay = Object.assign({}, self.pay, { collectMembers: list });
+          }).catch(function() { /* 群成员拉不到时仍可手动改方式重试 */ });
+        }
+      } else if (self.currentChat === 'public') {
+        // 公共聊天室 = 全班大群：默认向全班群收款（排除自己和跨班镜像），可再调整付款人
+        self.pay = Object.assign({}, f, {
+          collectMode: 'split', collectTitle: '班群收款', collectNames: '全班同学',
+          collectPickOpen: false, collectMembers: []
+        });
+        var fillClass = function(list) {
+          var ids = (list || []).filter(function(p) {
+            return p && p.user_id && p.user_id !== me;
+          }).slice(0, 60).map(function(p) { return p.user_id; });
+          self.pay = Object.assign({}, self.pay, { collectMembers: ids });
+        };
+        fillClass(f.people || []);
+        if (!(f.people || []).length) self.loadChatPeople().then(fillClass);
+      } else {
+        var to = f.to ? [f.to] : [];
+        var peer = (self.contacts || []).filter(function(c) { return c.user_id === f.to; })[0];
+        self.pay = Object.assign({}, f, {
+          collectMode: 'fixed', collectTitle: '收款', collectMembers: to,
+          collectNames: peer ? (peer.net_name || peer.real_name || f.to) : (f.to || '同学'),
+          collectPickOpen: false
+        });
+      }
+    },
+    toggleChatCollectMember: function(uid) {
+      var id = String(uid || '');
+      if (!id) return;
+      var arr = (this.pay.collectMembers || []).slice();
+      var i = arr.indexOf(id);
+      if (i >= 0) arr.splice(i, 1); else arr.push(id);
+      this.pay = Object.assign({}, this.pay, { collectMembers: arr });
+    },
+    onChatCollectAmountInput: function(e) {
+      var el = e && e.target;
+      var r = readAmountInput(el ? el.value : '');
+      var key = this.pay.collectMode === 'split' ? 'collectTotal' : 'collectAmount';
+      var self = this;
+      if (r.invalid || r.over) {
+        if (el) el.value = String(self.pay[key] || '');
+        self.$store.commit('toast/SHOW_TOAST', {
+          message: r.invalid ? '金额只能填数字，最多两位小数' : '金额最多 7 位整数、2 位小数', type: 'error'
+        });
+        return;
+      }
+      if (el && el.value !== r.text) el.value = r.text;
+      var patch = {}; patch[key] = r.text;
+      self.pay = Object.assign({}, self.pay, patch);
+    },
+    submitCollectRequest: function() {
+      var self = this;
+      var f = self.pay;
+      if (f.busy || !self.chatCollectReady) return;
+      var limit = Number(self.payLimit) || 0;
+      var chk = f.collectMode === 'split'
+        ? checkAmountInput(f.collectTotal, limit * f.collectMembers.length)
+        : checkAmountInput(f.collectAmount, limit);
+      if (!chk.ok) {
+        self.$store.commit('toast/SHOW_TOAST', { message: chk.error, type: 'error' });
+        return;
+      }
+      self.pay = Object.assign({}, f, { busy: true });
+      var groupId = '';
+      if (f.collectMode === 'split' && (self.currentGroup || self.currentChat === 'public')) {
+        groupId = self.currentChat;
+      }
+      var payload = {
+        title: String(f.collectTitle || '').trim(),
+        mode: f.collectMode,
+        members: f.collectMembers,
+        groupId: groupId,
+        requestId: 'ct' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6)
+      };
+      if (f.collectMode === 'split') payload.total = chk.value; else payload.per = chk.value;
+      api.post('/wallet/collect', payload).then(function(res) {
+        var body = (res && res.data) || {};
+        if (body.code !== 200) throw new Error(body.message || '收款单发出失败');
+        var d = body.data || {};
+        // 和转账 / 红包同一套卡片协议，旧客户端只会看到一行说明文字
+        // shares 让外班同学在**自己班**也能算出「我这一份」，无需直连发起班接口
+        var shares = {};
+        (d.members || []).forEach(function(m) { shares[m.user_id] = m.amount; });
+        var text = '[[pay:collect]]' + JSON.stringify({
+          id: d.id, title: d.title, mode: d.mode, total: d.total, per: d.per,
+          count: d.member_count, group_id: d.group_id,
+          creator: d.creator, shares: shares
+        });
+        self.sendMessage({ text: text });
+        self.pay = Object.assign(self.payReset(), {
+          view: 'result',
+          result: {
+            ok: true, title: '收款单已发出', amount: '',
+            text: '已向 ' + (d.member_count || 0) + ' 位同学发出收款单，付了才算'
+          }
+        });
+      }).catch(function(err) {
+        self.$store.commit('toast/SHOW_TOAST', {
+          message: (err && err.response && err.response.data && err.response.data.message) ||
+            (err && err.message) || '收款单发出失败', type: 'error'
+        });
+        self.pay = Object.assign({}, self.pay, { busy: false });
+      });
+    },
+    openCollectDetail: function(id, cardData) {
+      var self = this;
+      if (!(Number(id) > 0)) return;
+      self.pay = Object.assign(self.payReset(), {
+        view: 'collectDetail', collectStep: 'detail', collectLoading: true
+      });
+      api.get('/wallet/collect/' + Number(id)).then(function(res) {
+        var body = (res && res.data) || {};
+        if (body.code !== 200) throw new Error(body.message || '收款单加载失败');
+        self.pay = Object.assign({}, self.pay, {
+          collectLoading: false, collectDetail: body.data, collectError: ''
+        });
+      }).catch(function(err) {
+        // 本班查不到 = 外班发的收款单：卡片自带「我这一份」，改走跨班转账付款
+        var card = cardData || {};
+        var me = self.myUserId();
+        var mine = card.shares && typeof card.shares[me] === 'number' ? card.shares[me] : 0;
+        if (card.creator && mine > 0) {
+          self.pay = Object.assign(self.payReset(), {
+            view: 'collectCross',
+            collectCross: { id: Number(card.id) || 0, title: card.title || '收款单', creator: card.creator, amount: mine },
+            pinError: ''
+          });
+          return;
+        }
+        self.pay = Object.assign({}, self.pay, {
+          collectLoading: false, collectError: (err && err.message) || '收款单加载失败'
+        });
+      });
+    },
+    submitCollectCrossPay: function(pin) {
+      var self = this;
+      var c = self.pay.collectCross;
+      if (!c || !c.creator || !(c.amount > 0) || self.pay.busy) return;
+      self.pay = Object.assign({}, self.pay, { busy: true, pinError: '' });
+      // 收款单号写进 request_id：收款班验签后据此自动核销，不用直连对方接口
+      api.post('/wallet/transfer', {
+        to: c.creator,
+        amount: c.amount,
+        pin: pin,
+        pool: self.pay.pool || 'grant',
+        request_id: 'collect:' + c.id + ':' + (self.myUserId()),
+        via: 'collect-cross'
+      }).then(function(res) {
+        var body = (res && res.data) || {};
+        if (body.code !== 200) {
+          var e = new Error(body.message || '跨班付款失败');
+          e.payPin = body.data && body.data.pay_pin;
+          throw e;
+        }
+        var d = body.data || {};
+        self.pay = Object.assign(self.payReset(), {
+          view: 'result',
+          result: {
+            ok: true, title: '已跨班付款',
+            amount: Number(c.amount).toFixed(2) + ' 学元',
+            text: '已通过跨班转账付给 ' + (c.creator || '同学') + '；' +
+              (d.status === 'paid' ? '对方班级已入账，收款单进度会自动更新。' : '对方班级稍后入账，收款单进度会自动更新。')
+          }
+        });
+      }).catch(function(err) {
+        var pp = err && err.payPin;
+        var msg = (err && err.response && err.response.data && err.response.data.message) ||
+          (err && err.payPin && err.payPin.error) || (err && err.message) || '跨班付款失败';
+        if (pp && pp.need_setup) msg = '还没设置支付密码，请先设置';
+        else if (pp && pp.locked) msg = '连续输错已锁定，请 15 分钟后再试';
+        self.pay = Object.assign({}, self.pay, { busy: false, pinError: msg });
+      });
+    },
+    submitCollectPay: function(pin) {
+      var self = this;
+      var d = self.pay.collectDetail;
+      if (!d || !d.can_pay || self.pay.busy) return;
+      self.pay = Object.assign({}, self.pay, { busy: true, pinError: '' });
+      api.post('/wallet/collect/' + d.id + '/pay', {
+        pin: pin, pool: self.pay.pool || 'grant'
+      }).then(function(res) {
+        var body = (res && res.data) || {};
+        if (body.code !== 200) {
+          var e = new Error(body.message || '付款失败');
+          e.payPin = body.data && body.data.pay_pin;
+          throw e;
+        }
+        var nd = body.data || {};
+        self.pay = Object.assign({}, self.pay, { busy: false, collectStep: 'detail', collectDetail: nd });
+        self.$store.commit('toast/SHOW_TOAST', {
+          message: '已付 ' + self.fmtMoney(nd.my_amount || d.my_amount) + ' 学元', type: 'success'
+        });
+      }).catch(function(err) {
+        var pp = err && err.payPin;
+        var msg = (err && err.response && err.response.data && err.response.data.message) || (err && err.message) || '付款失败';
+        if (pp && pp.need_setup) msg = '还没设置支付密码，请先设置';
+        else if (pp && pp.locked) msg = '连续输错已锁定，请 15 分钟后再试';
+        self.pay = Object.assign({}, self.pay, { busy: false, pinError: msg });
+      });
+    },
+    endCollectDetail: function() {
+      var self = this;
+      var d = self.pay.collectDetail;
+      if (!d || !d.is_creator || self.pay.busy) return;
+      self.pay = Object.assign({}, self.pay, { busy: true });
+      api.post('/wallet/collect/' + d.id + '/close').then(function(res) {
+        var body = (res && res.data) || {};
+        if (body.code !== 200) throw new Error(body.message || '结束失败');
+        self.pay = Object.assign({}, self.pay, { busy: false, collectDetail: body.data });
+        self.$store.commit('toast/SHOW_TOAST', { message: '已结束收款', type: 'success' });
+      }).catch(function(err) {
+        self.pay = Object.assign({}, self.pay, { busy: false });
+        self.$store.commit('toast/SHOW_TOAST', { message: (err && err.message) || '结束失败', type: 'error' });
+      });
+    },
+    // 金额输入：只留数字 + 最多两位小数；超限整体回退，绝不静默改数
+    onPayAmountInput: function(e) {
+      var el = e && e.target;
+      var self = this;
+      var r = readAmountInput(el ? el.value : '');
+      if (r.invalid || r.over) {
+        if (el) el.value = self.pay.amount || '';
+        var nowTs = Date.now();
+        if (!self._payAmountWarnAt || nowTs - self._payAmountWarnAt > 1500) {
+          self._payAmountWarnAt = nowTs;
+          self.$store.commit('toast/SHOW_TOAST', {
+            message: r.invalid ? '金额只能填数字，最多两位小数' : '金额最多 7 位整数、2 位小数',
+            type: 'error'
+          });
+        }
+        return;
+      }
+      if (el && el.value !== r.text) el.value = r.text;
+      this.pay = Object.assign({}, this.pay, { amount: r.text });
     },
     closePay: function() {
       this.pay = this.payReset();
-    },
-    // 聊天「+」里的领津贴：全班最常待的地方直接给钩子，不必专程跑钱包。
-    // 后端 daily 自带按天幂等（duplicate），双击不会重复入账。
-    claimDailyInChat: function() {
-      var self = this;
-      self.showPlusMenu = false;
-      return api.post('/wallet/daily').then(function(res) {
-        var body = res.data || {};
-        var d = body.data || {};
-        if (body.code !== 200) throw { message: body.message || '领取失败' };
-        self.pay = Object.assign({}, self.pay, {
-          view: 'result',
-          result: {
-            ok: true,
-            title: d.duplicate ? '今天已经领过啦' : '津贴已到账',
-            amount: '+' + String(d.amount || 0) + ' 学元',
-            text: d.duplicate
-              ? '明天再来，连签越久津贴越多'
-              : ('连签 ' + (d.streak || 1) + ' 天 · 攒着去给同学发个红包吧')
-          }
-        });
-        try { window.dispatchEvent(new CustomEvent('ci:xueyuan-changed')); } catch (e) {}
-      }).catch(function(err) {
-        self.$store.commit('toast/SHOW_TOAST', {
-          message: (err && err.message) || '领取失败，稍后再试',
-          type: 'error'
-        });
-      });
     },
     payNext: function() {
       var self = this;
@@ -2568,8 +3935,14 @@ export default {
       var toast = function(message) {
         self.$store.commit('toast/SHOW_TOAST', { message: message, type: 'error' });
       };
-      var amount = Number(f.amount);
-      if (!(amount > 0)) return toast('金额要大于 0');
+      // 金额：格式先过（只允数字 + 两位小数），再按当前场景收口上限。
+      // 之前只判断 >0，所以 +67677891131366785024.00 这种也能进到输密码那一步。
+      var limit = f.kind === 'packet'
+        ? Number(self.payLimit)
+        : (f.cross ? Number(self.payCrossLimit) : Number(self.payLimit));
+      var chk = checkAmountInput(f.amount, limit);
+      if (!chk.ok) return toast(chk.error);
+      f = Object.assign({}, f, { amount: chk.text });
       if (f.kind === 'transfer') {
         if (!f.toName) return toast('先选一位收款的同学');
       }
@@ -2598,7 +3971,16 @@ export default {
       var self = this;
       var f = self.pay;
       if (f.busy) return;
-      var amount = Number(f.amount);
+      // 输密码时再复核一次金额：格式 + 当前场景上限（跨班/红包各有自己的口子）
+      var limit = f.kind === 'packet'
+        ? Number(self.payLimit)
+        : (f.cross ? Number(self.payCrossLimit) : Number(self.payLimit));
+      var chk = checkAmountInput(f.amount, limit);
+      if (!chk.ok) {
+        self.pay = Object.assign({}, f, { busy: false, pinError: chk.error });
+        return;
+      }
+      var amount = chk.value;
       var isPacket = f.kind === 'packet';
       var count = parseInt(f.count, 10);
       self.pay = Object.assign({}, f, { busy: true, pinError: '' });
@@ -2608,9 +3990,9 @@ export default {
       var payload = isPacket
         ? {
             total: amount, count: count, note: f.note, pin: pin, scope: f.scope || 'local',
-            kind: sub, targets: sub === 'designated' ? f.targets : [], pool: f.pool || 'cash'
+            kind: sub, targets: sub === 'designated' ? f.targets : [], pool: f.pool || 'grant'
           }
-        : { to: f.to, amount: amount, memo: f.note, pin: pin, pool: f.pool || 'cash', request_id: 'chat' + Date.now() };
+        : { to: f.to, amount: amount, memo: f.note, pin: pin, pool: f.pool || 'grant', request_id: 'chat' + Date.now(), via: 'chat' };
 
       api.post(url, payload).then(function(res) {
         var body = (res && res.data) || {};
@@ -2627,10 +4009,17 @@ export default {
             kind: d.kind || sub,
             scope: d.scope || 'local',
             code: d.code || '',
+            skin: d.skin || '',
+            // 签发班级：跨班领取时凭它直连发送方班级（一次 RTT），
+            // 不用再按卡片 origin 去盲探（那是发送方浏览器地址，别的班往往打不通）。
+            server_id: d.server_id || '',
             base: (window.location && window.location.origin) || ''
           });
         } else {
           text = '[[pay:transfer]]' + JSON.stringify({
+            // id 是「待收款单」编号：对方点卡片时凭它确认收款；状态要现查，
+            // 因为消息文本一旦发出就不可变，已收/已退回只能靠接口反映。
+            id: d.id || 0,
             amount: amount, to: f.to, to_name: d.to_name || f.to, note: f.note || ''
           });
         }
@@ -2640,8 +4029,8 @@ export default {
           view: 'result',
           result: {
             ok: true,
-            title: isPacket ? '红包已发出' : '转账成功',
-            amount: isPacket ? ('¥ ' + amount.toFixed(2)) : ('¥ ' + amount.toFixed(2)),
+            title: isPacket ? '红包已发出' : '转账已发出',
+            amount: amount.toFixed(2) + ' 学元',
             // 发出的红包也能立刻查看谁领了（跨班红包同样能看本班发出的这份记录）
             packetId: isPacket ? (d.id || 0) : 0,
             text: isPacket
@@ -2650,7 +4039,10 @@ export default {
                   : (d.scope === 'cross'
                       ? ('已冻结 ' + amount.toFixed(2) + ' 学元。红包码 ' + (d.code || '') + '，外班同学在钱包「红包码 / 口令」里也能领')
                       : ('已冻结 ' + amount.toFixed(2) + ' 学元，同学在聊天里点红包就能领')))
-              : ('已转给 ' + (f.toName || d.to_name || f.to) + '，对方会在聊天里看到转账卡片')
+              : (d.cross
+                  ? ('已转给 ' + (f.toName || d.to_name || f.to) + '，跨班转账已实时到账')
+                  : ('已冻结 ' + amount.toFixed(2) + ' 学元，等 ' + (f.toName || d.to_name || f.to) +
+                      ' 在卡片上点「收款」后到账；24 小时没领会自动退回'))
           }
         });
       }).catch(function(err) {
@@ -2697,16 +4089,50 @@ export default {
     onPayCard: function(card) {
       var self = this;
       if (!card) return;
+      // 收款单：点开看进度；付款人可直接付，发起人可结束
+      if (card.kind === 'collect') {
+        self.openCollectDetail((card.data || {}).id, card.data);
+        return;
+      }
       if (card.kind === 'transfer') {
         var d = card.data || {};
+        // 新卡片带「待收款单」id：对方点开是收款确认，自己点开是状态/撤回。
+        // 老卡片没有 id（即时到账时代），保持原来的「查看」信息页，不谎报可收。
+        if (d.id) {
+          self.pay = Object.assign(self.payReset(), {
+            view: card.own ? 'txstate' : 'claim',
+            txLoading: true,
+            // 金额/收款人/备注一律先置空，等服务端回查覆盖：
+            // 卡片文本是用户可编辑的普通消息，不能拿它当资金事实。
+            tx: {
+              id: Number(d.id),
+              from_name: card.own ? '' : (card.senderName || '同学'),
+              to_name: '',
+              amount: 0,
+              memo: '',
+              status: 'pending'
+            }
+          });
+          api.get('/wallet/transfer/' + d.id).then(function(res) {
+            var body = (res && res.data) || {};
+            if (body.code !== 200) throw new Error(body.message || '转账信息加载失败');
+            self.pay = Object.assign({}, self.pay, { txLoading: false, tx: body.data, txError: '' });
+          }).catch(function(err) {
+            self.pay = Object.assign({}, self.pay, {
+              txLoading: false,
+              txError: (err && err.message) || '转账信息加载失败'
+            });
+          });
+          return;
+        }
         self.pay = Object.assign(self.payReset(), {
           view: 'result',
           result: {
             ok: true,
             title: '转账',
-            amount: '¥ ' + Number(d.amount || 0).toFixed(2),
-            text: (card.own ? ('转给 ' + (d.to_name || d.to || '同学')) : '收到的转账') +
-              (d.note ? ' · ' + d.note : '')
+            // 旧卡片没有服务端记录可回查：绝不展示消息体里的金额，避免被伪造
+            amount: '',
+            text: '这笔转账在旧版已直接到账，金额与收款人以学元钱包明细为准'
           }
         });
         return;
@@ -2722,9 +4148,11 @@ export default {
           id: p.id,
           code: p.code || '',
           base: p.base || '',
+          server_id: p.server_id || '',
           scope: p.scope || 'local',
           kind: p.kind || 'normal',
           note: p.note || '',
+          skin: p.skin || '',
           sender_name: card.senderName || '同学'
         }
       });
@@ -2737,15 +4165,24 @@ export default {
       if (p.kind === 'phrase' && !phrase) {
         return self.$store.commit('toast/SHOW_TOAST', { message: '先输入口令', type: 'error' });
       }
-      self.pay = Object.assign({}, self.pay, { busy: true });
+      // 点击瞬间就进入「拆」的动效（不等网络）。网络在动效背后并行，
+      // 动效结束前结果一般已到（跨班直领一次 RTT ~300ms）。
+      self.pay = Object.assign({}, self.pay, { busy: true, openStatus: '' });
+      self._doPacketClaim(p, phrase, 2);
+    },
+    // 发一次领取请求。attemptsLeft>0 表示这是 pending 后的自动补领。
+    _doPacketClaim: function(p, phrase, attemptsLeft) {
+      var self = this;
       var req;
-      if (p.code || p.base) {
-        // 跨班红包（或带红包码）：统一走跨班入口
+      if (p.code || p.base || p.server_id) {
+        // 跨班红包（或带红包码）：统一走跨班入口。
+        // server_id 必须带上：服务端凭它直连签发班，省掉对卡片 origin 的盲探（那是发送方浏览器地址，常打不通）。
         req = api.post('/wallet/packet/claim-code', {
           code: p.code || undefined,
           phrase: p.kind === 'phrase' ? phrase : undefined,
           packet_id: (!p.code && p.id) ? p.id : undefined,
-          base: p.base || ''
+          base: p.base || '',
+          server_id: p.server_id || ''
         });
       } else {
         // 本班红包：拼手气/指定直接领；口令红包带口令
@@ -2755,33 +4192,168 @@ export default {
         var body = (res && res.data) || {};
         if (body.code !== 200) throw new Error(body.message || '领取失败');
         var d = body.data || {};
-        var pending = !!d.pending;
-        // 本班红包才有本地领取记录；跨班红包的 id 在对方班级，本地查不到。
-        // 注意不能用 base 判断：发送时给本班红包也写了 base（页面 origin）。
-        var localPid = ((p.scope || 'local') === 'local' && p.id) ? p.id : 0;
-        self.pay = Object.assign({}, self.pay, {
-          busy: false,
-          view: 'result',
-          open: null,
-          openPhrase: '',
-          result: {
-            ok: true,
-            title: pending ? '红包领取中' : '红包',
-            amount: pending ? '' : ('+' + Number(d.amount || 0).toFixed(2)),
-            text: pending
-              ? '红包已在分配，班级之间网络恢复后自动到账（不用重复点）'
-              : (d.duplicate ? '这个红包你已经领过了' : '已存入学元余额'),
-            packetId: localPid
+        // pending（对端暂时没响应）→ 前端自动补试：服务端幂等（同 ref 同金额），
+        // 旧版只提示「正在自动重试」就完事，学生干等后台循环，红包早被抢完。
+        // 补试时保持「开红包页 + 转圈」，文案改成「正在补领」，拿到结果直接进结果页 ——
+        // 对学生来说只是多转两秒圈，没有「失败」感。
+        if (d.pending) {
+          if (attemptsLeft > 0) {
+            self.pay = Object.assign({}, self.pay, {
+              busy: true,
+              openStatus: attemptsLeft > 1 ? '网络有点抖，正在补领…' : '最后再试一次…'
+            });
+            setTimeout(function() {
+              if (!self.pay.busy || self.pay.view !== 'open') return;
+              self._doPacketClaim(p, phrase, attemptsLeft - 1);
+            }, attemptsLeft > 1 ? 1200 : 2000);
+            return;
           }
-        });
+          // 补试也没拿到：如实告知，别让用户反复点
+          self.pay = Object.assign({}, self.pay, {
+            busy: false,
+            openStatus: '',
+            view: 'result',
+            open: null,
+            result: {
+              ok: true,
+              title: '红包领取中',
+              amount: '',
+              text: '红包已在分配，班级之间网络恢复后会自动到账（不用重复点）',
+              packetId: 0,
+              crossClaims: null,
+              party: false,
+              skin: d.skin || ''
+            }
+          });
+          return;
+        }
+        self._packetClaimDone(d, p);
       }).catch(function(err) {
-        self.pay = Object.assign({}, self.pay, { busy: false });
+        self.pay = Object.assign({}, self.pay, { busy: false, openStatus: '' });
         self.$store.commit('toast/SHOW_TOAST', {
           message: (err && err.message) || '领取失败',
           type: 'error'
         });
       });
     },
+    _packetClaimDone: function(d, p) {
+      var self = this;
+      // 本班红包才有本地领取记录；跨班红包的 id 在对方班级，本地查不到。
+      // 注意不能用 base 判断：发送时给本班红包也写了 base（页面 origin）。
+      // 跨班领取记录也要能看：卡片带 code/server_id，查记录时回源对方班级。
+      var localPid = ((p.scope || 'local') === 'local' && p.id) ? p.id : 0;
+      var crossClaims = !localPid && (p.code || p.server_id)
+        ? { code: p.code, server_id: p.server_id || '', packet_id: (!p.code && p.id) ? p.id : 0 }
+        : null;
+      // 真的抢到了（非重复领）才给金币雨；duplicate 也别庆祝
+      var party = !d.duplicate && Number(d.amount || 0) > 0;
+      if (localPid) self.claimedPackets = Object.assign({}, self.claimedPackets, { [localPid]: true });
+      if (d.packet_id) self.claimedPackets = Object.assign({}, self.claimedPackets, { [d.packet_id]: true });
+      self.partyAmount = '+0.00';
+      self.pay = Object.assign({}, self.pay, {
+        busy: false,
+        openStatus: '',
+        view: 'result',
+        open: null,
+        openPhrase: '',
+        result: {
+          ok: true,
+          title: '红包',
+          amount: '+' + Number(d.amount || 0).toFixed(2),
+          text: d.duplicate ? '这个红包你已经领过了' : '已存入学元余额',
+          packetId: localPid,
+          crossClaims: crossClaims,
+          party: party,
+          skin: d.skin || ''
+        }
+      });
+      if (party) self.partyCountUp(Number(d.amount || 0));
+    },
+    // 手气最佳：拼手气/口令红包领完之后，金额最大的人戴皇冠（并列都算）。
+    // 指定红包人人等额，没有「最佳」；没领完也不揭晓，跟微信一样等领完。
+    isBestClaim: function(c) {
+      var d = this.pay.detail;
+      if (!d || !d.claims || d.claims.length < 2) return false;
+      var kind = d.kind || 'normal';
+      if (kind === 'designated') return false;
+      if (Number(d.remaining_count || 0) > 0) return false;
+      var top = 0;
+      for (var i = 0; i < d.claims.length; i++) {
+        top = Math.max(top, Number(d.claims[i].amount || 0));
+      }
+      return Number(c.amount) >= top && top > 0;
+    },
+    // 收款：不需要支付密码；重复点由服务端幂等，不会重复入账
+    claimChatTransfer: function() {
+      var self = this;
+      var t = self.pay.tx;
+      if (!t || !t.id || self.pay.busy) return;
+      self.pay = Object.assign({}, self.pay, { busy: true, txError: '' });
+      api.post('/wallet/transfer/' + t.id + '/claim').then(function(res) {
+        var body = (res && res.data) || {};
+        if (body.code !== 200) throw new Error(body.message || '收款失败');
+        var d = body.data || {};
+        self.pay = Object.assign({}, self.pay, {
+          busy: false,
+          view: 'result',
+          tx: null,
+          result: {
+            ok: true,
+            title: d.duplicate ? '已经收过了' : '收款成功',
+            amount: '+ ' + Number(d.amount || t.amount || 0).toFixed(2),
+            text: (d.duplicate ? '这笔转账之前已经收过了 · ' : '已存入学元余额 · ') + (t.memo || '同学转账')
+          }
+        });
+      }).catch(function(err) {
+        self.pay = Object.assign({}, self.pay, { busy: false, txError: (err && err.message) || '收款失败' });
+      });
+    },
+
+    // 付款人撤回：钱原路解冻
+    cancelChatTransfer: function() {
+      var self = this;
+      var t = self.pay.tx;
+      if (!t || !t.id || self.pay.busy) return;
+      if (!window.confirm('撤回这笔转账？学元会立刻退回你的可用余额。')) return;
+      self.pay = Object.assign({}, self.pay, { busy: true, txError: '' });
+      api.post('/wallet/transfer/' + t.id + '/cancel').then(function(res) {
+        var body = (res && res.data) || {};
+        if (body.code !== 200) throw new Error(body.message || '撤回失败');
+        self.pay = Object.assign({}, self.pay, {
+          busy: false,
+          tx: (body.data && body.data.order) || self.pay.tx
+        });
+        self.$store.commit('toast/SHOW_TOAST', { message: '已撤回，学元退回可用余额', type: 'success' });
+      }).catch(function(err) {
+        self.pay = Object.assign({}, self.pay, { busy: false, txError: (err && err.message) || '撤回失败' });
+      });
+    },
+
+    // 卡片上的状态文案（现查接口，不看消息文本）
+    txStateText: function(t) {
+      if (!t) return '';
+      if (t.status === 'claimed') return '已收款';
+      if (t.status === 'returned') return '超时已退回';
+      if (t.status === 'cancelled') return '已撤回';
+      return '等待对方收款';
+    },
+
+    txExpireText: function(t) {
+      var ms = Math.max(0, Number(t && t.expire_in) || 0);
+      if (!ms) return '';
+      var h = Math.floor(ms / 3600000);
+      if (h >= 1) return h + ' 小时后自动退回';
+      var m = Math.max(1, Math.floor(ms / 60000));
+      return m + ' 分钟后自动退回';
+    },
+
+    txPoolText: function(t) {
+      if (!t) return '';
+      if (t.pool === 'grant') return '赠送学元';
+      if (t.pool === 'cash') return '充值学元';
+      return '充值 + 赠送学元';
+    },
+
     openPacketDetail: function(id) {
       var self = this;
       if (!id) {
@@ -2789,6 +4361,39 @@ export default {
       }
       self.pay = Object.assign(self.payReset(), { view: 'detail', detailLoading: true });
       api.get('/wallet/packet/' + id + '/claims').then(function(res) {
+        var body = (res && res.data) || {};
+        if (body.code !== 200) throw new Error(body.message || '领取记录加载失败');
+        self.pay = Object.assign({}, self.pay, { detailLoading: false, detail: body.data });
+      }).catch(function(err) {
+        self.pay = Object.assign({}, self.pay, { detailLoading: false });
+        self.$store.commit('toast/SHOW_TOAST', {
+          message: (err && err.message) || '领取记录加载失败',
+          type: 'error'
+        });
+      });
+    },
+    // 结果页的「查看谁领了」：本班红包走本地接口；跨班红包（领取方视角，
+    // 红包 id 在对方班级）凭卡片上的 code/server_id 回源签发班查询。
+    openResultPacketDetail: function() {
+      var self = this;
+      var r = self.pay.result || {};
+      if (r.packetId) return self.openPacketDetail(r.packetId);
+      if (r.crossClaims) return self.openCrossPacketDetail(r.crossClaims);
+      return self.$store.commit('toast/SHOW_TOAST', { message: '这个红包没有本班领取记录', type: 'info' });
+    },
+    openCrossPacketDetail: function(cross) {
+      var self = this;
+      if (!cross || (!cross.code && !cross.packet_id)) {
+        return self.$store.commit('toast/SHOW_TOAST', { message: '这个红包没有本班领取记录', type: 'info' });
+      }
+      self.pay = Object.assign(self.payReset(), { view: 'detail', detailLoading: true });
+      api.get('/wallet/packet/claims-cross', {
+        params: {
+          code: cross.code || undefined,
+          packet_id: (!cross.code && cross.packet_id) ? cross.packet_id : undefined,
+          server_id: cross.server_id || ''
+        }
+      }).then(function(res) {
         var body = (res && res.data) || {};
         if (body.code !== 200) throw new Error(body.message || '领取记录加载失败');
         self.pay = Object.assign({}, self.pay, { detailLoading: false, detail: body.data });
@@ -2828,11 +4433,24 @@ export default {
           content_preview: self.replyingTo.content_preview
         };
       }
+      if (self.isGroupChat(self.currentChat)) {
+        if (self.mentionTargetIds.length) msg.mentions = self.mentionTargetIds.slice();
+        if (self.mentionAll) msg.mention_all = true;
+        self.mentionTargetIds = [];
+        self.mentionAll = false;
+      }
       // 入队即清空输入：连打第二句不再出现「按了发送没反应、字还留着」。
       // 失败气泡自带「重试」，不必靠输入框保留原文。
       if (!isForward && !fromOption) self.inputText = '';
+      // 发出去了草稿就不该再留着（切回来会看到已经发过的内容）
+      if (!isForward && !fromOption) delete self.chatDrafts[self.currentChat];
       if (self.replyingTo) self.replyingTo = null;
       self.$set(self.messageStatuses, msgId, decision === 'queue' ? 'queued' : 'sending');
+      // 发送键轻轻弹一下，比「转圈」更轻，也不会打断输入节奏
+      self.sendPulse = false;
+      self.$nextTick(function() { self.sendPulse = true; });
+      if (self._sendPulseTimer) clearTimeout(self._sendPulseTimer);
+      self._sendPulseTimer = setTimeout(function() { self.sendPulse = false; }, 420);
       if (decision === 'queue') {
         // 排队消息也要立刻上屏，否则学生仍以为被吞了；
         // ADD_MESSAGE 按 tempId 去重，派发时再 commit 一次不会重复气泡。
@@ -2896,23 +4514,6 @@ export default {
       if (!this._botTyping || !this._botTyping.onIncoming(chatId, senderId, own)) return;
       if (this._botTypingTimer) { clearTimeout(this._botTypingTimer); this._botTypingTimer = null; }
       if (this.currentChat === chatId) this.botTyping = false;
-    },
-    // Chrome 80 平板的软键盘没有 Shift+Enter，裸 Enter 会把半句话发出去。
-    // 不改键位习惯，只给一个明确的换行按钮。
-    insertNewlineAtCaret: function() {
-      var self = this;
-      var el = self.$el.querySelector('.chat-input');
-      var start = el ? el.selectionStart : self.inputText.length;
-      var end = el ? el.selectionEnd : start;
-      var r = ChatX.insertNewline(self.inputText, start, end);
-      self.inputText = r.text;
-      self.$nextTick(function() {
-        if (el) {
-          el.focus();
-          try { el.setSelectionRange(r.caret, r.caret); } catch (e) {}
-        }
-        self.autoResizeInput();
-      });
     },
     // 加载失败的可见出口：拉不到 ≠ 没有
     retryLoadCurrentChat: function() {
@@ -2988,6 +4589,9 @@ export default {
     insertEmoji: function(emoji) {
       this.inputText += emoji;
       this.showEmoji = false;
+      this.$nextTick(function() {
+        if (this.$refs.composerInput) this.$refs.composerInput.focus();
+      });
     },
     onCloudImageSelect: function(file) {
       // 优先使用 mime_type 判断类型
@@ -3029,8 +4633,14 @@ export default {
       var self = this;
       self.$nextTick(function() {
         var container = self.$refs.messageContainer;
-        if (container) {
-          container.scrollTop = container.scrollHeight;
+        if (!container) return;
+        container.scrollTop = container.scrollHeight;
+        // 一屏都没填满的会话（刚建的群、只聊过两句的私聊）：
+        // 顺手把更早的一页拉上来，别让学生对着一片空白以为消息丢了。
+        if (container.scrollHeight <= container.clientHeight + 20 &&
+            self.currentMessages.length > 0 && self.currentMessages.length < 30 &&
+            self.hasMoreMessages) {
+          self.loadOlderMessages();
         }
       });
     },
@@ -3077,26 +4687,31 @@ export default {
       var self = this;
       var container = self.$refs.messageContainer;
       if (!container) return;
-      // Find the DOM element for the message
-      var msgElements = container.querySelectorAll('.chat-bubble-wrapper');
       var msgs = self.filteredMessages;
-      for (var i = 0; i < msgs.length; i++) {
-        var msg = msgs[i];
-        var msgId = msg.id || msg.message_id;
-        if (msgId === messageId && msgElements[i]) {
-          msgElements[i].scrollIntoView({ behavior: 'smooth', block: 'center' });
-          // Brief highlight effect
-          var bubble = msgElements[i].querySelector('.chat-bubble');
-          if (bubble) {
-            bubble.style.transition = 'background 0.3s';
-            bubble.style.boxShadow = '0 0 0 2px var(--primary-color)';
-            setTimeout(function() {
-              bubble.style.boxShadow = '';
-            }, 1500);
-          }
-          break;
-        }
+      // 目标可能落在渲染窗口之外：先按 id 找到位置，必要时把窗口扩过去。
+      // （旧实现靠「数组下标 = 第几个 DOM 节点」硬对，窗口化后必然错位）
+      var idx = -1;
+      for (var i = msgs.length - 1; i >= 0; i--) {
+        var mid = msgs[i].id || msgs[i].message_id;
+        if (String(mid) === String(messageId)) { idx = i; break; }
       }
+      if (idx < 0) return;
+      if (idx < self.windowStart) {
+        self.renderWindowSize = Math.min(msgs.length, msgs.length - idx + 10);
+      }
+      self.$nextTick(function() {
+        var el = container.querySelector('[data-msg-id="' + messageId + '"]');
+        if (!el) return;
+        el.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        var bubble = el.querySelector('.chat-bubble');
+        if (bubble) {
+          bubble.style.transition = 'background 0.3s';
+          bubble.style.boxShadow = '0 0 0 2px var(--primary-color)';
+          setTimeout(function() {
+            bubble.style.boxShadow = '';
+          }, 1500);
+        }
+      });
     },
     getPrivatePreview: function(chatId) {
       var msgs = this.$store.state.chat.privateChats[chatId];
@@ -3109,7 +4724,7 @@ export default {
         if (last.type === 'community_forward') {
           try { var fwd = JSON.parse(content); content = '[分享] ' + (fwd.title || fwd.dish_name || '帖子'); } catch (e) {}
         } else {
-          content = this.formatPreviewContent(content, last.type);
+          content = this.formatPreviewContent(content, last.type, last.sender_id);
         }
         return prefix + content.substring(0, 20);
       }
@@ -3121,7 +4736,7 @@ export default {
         if (contact.last_message_type === 'community_forward') {
           try { var fwd = JSON.parse(content); content = '[分享] ' + (fwd.title || fwd.dish_name || '帖子'); } catch (e) {}
         } else {
-          content = this.formatPreviewContent(content, contact.last_message_type);
+          content = this.formatPreviewContent(content, contact.last_message_type, contact.last_message_sender_id);
         }
         return prefix + content.substring(0, 20);
       }
@@ -3140,7 +4755,7 @@ export default {
         if (last.type === 'community_forward') {
           try { var fwd = JSON.parse(content); content = '[分享] ' + (fwd.title || fwd.dish_name || '帖子'); } catch (e) {}
         } else {
-          content = this.formatPreviewContent(content, last.type);
+          content = this.formatPreviewContent(content, last.type, last.sender_id);
         }
         return prefix + ': ' + content.substring(0, 15);
       }
@@ -3153,7 +4768,7 @@ export default {
         if (group.last_message_type === 'community_forward') {
           try { var fwd = JSON.parse(content); content = '[分享] ' + (fwd.title || fwd.dish_name || '帖子'); } catch (e) {}
         } else {
-          content = this.formatPreviewContent(content, group.last_message_type);
+          content = this.formatPreviewContent(content, group.last_message_type, group.last_message_sender_id);
         }
         return sender + ': ' + content.substring(0, 15);
       }
@@ -3233,18 +4848,209 @@ export default {
         this.showPrivateSettings = true;
       }
     },
+    // 群资料 / 入群申请 / 群昵称 / 公告回执：打开设置时一次性拉取
+    loadGroupExtras: function(groupId) {
+      var self = this;
+      self.$store.dispatch('chat/loadGroupProfile', groupId);
+      self.$store.dispatch('chat/loadGroupNicknames', groupId).then(function(data) {
+        self.groupNicknames = data.members || {};
+        if (groupId === self.currentChat) self.groupNicknameText = data.nickname || '';
+      });
+      self.$store.dispatch('chat/loadAnnouncementReaders', groupId).then(function(data) {
+        self.announcementReaders = data || { total: 0, acknowledged: [], unacknowledged: [] };
+      });
+      if (self.isGroupManagerOfCurrent) {
+        self.$store.dispatch('chat/loadJoinRequests', groupId).then(function(list) {
+          self.joinRequests = list || [];
+        });
+      }
+    },
+    displayMemberName: function(member) {
+      if (!member) return '';
+      // 真实姓名只用于搜索匹配，界面仍显示昵称（用户明确要求不展示）
+      var nick = this.groupNicknames[member.user_id];
+      return nick || member.group_nickname || member.net_name || member.real_name || member.user_id;
+    },
+    isGroupAdminMember: function(member) {
+      if (!member || !this.currentGroup) return false;
+      if (member.is_admin) return true;
+      return (this.currentGroup.admins || []).some(function(a) { return a.user_id === member.user_id; });
+    },
+    startEditDescription: function() {
+      this.descriptionText = this.currentGroup ? (this.currentGroup.description || '') : '';
+      this.editingDescription = true;
+    },
+    saveDescription: function() {
+      var text = String(this.descriptionText || '').trim().substring(0, 200);
+      this.$store.dispatch('chat/updateGroupDescription', { groupId: this.currentChat, description: text });
+      this.editingDescription = false;
+      this.$store.commit('toast/SHOW_TOAST', { message: '群简介已更新', type: 'success' });
+    },
+    saveGroupNickname: function() {
+      var nick = String(this.groupNicknameText || '').trim().substring(0, 20);
+      var self = this;
+      self.$store.dispatch('chat/setGroupNickname', { groupId: this.currentChat, nickname: nick }).then(function() {
+        var myId = self.currentUser ? self.currentUser.user_id : '';
+        if (myId) self.$set(self.groupNicknames, myId, nick);
+        self.$store.commit('toast/SHOW_TOAST', { message: '群昵称已保存', type: 'success' });
+      }).catch(function() {
+        self.$store.commit('toast/SHOW_TOAST', { message: '群昵称保存失败', type: 'error' });
+      });
+    },
+    saveJoinPolicy: function(policy) {
+      this.$store.dispatch('chat/setJoinPolicy', { groupId: this.currentChat, policy: policy });
+      this.$store.commit('toast/SHOW_TOAST', {
+        message: policy === 'approval' ? '已开启入群审批' : '已改为自动通过', type: 'success'
+      });
+    },
+    saveMuteAll: function(enabled) {
+      this.$store.dispatch('chat/setMuteAll', { groupId: this.currentChat, enabled: enabled });
+      this.$store.commit('toast/SHOW_TOAST', { message: enabled ? '已开启全员禁言' : '已解除全员禁言', type: 'success' });
+    },
+    toggleGroupAdmin: function(member) {
+      var self = this;
+      var enabled = !self.isGroupAdminMember(member);
+      self.$store.dispatch('chat/setGroupAdmin', {
+        groupId: self.currentChat, userId: member.user_id, enabled: enabled
+      });
+      self.$store.commit('toast/SHOW_TOAST', {
+        message: enabled ? '已设为管理员' : '已撤销管理员', type: 'success'
+      });
+    },
+    handleJoinRequest: function(request, approve) {
+      this.$store.dispatch('chat/handleJoinRequest', {
+        groupId: this.currentChat, requestId: request.id, approve: approve
+      });
+    },
+    copyInviteLink: function() {
+      var gid = this.currentChat;
+      if (!this.isGroupChat(gid)) return;
+      var link = window.location.origin + window.location.pathname + '?join=' + encodeURIComponent(gid);
+      var self = this;
+      var input = document.createElement('textarea');
+      input.value = link;
+      input.style.position = 'fixed';
+      input.style.opacity = '0';
+      document.body.appendChild(input);
+      input.select();
+      try { document.execCommand('copy'); } catch (e) {}
+      document.body.removeChild(input);
+      self.$store.commit('toast/SHOW_TOAST', { message: '邀请链接已复制', type: 'success' });
+    },
+    confirmJoinGroup: function() {
+      var gid = this.joinGroupPromptId;
+      this.showJoinGroupPrompt = false;
+      if (!gid) return;
+      this.$store.dispatch('chat/requestJoinGroup', gid);
+      this.$router.push('/chat?chat=' + encodeURIComponent(gid));
+    },
+    openMentionPicker: function() {
+      this.mentionSearch = '';
+      this.mentionActiveIndex = 0;
+      this.showMentionPicker = true;
+      this.$nextTick(function() {
+        var el = this.$refs.mentionSearchInput;
+        if (el && el.focus) el.focus();
+      }.bind(this));
+    },
+    moveMentionSelection: function(delta) {
+      var total = this.mentionOptions.length;
+      if (!total) return;
+      this.mentionActiveIndex = (this.mentionActiveIndex + delta + total) % total;
+      this.$nextTick(function() {
+        var list = this.$refs.mentionList;
+        var el = list && list.children[this.mentionActiveIndex];
+        if (el && el.scrollIntoView) el.scrollIntoView({ block: 'nearest' });
+      }.bind(this));
+    },
+    pickMentionAtActive: function() {
+      var opt = this.mentionOptions[this.mentionActiveIndex];
+      if (opt) this.insertMention(opt.id);
+    },
+    // 候选列表打开时 Enter 选人；否则保持原来的发送行为
+    onMentionEnter: function() {
+      if (this.showMentionPicker) { this.pickMentionAtActive(); return; }
+      this.onEnterKey();
+    },
+    insertMention: function(userId) {
+      var self = this;
+      var label = '@全体成员';
+      if (userId === 'all') {
+        self.mentionAll = true;
+      } else {
+        var m = self.mentionMembers.find(function(x) { return x.user_id === userId; });
+        label = '@' + (m ? self.displayMemberName(m) : userId);
+        if (self.mentionTargetIds.indexOf(userId) === -1) self.mentionTargetIds.push(userId);
+      }
+      var el = self.$refs.composerInput;
+      var start = el ? el.selectionStart : self.inputText.length;
+      var end = el ? el.selectionEnd : self.inputText.length;
+      var before = self.inputText.substring(0, start);
+      var after = self.inputText.substring(end);
+      // 输入 @ 触发选择器的那个 @ 已经在文本里，插入姓名前要替换掉，否则会变成「@@张三」
+      before = before.replace(/@\s*$/, '');
+      if (before && !/\s$/.test(before)) before += ' ';
+      self.inputText = before + label + ' ' + after;
+      self.showMentionPicker = false;
+      self.$nextTick(function() {
+        if (el) {
+          el.focus();
+          var pos = (before + label + ' ').length;
+          el.setSelectionRange(pos, pos);
+        }
+      });
+    },
     openGroupSettings: function() {
+      this.settingsMembersExpanded = false;
+      this.memberSearch = '';
+      this.showAllAnnouncements = false;
       this.showGroupSettings = true;
       this.$store.dispatch('chat/loadGroupMembers', this.currentChat);
+      this.$store.dispatch('chat/loadGroupAnnouncements', this.currentChat);
+      this.loadGroupExtras(this.currentChat);
+      if (this.announcementUnread[this.currentChat]) {
+        this.$set(this.announcementUnread, this.currentChat, false);
+      }
     },
     closeGroupSettings: function() {
       this.showGroupSettings = false;
-      this.showAnnouncementEditor = false;
+      this.announcementEditor.mode = '';
+      this.editingGroupName = false;
     },
     openInviteModal: function() {
       this.inviteGroupId = this.currentChat;
       this.inviteUserIds = [];
+      this.inviteSearch = '';
+      this.inviteSearchResults = [];
       this.showInviteModal = true;
+    },
+    // 按真实姓名 / 学号 / 昵称搜索用户（建群与邀请共用，250ms 防抖）
+    onUserSearchInput: function(scope) {
+      var self = this;
+      var key = scope === 'invite' ? 'inviteSearch' : 'createGroupSearch';
+      if (self.userSearchTimer[scope]) {
+        clearTimeout(self.userSearchTimer[scope]);
+        self.userSearchTimer[scope] = null;
+      }
+      var kw = (self[key] || '').trim();
+      if (!kw) {
+        self.userSearchLoading[scope] = false;
+        if (scope === 'invite') self.inviteSearchResults = [];
+        else self.createGroupSearchResults = [];
+        return;
+      }
+      self.userSearchLoading[scope] = true;
+      self.userSearchTimer[scope] = setTimeout(function() {
+        api.get('/chat/users/search', { params: { keyword: kw } }).then(function(response) {
+          var users = (response.data && response.data.data && response.data.data.users) || [];
+          if (scope === 'invite') self.inviteSearchResults = users;
+          else self.createGroupSearchResults = users;
+          self.userSearchLoading[scope] = false;
+        }).catch(function() {
+          self.userSearchLoading[scope] = false;
+          self.$store.commit('toast/SHOW_TOAST', { message: '用户搜索失败，请稍后重试', type: 'error' });
+        });
+      }, 250);
     },
     inviteSelectedUsers: function() {
       var self = this;
@@ -3386,31 +5192,72 @@ export default {
       self.editingGroupName = false;
       self.$store.commit('toast/SHOW_TOAST', { message: '群名已更新', type: 'success' });
     },
-    editAnnouncement: function() {
-      this.showAnnouncementEditor = true;
-      this.announcementText = this.currentGroup ? (this.currentGroup.announcement || '') : '';
+    formatAnnouncementTime: function(iso) {
+      if (!iso) return '';
+      var d = new Date(iso);
+      if (isNaN(d.getTime())) return '';
+      var pad = function(n) { return String(n).padStart(2, '0'); };
+      return d.getFullYear() + '-' + pad(d.getMonth() + 1) + '-' + pad(d.getDate()) +
+        ' ' + pad(d.getHours()) + ':' + pad(d.getMinutes());
+    },
+    createAnnouncement: function() {
+      this.announcementEditor = { mode: 'create', id: null, text: '' };
+    },
+    editAnnouncement: function(ann) {
+      this.announcementEditor = { mode: 'edit', id: ann.id, text: ann.content || '' };
+    },
+    cancelAnnouncementEditor: function() {
+      this.announcementEditor = { mode: '', id: null, text: '' };
     },
     saveAnnouncement: function() {
       var self = this;
+      var editor = self.announcementEditor;
+      var text = String(editor.text || '').trim();
+      if (!text) return;
+      if (text.length > 1000) {
+        self.$store.commit('toast/SHOW_TOAST', { message: '公告最多1000字', type: 'error' });
+        return;
+      }
       var groupId = self.currentChat;
-      self.$store.dispatch('chat/setAnnouncement', {
-        groupId: groupId,
-        announcement: self.announcementText
+      if (editor.mode === 'edit') {
+        self.$store.dispatch('chat/updateGroupAnnouncement', {
+          groupId: groupId, announcementId: editor.id, content: text
+        });
+      } else {
+        self.$store.dispatch('chat/createGroupAnnouncement', { groupId: groupId, content: text });
+      }
+      self.announcementEditor = { mode: '', id: null, text: '' };
+      self.$store.commit('toast/SHOW_TOAST', {
+        message: editor.mode === 'edit' ? '公告已更新' : '公告已发布', type: 'success'
       });
-      self.showAnnouncementEditor = false;
-      self.$store.commit('toast/SHOW_TOAST', { message: '公告已更新', type: 'success' });
+    },
+    deleteAnnouncement: function(ann) {
+      var self = this;
+      self.confirmDialog = {
+        title: '删除公告',
+        message: '确定要删除这条公告吗？删除后群成员将无法再看到。',
+        onConfirm: function() {
+          self.$store.dispatch('chat/deleteGroupAnnouncement', {
+            groupId: self.currentChat, announcementId: ann.id
+          });
+          self.$store.commit('toast/SHOW_TOAST', { message: '公告已删除', type: 'success' });
+        }
+      };
     },
     checkAndShowAnnouncement: function(groupId) {
       var self = this;
       var group = self.groups.find(function(g) { return g.group_id === groupId; });
       if (!group) return;
-      if (!group.announcement) return;
-      if (!group.announcement_at) return;
+      // 多条公告时只弹最新一条（与 QQ 一致），历史公告在聊天信息面板里回看
+      var latest = (group.announcements && group.announcements[0]) || null;
+      var content = latest ? latest.content : group.announcement;
+      var latestAt = latest ? (latest.created_at || null) : group.announcement_at;
+      if (!content || !latestAt) return;
 
       // 先检查 localStorage 本地缓存，避免频繁请求后端
       var storageKey = 'classintra_announcement_ack_' + groupId;
       var lastAck = localStorage.getItem(storageKey);
-      var announcementAt = String(group.announcement_at);
+      var announcementAt = String(latestAt);
       var annTime = new Date(announcementAt).getTime();
       if (lastAck && !isNaN(annTime)) {
         var ackNum = Number(lastAck);
@@ -3420,7 +5267,7 @@ export default {
       // 调用后端 API 获取确认状态
       api.get('/chat/groups/' + groupId + '/announcement-status').then(function(response) {
         var data = response.data && response.data.data;
-        if (data && data.acknowledged && data.acknowledged_at) {
+        if (data && data.acknowledged_at) {
           var ackTime = new Date(data.acknowledged_at).getTime();
           var annTimeInner = new Date(announcementAt).getTime();
           // 更新本地缓存
@@ -3431,7 +5278,8 @@ export default {
           if (!isNaN(ackTime) && !isNaN(annTimeInner) && annTimeInner <= ackTime) return;
         }
         // 未确认或确认时间早于公告时间，显示弹窗
-        self.announcementPopupContent = group.announcement;
+        self.announcementPopupContent = content;
+        self.announcementPopupMeta = latest ? ((latest.author_name || '') + ' · ' + self.formatAnnouncementTime(latest.created_at)) : '';
         self.announcementPopupGroupId = groupId;
         self.showAnnouncementPopup = true;
       }).catch(function() {
@@ -3443,7 +5291,8 @@ export default {
           var ackTime = new Date(lastAck).getTime();
           if (!isNaN(ackTime) && !isNaN(annTime) && annTime <= ackTime) return;
         }
-        self.announcementPopupContent = group.announcement;
+        self.announcementPopupContent = content;
+        self.announcementPopupMeta = latest ? ((latest.author_name || '') + ' · ' + self.formatAnnouncementTime(latest.created_at)) : '';
         self.announcementPopupGroupId = groupId;
         self.showAnnouncementPopup = true;
       });
@@ -3544,6 +5393,97 @@ export default {
         // ignore audio errors
       }
     },
+    // 红包专属提示音：上行三连音（880→1175→1568）+ 短促重复，和普通消息的两声下滑
+    // 截然不同。学生不用看屏幕就能分辨「这是红包」，这是抢红包最关键的一环。
+    playPacketSound: function() {
+      var self = this;
+      try {
+        if (!self._audioCtx) {
+          self._audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+        }
+        var ctx = self._audioCtx;
+        if (ctx.state === 'suspended') { ctx.resume(); }
+        // 三段上行音 + 尾部双响，总共约 0.5s，明亮且不刺耳
+        var notes = [
+          { f: 880, t: 0, d: 0.10 },
+          { f: 1174.7, t: 0.11, d: 0.10 },
+          { f: 1568, t: 0.22, d: 0.14 },
+          { f: 1568, t: 0.40, d: 0.10 }
+        ];
+        for (var i = 0; i < notes.length; i++) {
+          var n = notes[i];
+          var osc = ctx.createOscillator();
+          var gain = ctx.createGain();
+          osc.connect(gain);
+          gain.connect(ctx.destination);
+          osc.type = 'triangle';
+          var start = ctx.currentTime + n.t;
+          osc.frequency.setValueAtTime(n.f, start);
+          gain.gain.setValueAtTime(0.0001, start);
+          gain.gain.exponentialRampToValueAtTime(0.16, start + 0.015);
+          gain.gain.exponentialRampToValueAtTime(0.0001, start + n.d);
+          osc.start(start);
+          osc.stop(start + n.d + 0.02);
+        }
+        // 手机振动（支持的设备）：口袋里也能感知
+        if (navigator.vibrate) {
+          try { navigator.vibrate([0, 60, 40, 60]); } catch (e2) {}
+        }
+      } catch (e) { /* ignore */ }
+    },
+    // 从消息内容判断是不是红包卡片（与 ChatBubble 的 payCard 解析保持同一约定）
+    packetInfoOf: function(content) {
+      var c = String(content || '');
+      if (c.indexOf('[[pay:packet]]') !== 0) return null;
+      try {
+        var d = JSON.parse(c.slice('[[pay:packet]]'.length));
+        return (d && typeof d === 'object') ? d : null;
+      } catch (e) { return null; }
+    },
+    // 红包来了：金光横幅 + 专属音效。点横幅直接跳到那个会话。
+    // 只对「别人发的、还没领过的」红包触发，自己发的不打扰。
+    showPacketAlert: function(data, chatId) {
+      var self = this;
+      var p = self.packetInfoOf(data && data.content);
+      if (!p) return false;
+      var me = self.currentUser ? self.currentUser.user_id : '';
+      if (String(data.sender_id || '') === String(me)) return false;
+      if (self.claimedPackets[p.id]) return false;
+      // 当前就在这个会话、且窗口在前台 → 有卡片高亮就够了，不必再叠横幅
+      var sameChat = self.currentChat === chatId;
+      var focused = (typeof document !== 'undefined') && !document.hidden;
+      self.playPacketSound();
+      if (sameChat && focused) return true;
+      var who = data.sender_name || '同学';
+      var what = p.kind === 'phrase' ? '口令红包' : (p.kind === 'designated' ? '专属红包' : (p.scope === 'cross' ? '跨班红包' : '红包'));
+      self.packetAlert = {
+        show: true,
+        text: who + ' 发了一个' + what + '（' + (p.count || 1) + ' 个）',
+        chatId: chatId,
+        timer: null
+      };
+      if (self.packetAlert.timer) clearTimeout(self.packetAlert.timer);
+      self.packetAlert.timer = setTimeout(function() {
+        self.packetAlert = { show: false, text: '', chatId: '', timer: null };
+      }, 6000);
+      return true;
+    },
+    // 点横幅 → 跳到红包所在会话
+    goToPacketAlert: function() {
+      var self = this;
+      var chatId = self.packetAlert.chatId;
+      if (self.packetAlert.timer) clearTimeout(self.packetAlert.timer);
+      self.packetAlert = { show: false, text: '', chatId: '', timer: null };
+      if (!chatId) return;
+      if (chatId === 'public') { self.selectChat('public'); return; }
+      // 群 or 私聊：交给 selectChat 判断（它内部会处理两类）
+      self.selectChat(chatId);
+      self.$nextTick(function() { self.scrollToBottom(); });
+    },
+    dismissPacketAlert: function() {
+      if (this.packetAlert.timer) clearTimeout(this.packetAlert.timer);
+      this.packetAlert = { show: false, text: '', chatId: '', timer: null };
+    },
     getMessageStatus: function(msg) {
       var msgId = msg.id || msg.message_id;
       // 临时消息：优先匹配本地发送状态（tempId 为状态键）
@@ -3589,6 +5529,42 @@ export default {
       var d = new Date(msg.created_at);
       return d.getFullYear() + '-' + (d.getMonth() + 1) + '-' + d.getDate();
     },
+    // 日期比较键（纯数值，避免每条消息拼字符串再比较）
+    _dayKeyOf: function(createdAt) {
+      if (!createdAt) return NaN;
+      var d = new Date(createdAt);
+      if (isNaN(d.getTime())) return NaN;
+      return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
+    },
+    _dateLabelOf: function(ts, todayKey, yestKey) {
+      if (!isFinite(ts)) return '';
+      var d = new Date(ts);
+      var key = d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
+      if (key === todayKey) return '今天';
+      if (key === yestKey) return '昨天';
+      var month = (d.getMonth() + 1).toString().padStart(2, '0');
+      var day = d.getDate().toString().padStart(2, '0');
+      return month + '月' + day + '日';
+    },
+    // 往上翻：先把「已加载但没渲染」的历史放出来，视觉位置保持不动。
+    // 只有窗口已经覆盖全部已加载消息时，才值得去打扰服务器。
+    growRenderWindow: function(step) {
+      var total = this.filteredMessages.length;
+      if (this.renderWindowSize >= total) return false;
+      var add = step && step > 0 ? step : 60;
+      // 首次点击提示条时直接补满到还有 1 屏缓冲，避免一次只挤 60 条
+      var container = this.$refs.messageContainer;
+      var prevHeight = container ? container.scrollHeight : 0;
+      var prevTop = container ? container.scrollTop : 0;
+      this.renderWindowSize = Math.min(total, this.renderWindowSize + add);
+      var self = this;
+      this.$nextTick(function() {
+        if (!container) return;
+        // 新增内容全部在顶部：把多出来的高度补给 scrollTop，视线不跳
+        container.scrollTop = ChatX.scrollAnchor(prevHeight, container.scrollHeight, prevTop);
+      });
+      return true;
+    },
     // 连发消息分组：同一发送者 5 分钟内、无撤回、无日期分隔 → 归入同组
     isGroupedWithPrev: function(index) {
       var list = this.filteredMessages;
@@ -3627,10 +5603,13 @@ export default {
         var container = self.$refs.messageContainer;
         if (!container) return;
         var kind = ChatX.chatKind(self.currentChat);
-        if (container.scrollTop <= 50 &&
-            !ChatX.loadingFor(kind, self.currentChat, self.pagingFlags) &&
-            ChatX.hasMoreFor(kind, self.currentChat, self.pagingFlags)) {
-          self.loadOlderMessages();
+        if (container.scrollTop <= 50) {
+          // 先放已加载但没渲染的历史（零网络开销），放完了才去拉更早的
+          if (!self.growRenderWindow(60) &&
+              !ChatX.loadingFor(kind, self.currentChat, self.pagingFlags) &&
+              ChatX.hasMoreFor(kind, self.currentChat, self.pagingFlags)) {
+            self.loadOlderMessages();
+          }
         }
         // 滚到底部（读完全部未读）后，未读分隔线应消失，否则会长期滞留在列表中
         var distToBottom = container.scrollHeight - container.scrollTop - container.clientHeight;
@@ -3644,6 +5623,15 @@ export default {
         }
         if (!awayFromBottom && self.pendingNewCount > 0) {
           self.pendingNewCount = 0;
+        }
+        // 已经回到最新消息：把翻历史时撑大的渲染窗口收回去，DOM 不会越用越长。
+        // 只在贴底时收，视线本来就在底部，不会看到内容凭空消失。
+        if (distToBottom <= 40 && self.renderWindowSize > 120) {
+          self.renderWindowSize = 80;
+          var el = container;
+          self.$nextTick(function() {
+            el.scrollTop = el.scrollHeight;
+          });
         }
       });
     },
@@ -3665,6 +5653,8 @@ export default {
           if (olderMessages.length > 0) {
             var container = self.$refs.messageContainer;
             var prevScrollHeight = container ? container.scrollHeight : 0;
+            // 窗口按「尾部 N 条」算：不把窗口一起扩大，新拉到的历史会立刻被挤出去
+            self.renderWindowSize += olderMessages.length;
             self.$store.commit('chat/PREPEND_MESSAGES', olderMessages);
             self.$nextTick(function() {
               if (container) {
@@ -3692,6 +5682,7 @@ export default {
           if (olderMessages.length > 0) {
             var container = self.$refs.messageContainer;
             var prevScrollHeight = container ? container.scrollHeight : 0;
+            self.renderWindowSize += olderMessages.length;
             self.$store.commit('chat/PREPEND_GROUP_MESSAGES', { groupId: chatId, messages: olderMessages });
             self.$nextTick(function() {
               if (container) {
@@ -3723,6 +5714,7 @@ export default {
             var container = self.$refs.messageContainer;
             var prevHeight = container ? container.scrollHeight : 0;
             var prevTop = container ? container.scrollTop : 0;
+            self.renderWindowSize += older.length;
             // SET_PRIVATE_MESSAGES 是合并语义：传入更早的一页即自动按时间归并去重
             self.$store.commit('chat/SET_PRIVATE_MESSAGES', { chatId: chatId, messages: older });
             self.$nextTick(function() {
@@ -3755,6 +5747,15 @@ export default {
       this.showSearch = false;
       this.searchText = '';
       this.searchMatchIndex = 0;
+      this.$nextTick(function() {
+        if (this.$refs.searchToggle) this.$refs.searchToggle.focus();
+      });
+    },
+    clearMessageSearch: function() {
+      this.searchText = '';
+      this.$nextTick(function() {
+        if (this.$refs.searchInput) this.$refs.searchInput.focus();
+      });
     },
     // 搜索结果导航（对齐 QQ：Enter 下一条 / Shift+Enter 上一条，循环）
     gotoNextMatch: function() {
@@ -3771,19 +5772,33 @@ export default {
     },
     _scrollToMatch: function() {
       var self = this;
-      self.$nextTick(function() {
-        var container = self.$refs.messageContainer;
-        if (!container) return;
-        var bubbles = container.querySelectorAll('.chat-bubble');
-        var el = bubbles[self.searchMatchIndex];
-        if (el) {
-          el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-        }
-      });
+      // 命中集合是全量的，DOM 只渲染窗口内的一段 —— 不能再拿「第 N 个 .chat-bubble」
+      // 去对第 N 个命中，否则搜索结果一多就跳到错的消息上。
+      var msgs = self.filteredMessages;
+      var msg = msgs[self.searchMatchIndex];
+      if (!msg) return;
+      var id = msg.id || msg.message_id;
+      if (!id) return;
+      self.scrollToMessage(id);
     },
-    onInputChange: function() {
+    onInputChange: function(e) {
       this.autoResizeInput();
-      if (!this.inputText.trim()) return;
+      // v-model 与 @input 都监听 input 事件，执行顺序不保证；必须直接读 DOM 最新值，
+      // 否则 this.inputText 可能还是上一次的值，刚敲的 @ 读不到。
+      var el = e && e.target ? e.target : this.$refs.composerInput;
+      var text = el && typeof el.value === 'string' ? el.value : (this.inputText || '');
+      // 小巧思：群聊里刚敲下 @ 就自动弹出选人面板，不用再去够工具栏按钮。
+      // 只在光标紧跟 @ 且面板未开时触发，避免输入邮箱/普通文本时反复打扰。
+      if ((this.isGroupChat(this.currentChat) || this.currentChat === 'public') && !this.showMentionPicker) {
+        var caret = el && typeof el.selectionStart === 'number' ? el.selectionStart : text.length;
+        if (caret > 0 && text.charAt(caret - 1) === '@') this.openMentionPicker();
+      }
+      // 用户手动删掉 @ 文本后不再通知被提及者
+      if (text.indexOf('@') === -1) {
+        this.mentionTargetIds = [];
+        this.mentionAll = false;
+      }
+      if (!text.trim()) return;
       this.sendTyping();
     },
     sendTyping: function() {
@@ -3818,29 +5833,16 @@ export default {
       var isMusicPlaylist = self.pendingForwardType === 'music_playlist' || !!forwardData.playlistId;
       var isAiForward = self.pendingForwardType === 'ai_forward';
       var isAiBatch = self.pendingForwardType === 'ai_batch';
-      // 棋类邀请卡片：forwardType 显式指定，或数据带 roomCode 字段（兼容缺省）。
-      // chess 的 cardData 带 app:'chess'，必须先于五子棋兜底判断，否则被发成 gomoku_invite
-      var isChessInvite = self.pendingForwardType === 'chess_invite' || (forwardData.roomCode && forwardData.app === 'chess');
-      var isGomokuInvite = !isChessInvite && (self.pendingForwardType === 'gomoku_invite' || !!forwardData.roomCode);
-      var msgType = isMusicPlaylist ? 'music_playlist' : (isCommunityForward ? 'community_forward' : (isAiForward ? 'ai_forward' : (isAiBatch ? 'ai_batch' : (isChessInvite ? 'chess_invite' : (isGomokuInvite ? 'gomoku_invite' : 'text')))));
+      // 通用应用卡片：新 app_card 与旧棋类邀请都归一化后发送，不再按应用分叉
+      var appCard = self.pendingAppCard;
+      var msgType = isMusicPlaylist ? 'music_playlist' : (isCommunityForward ? 'community_forward' : (isAiForward ? 'ai_forward' : (isAiBatch ? 'ai_batch' : (appCard ? 'app_card' : 'text'))));
       var content;
       if (isCommunityForward) {
         content = JSON.stringify(forwardData);
       } else if (isMusicPlaylist) {
         content = JSON.stringify(forwardData);
-      } else if (isChessInvite) {
-        content = JSON.stringify({
-          app: 'chess',
-          roomCode: forwardData.roomCode,
-          senderName: forwardData.senderName || ''
-        });
-      } else if (isGomokuInvite) {
-        content = JSON.stringify({
-          app: 'gomoku',
-          roomCode: forwardData.roomCode,
-          size: forwardData.size || 15,
-          senderName: forwardData.senderName || ''
-        });
+      } else if (appCard) {
+        content = JSON.stringify(appCard);
       } else if (isAiForward) {
         content = JSON.stringify({
           content: forwardData.content,
@@ -3928,6 +5930,7 @@ export default {
     cancelForward: function() {
       this.showForwardModal = false;
       this.pendingForward = null;
+      this.pendingForwardType = 'community_forward';
       this.forwardSearch = '';
     },
     stayInChat: function() {
@@ -3950,6 +5953,7 @@ export default {
           el.style.height = 'auto';
           el.style.height = Math.min(el.scrollHeight, 120) + 'px';
         }
+        if (self.showEmoji && self.$refs.emojiPicker) self.$refs.emojiPicker.updatePosition();
       });
     },
     // Reply system
@@ -3997,15 +6001,64 @@ export default {
     },
     // Media preview (image/video/audio)
     previewMedia: function(media) {
+      var self = this;
       // 兼容旧的字符串格式和新的对象格式
+      var url, type;
       if (typeof media === 'string') {
-        this.mediaPreviewUrl = media;
-        this.mediaPreviewType = 'image';
+        url = media;
+        type = 'image';
       } else {
-        this.mediaPreviewUrl = media.url;
-        this.mediaPreviewType = media.type || 'image';
+        url = media && media.url;
+        type = (media && media.type) || 'image';
       }
-      this.showImagePreview = true;
+      if (!url) return;
+
+      // 把当前会话里的图片/视频/语音收集起来，预览时可以左右翻，
+      // 不用关掉再点下一张（连续发图是聊天里最常有的场景）。
+      var list = [];
+      var seen = {};
+      var msgs = self.currentMessages || [];
+      for (var i = 0; i < msgs.length; i++) {
+        var found = self.extractPreviewableMedia(msgs[i]);
+        for (var k = 0; k < found.length; k++) {
+          var u = found[k].url;
+          if (!u || seen[u]) continue;
+          seen[u] = true;
+          list.push(found[k]);
+        }
+      }
+      if (!seen[url]) list.push({ url: url, type: type });
+
+      self.mediaPreviewList = list;
+      self.mediaPreviewUrl = url;
+      self.mediaPreviewType = type;
+      self.showImagePreview = true;
+    },
+    // 从一条消息的正文里抠出所有可预览媒体（云盘标签 / 直链 / markdown 图片）
+    extractPreviewableMedia: function(msg) {
+      var out = [];
+      if (!msg || msg.recalled === 1) return out;
+      var content = String(msg.content || '');
+      if (!content) return out;
+      var seen = {};
+      var push = function(u, t) {
+        if (!u || seen[u]) return;
+        if (t !== 'image' && t !== 'video' && t !== 'audio') return;
+        seen[u] = true;
+        out.push({ url: u, type: t });
+      };
+      var m;
+      var tagRe = /\[cloud-(img|video|audio):([a-f0-9]{64}(?:\.\w+)?)\]/g;
+      while ((m = tagRe.exec(content)) !== null) {
+        push('/api/cloud/files/' + m[2], m[1] === 'img' ? 'image' : (m[1] === 'video' ? 'video' : 'audio'));
+      }
+      var linkRe = /!\[[^\]]*\]\(([^)\s]+)\)|(\/api\/cloud\/files\/[^\s<>"\)]+|\/resources\/[^\s<>"\)]+|https?:\/\/[^\s<>"\)]+)/g;
+      while ((m = linkRe.exec(content)) !== null) {
+        var u = m[1] || m[2];
+        if (!u) continue;
+        push(u, richTextRenderer.detectMediaType(u));
+      }
+      return out;
     },
     closeImagePreview: function() {
       this.showImagePreview = false;
@@ -4027,6 +6080,17 @@ export default {
         self.$store.commit('toast/SHOW_TOAST', { message: '转存失败，请重试', type: 'error' });
       });
     },
+    // 卡片类消息（红包/转账/收款、应用卡片、社区帖子、音乐歌单、AI转发）不可复制：
+    // 卡片是结构化展示，复制出来只会是 [[pay:…]] / JSON 内部标记，对人无意义
+    isCardMessage: function(msg) {
+      if (!msg) return false;
+      var t = msg.type;
+      if (t === 'community_forward' || t === 'music_playlist' || t === 'ai_forward' || t === 'ai_batch' || t === 'app_card') return true;
+      var c = String(msg.content || '');
+      if (c.indexOf('[[pay:') === 0) return true;
+      if (c.indexOf('[ci-card:') !== -1) return true;
+      return !!appCardFromMessage(msg);
+    },
     handleContextAction: function(action) {
       var self = this;
       var msg = self.contextMenuTarget;
@@ -4046,6 +6110,18 @@ export default {
         self.startReply(msg);
       } else if (action === 'copy') {
         var content = msg.content || '';
+        // 卡片类消息一律不可复制（菜单已隐藏，此处双保险）
+        if (self.isCardMessage(msg)) {
+          self.$store.commit('toast/SHOW_TOAST', { message: '卡片消息不支持复制', type: 'error' });
+          return;
+        }
+        // 复制给人看的文本：云盘内部标记转成可读字样，
+        // 否则同学复制出去是一条 [cloud-img:7f3a…] 的天书
+        content = content
+          .replace(/\[cloud-img:[^\]]*\]/g, '[图片]')
+          .replace(/\[cloud-video:[^\]]*\]/g, '[视频]')
+          .replace(/\[cloud-audio:[^\]]*\]/g, '[语音]')
+          .replace(/\[cloud-file:[^\]]*\]/g, '[文件]');
         if (msg.type === 'community_forward') {
           try {
             var fwd = JSON.parse(msg.content);
@@ -4053,6 +6129,10 @@ export default {
           } catch (e) {
             // use raw content
           }
+        }
+        var appCardRef = appCardFromMessage(msg);
+        if (appCardRef) {
+          content = appCardRef.card.title + (appCardRef.card.subtitle ? ' · ' + appCardRef.card.subtitle : '');
         }
         if (navigator.clipboard && window.isSecureContext) {
           navigator.clipboard.writeText(content).then(function() {
@@ -4080,6 +6160,13 @@ export default {
         // Forward the message content
         var forwardContent = msg.content || '';
         var forwardType = 'text';
+        var forwardCardRef = appCardFromMessage(msg);
+        if (forwardCardRef) {
+          self.pendingForward = forwardCardRef.card;
+          self.pendingForwardType = 'app_card';
+          self.showForwardModal = true;
+          return;
+        }
         if (msg.type === 'community_forward') {
           try {
             var fwdData = JSON.parse(msg.content);
@@ -4284,11 +6371,14 @@ export default {
 
 <style scoped>
 .chat-page {
+  --text-secondary: var(--ci-secondary-text, #62646e);
   width: 100%;
   height: 100%;
   display: flex;
   flex-direction: column;
   background: var(--bg-color);
+  /* 浮层胶囊(返回)的定位参照 */
+  position: relative;
 }
 
 .chat-body {
@@ -4307,7 +6397,8 @@ export default {
   min-height: 44px;
   width: 44px;
   height: 44px;
-  border-radius: var(--radius-md);
+  /* kit:bar 按钮一律胶囊 */
+  border-radius: var(--ios27-radius-pill, 9999px);
   color: var(--primary-color);
   transition: background var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
 }
@@ -4321,13 +6412,21 @@ export default {
   opacity: 0.7;
 }
 
-/* Sidebar */
+/* Sidebar —— iOS 27 侧栏(sidebars.md 实测):宽 320 / 侧距 10 / 行高 44;
+   背景材质 blur 80 + saturate 85%,亮 #DAE6F2@92% / 暗 #1C1C1E@92%(--ios27-sidebar-*) */
 .chat-sidebar {
-  width: 300px;
-  background: var(--sidebar-bg);
-  border-right: 0.5px solid var(--separator-color);
-  backdrop-filter: var(--glass-blur-container);
-  -webkit-backdrop-filter: var(--glass-blur-container);
+  /* 侧栏实测值钉在元素级:vendored 库的 [data-theme] 块携带 materials.json 旧侧栏
+     变量(0,0,0/0.8/40),div 祖先定义会按继承就近压过 :root —— 元素级必须再钉一次 */
+  --ios27-sidebar-rgb: 218, 230, 242;
+  --ios27-sidebar-alpha: 0.92;
+  --ios27-sidebar-blur: 80px;
+  --ios27-sidebar-saturate: 0.85;
+  /* iPadOS 27 侧栏:内缩浮动圆角面板(玻璃材质 radius 34),不再贴边通顶 */
+  width: var(--ios27-sidebar-width, 320px);
+  margin: 0;
+  border-radius: 0;
+  border-right: 1px solid var(--ci-divider);
+  background: var(--ci-sidebar-bg);
   display: flex;
   flex-direction: column;
   flex-shrink: 0;
@@ -4335,73 +6434,109 @@ export default {
   overflow: hidden;
 }
 
+.chat-sidebar-title {
+  /* 标题已移除；保留类名仅作占位，防止旧样式引用报错 */
+  display: none;
+}
+
+/* 顶部过滤器:iOS 27 分段控件(上游 SegmentedControl.css)
+   容器 fill-tertiary + 2px 内距 + r10;item min-height 28 + r8;选中白底加投影 */
 .sidebar-tabs {
+  /* 分段控件视觉全来自库类 ios27-segmented,此处只管位置 */
+  order: 2;
+  margin: 0 12px 10px;
+  flex-shrink: 0;
+}
+
+.sidebar-tabs.ios27-segmented {
   display: flex;
-  border-bottom: 0.5px solid var(--separator-color);
-  padding: 0;
 }
 
-.sidebar-tab {
-  flex: 1;
-  padding: 14px 0;
-  min-height: 44px;
-  font-size: var(--font-size-footnote);
-  font-weight: var(--font-weight-medium);
-  color: var(--text-secondary);
-  text-align: center;
-  transition: color var(--duration-normal) var(--ease-standard), border-bottom-color var(--duration-normal) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
-  border-bottom: 2px solid transparent;
-}
 
-.sidebar-tab.active {
-  color: var(--primary-color);
-  border-bottom-color: var(--primary-color);
-}
-
-.sidebar-tab:active {
-  background: var(--border-color);
-}
 
 .sidebar-list {
+  order: 3;
   flex: 1;
   overflow-y: auto;
-  padding: 8px;
+  padding: 0 var(--ios27-sidebar-inset, 10px) var(--ios27-sidebar-inset, 10px);
 }
 
+/* iOS 27 侧栏搜索场(spec §3.5):44pt 高、pill、fill #787880@16%、内距 11 */
+.sidebar-search {
+  order: 1;
+  flex-shrink: 0;
+  /* 与返回键同一行：左侧让出 68px 操作区，搜索直接占用原本的空白导航带 */
+  padding: calc(12px + env(safe-area-inset-top, 0px)) 12px 10px calc(68px + env(safe-area-inset-left, 0px));
+}
+
+
+
+/* iOS 27 分区头(spec §3.6):Body 17/22 Regular、secondary、无大写、块高 54 */
+.sidebar-section-header {
+  padding: 13px 10px 7px;
+  font-size: 13px;
+  font-weight: 600;
+  line-height: 22px;
+  color: var(--ci-secondary-text, #62646e);
+}
+
+/* 侧栏行(sidebars.md §3.3):高 44 / 左距 10 右距 8 / Leading↔Trailing 8;
+   选中 = 全宽 pill(--ios27-sidebar-selection,混合模式在 ::before,内容置上层);
+   行内符号恒定蓝 tint(§5.3),选中不变粗(§4) */
 .chat-item {
   display: flex;
   align-items: center;
-  gap: 12px;
-  padding: 12px;
-  min-height: 44px;
-  border-radius: var(--radius-md);
+  gap: var(--ios27-space-2, 8px);
+  padding: 0 var(--ios27-space-2, 8px) 0 var(--ios27-sidebar-inset, 10px);
+  min-height: var(--ios27-sidebar-row-height, 44px);
+  border-radius: var(--ci-radius-row, 12px);
   cursor: pointer;
   transition: background var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
   position: relative;
 }
 
-.chat-item:hover {
-  background: var(--bg-color);
+.chat-item::before {
+  content: "";
+  position: absolute;
+  /* Chrome 80 基线不支持 inset 简写（Chrome 87+） */
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  border-radius: inherit;
+  background: transparent;
+  pointer-events: none;
+  transition: background var(--duration-fast) var(--ease-standard);
 }
 
-.chat-item:active {
-  background: var(--border-color);
+.chat-item:hover::before {
+  background: var(--ios27-fill-quaternary, rgba(116, 116, 128, 0.08));
 }
 
-.chat-item.active {
-  background: rgba(var(--primary-rgb), 0.08);
+.chat-item:active::before {
+  background: var(--ios27-fill-tertiary, rgba(118, 118, 128, 0.12));
+}
+
+.chat-item.active::before {
+  background: var(--ci-sidebar-selected);
+  /* 暗色 0.28:kit 实测 #E0E0E0 全不透明在暗底上是白 pill 配白字(不可读) */
+  opacity: 1;
+}
+
+.chat-item > * {
+  position: relative;
+  z-index: 1;
 }
 
 .chat-item-icon {
-  width: 40px;
-  height: 40px;
-  border-radius: var(--radius-md);
-  background: var(--primary-light);
+  /* §3.3 符号盒 34×44;§5.3 恒定 tint,不随选中态变化 */
+  width: 34px;
+  height: 44px;
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: var(--font-size-callout);
-  color: var(--primary-color);
+  font-size: var(--font-size-body);
+  color: var(--ios27-sidebar-symbol, #0088ff);
   flex-shrink: 0;
 }
 
@@ -4409,7 +6544,7 @@ export default {
   width: 40px;
   height: 40px;
   border-radius: 50%;
-  background: var(--primary-color);
+  background: var(--ci-action-fill);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -4442,16 +6577,17 @@ export default {
 }
 
 .chat-item-name {
-  font-size: var(--font-size-body);
-  font-weight: 500;
-  color: var(--text-primary);
+  font-size: 15px;
+  /* §4:行标题 17/22 Regular,选中不加粗 */
+  font-weight: 600;
+  color: var(--ios27-label-primary, #000);
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .chat-item-preview {
-  font-size: var(--font-size-sm);
+  font-size: 13px;
   color: var(--text-secondary);
   white-space: nowrap;
   overflow: hidden;
@@ -4469,8 +6605,9 @@ export default {
 }
 
 .chat-item-time {
-  font-size: var(--font-size-caption2);
-  color: var(--text-tertiary);
+  /* 副标题档 13/18(kit 行 subtitle 实测) */
+  font-size: var(--font-size-footnote);
+  color: var(--ios27-label-tertiary, var(--text-tertiary));
   white-space: nowrap;
 }
 
@@ -4541,24 +6678,19 @@ export default {
 
 /* 新消息提示 / 回到底部浮动胶囊（对齐 QQ） */
 .scroll-to-bottom-btn {
+  /* 玻璃材质来自库类 ios27-liquid-glass-sm，此处只管布局 */
   position: absolute;
   right: 20px;
-  /* 停在输入区上方，并避开 iOS 安全区 */
   bottom: calc(88px + env(safe-area-inset-bottom, 0px));
   z-index: 6;
   display: inline-flex;
   align-items: center;
   gap: 6px;
   padding: 7px 14px;
-  border: 0.5px solid var(--separator-color);
-  border-radius: var(--radius-pill);
-  background: var(--card-bg);
-  color: var(--text-secondary);
+  color: var(--label-primary);
   font-size: var(--font-size-sm);
   font-family: inherit;
   cursor: pointer;
-  box-shadow: 0 2px 10px rgba(0, 0, 0, 0.12);
-  transition: transform var(--duration-fast) var(--ease-standard), box-shadow var(--duration-fast) var(--ease-standard);
 }
 
 .scroll-to-bottom-btn:hover {
@@ -4567,8 +6699,10 @@ export default {
 }
 
 .scroll-to-bottom-btn.has-new {
-  background: var(--primary-color);
-  border-color: var(--primary-color);
+  /* Prominent:kit 小玻璃白底 + 蓝 tint(color-burn) */
+  background: rgba(255, 255, 255, 0.94);
+  background-image: linear-gradient(rgba(0, 136, 255, 1), rgba(0, 136, 255, 1));
+  background-blend-mode: color-burn;
   color: #fff;
 }
 
@@ -4590,13 +6724,67 @@ export default {
   background: rgba(255, 255, 255, 0.28);
 }
 
-.chat-header {
-  padding: 16px 24px;
-  border-bottom: 0.5px solid var(--separator-color);
-  background: var(--card-bg);
+/* v3:导航栏容器已拆除。标题改为独立玻璃 pill 浮层(控件即玻璃,无条) */
+.chat-tools-float {
+  position: absolute;
+  top: var(--ci-chrome-top, 12px);
+  right: 16px;
+  display: flex;
+  padding: 0 4px;
+  height: 44px;
+  border: .5px solid var(--ci-glass-border);
+  border-radius: var(--ci-radius-control);
+  background: var(--ci-glass-fill);
+  -webkit-backdrop-filter: blur(var(--ci-glass-blur)) saturate(1.25);
+  backdrop-filter: blur(var(--ci-glass-blur)) saturate(1.25);
+  box-shadow: var(--ci-glass-shadow);
+  z-index: 30;
+}
+.chat-tool-button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: var(--ci-radius-control);
+  background: transparent;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.chat-tool-button:active { opacity: .65; }
+
+.chat-title-float {
+  /* 布局 only;材质来自库类 ios27-liquid-glass-me,字号 = 库令牌 --text-body(17) */
+  position: absolute;
+  top: var(--ci-chrome-top, 12px);
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 25;
+  height: 44px;
+  max-width: calc(100% - 248px);
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  gap: 8px;
+  padding: 0 18px;
+  font-size: 16px;
+  font-weight: var(--weight-semibold, 600);
+  color: var(--label-primary);
+  white-space: nowrap;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.chat-title-float > span:first-child {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 竖屏抽屉开关:返回胶囊右侧相邻(仅窄屏显示,基类 display:none) */
+.chat-drawer-float {
+  top: var(--ci-chrome-top, 12px);
+  left: 72px;
 }
 
 .chat-title {
@@ -4671,6 +6859,8 @@ export default {
   gap: 10px;
   color: var(--text-secondary);
   font-size: var(--font-size-sm);
+  /* 顶部让出浮层工具栏 */
+  padding-top: calc(var(--ios27-safearea-top, 24px) + var(--ios27-space-2, 8px) + 48px + var(--ios27-space-3, 12px));
 }
 
 .chat-reconnecting-bar {
@@ -4693,6 +6883,13 @@ export default {
   justify-content: center;
   gap: 12px;
   color: var(--text-tertiary);
+  /* 顶部让出浮层工具栏(仅 .chat-main 直接子级;消息区内嵌空态不受影响) */
+  padding-top: calc(var(--ios27-safearea-top, 24px) + var(--ios27-space-2, 8px) + 48px + var(--ios27-space-3, 12px));
+}
+
+/* 消息区内部的空态(搜索无结果)居中即可,不吃浮层让位 */
+.chat-messages .chat-empty {
+  padding-top: 0;
 }
 
 .chat-empty-icon {
@@ -4736,17 +6933,66 @@ export default {
 .chat-messages {
   flex: 1;
   overflow-y: auto;
-  padding: 20px 24px;
+  /* 顶部让出浮层控件排(安全区24+8+48胶囊)+呼吸位;消息从玻璃下滚过 */
+  padding: 76px 22px 20px;
   display: flex;
   flex-direction: column;
   position: relative;
 }
 
-.chat-input-area {
-  padding: 16px 24px;
-  border-top: 0.5px solid var(--separator-color);
-  background: var(--card-bg);
+/* 渲染窗口容器：撑满宽度、不吃 flex 压缩，否则长列表会被裁掉一截 */
+.msg-list {
+  flex: 0 0 auto;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
 }
+
+/* 顶部「还有已加载消息」提示：点了就把更早的一段放出来，不用等网络 */
+.load-older-hint {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  margin: 2px auto 6px;
+  padding: 6px 14px;
+  border-radius: var(--radius-pill);
+  background: var(--card-bg);
+  color: var(--text-secondary);
+  font-size: 12px;
+  cursor: pointer;
+  box-shadow: 0 1px 3px rgba(0, 0, 0, 0.08);
+}
+
+/* Chrome 80 的 flex 没有 gap：图标用 margin 撑开（项目兼容规则） */
+.load-older-hint i {
+  margin-right: 6px;
+}
+
+.load-older-hint:active {
+  opacity: 0.75;
+}
+
+/* 底板与弹层是兄弟层：祖先不模糊，避免第二次取样变成一块不透的磨砂。 */
+.chat-input-area {
+  position: relative;
+  z-index: 5;
+  flex-shrink: 0;
+  margin: 0 16px calc(12px + env(safe-area-inset-bottom, 0px));
+  padding: 0;
+  border-radius: var(--ci-radius-panel, 28px);
+  background: transparent;
+  border: 0;
+  box-shadow: none;
+}
+.chat-input-surface { position: absolute; top: 0; right: 0; bottom: 0; left: 0; border-radius: inherit; pointer-events: none; }
+.chat-input-area--popover { z-index: 110; }
+.chat-input-area .reply-preview-bar, .input-wrapper { position: relative; }
+.composer-tool { display: flex; align-items: center; justify-content: center; width: 44px; min-width: 44px; min-height: 44px; border-radius: 50%; background: transparent; color: var(--text-secondary); }
+.composer-tool:hover, .composer-tool[aria-expanded='true'] { background: var(--ci-control-fill, rgba(120, 120, 128, .12)); color: var(--text-primary); }
+.composer-popover-dismiss { position: fixed; top: 0; right: 0; bottom: 0; left: 0; z-index: 40; }
+.composer-popover-enter-active, .composer-popover-leave-active { transition: transform var(--duration-fast) var(--ease-standard); transform-origin: bottom left; }
+.composer-popover-enter, .composer-popover-leave-to { transform: translateY(8px) scale(.96); }
 
 /* Reply preview bar */
 .reply-preview-bar {
@@ -4810,144 +7056,48 @@ export default {
 .input-wrapper {
   display: flex;
   align-items: center;
-  gap: 8px;
   position: relative;
 }
+.composer-field { position: relative; display: flex; align-items: flex-end; flex: 1; min-width: 0; margin-left: 10px; border-radius: var(--radius-2xl); padding: 2px 4px 2px 0; }
+.composer-field > .chat-input, .composer-field > .emoji-toggle, .composer-field > .send-btn { position: relative; flex-shrink: 0; }
 
-.emoji-toggle {
-  font-size: var(--font-size-subheadline);
-  min-width: 44px;
-  min-height: 44px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 6px;
-  border-radius: var(--radius-md);
-  color: var(--text-secondary);
-  transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
-}
-
-.emoji-toggle:hover {
-  background: var(--bg-color);
-  color: var(--primary-color);
-}
-
-.emoji-toggle:active {
-  transform: scale(0.94);
-  opacity: 0.7;
-}
-
-.cloud-toggle {
-  font-size: var(--font-size-subheadline);
-  min-width: 44px;
-  min-height: 44px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 6px;
-  border-radius: var(--radius-md);
-  color: var(--text-secondary);
-  transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
-}
-
-.cloud-toggle:hover {
-  background: var(--bg-color);
-  color: var(--accent-ai);
-}
-
-.cloud-toggle:active {
-  transform: scale(0.94);
-  opacity: 0.7;
-}
-
-/* 加号菜单（转账 / 红包 / 云盘） */
-.plus-wrap {
-  position: relative;
-  display: flex;
-  align-items: center;
-}
-
-.plus-toggle {
-  font-size: var(--font-size-subheadline);
-  min-width: 44px;
-  min-height: 44px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  padding: 6px;
-  border-radius: var(--radius-md);
-  color: var(--text-secondary);
-  transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard);
-}
-
-.plus-toggle:hover,
-.plus-toggle.active {
-  background: var(--bg-color);
-  color: var(--primary-color);
-}
-
-.plus-toggle i {
-  transition: transform var(--duration-fast) var(--ease-standard);
-}
-
-.plus-toggle.active i {
-  transform: rotate(45deg);
-}
-
-.plus-overlay {
-  position: fixed;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  z-index: 40;
-}
-
-.plus-menu {
+/* @ 候选：贴输入框上方的小面板，不做全屏遮罩（微信/QQ 同款） */
+.mention-popover {
   position: absolute;
-  bottom: 56px;
-  left: -6px;
-  z-index: 41;
-  display: flex;
-  flex-direction: column;
+  left: 0;
+  bottom: calc(100% + 10px);
+  width: min(360px, 88vw);
   padding: 8px;
-  min-width: 132px;
+  border: 0.5px solid var(--separator-color);
+  border-radius: var(--radius-lg);
   background: var(--card-bg);
-  border: 1px solid var(--border-color);
-  border-radius: var(--radius-lg, 14px);
-  box-shadow: 0 12px 36px rgba(0, 0, 0, 0.16);
+  box-shadow: var(--shadow-lg);
+  z-index: 30;
 }
-
-.plus-item {
-  display: flex;
-  align-items: center;
-  padding: 8px 10px;
+.mention-popover-head { padding-bottom: 6px; }
+.mention-search {
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 10px;
+  border: 0.5px solid var(--separator-color);
   border-radius: var(--radius-sm);
-  font-size: var(--font-size-subheadline);
+  background: var(--bg-secondary);
   color: var(--text-primary);
-  text-align: left;
+  font-size: 16px;
+  font-family: inherit;
+  box-sizing: border-box;
 }
-
-.plus-item:hover {
-  background: var(--bg-color);
-}
-
-.plus-ico {
-  width: 26px;
-  height: 26px;
-  margin-right: 8px;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  border-radius: 8px;
-  background: rgba(0, 0, 0, 0.04);
-  color: var(--text-secondary);
-}
-
-.plus-ico.red {
-  color: #E4574F;
-  background: rgba(228, 87, 79, 0.1);
-}
+.mention-list { max-height: 240px; overflow-y: auto; }
+.composer-popover-enter-active, .composer-popover-leave-active { transition: opacity var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard); }
+.composer-popover-enter-from, .composer-popover-leave-to { opacity: 0; transform: translateY(6px); }
+.plus-wrap { position: relative; display: flex; align-items: center; flex-shrink: 0; }
+.plus-toggle .system-symbol { transition: transform var(--duration-fast) var(--ease-standard); }
+.plus-toggle.active .system-symbol { transform: rotate(45deg); }
+.plus-menu { position: absolute; bottom: 60px; left: 0; z-index: 41; display: flex; flex-direction: column; box-sizing: border-box; width: 248px; max-width: calc(100vw - 32px); max-height: calc(100vh - 112px); overflow-y: auto; padding: 10px; border-radius: var(--ci-radius-panel, 30px); }
+.plus-item { display: flex; align-items: center; min-height: 56px; width: 100%; padding: 6px 12px; border-radius: var(--radius-xl); font-size: 17px; color: var(--text-primary); text-align: left; background: transparent; }
+.plus-item:hover { background: var(--ci-control-fill, rgba(120, 120, 128, .12)); }
+.plus-ico { display: flex; align-items: center; justify-content: center; width: 40px; height: 40px; margin-right: 16px; flex-shrink: 0; color: currentColor; }
+.plus-menu:focus { outline: none; }
 
 /* 转账 / 红包弹窗 */
 .money-overlay {
@@ -4989,7 +7139,7 @@ export default {
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   color: var(--text-secondary);
 }
 
@@ -5018,7 +7168,7 @@ export default {
   min-width: 0;
   height: 36px;
   padding: 0 10px;
-  border-radius: 8px;
+  border-radius: var(--radius-sm);
   border: 1px solid var(--border-color);
   background: var(--bg-color);
   color: var(--text-primary);
@@ -5026,9 +7176,7 @@ export default {
   outline: none;
 }
 
-.money-row input:focus {
-  border-color: var(--primary-color);
-}
+
 
 .money-tip {
   margin: 4px 0 12px;
@@ -5040,7 +7188,7 @@ export default {
 .money-submit {
   width: 100%;
   height: 40px;
-  border-radius: 10px;
+  border-radius: calc(var(--radius-md) - 2px);
   background: var(--primary-color);
   color: #fff;
   font-size: var(--font-size-subheadline);
@@ -5051,53 +7199,25 @@ export default {
   opacity: 0.6;
 }
 
-.chat-input {
-  flex: 1;
-  min-height: 44px;
-  height: 44px;
-  max-height: 120px;
-  padding: 8px 14px;
-  border: 0.5px solid var(--separator-color);
-  border-radius: var(--radius-xl);
-  font-size: var(--font-size-body);
-  color: var(--text-primary);
-  background: var(--bg-color);
-  transition: border-color var(--duration-normal) var(--ease-standard);
-  resize: none;
-  font-family: inherit;
-  line-height: 1.4;
-  box-sizing: border-box;
-  outline: none;
-}
+.composer-field > .chat-input { flex-shrink: 1; flex: 1; min-width: 0; min-height: 44px; height: 44px; max-height: 120px; padding: 10px 8px 10px 16px; border: 0; border-radius: var(--radius-2xl); font-size: 16px; line-height: 24px; color: var(--text-primary); background: transparent; resize: none; font-family: inherit; box-sizing: border-box; outline: none; }
 
-.chat-input:focus {
-  border-color: var(--primary-color);
+.send-btn { display: flex; align-items: center; justify-content: center; width: 44px; min-width: 44px; min-height: 44px; padding: 0; border-radius: 50%; background: transparent; }
+.send-glyph { display: flex; align-items: center; justify-content: center; width: 32px; height: 32px; border-radius: 50%; background: var(--ci-action-fill); color: var(--ci-action-text, #fff); transition: transform var(--duration-fast) var(--ease-standard), background var(--duration-fast) var(--ease-standard); }
+.send-btn:disabled { opacity: 1; cursor: default; }
+.send-btn:disabled .send-glyph { color: var(--text-secondary); background: var(--ci-control-fill, rgba(120, 120, 128, .12)); }
+.send-btn:not(:disabled):active .send-glyph { transform: scale(.9); }
+/* 发送成功的一次轻弹：只动图标，不动输入框和布局，像把纸飞机轻轻推出去 */
+.send-btn--pulse .send-glyph {
+  animation: send-glyph-pop var(--duration-normal, 240ms) var(--ease-spring, ease-out);
 }
-
-.send-btn {
-  min-height: 44px;
-  padding: 8px 20px;
-  background: var(--primary-color);
-  color: #FFFFFF;
-  border-radius: var(--radius-pill);
-  font-size: var(--font-size-footnote);
-  font-weight: var(--font-weight-semibold);
-  transition: background var(--duration-normal) var(--ease-standard), transform var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
+@keyframes send-glyph-pop {
+  0% { transform: scale(.86); opacity: .7; }
+  55% { transform: scale(1.12); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
 }
-
-.send-btn:hover {
-  background: var(--primary-hover);
-}
-
-.send-btn:active {
-  transform: scale(0.94);
-  opacity: 0.7;
-}
-
-.send-btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
+@media (prefers-reduced-motion: reduce) { .send-btn--pulse .send-glyph { animation: none; } }
+[data-no-motion='true'] .composer-popover-enter-active, [data-no-motion='true'] .composer-popover-leave-active { transition: none; transform: none; }
+@media (prefers-reduced-motion: reduce) { .composer-popover-enter-active, .composer-popover-leave-active, .send-glyph { transition: none; transform: none; } }
 
 /* Context Menu */
 .context-menu-overlay {
@@ -5246,9 +7366,7 @@ export default {
   transition: border-color var(--duration-normal) var(--ease-standard);
 }
 
-.form-input:focus {
-  border-color: var(--primary-color);
-}
+
 
 .modal-actions {
   display: flex;
@@ -5279,7 +7397,7 @@ export default {
   font-size: var(--font-size-body);
   font-weight: var(--font-weight-semibold);
   color: #FFFFFF;
-  background: var(--primary-color);
+  background: var(--ci-action-fill);
   transition: background var(--duration-normal) var(--ease-standard), transform var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
 }
 
@@ -5327,7 +7445,7 @@ export default {
 
 .btn-confirm-sm {
   color: #FFFFFF;
-  background: var(--primary-color);
+  background: var(--ci-action-fill);
   font-weight: 600;
 }
 
@@ -5372,8 +7490,19 @@ export default {
   transition: background var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
 }
 
-.member-select-item:hover {
+.member-select-item:hover,
+.member-select-item.is-active {
   background: var(--bg-color);
+}
+/* 键盘高亮只加一圈内描边，不改尺寸/圆角，观感与鼠标悬停一致 */
+.member-select-item.is-active {
+  box-shadow: inset 0 0 0 1px var(--border-color);
+}
+
+.mention-hint {
+  margin: 8px 2px 0;
+  font-size: 12px;
+  color: var(--text-tertiary, var(--text-secondary));
 }
 
 .member-select-item:active {
@@ -5389,13 +7518,17 @@ export default {
 
 .member-select-item-clickable {
   cursor: pointer;
+  width: 100%;
+  text-align: left;
+  font: inherit;
+  color: inherit;
 }
 
 .member-select-avatar {
   width: 32px;
   height: 32px;
   border-radius: 50%;
-  background: var(--primary-color);
+  background: var(--ci-action-fill);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -5418,115 +7551,191 @@ export default {
   font-size: var(--font-size-sm);
 }
 
-/* Settings Panel */
-.settings-panel {
+/* Trailing inspector: only the shell uses the shared glass material. */
+.settings-overlay {
   position: fixed;
   top: 0;
   right: 0;
-  width: 360px;
-  height: 100%;
-  background: var(--card-bg);
-  border-left: 0.5px solid var(--separator-color);
+  bottom: 0;
+  left: 0;
   z-index: 1500;
-  display: flex;
-  flex-direction: column;
-  box-shadow: var(--shadow-lg);
+  background: rgba(0, 0, 0, 0.12);
 }
 
-.settings-panel-sm {
-  width: 300px;
+.settings-panel {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  bottom: 8px;
+  width: 360px;
+  max-width: calc(100% - 16px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  color: var(--text-primary);
+  background: var(--ci-glass-fill);
+  border: 0.5px solid var(--separator-color);
+  border-radius: var(--radius-2xl);
+  box-shadow: var(--ci-glass-shadow);
+  backdrop-filter: blur(var(--ci-glass-blur));
+  -webkit-backdrop-filter: blur(var(--ci-glass-blur));
 }
+.settings-panel:focus { outline: none; }
 
 .settings-header {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  padding: 20px 24px;
+  padding: 8px 12px 8px 20px;
   border-bottom: 0.5px solid var(--separator-color);
   flex-shrink: 0;
 }
 
-.settings-title {
-  font-size: var(--font-size-subheadline);
-  font-weight: var(--font-weight-semibold);
-  color: var(--text-primary);
-  margin: 0;
+.settings-heading {
+  font-size: var(--font-size-body);
+  font-weight: 600;
 }
+
+.settings-title {
+  margin: 0;
+  font-size: 22px;
+  line-height: 1.3;
+  font-weight: var(--font-weight-semibold);
+  overflow-wrap: anywhere;
+}
+
+.settings-summary {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 16px 8px 24px;
+  text-align: center;
+}
+
+.settings-summary-avatar {
+  border-radius: 50%;
+  overflow: hidden;
+  flex-shrink: 0;
+  margin-bottom: 12px;
+}
+
+.settings-public-avatar {
+  width: 64px;
+  height: 64px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--primary-color);
+  background: var(--ci-control-fill, var(--bg-color));
+}
+
+.settings-summary-detail {
+  margin: 5px 0 0;
+  font-size: var(--font-size-footnote);
+  line-height: 1.4;
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.settings-summary-detail.online { color: var(--success-color); }
 
 .settings-close {
   min-width: 44px;
   min-height: 44px;
   width: 44px;
   height: 44px;
-  border-radius: var(--radius-md);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: var(--font-size-callout);
+  border-radius: 50%;
   color: var(--text-secondary);
-  transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
+  background: transparent;
+  transition: background var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
 }
 
-.settings-close:hover {
-  background: var(--bg-color);
-  color: var(--text-primary);
-}
-
-.settings-close:active {
-  transform: scale(0.94);
-  opacity: 0.7;
-}
+.settings-close:hover { background: var(--ci-control-fill, var(--bg-color)); }
+.settings-close:active { opacity: 0.7; }
 
 .settings-body {
   flex: 1;
+  min-height: 0;
   overflow-y: auto;
-  padding: 16px 24px;
+  overscroll-behavior: contain;
+  -webkit-overflow-scrolling: touch;
+  padding: 8px 20px max(20px, env(safe-area-inset-bottom));
 }
 
-.settings-section {
-  margin-bottom: 24px;
-}
+.settings-section { margin: 0 0 24px; }
 
 .settings-section-title {
-  font-size: var(--font-size-sm);
-  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: 0;
+  padding: 0 0 8px;
+  font-size: var(--font-size-footnote);
+  font-weight: 500;
   color: var(--text-secondary);
-  margin-bottom: 12px;
-  text-transform: uppercase;
-  letter-spacing: 0.5px;
 }
 
-/* Member list in settings */
-.member-list {
-  margin-bottom: 12px;
+.settings-list {
+  border-top: 0.5px solid var(--separator-color);
+  border-bottom: 0.5px solid var(--separator-color);
 }
+
+.settings-list > * + *,
+.member-item + .member-item { border-top: 0.5px solid var(--separator-color); }
+
+.settings-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 52px;
+  gap: 12px;
+  padding: 4px 0;
+}
+
+.settings-row-label {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--font-size-body);
+  color: inherit;
+}
+
+.settings-row-value {
+  max-width: 48%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: var(--font-size-footnote);
+  color: var(--text-secondary);
+}
+
+.settings-chevron {
+  margin-left: auto;
+  flex-shrink: 0;
+  color: var(--text-tertiary);
+}
+
+.settings-panel button:focus,
+.settings-panel input:focus,
+.settings-panel textarea:focus,
+.member-select-item-clickable:focus {
+  outline: 2px solid var(--primary-color);
+  outline-offset: -2px;
+}
+
+.member-list { margin: 0; }
 
 .member-item {
   display: flex;
   align-items: center;
   gap: 10px;
-  padding: 8px 0;
+  min-height: 52px;
+  padding: 6px 0;
 }
 
-.member-avatar {
-  width: 36px;
-  height: 36px;
-  border-radius: 50%;
-  background: var(--primary-color);
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: var(--font-size-body);
-  font-weight: 600;
-  color: #FFFFFF;
-  flex-shrink: 0;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', sans-serif;
-}
-
-.member-avatar-wrap {
-  position: relative;
-  flex-shrink: 0;
-}
+.member-avatar-wrap { position: relative; flex-shrink: 0; }
 
 .member-online-dot {
   position: absolute;
@@ -5540,39 +7749,18 @@ export default {
 }
 
 .member-name {
+  flex: 1;
+  min-width: 0;
   font-size: var(--font-size-body);
   color: var(--text-primary);
-  flex: 1;
-}
-
-.member-crown {
-  font-size: var(--font-size-caption);
-  color: var(--warning-color);
+  overflow-wrap: anywhere;
 }
 
 .member-role {
-  font-size: var(--font-size-caption2);
-  padding: 1px 6px;
-  border-radius: var(--radius-xs);
-  font-weight: 500;
   flex-shrink: 0;
-}
-
-.role-owner {
-  background: rgba(var(--warning-rgb), 0.12);
-  color: var(--warning-color);
-}
-
-.role-admin {
-  background: rgba(var(--primary-rgb), 0.12);
-  color: var(--info-color);
-}
-
-
-
-.role-member {
-  background: var(--bg-color);
-  color: var(--text-tertiary);
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text-secondary);
 }
 
 .member-kick-btn {
@@ -5580,216 +7768,78 @@ export default {
   min-height: 44px;
   width: 44px;
   height: 44px;
-  border-radius: var(--radius-md);
   display: flex;
   align-items: center;
   justify-content: center;
-  font-size: var(--font-size-caption1);
-  color: var(--text-tertiary);
-  background: transparent;
-  transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
   flex-shrink: 0;
+  color: var(--text-secondary);
+  background: transparent;
 }
 
-.member-kick-btn:hover {
-  background: rgba(var(--danger-rgb), 0.1);
-  color: var(--danger-color);
-}
-
-.member-kick-btn:active {
-  transform: scale(0.94);
-  opacity: 0.7;
-}
-
-.editable-title {
-  cursor: pointer;
-  transition: color var(--duration-fast) var(--ease-standard);
-}
-
-.editable-title:hover {
-  color: var(--primary-color);
-}
-
-.title-edit-icon {
-  font-size: var(--font-size-caption);
-  color: var(--text-tertiary);
-  margin-left: 6px;
-  vertical-align: middle;
-}
-
-.editable-title:hover .title-edit-icon {
-  color: var(--primary-color);
-}
+.member-kick-btn:hover { color: var(--danger-color); }
 
 .group-name-edit-wrap {
   display: flex;
-  align-items: center;
+  flex-direction: column;
   gap: 8px;
-  flex: 1;
-  min-width: 0;
+  padding: 12px 0;
 }
 
-.group-name-edit-input {
-  flex: 1;
+.group-name-edit-input,
+.announcement-textarea {
+  width: 100%;
+  min-width: 0;
   min-height: 44px;
-  height: 44px;
-  padding: 0 10px;
-  border: 0.5px solid var(--primary-color);
-  border-radius: var(--radius-md);
-  font-size: var(--font-size-callout);
-  font-weight: var(--font-weight-semibold);
+  padding: 10px;
+  border: 0.5px solid var(--separator-color);
+  border-radius: var(--radius-sm);
+  font: inherit;
   color: var(--text-primary);
   background: var(--bg-color);
-  min-width: 0;
-  transition: border-color var(--duration-normal) var(--ease-standard);
 }
 
-.group-name-edit-input:focus {
-  outline: none;
-  border-color: var(--primary-color);
-}
-
-/* Announcement */
-.announcement-display {
-  background: var(--bg-color);
-  border-radius: var(--radius-md);
-  padding: 14px;
-}
+.announcement-textarea { resize: vertical; line-height: 1.5; }
+.announcement-display { background: transparent; }
+.announcement-display .settings-action-btn { border-top: 0.5px solid var(--separator-color); }
 
 .announcement-content {
-  font-size: var(--font-size-sm);
-  color: var(--text-primary);
+  padding: 12px 0;
+  font-size: var(--font-size-footnote);
   line-height: 1.6;
   white-space: pre-wrap;
-  word-break: break-word;
+  overflow-wrap: anywhere;
 }
 
 .announcement-empty {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  padding: 18px 0 6px;
-  font-size: var(--font-size-sm);
-  color: var(--text-tertiary);
-}
-
-.announcement-empty-icon {
-  font-size: 22px;
-  margin-bottom: 8px;
-  opacity: 0.6;
-}
-
-.announcement-editor {
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
-.announcement-textarea {
-  width: 100%;
-  min-height: 44px;
-  padding: 12px 14px;
-  border: 0.5px solid var(--separator-color);
-  border-radius: var(--radius-md);
+  padding: 12px 0;
   font-size: var(--font-size-footnote);
-  color: var(--text-primary);
-  background: var(--bg-color);
-  resize: vertical;
-  font-family: inherit;
-  line-height: 1.5;
-  transition: border-color var(--duration-normal) var(--ease-standard);
+  color: var(--text-secondary);
 }
 
-.announcement-textarea:focus {
-  border-color: var(--primary-color);
-}
+.announcement-editor { padding: 12px 0; }
 
 .announcement-editor-actions {
   display: flex;
   justify-content: flex-end;
   gap: 8px;
+  margin-top: 8px;
 }
 
-/* Settings row */
-.settings-row {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 4px 0;
-}
-
-.settings-row-label {
-  font-size: var(--font-size-body);
-  color: var(--text-primary);
-}
-
-.settings-user-card {
-  display: flex;
-  align-items: center;
-  gap: 12px;
-  padding: 12px 0;
-  border-bottom: 0.5px solid var(--separator-color);
-  margin-bottom: 8px;
-}
-
-.settings-user-avatar {
-  width: 48px;
-  height: 48px;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  color: #FFFFFF;
-  font-size: var(--font-size-headline);
-  font-weight: 600;
-  flex-shrink: 0;
-  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI Emoji', 'Apple Color Emoji', 'Noto Color Emoji', sans-serif;
-}
-
-.settings-user-info {
-  flex: 1;
-  min-width: 0;
-}
-
-.settings-user-name {
-  font-size: var(--font-size-callout);
-  font-weight: 600;
-  color: var(--text-primary);
-}
-
-.settings-user-realname {
-  font-size: var(--font-size-sm);
-  color: var(--text-secondary);
-  margin-top: 2px;
-}
-
-/* 私聊设置里的在线/离线状态（对齐 QQ 的资料卡状态行） */
-.settings-user-status {
-  font-size: var(--font-size-sm);
-  color: var(--text-secondary);
-  margin-top: 2px;
-}
-
-.settings-user-status.online {
-  color: var(--success-color, #34c759);
-}
+.settings-panel .btn-cancel-sm,
+.settings-panel .btn-confirm-sm { min-height: 44px; }
 
 .settings-remark-input {
   flex: 1;
-  max-width: 180px;
+  min-width: 0;
+  max-width: 52%;
   min-height: 44px;
   padding: 4px 8px;
-  font-size: var(--font-size-footnote);
   text-align: right;
+  font-size: var(--font-size-footnote);
+  color: var(--text-primary);
   background: transparent;
   border: 0.5px solid transparent;
   border-radius: var(--radius-sm);
-  transition: border-color var(--duration-normal) var(--ease-standard), background var(--duration-normal) var(--ease-standard);
-}
-
-.settings-remark-input:focus {
-  border-color: var(--primary-color);
-  background: var(--bg-color);
 }
 
 .sidebar-search-bar {
@@ -5845,69 +7895,82 @@ export default {
   transform: translateX(20px);
 }
 
-/* Settings action buttons */
-.settings-action-btn {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-height: 44px;
-  padding: 10px 14px;
-  border-radius: var(--radius-md);
-  font-size: var(--font-size-footnote);
-  color: var(--primary-color);
-  background: var(--primary-light);
-  transition: background var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
-  margin-top: 8px;
-}
-
-.settings-action-btn:hover {
-  background: rgba(var(--primary-rgb), 0.14);
-}
-
-.settings-action-btn:active {
-  transform: scale(0.94);
-  opacity: 0.7;
-}
-
+/* Full-width list rows, never individual action cards. */
+.settings-action-btn,
 .settings-danger-btn {
   display: flex;
   align-items: center;
-  gap: 8px;
+  gap: 12px;
   width: 100%;
-  min-height: 44px;
-  padding: 10px 14px;
-  border-radius: var(--radius-md);
+  min-height: 52px;
+  margin: 0;
+  padding: 10px 0;
+  border-radius: 0;
+  color: var(--text-primary);
+  background: transparent;
+  text-align: left;
   font-size: var(--font-size-footnote);
-  color: var(--danger-color);
-  background: rgba(var(--danger-rgb), 0.08);
-  transition: background var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
-  margin-top: 8px;
+  transition: background var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
 }
 
-.settings-danger-btn:hover {
-  background: rgba(var(--danger-rgb), 0.14);
+.settings-danger-btn { color: var(--danger-color); }
+.settings-action-btn:hover,
+.settings-danger-btn:hover { background: var(--ci-control-fill, var(--bg-color)); }
+.settings-action-btn:active,
+.settings-danger-btn:active { opacity: 0.7; }
+
+/* The transparent switch input keeps a real hit box for Tab and focusDialog. */
+.settings-panel .toggle-switch { height: 44px; }
+
+.settings-panel .toggle-switch input {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  margin: 0;
+  z-index: 1;
+  cursor: pointer;
 }
 
-.settings-danger-btn:active {
-  transform: scale(0.94);
-  opacity: 0.7;
+.settings-panel .toggle-slider { top: 6px; bottom: 7px; }
+.settings-panel .toggle-switch input:focus + .toggle-slider {
+  outline: 2px solid var(--primary-color);
+  outline-offset: 3px;
 }
 
-/* Transitions */
-/* 侧栏抽屉：大位移场景，用 normal（0.22s）。此前用 slow(0.35s) 明显拖沓。
-   曲线改用 decelerate（进场利落），离场走 accelerate。 */
-.slide-right-enter-active {
-  transition: transform var(--duration-normal) var(--ease-decelerate);
+/* 保持祖先 opacity=1；否则浏览器建立新的 backdrop root，运动中反而透出未模糊文字。 */
+.chat-inspector-enter-active { transition: background-color var(--duration-normal) var(--ease-decelerate); }
+.chat-inspector-enter-active .settings-panel { transition: transform var(--duration-normal) var(--ease-decelerate); }
+.chat-inspector-leave-active { transition: background-color var(--duration-fast) var(--ease-accelerate); pointer-events: none; }
+.chat-inspector-leave-active .settings-panel { transition: transform var(--duration-fast) var(--ease-accelerate); pointer-events: none; }
+.settings-overlay.chat-inspector-enter,
+.settings-overlay.chat-inspector-leave-to { background-color: transparent; }
+.chat-inspector-enter .settings-panel,
+.chat-inspector-leave-to .settings-panel { transform: translateX(100%); }
+
+@media (max-width: 600px) {
+  .settings-panel {
+    top: auto;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    max-width: 100%;
+    max-height: calc(100% - 16px);
+    border-radius: var(--radius-2xl) var(--radius-2xl) 0 0;
+  }
+
+  .settings-overlay { background: rgba(0, 0, 0, 0.24); }
+  .chat-inspector-enter .settings-panel,
+  .chat-inspector-leave-to .settings-panel { transform: translateY(100%); }
 }
 
-.slide-right-leave-active {
-  transition: transform var(--duration-fast) var(--ease-accelerate);
-}
-
-.slide-right-enter,
-.slide-right-leave-to {
-  transform: translateX(100%);
+@media (prefers-reduced-motion: reduce) {
+  .chat-inspector-enter-active,
+  .chat-inspector-leave-active,
+  .chat-inspector-enter-active .settings-panel,
+  .chat-inspector-leave-active .settings-panel { transition: none; }
 }
 
 /* Header actions */
@@ -5932,127 +7995,31 @@ export default {
 
 /* Search bar */
 .chat-search-bar {
+  position: absolute;
+  top: 76px;
+  left: 16px;
+  right: 16px;
+  z-index: 6;
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
-  padding: 8px 24px;
-  border-bottom: 0.5px solid var(--separator-color);
-  background: var(--card-bg);
+  box-sizing: border-box;
+  padding: 6px;
+  border-radius: var(--ci-radius-panel);
 }
+.search-input-wrap { flex: 1 1 160px; min-width: 0; display: flex; align-items: center; padding-left: 12px; min-height: 44px; background: transparent; border: 0; border-radius: var(--radius-2xl); }
+.search-input-icon { margin-right: 8px; color: var(--text-secondary); flex-shrink: 0; }
+.search-input { flex: 1; min-width: 0; width: 100%; height: 44px; border: 0; background: transparent; font-size: 16px; color: var(--text-primary); outline: none; }
 
-/* 搜索导航：命中计数 + 上下条切换（对齐 QQ） */
-.search-nav {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  flex-shrink: 0;
-}
-
-.search-nav-count {
-  font-size: var(--font-size-sm);
-  color: var(--text-secondary);
-  min-width: 42px;
-  text-align: center;
-  font-variant-numeric: tabular-nums;
-}
-
-.search-nav-btn {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  border: none;
-  background: transparent;
-  color: var(--text-secondary);
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard);
-}
-
-.search-nav-btn:hover:not(:disabled) {
-  background: var(--bg-color);
-  color: var(--primary-color);
-}
-
-.search-nav-btn:disabled {
-  opacity: 0.35;
-  cursor: default;
-}
-
-.search-input-wrap {
-  flex: 1;
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  background: var(--bg-color);
-  border: 0.5px solid var(--separator-color);
-  border-radius: var(--radius-pill);
-  padding: 0 12px;
-  min-height: 44px;
-  height: 44px;
-  transition: border-color var(--duration-normal) var(--ease-standard);
-}
-
-.search-input-wrap:focus-within {
-  border-color: var(--primary-color);
-}
-
-.search-input-icon {
-  font-size: var(--font-size-footnote);
-  color: var(--text-tertiary);
-  flex-shrink: 0;
-}
-
-.search-input {
-  flex: 1;
-  border: none;
-  background: transparent;
-  font-size: var(--font-size-body);
-  color: var(--text-primary);
-  outline: none;
-  min-width: 0;
-}
-
-.search-clear {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 44px;
-  min-height: 44px;
-  width: 44px;
-  height: 44px;
-  border-radius: 50%;
-  font-size: var(--font-size-caption1);
-  color: var(--text-tertiary);
-  flex-shrink: 0;
-  transition: background var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
-}
-
-.search-clear:hover {
-  background: var(--border-color);
-}
-
-.search-clear:active {
-  transform: scale(0.94);
-  opacity: 0.7;
-}
-
-.search-close-btn {
-  min-height: 44px;
-  font-size: var(--font-size-footnote);
-  color: var(--primary-color);
-  padding: 6px 12px;
-  flex-shrink: 0;
-  transition: opacity var(--duration-fast) var(--ease-standard);
-}
-
-.search-close-btn:active {
-  transform: scale(0.94);
-  opacity: 0.7;
-}
-
-
+.search-nav { display: flex; align-items: center; flex-shrink: 0; margin-left: auto; }
+.search-nav-count { min-width: 48px; padding: 0 4px; color: var(--text-secondary); font-size: 12px; font-variant-numeric: tabular-nums; white-space: nowrap; text-align: center; }
+.search-nav-btn { display: flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 0; border-radius: 50%; background: transparent; color: var(--text-primary); }
+.search-nav-btn:hover:not(:disabled), .search-clear:hover { background: var(--ci-control-fill, rgba(120, 120, 128, .12)); }
+.search-nav-btn:disabled { opacity: .35; cursor: default; }
+.search-clear { display: flex; align-items: center; justify-content: center; min-width: 44px; min-height: 44px; padding: 0; border-radius: 50%; color: var(--text-secondary); flex-shrink: 0; }
+.search-close-btn { min-width: 56px; min-height: 44px; padding: 0 12px; border-radius: var(--radius-2xl); color: var(--text-primary); font-size: 15px; background: transparent; flex-shrink: 0; }
+.search-close-btn:hover { background: var(--ci-control-fill, rgba(120, 120, 128, .12)); }
+@media (max-width: 440px) { .chat-search-bar { left: 12px; right: 12px; } .search-input-wrap { flex-basis: calc(100% - 64px); } .search-close-btn { order: 1; } .search-nav { order: 2; width: 100%; justify-content: flex-end; } }
 
 /* Unread divider */
 .unread-divider {
@@ -6209,7 +8176,7 @@ export default {
   font-size: var(--font-size-caption2);
   font-weight: 600;
   color: #FFFFFF;
-  background: var(--primary-color);
+  background: var(--ci-action-fill);
   border-radius: var(--radius-xs);
   padding: 1px 5px;
   margin-left: 6px;
@@ -6221,8 +8188,8 @@ export default {
   display: inline-block;
   font-size: var(--font-size-caption2);
   font-weight: 600;
-  color: #FFFFFF;
-  background: var(--accent-community);
+  color: #7c3900;
+  background: #fff0d6;
   border-radius: var(--radius-xs);
   padding: 1px 5px;
   margin-left: 6px;
@@ -6234,24 +8201,14 @@ export default {
   color: var(--primary-color);
 }
 
-/* Landscape tablet optimization */
+/* Landscape tablet optimization —— 侧栏几何随 iOS 27 规格(320/行 44/pill),
+   不再压缩;仅保留消息区/输入区的本地密度调整 */
 @media (min-width: 1024px) and (orientation: landscape) {
-  .chat-sidebar { width: 240px; }
-  .sidebar-tab { padding: 10px 0; font-size: var(--font-size-sm); }
-  .sidebar-list { padding: 6px; }
-  .chat-item { padding: 8px; gap: 8px; border-radius: var(--radius-md); }
-  .chat-item-icon { width: 36px; height: 36px; border-radius: var(--radius-md); font-size: var(--font-size-sm); }
-  .chat-item-avatar { width: 36px; height: 36px; font-size: var(--font-size-callout); }
-  .chat-item-name { font-size: var(--font-size-sm); }
-  .chat-item-preview { font-size: var(--font-size-caption); }
-  .chat-header { padding: 12px 20px; }
-  .chat-title { font-size: var(--font-size-callout); gap: 8px; }
-  .chat-messages { padding: 16px 20px; }
-  .chat-input-area { padding: 12px 20px; }
-  .settings-panel { width: 320px; }
-  .settings-panel-sm { width: 260px; }
-  .settings-header { padding: 14px 18px; }
-  .settings-body { padding: 12px 18px; }
+  /* 宽屏侧栏常驻，当前会话在侧栏已高亮；中央标题胶囊与它重复且会压在消息上，隐去。
+     窄屏侧栏变抽屉时才显示，保留上下文。 */
+  .chat-title-float { display: none; }
+  .chat-messages { padding: calc(var(--ios27-safearea-top, 24px) + var(--ios27-space-2, 8px) + 48px + var(--ios27-space-3, 12px)) 20px 16px; }
+  .chat-input-area { padding: 0; }
 }
 
 /* ===== 竖屏 / 窄屏适配 =====
@@ -6274,14 +8231,23 @@ export default {
     bottom: 0;
     left: 0;
     z-index: 100;
-    width: min(300px, 84vw);
-    transform: translateX(-100%);
-    transition: transform var(--duration-normal) var(--ease-standard), box-shadow var(--duration-normal) var(--ease-standard);
+    width: min(var(--ios27-sidebar-width, 320px), 84vw);
+    transform: translateX(-110%);
+    visibility: hidden;
+    pointer-events: none;
+    transition: transform var(--duration-normal) var(--ease-standard), box-shadow var(--duration-normal) var(--ease-standard), visibility 0s linear var(--duration-normal);
   }
 
   .chat-sidebar.sidebar-open {
     transform: translateX(0);
+    visibility: visible;
+    pointer-events: auto;
+    transition-delay: 0s;
     box-shadow: var(--shadow-lg);
+  }
+
+  .chat-back-float {
+    z-index: 105;
   }
 
   .sidebar-toggle {
@@ -6303,18 +8269,18 @@ export default {
     width: 100%;
   }
 
-  .chat-header {
-    padding: 12px 16px;
-    gap: 8px;
+  .chat-title-float {
+    height: 44px;
+    padding: 0 14px;
+    max-width: calc(100% - 252px);
+    min-width: 0;
   }
 
   .chat-messages {
-    padding: 14px 16px;
+    padding: 76px 16px 16px;
   }
 
-  .chat-input-area {
-    padding: 12px 16px;
-  }
+  .chat-input-area { padding: 0; }
 }
 
 /* ===== 聊天内全屏支付（转账 / 红包 / 开红包） ===== */
@@ -6323,6 +8289,35 @@ export default {
   margin: 0 auto;
   padding: 18px 22px 26px;
 }
+/* 当前红包封提示条：一行小字 + 一枚封色小样，「换封」去装扮页 */
+.pk-skin-tip {
+  display: flex;
+  align-items: center;
+  margin-bottom: 14px;
+  padding: 8px 12px;
+  border-radius: calc(var(--radius-md) - 2px);
+  background: var(--card-bg);
+  border: 1px solid var(--border-color);
+  cursor: pointer;
+}
+.pk-skin-tip:active { transform: scale(0.99); }
+.pk-skin-swatch {
+  width: 22px;
+  height: 22px;
+  border-radius: calc(var(--radius-sm) - 2px);
+  margin-right: 9px;
+  background: linear-gradient(180deg, var(--pk-c1, #E15043), var(--pk-c2, #C43A2E));
+  box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.08);
+}
+.pk-skin-name { font-size: 12px; color: var(--text-secondary); }
+.pk-skin-change {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  font-size: 12px;
+  color: #C9922E;
+}
+.pk-skin-change i { margin-left: 3px; font-size: 9px; }
 .pay-amount {
   display: flex;
   align-items: flex-end;
@@ -6335,6 +8330,11 @@ export default {
   font-weight: 600;
   color: var(--text-primary);
 }
+/* 收款单详情：摘要与「学元」单位（聊天页原生卡片没有这套类） */
+.ct-summary { padding: 10px 0 2px; }
+.ct-summary-title { font-size: 20px; font-weight: 700; color: var(--text-primary); }
+.ct-summary-sub { margin-top: 4px; font-size: 12px; color: var(--text-secondary); }
+.pay-unit { margin-left: 6px; padding-bottom: 4px; font-size: 14px; color: var(--text-secondary); }
 .pay-amount-input {
   flex: 1;
   min-width: 0;
@@ -6378,7 +8378,7 @@ export default {
 .pay-primary {
   width: 100%;
   height: 46px;
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   background: #07C160;
   color: #fff;
   font-size: 16px;
@@ -6390,9 +8390,10 @@ export default {
   width: 100%;
   height: 44px;
   margin-bottom: 10px;
-  border-radius: 12px;
-  background: #F4F5F7;
-  color: #333;
+  border-radius: var(--radius-md);
+  background: var(--card-bg);
+  border: 1px solid var(--border-color);
+  color: var(--text-primary);
   font-size: 15px;
 }
 
@@ -6407,17 +8408,17 @@ export default {
 .pk-detail-head {
   text-align: center;
   padding: 10px 0 18px;
-  border-bottom: 1px solid #F0F0F0;
+  border-bottom: 1px solid var(--separator-color);
 }
-.pk-detail-note { font-size: 18px; font-weight: 600; color: #333; }
-.pk-detail-sub { margin-top: 6px; font-size: var(--font-size-footnote); color: #888; }
+.pk-detail-note { font-size: 18px; font-weight: 600; color: var(--text-primary); }
+.pk-detail-sub { margin-top: 6px; font-size: var(--font-size-footnote); color: var(--text-secondary); }
 .pk-detail-total { margin-top: 4px; font-size: var(--font-size-footnote); color: #E4574F; }
 .pk-detail-list { flex: 1; padding-top: 6px; }
 .pk-detail-row {
   display: flex;
   align-items: center;
   padding: 12px 2px;
-  border-bottom: 1px solid #F5F5F5;
+  border-bottom: 1px solid var(--separator-color);
 }
 .pk-detail-avatar {
   width: 34px;
@@ -6437,7 +8438,7 @@ export default {
   min-width: 0;
   margin-left: 10px;
   font-size: 15px;
-  color: #333;
+  color: var(--text-primary);
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -6445,15 +8446,36 @@ export default {
 .pk-detail-name em {
   margin-left: 6px;
   padding: 1px 5px;
-  border-radius: 4px;
-  background: #EEF3FF;
+  border-radius: var(--radius-xs);
+  background: rgba(47, 124, 246, 0.12);
   color: #2F7CF6;
   font-size: 11px;
   font-style: normal;
 }
+/* 手气最佳：领完揭晓。金渐变 pill + 皇冠，最佳者的头像圈也换上金描边——
+   拆红包页那枚金印的延伸：谁是「学」字印认定的赢家，一眼可见。 */
+.pk-best {
+  background: linear-gradient(165deg, #FFD876 0%, #F0B23E 60%, #D0961F 100%) !important;
+  color: #6B3508 !important;
+  font-weight: 600;
+  padding: 1px 7px !important;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.45), 0 1px 3px rgba(208, 150, 31, 0.3);
+}
+.pk-best i { margin-right: 3px; font-size: 10px; }
+.pk-detail-row.pk-best-row .pk-detail-avatar {
+  background: radial-gradient(circle at 34% 28%, #FFF2C8 0%, #FFD876 40%, #F0B23E 75%, #D0961F 100%);
+  color: #6B3508;
+  box-shadow: inset 0 0 0 1.5px rgba(166, 106, 14, 0.4);
+}
+.pk-detail-name em.pending-tag {
+  background: rgba(120, 128, 140, 0.14);
+  color: var(--text-tertiary, #8a8f98);
+}
 .pk-detail-amount { font-size: 15px; font-weight: 600; color: #E4574F; }
-.pk-detail-empty { padding: 46px 0; text-align: center; color: #999; font-size: 14px; }
-.pk-detail-foot { padding-top: 14px; text-align: center; color: #999; font-size: 12px; }
+/* 收款单里的金额是「每人应付」而非红包收入，用中性色，避免误读成支出 */
+.collect-detail-row .pk-detail-amount { color: var(--text-primary); }
+.pk-detail-empty { padding: 46px 0; text-align: center; color: var(--text-tertiary); font-size: 14px; }
+.pk-detail-foot { padding-top: 14px; text-align: center; color: var(--text-tertiary); font-size: 12px; }
 
 .pay-result {
   padding: 52px 26px 26px;
@@ -6488,67 +8510,382 @@ export default {
   color: var(--text-secondary);
 }
 
-/* 开红包：整屏红底，中间金色按钮 */
+/* ===== 学元红包 · 拆红包页 =====
+   一套独立的红金视觉：绒面纸红（三层渐变 + 纸噪点 + 暗角），
+   红包封是一张实体封，中央一枚「学」字金印——金印就是品牌，
+   按下方的「拆」钮是同一枚印的放大。红里只允许金和墨褐，
+   绿色（成功语义）在这里不出现。 */
 .open-pk {
+  --rg-hi: #E8564C;
+  --rg-mid: #C93A2F;
+  --rg-deep: #A2271F;
+  --gold-hi: #FFF2C8;
+  --gold: #FFD876;
+  --gold-mid: #F0B23E;
+  --gold-deep: #D0961F;
+  --gold-line: #A66A0E;
+  --ink: #7A3A0C;
+  position: relative;
   min-height: 100%;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: 40px 24px;
+  padding: 44px 24px;
   box-sizing: border-box;
-  background: radial-gradient(circle at 50% 18%, #E8564C 0%, #B72F26 72%);
+  background:
+    radial-gradient(120% 90% at 50% 0%, var(--pk-c1, #E8564C) 0%, var(--pk-c2, #C93A2F) 46%, var(--pk-deep, #A2271F) 100%);
   color: #fff;
+  overflow: hidden;
 }
-.open-pk-avatar {
-  width: 84px;
-  height: 84px;
+/* 纸噪点：一层极淡的 feTurbulence，让红底有「绒面纸」的纤维感 */
+.open-pk::before {
+  content: '';
+  position: absolute;
+  top: 0; right: 0; bottom: 0; left: 0;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='140' height='140'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='2'/%3E%3C/filter%3E%3Crect width='140' height='140' filter='url(%23n)' opacity='0.55'/%3E%3C/svg%3E");
+  opacity: 0.05;
+  pointer-events: none;
+}
+/* 暗角：四周往里收一点，光留在中央 */
+.open-pk::after {
+  content: '';
+  position: absolute;
+  top: 0; right: 0; bottom: 0; left: 0;
+  background: radial-gradient(90% 70% at 50% 42%, rgba(0, 0, 0, 0) 55%, rgba(70, 10, 6, 0.32) 100%);
+  pointer-events: none;
+}
+
+/* 红包封：实体封套。金线封口 + 中央金印 + 祝福语竖排。 */
+.open-pk-pack {
+  position: relative;
+  z-index: 1;
+  width: 216px;
+  padding: 26px 20px 34px;
+  border-radius: calc(var(--radius-lg) - 2px) calc(var(--radius-lg) - 2px) calc(var(--radius-md) - 2px) calc(var(--radius-md) - 2px);
+  background: linear-gradient(168deg, var(--pk-c1, #DE4638) 0%, var(--pk-c2, #C93A2F) 58%, var(--pk-deep, #B83228) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.16),
+    inset 0 -10px 24px rgba(90, 12, 8, 0.28),
+    0 18px 40px rgba(70, 8, 5, 0.38);
+  text-align: center;
+}
+/* 封口盖：上 40% 是压深一号的红，底缘一道金线 —— 传统封的翻盖缝 */
+.pack-flap {
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 42%;
+  border-radius: 14px 14px 46% 46% / 14px 14px 22% 22%;
+  background: linear-gradient(180deg, var(--pk-c1, #E4544A) 0%, var(--pk-c2, #CE3E33) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 2px 0 rgba(166, 106, 14, 0.55),
+    0 5px 10px rgba(90, 12, 8, 0.2);
+}
+/* 金印：封的灵魂。「学」字圆章，压线双环 + 顶光。 */
+.pack-seal {
+  position: relative;
+  z-index: 2;
+  width: 54px;
+  height: 54px;
+  margin: 10px auto 0;
+  border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.16);
-  border: 1px solid rgba(255, 255, 255, 0.24);
-  font-size: 34px;
-  color: #FFE7B0;
+  background: radial-gradient(circle at 34% 28%, var(--gold-hi) 0%, var(--gold) 38%, var(--gold-mid) 70%, var(--gold-deep) 100%);
+  box-shadow:
+    inset 0 0 0 2px rgba(166, 106, 14, 0.4),
+    inset 0 -3px 6px rgba(166, 106, 14, 0.3),
+    0 3px 8px rgba(90, 20, 4, 0.3);
 }
-.open-pk-note {
-  margin-top: 22px;
-  font-size: 20px;
-  font-weight: 600;
-  text-align: center;
-}
-.open-pk-from {
-  margin-top: 8px;
-  font-size: var(--font-size-footnote);
-  opacity: 0.78;
-}
-.open-pk-btn {
-  margin-top: 46px;
-  width: 132px;
-  height: 132px;
-  border-radius: 50%;
-  background: linear-gradient(160deg, #F7D07A, #D9A03A);
-  color: #7A3A0C;
-  font-size: 16px;
+.pack-seal span {
+  font-size: 24px;
   font-weight: 700;
-  letter-spacing: 1px;
-  box-shadow: 0 10px 28px rgba(0, 0, 0, 0.26);
+  line-height: 1;
+  color: var(--ink);
+  text-shadow: 0 1px 0 rgba(255, 240, 190, 0.6);
 }
-.open-pk-btn:active { transform: scale(0.97); }
-.open-pk-btn:disabled { opacity: 0.75; }
+.pack-greet {
+  position: relative;
+  z-index: 2;
+  margin-top: 16px;
+  font-size: 17px;
+  font-weight: 600;
+  letter-spacing: 2px;
+  color: var(--pk-ink, #FFEDCB);
+  text-shadow: 0 1px 2px rgba(90, 12, 8, 0.4);
+}
+.pack-from {
+  position: relative;
+  z-index: 2;
+  margin-top: 7px;
+  font-size: 12px;
+  color: var(--pk-ink, rgba(255, 237, 203, 0.72));
+  opacity: 0.75;
+  letter-spacing: 0.5px;
+}
+
+/* 「拆」钮：与金印同构的放大版，探出封底一截。
+   呼吸光环用独立伪元素画（不挤按钮自己的 box-shadow）。 */
+.open-pk-btn {
+  position: relative;
+  z-index: 3;
+  width: 104px;
+  height: 104px;
+  margin-top: -22px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 34% 28%, var(--gold-hi) 0%, var(--gold) 36%, var(--gold-mid) 68%, var(--gold-deep) 100%);
+  box-shadow:
+    inset 0 0 0 3px rgba(166, 106, 14, 0.35),
+    inset 0 3px 8px rgba(255, 255, 255, 0.5),
+    inset 0 -6px 12px rgba(166, 106, 14, 0.32),
+    0 12px 30px rgba(70, 8, 5, 0.42);
+  animation: open-pk-glow 2.6s ease-in-out infinite;
+}
+.open-pk-btn-face {
+  display: block;
+  font-size: 34px;
+  font-weight: 800;
+  color: var(--ink);
+  text-shadow: 0 1px 0 rgba(255, 240, 190, 0.7);
+  line-height: 104px;
+}
+/* 呼吸光环：一层柔光向外推，缓慢、克制 */
+@keyframes open-pk-glow {
+  0%, 100% { box-shadow:
+    inset 0 0 0 3px rgba(166, 106, 14, 0.35),
+    inset 0 3px 8px rgba(255, 255, 255, 0.5),
+    inset 0 -6px 12px rgba(166, 106, 14, 0.32),
+    0 12px 30px rgba(70, 8, 5, 0.42),
+    0 0 0 0 rgba(255, 216, 118, 0.4); }
+  55% { box-shadow:
+    inset 0 0 0 3px rgba(166, 106, 14, 0.35),
+    inset 0 3px 8px rgba(255, 255, 255, 0.5),
+    inset 0 -6px 12px rgba(166, 106, 14, 0.32),
+    0 12px 30px rgba(70, 8, 5, 0.42),
+    0 0 0 22px rgba(255, 216, 118, 0); }
+}
+.open-pk-btn:active { animation-play-state: paused; transform: scale(0.96); }
+.open-pk-btn:disabled { opacity: 0.8; animation: none; }
+
+/* ===== 学元红包 · 拆开之后（结果页 party 态） =====
+   顶部一枚翻开的红包封：盖朝天翻，露出内里的金衬里，
+   金币与金屑从封口爆出。金额用印金渐变字 + 滚动到面额。
+   只动 transform/opacity —— 平板 Chrome 80 上不掉帧。 */
+.pay-result--party {
+  position: relative;
+  overflow: hidden;
+  padding-top: 40px;
+}
+.party-pack {
+  position: relative;
+  z-index: 1;
+  width: 158px;
+  height: 118px;
+  margin: 0 auto 6px;
+  perspective: 400px;
+}
+/* 封袋：内里是金衬里——钱就是从这个口袋里出来的 */
+.party-pack-pocket {
+  position: absolute;
+  left: 6px; right: 6px; bottom: 0;
+  height: 86px;
+  border-radius: calc(var(--radius-md) - 2px) calc(var(--radius-md) - 2px) calc(var(--radius-lg) - 2px) calc(var(--radius-lg) - 2px);
+  background: linear-gradient(180deg, var(--pk-c2, #DE4638) 0%, var(--pk-deep, #B83228) 100%);
+  box-shadow:
+    inset 0 6px 12px rgba(60, 8, 4, 0.42),
+    inset 0 -2px 0 rgba(255, 255, 255, 0.08),
+    0 10px 26px rgba(0, 0, 0, 0.2);
+}
+.party-pack-pocket::after {
+  content: '';
+  position: absolute;
+  left: 12px; right: 12px; top: 9px;
+  height: 26px;
+  border-radius: calc(var(--radius-sm) - 1px);
+  background: linear-gradient(180deg, #FFEFC0 0%, #F0B23E 100%);
+  box-shadow: inset 0 -2px 4px rgba(166, 106, 14, 0.35);
+}
+/* 盖：向后上方翘起（不是完全翻过去）——像刚被拆开的瞬间，
+   封口金线朝天，金衬里从盖下露出来。金印留在封袋正面。 */
+.party-pack-lid {
+  position: absolute;
+  left: 0; right: 0; top: 0;
+  height: 70px;
+  transform-origin: 50% 100%;
+  border-radius: var(--radius-md) var(--radius-md) calc(var(--radius-sm) - 2px) calc(var(--radius-sm) - 2px);
+  background: linear-gradient(180deg, var(--pk-c1, #E4544A) 0%, var(--pk-c2, #CE3E33) 100%);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.18),
+    0 6px 14px rgba(90, 12, 8, 0.34);
+  animation: pack-lid-open 0.7s cubic-bezier(0.2, 0.9, 0.3, 1.1) 0.1s both;
+}
+.party-pack-lid::before {
+  content: '';
+  position: absolute;
+  left: 0; right: 0; bottom: 0;
+  height: 3px;
+  border-radius: calc(var(--radius-xs) - 1px);
+  background: linear-gradient(90deg, rgba(166, 106, 14, 0.2), rgba(255, 216, 118, 0.85), rgba(166, 106, 14, 0.2));
+}
+@keyframes pack-lid-open {
+  from { transform: rotateX(14deg); opacity: 0.9; }
+  to { transform: rotateX(-52deg); }
+}
+/* 金印：印在封袋正面下半 —— 「学」字印认了这笔账 */
+.party-pack-seal {
+  position: absolute;
+  left: 50%;
+  bottom: 12px;
+  width: 42px;
+  height: 42px;
+  margin-left: -21px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: radial-gradient(circle at 34% 28%, #FFF2C8 0%, #FFD876 38%, #F0B23E 70%, #D0961F 100%);
+  box-shadow:
+    inset 0 0 0 2px rgba(166, 106, 14, 0.4),
+    inset 0 -3px 6px rgba(166, 106, 14, 0.28),
+    0 3px 8px rgba(60, 8, 4, 0.36);
+  font-size: 19px;
+  font-weight: 700;
+  color: #7A3A0C;
+  text-shadow: 0 1px 0 rgba(255, 240, 190, 0.6);
+  z-index: 2;
+}
+
+/* 金币雨：铸币质感（高光弧 + 外圈压线 + 内环 + 「学」字铸文），
+   从封口袋口爆出、抛物线散落，落点用逐枚变量错开。 */
+.gold-rain {
+  position: absolute;
+  top: 74px;
+  left: 50%;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  z-index: 2;
+}
+.gold-coin {
+  position: absolute;
+  left: -9px;
+  top: -9px;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  background: radial-gradient(circle at 32% 28%, #FFF6D8 0%, #FFD876 40%, #F0B23E 72%, #D0961F 100%);
+  box-shadow:
+    inset 0 0 0 2px rgba(166, 106, 14, 0.42),
+    inset 0 -3px 5px rgba(166, 106, 14, 0.28),
+    0 2px 5px rgba(0, 0, 0, 0.16);
+  opacity: 0;
+  animation: gold-burst 1.5s cubic-bezier(0.22, 0.68, 0.55, 1) forwards;
+}
+.gold-coin::before {
+  content: '';
+  position: absolute;
+  top: 3px; left: 3px; right: 3px; bottom: 3px;
+  border-radius: 50%;
+  border: 1px solid rgba(166, 106, 14, 0.4);
+  box-sizing: border-box;
+}
+/* 铸文：币面上的小「学」字 —— 学元的钱，一眼认得出 */
+.gold-coin::after {
+  content: '学';
+  position: absolute;
+  top: 0; left: 0; right: 0; bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 8px;
+  font-weight: 700;
+  color: rgba(146, 92, 8, 0.62);
+}
+@keyframes gold-burst {
+  0% { opacity: 0; transform: translate3d(0, 10px, 0) rotateY(0deg) scale(0.4); }
+  12% { opacity: 1; transform: translate3d(calc(var(--gx, 0px) * 0.35), -46px, 0) rotateY(160deg) scale(1); }
+  30% { opacity: 1; }
+  100% { opacity: 0; transform: translate3d(var(--gx, 0px), var(--gy, 150px), 0) rotateY(540deg) scale(1); }
+}
+/* 逐枚编排：8 枚小币、稀疏落点、稍慢的节奏 —— 少而轻，撒一把就够，
+   堆满屏是给廉价感开门。6 枚飘落淡出 + 2 枚落定。 */
+.gold-coin--1  { --gx: -92px;  --gy: 140px; width: 15px; height: 15px; animation-delay: 0.08s; animation-duration: 1.45s; }
+.gold-coin--2  { --gx: -44px;  --gy: 190px; width: 17px; height: 17px; animation-delay: 0.2s;  animation-duration: 1.5s; }
+.gold-coin--3  { --gx: 4px;    --gy: 150px; width: 14px; height: 14px; animation-delay: 0.02s; animation-duration: 1.4s; }
+.gold-coin--4  { --gx: 52px;   --gy: 200px; width: 18px; height: 18px; animation-delay: 0.3s;  animation-duration: 1.55s; }
+.gold-coin--5  { --gx: 104px;  --gy: 148px; width: 14px; height: 14px; animation-delay: 0.14s; animation-duration: 1.42s; }
+.gold-coin--6  { --gx: 148px;  --gy: 208px; width: 16px; height: 16px; animation-delay: 0.42s; animation-duration: 1.5s; }
+/* 落定组：两枚不淡出，散在封袋左右——钱是真的落在这里了（reduced-motion 也留这两枚） */
+.gold-coin--7  { --gx: -76px;  --gy: 92px;  width: 18px; height: 18px; animation: gold-land 0.8s cubic-bezier(0.2, 0.9, 0.35, 1.15) 0.55s both; }
+.gold-coin--8  { --gx: 88px;   --gy: 104px; width: 15px; height: 15px; animation: gold-land 0.8s cubic-bezier(0.2, 0.9, 0.35, 1.15) 0.7s both; }
+@keyframes gold-land {
+  0% { opacity: 0; transform: translate3d(0, -18px, 0) rotateY(80deg) scale(0.6); }
+  60% { opacity: 1; transform: translate3d(var(--gx, 0px), calc(var(--gy, 90px) + 6px), 0) rotateY(-18deg) scale(1.06); }
+  100% { opacity: 1; transform: translate3d(var(--gx, 0px), var(--gy, 90px), 0) rotateY(-30deg) rotateZ(-8deg) scale(1) scaleY(0.94); }
+}
+
+/* 金额：印金渐变字，随滚动从 0 涨到面额（JS 驱动 partyAmount） */
+.pay-result--party .party-amount {
+  font-size: 48px;
+  font-weight: 700;
+  letter-spacing: -0.5px;
+  font-variant-numeric: tabular-nums;
+  background: linear-gradient(180deg, #FFDF94 0%, #F0B23E 58%, #C9922E 100%);
+  -webkit-background-clip: text;
+  background-clip: text;
+  -webkit-text-fill-color: transparent;
+  filter: drop-shadow(0 3px 6px rgba(166, 106, 14, 0.28));
+  animation: party-amount-pop 0.55s cubic-bezier(0.2, 0.9, 0.3, 1.35) both;
+  animation-delay: 0.12s;
+}
+.pay-result--party .pay-result-text {
+  color: var(--text-secondary);
+  animation: party-fade 0.5s ease-out both;
+  animation-delay: 0.32s;
+}
+/* 完成钮：红包语境里用印金收尾，绿色（成功语义）不进这条线 */
+.pay-primary.party-done {
+  background: linear-gradient(165deg, #FFD876 0%, #F0B23E 55%, #D0961F 100%);
+  color: #6B3508;
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.5), 0 6px 16px rgba(208, 150, 31, 0.32);
+}
+.pay-primary.party-done:active { transform: scale(0.985); }
+@keyframes party-amount-pop {
+  from { opacity: 0; transform: translateY(16px) scale(0.85); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes party-fade {
+  from { opacity: 0; transform: translateY(8px); }
+  to { opacity: 1; transform: none; }
+}
+/* 系统开了「减弱动态效果」就全部静止：仪式感不该打扰任何人。
+   但落定的三枚金币保留静态散落 —— 不动效，也得让人看见「拆出了钱」。 */
+@media (prefers-reduced-motion: reduce) {
+  .open-pk-btn { animation: none; }
+  .party-pack-lid { animation: none; transform: rotateX(-52deg); }
+  .gold-coin { animation-duration: 0.01s; animation-delay: 0s; opacity: 0; }
+  .gold-coin--7, .gold-coin--8 {
+    animation: none; opacity: 1;
+    transform: translate3d(var(--gx, 0px), var(--gy, 90px), 0) rotateY(-30deg) rotateZ(-8deg) scale(1) scaleY(0.94);
+  }
+  .pay-result--party .party-amount,
+  .pay-result--party .pay-result-text { animation: none; }
+}
 
 /* 跨班 / 本班 切换（红包表单） */
 .scope-seg {
   display: flex;
   margin-left: auto;
   padding: 2px;
-  border-radius: 9px;
-  background: rgba(255, 255, 255, 0.06);
+  border-radius: calc(var(--radius-sm) + 1px);
+  /* 中性灰底：以前是 rgba(255,255,255,.06)，浅色主题下整个分段控件隐形 */
+  background: rgba(127, 127, 127, 0.14);
 }
 .scope-seg button {
   padding: 5px 14px;
-  border-radius: 7px;
+  border-radius: calc(var(--radius-sm) - 1px);
   font-size: 12px;
   color: var(--text-secondary);
 }
@@ -6563,7 +8900,7 @@ export default {
   max-height: 208px;
   overflow-y: auto;
   border: 1px solid var(--border-color);
-  border-radius: 12px;
+  border-radius: var(--radius-md);
   margin: 8px 0 4px;
 }
 .people-item {
@@ -6571,7 +8908,7 @@ export default {
   align-items: center;
   width: 100%;
   padding: 10px 12px;
-  border-bottom: 1px solid rgba(255,255,255,.05);
+  border-bottom: 1px solid var(--separator-color);
   text-align: left;
 }
 .people-item:last-child { border-bottom: none; }
@@ -6591,12 +8928,12 @@ export default {
 .pp-change {
   margin-left: auto;
   padding: 4px 10px;
-  border-radius: 10px;
-  background: rgba(255,255,255,.06);
+  border-radius: calc(var(--radius-md) - 2px);
+  background: rgba(127, 127, 127, 0.14);
   color: var(--text-secondary);
   font-size: 11px;
 }
-.pkt-pick { border: 1px solid var(--border-color); border-radius: 12px; padding: 10px 12px; margin-bottom: 10px; }
+.pkt-pick { border: 1px solid var(--border-color); border-radius: var(--radius-md); padding: 10px 12px; margin-bottom: 10px; }
 .pp-head { margin-bottom: 4px; font-size: 12px; color: var(--text-secondary); }
 .peer-picked {
   display: flex;
@@ -6610,7 +8947,7 @@ export default {
 .cp-cross {
   margin-left: 6px;
   padding: 1px 6px;
-  border-radius: 5px;
+  border-radius: calc(var(--radius-xs) + 1px);
   background: rgba(228, 87, 79, 0.2);
   color: #FF8B80;
   font-size: 10px;
@@ -6618,27 +8955,64 @@ export default {
 .pin-mode-link { width: 100%; margin-top: 12px; font-size: var(--font-size-caption); color: var(--primary-color); }
 
 /* 口令红包：拆开页加输入框 */
-.open-pk-phrase { margin-top: 26px; width: 232px; }
+/* 口令红包：输入框也是红金语言里的东西——金线描边，不用白玻璃 */
+.open-pk-phrase { margin-top: 24px; width: 236px; }
 .open-pk-phrase input {
   width: 100%;
-  height: 42px;
-  border-radius: 10px;
-  border: 1px solid rgba(255,255,255,.35);
-  background: rgba(255,255,255,.12);
-  color: #fff;
+  height: 44px;
+  border-radius: var(--radius-md);
+  border: 1px solid rgba(255, 216, 118, 0.5);
+  background: rgba(90, 12, 8, 0.22);
+  color: #FFEDCB;
   text-align: center;
   font-size: 16px;
+  letter-spacing: 1px;
   outline: none;
+  box-shadow: inset 0 1px 3px rgba(0, 0, 0, 0.18);
 }
-.open-pk-phrase input::placeholder { color: rgba(255,255,255,.7); }
-.open-pk-phrase-tip { margin-top: 8px; font-size: 11px; color: rgba(255,255,255,.8); }
 
-/* ===== 聊天体验 v2：可见的等待 / 错误出口 / 平板换行 ===== */
+.open-pk-phrase input::placeholder { color: rgba(255, 237, 203, 0.55); }
+.open-pk-phrase-tip { margin-top: 8px; font-size: 11px; color: rgba(255, 237, 203, 0.65); }
+/* 拆开中：点击瞬间开始的等待动效（红包封轻抖 + 金光环 + 呼吸文字）。
+   网络在动效背后并行 —— 直领一次 RTT ~300ms，动效还没播完结果就到了。 */
+.open-pk--busy .open-pk-pack { animation: open-pk-shake 0.5s ease-in-out infinite; }
+@keyframes open-pk-shake {
+  0%, 100% { transform: rotate(0deg); }
+  25% { transform: rotate(-2.5deg); }
+  75% { transform: rotate(2.5deg); }
+}
+.open-pk-opening { margin-top: 14px; text-align: center; }
+.open-pk-opening-ring {
+  width: 34px; height: 34px; margin: 0 auto;
+  border-radius: 50%;
+  border: 2.5px solid rgba(255, 215, 130, 0.25);
+  border-top-color: rgba(255, 215, 130, 0.95);
+  animation: open-pk-spin 0.8s linear infinite;
+}
+@keyframes open-pk-spin { to { transform: rotate(360deg); } }
+.open-pk-opening-text {
+  margin-top: 8px; font-size: 12px; letter-spacing: .5px;
+  color: rgba(255, 237, 203, 0.9);
+  animation: open-pk-status-pulse 1.2s ease-in-out infinite;
+}
+/* 补领状态：网络抖动的自动重试反馈（金线小字，不打断红包视觉） */
+.open-pk-status {
+  margin-top: 12px; font-size: 12px;
+  color: rgba(255, 237, 203, 0.9);
+  letter-spacing: .5px;
+  animation: open-pk-status-pulse 1.2s ease-in-out infinite;
+}
+@keyframes open-pk-status-pulse {
+  0%, 100% { opacity: .55; }
+  50% { opacity: 1; }
+}
+
+/* ===== 聊天体验 v2：可见的等待 / 错误出口 ===== */
 /* 不使用 flex gap：基线 Chrome 80 不支持，间距一律用 margin。 */
 .chat-empty-hint { margin-top: 8px; font-size: 12px; opacity: .72; }
 .chat-retry-btn {
   margin-top: 14px; min-height: 44px; padding: 0 20px;
-  border: none; border-radius: 12px; cursor: pointer;
+  border: none; border-radius: var(--radius-md); cursor: pointer;
   background: var(--primary-color, #4a7cf7); color: #fff; font-size: 14px;
 }
 .chat-retry-btn:active { transform: scale(.97); }
@@ -6651,7 +9025,7 @@ export default {
 .bot-typing-row { display: flex; align-items: center; padding: 6px 14px 14px; }
 .bot-typing-bubble {
   display: inline-flex; align-items: center;
-  background: var(--card-bg, #fff); border-radius: 16px; padding: 10px 14px;
+  background: var(--card-bg, #fff); border-radius: var(--radius-lg); padding: 10px 14px;
   box-shadow: 0 1px 4px rgba(0,0,0,.08);
 }
 .bot-typing-bubble span {
@@ -6667,19 +9041,183 @@ export default {
   30% { opacity: 1; transform: translateY(-3px); }
 }
 .bot-typing-label { margin-left: 10px; font-size: 12px; opacity: .6; }
-.newline-btn {
-  flex: 0 0 auto; min-width: 44px; min-height: 44px;
-  border: none; background: transparent; border-radius: 10px; cursor: pointer;
-  color: var(--text-secondary, #8a8f98);
-}
-.newline-btn:active { background: rgba(127,127,127,.12); }
 .ctx-reactions {
   display: flex; align-items: center; justify-content: space-around;
   padding: 6px 4px 8px; border-bottom: 1px solid rgba(127,127,127,.18);
 }
 .ctx-reaction {
   min-width: 44px; min-height: 44px; border: none; background: transparent;
-  font-size: 20px; line-height: 1; cursor: pointer; border-radius: 10px;
+  font-size: 20px; line-height: 1; cursor: pointer; border-radius: calc(var(--radius-md) - 2px);
 }
 .ctx-reaction:active { background: rgba(127,127,127,.14); transform: scale(.92); }
+
+/* ===== 转账收款 / 详情（2026-11-27） ===== */
+.claim-tr { max-width: 440px; margin: 0 auto; padding: 28px 24px 32px; text-align: center; }
+.ctr-ava {
+  width: 64px;
+  height: 64px;
+  margin: 0 auto 12px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  font-size: 25px;
+  font-weight: 600;
+  color: #fff;
+  background: linear-gradient(150deg, #4A90F7, #2F6BE0);
+  box-shadow: 0 8px 20px rgba(47, 107, 224, .26);
+}
+.ctr-ava--out { background: linear-gradient(150deg, #8E99A8, #5F6B7A); box-shadow: 0 8px 20px rgba(80, 92, 108, .22); }
+.ctr-title { font-size: 15px; color: var(--ci-secondary-text); }
+.ctr-amount {
+  margin-top: 8px;
+  font-size: 40px;
+  line-height: 46px;
+  font-weight: 700;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+.ctr-amount em { margin-left: 6px; font-style: normal; font-size: 14px; font-weight: 500; color: var(--ci-secondary-text); }
+.ctr-memo {
+  display: inline-block;
+  max-width: 100%;
+  margin-top: 12px;
+  padding: 8px 14px;
+  box-sizing: border-box;
+  border-radius: var(--radius-md);
+  background: var(--card-bg);
+  border: 1px solid var(--ci-divider);
+  color: var(--text-primary);
+  font-size: 14px;
+  overflow-wrap: anywhere;
+}
+.ctr-meta { margin-top: 10px; font-size: 12px; color: var(--ci-secondary-text); }
+.ctr-state {
+  display: inline-block;
+  margin-top: 12px;
+  padding: 3px 12px;
+  border-radius: var(--radius-pill);
+  font-size: 13px;
+  color: var(--ci-secondary-text);
+  background: rgba(127, 127, 127, .12);
+}
+.ctr-state.pending { color: var(--ci-warning-text); background: rgba(208, 138, 23, .16); }
+.ctr-state.claimed { color: var(--ci-success-text); background: rgba(32, 112, 72, .12); }
+.ctr-hint { margin: 18px 0 20px; font-size: 13px; line-height: 20px; color: var(--ci-secondary-text); }
+.ctr-err { margin: 10px 0 14px; font-size: 13px; color: var(--ci-danger-text); }
+.claim-tr .pay-primary { width: 100%; }
+
+/* ===== 群聊：成员搜索 / 多条公告 / 邀请搜索（参考 QQ 的信息结构）===== */
+.chat-tool-button { position: relative; }
+.settings-unread-dot {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--danger-color);
+  box-shadow: 0 0 0 2px var(--card-bg);
+}
+
+.member-select-item-rich { align-items: flex-start; }
+.member-select-item-rich > input[type="checkbox"] { margin-top: 8px; }
+.member-select-text { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
+.member-select-meta {
+  font-size: var(--font-size-caption1, 12px);
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+.member-text { display: flex; flex: 1; min-width: 0; flex-direction: column; gap: 2px; }
+.member-meta {
+  font-size: var(--font-size-caption1, 12px);
+  color: var(--text-secondary);
+  overflow-wrap: anywhere;
+}
+
+.announcement-item { padding: 12px 0; }
+.announcement-item + .announcement-item { border-top: 0.5px solid var(--separator-color); }
+.announcement-item-head { display: flex; align-items: baseline; justify-content: space-between; gap: 8px; }
+.announcement-author { font-size: var(--font-size-footnote); font-weight: 600; color: var(--text-primary); }
+.announcement-time { flex-shrink: 0; font-size: 12px; color: var(--text-secondary); }
+.announcement-item-content {
+  margin-top: 6px;
+  font-size: var(--font-size-footnote);
+  line-height: 1.6;
+  color: var(--text-primary);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.announcement-item-actions { display: flex; gap: 8px; margin-top: 8px; }
+.announcement-mini-btn {
+  min-height: 32px;
+  padding: 0 12px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  color: var(--primary-color);
+  background: var(--ci-control-fill, var(--bg-color));
+}
+.announcement-mini-danger { color: var(--danger-color); }
+.announcement-popup-meta {
+  margin: 4px 0 0;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+/* 完整群聊能力 */
+.settings-mini-btn {
+  flex-shrink: 0;
+  min-height: 32px;
+  padding: 0 10px;
+  border-radius: var(--radius-sm);
+  font-size: 13px;
+  color: var(--primary-color);
+  background: var(--ci-control-fill, var(--bg-color));
+}
+.settings-select {
+  min-height: 36px;
+  padding: 0 8px;
+  border: 0.5px solid var(--separator-color);
+  border-radius: var(--radius-sm);
+  font: inherit;
+  font-size: var(--font-size-footnote);
+  color: var(--text-primary);
+  background: var(--card-bg);
+}
+.btn-secondary {
+  min-height: 44px;
+  padding: 0 14px;
+  border-radius: var(--radius-sm);
+  font-size: 14px;
+  color: var(--primary-color);
+  background: var(--ci-control-fill, var(--bg-color));
+}
+.mention-toggle { font-size: 24px; font-weight: 600; line-height: 1; }
+.mention-glyph { transform: translateY(-1px); }
+.mention-all-avatar {
+  width: 28px; height: 28px; flex-shrink: 0; border-radius: 50%;
+  display: flex; align-items: center; justify-content: center;
+  font-size: 13px; color: var(--text-primary); background: var(--ci-control-fill, var(--bg-color));
+}
+.join-request-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 10px;
+  padding: 10px 0;
+}
+.join-request-item + .join-request-item { border-top: 0.5px solid var(--separator-color); }
+.join-request-info { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
+.join-request-actions { display: flex; gap: 8px; flex-shrink: 0; }
+.announcement-readers-summary {
+  margin-bottom: 8px;
+  font-size: 12px;
+  color: var(--text-secondary);
+}
+
+/* 卡片消息不可选中/复制：划选、双击选中等路径都拿不到 [[pay:…]] / JSON 内部标记 */
+.chat-page ::v-deep .bubble-forward,
+.chat-page ::v-deep .pay-card,
+.chat-page ::v-deep .bubble-app-card {
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
 </style>

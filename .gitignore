@@ -65,6 +65,21 @@ Resources/public/*
 !Resources/public/wallpaper/
 Resources/public/wallpaper/*
 !Resources/public/wallpaper/.gitkeep
+# 内置壁纸随仓库分发（素材由使用者提供），其余壁纸仍由部署方自行放置
+!Resources/public/wallpaper/jplenio-sunset-7449868_1920.jpg
+!Resources/public/wallpaper/htoh-ice-2381291_1920.jpg
+!Resources/public/wallpaper/couleur-water-3710420_1920.jpg
+!Resources/public/wallpaper/smiling_vivian-spring-2322682_1920.jpg
+!Resources/public/wallpaper/photo-graphe-sky-3294543_1920.jpg
+!Resources/public/wallpaper/ptnorbert-star-trails-2234343_1920.jpg
+!Resources/public/wallpaper/roshan_bhatia-flowers-7382926_1920.jpg
+!Resources/public/wallpaper/bessi-tree-736882_1920.jpg
+!Resources/public/wallpaper/florianhoellmueller-mountains-4950252_1920.jpg
+!Resources/public/wallpaper/elg21-fog-4436636.jpg
+# 预览缩略图随仓库分发（设置页用，桌面仍加载上面的全尺寸原图）
+!Resources/public/wallpaper/thumbs/
+Resources/public/wallpaper/thumbs/*
+!Resources/public/wallpaper/thumbs/*.webp
 # 保留媒体目录结构（空文件夹，实际内容不提交）
 !Resources/cloud/
 !Resources/music/
@@ -104,8 +119,9 @@ docs/superpowers/
 screenshot_*.png
 perf-trace-*.json.gz
 
-# 构建版本信息（构建时自动生成）
-server/version.json
+# 构建版本信息：随仓库分发。全新 clone 若缺该文件，前端会报 1.0.0、
+# 后端 /api/system/version 也会丢 changelog（见 client/scripts/prebuild.js 回退逻辑）。
+# server/version.json
 
 # npm lock（项目使用 pnpm）
 package-lock.json
@@ -131,7 +147,21 @@ client/.git/
 server/.git/
 
 # 迁移前完整备份目录（不提交）
+# 注意：单数 backup/ 与复数 backups/ 都要忽略——历史上 backups/ 漏网，
+# 曾把 29.59MB 的 4K 壁纸视频和 11 个 0 字节 mp4 提交进仓库。
 backup/
+backups/
+
+# 本地预览/截图产物（不入库）
+.tmp-preview.png
+*.tmp-preview.png
+
+# 预防性二进制规则：第三方引擎/模型只在部署机本地存在，
+# 通过市场包 files/hashes 下发，不直接进 git。
+*.bin.gz
+*.dll
+*.exe
+*.nnue
 
 # 无关项目副本（误克隆的嵌套仓库）
 Ditto/
@@ -176,3 +206,6 @@ scripts/sync-env.host.local
 # 构建产物与临时文件
 *.tar
 _tmp_*
+
+# 本地截图 / 录帧产物（体积大，不入库）
+.screenshots/

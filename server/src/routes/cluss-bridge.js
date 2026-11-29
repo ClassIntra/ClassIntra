@@ -17,6 +17,9 @@
 //    新增**只读**端点时必须保持"只读"与"逐列白名单"这两条 —— 后者尤其重要，
 //    详见 /student-profile 的说明；新增**写**端点必须与 /app-credit 同等强度：
 //    只动账本、ref 幂等、有上限、密钥认证。
+//    （跨班公告摄取 2026-11-24 曾短暂放在本文件，后按用户指正移至
+//      routes/interclass.js —— Cluss 是独立项目，班际通道不能混进它的服务面，
+//      且 RELAY_SECRET 与 Cluss 共享，裸密钥头会让 Cluss 获得伪造公告的能力。）
 // 3. 认证用 X-Bridge-Secret，与 ClassIntra 既有的 RELAY_SECRET 共用同一密钥，
 //    避免再多一个需要运维同步的密钥。未配置密钥时**直接拒绝服务**（不放行）。
 // 4. 校验成功会返回 password_hash —— 这是 Cluss 侧离线登录所需（与既有的
@@ -69,6 +72,7 @@ router.get('/ping', requireBridgeSecret, function(req, res) {
     data: { service: 'classintra', bridge: 'cluss', time: new Date().toISOString() }
   });
 });
+
 
 // ============================================================
 // POST /api/cluss-bridge/verify —— 校验账号口令
