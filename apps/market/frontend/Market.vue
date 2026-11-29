@@ -666,23 +666,31 @@
         <div class="proxy-access proxy-video-access">
           <div class="proxy-access-head">
             <strong><i class="fa-solid fa-film"></i> 云游戏视频通道</strong>
-            <small>{{ proxyVideoAccessDraft.mode === 'allowlist' ? '仅选中的成员走 H.264 串流，其余仍用 JPEG' : '全班成员都能使用 H.264 串流' }}</small>
+            <small>{{ proxyVideoAccessDraft.enabled ? (proxyVideoAccessDraft.mode === 'allowlist' ? '仅选中的成员走 H.264 串流，其余仍用 JPEG' : '全班成员都能使用 H.264 串流') : '已关闭，全部使用 JPEG。开启后新的兼容会话走 H.264' }}</small>
           </div>
-          <div class="proxy-access-modes">
+          <!-- 总开关：关闭时下面整块禁用，避免误以为关了还能用 -->
+          <label class="proxy-video-switch">
+            <input type="checkbox" v-model="proxyVideoAccessDraft.enabled" @change="proxyVideoAccessDirty = true" />
+            <span class="proxy-video-switch-track"><span class="proxy-video-switch-dot"></span></span>
+            <span class="proxy-video-switch-label">{{ proxyVideoAccessDraft.enabled ? '已启用' : '已关闭' }}</span>
+          </label>
+          <div class="proxy-access-modes" :class="{ disabled: !proxyVideoAccessDraft.enabled }">
             <button
               type="button"
               class="proxy-mode-btn"
               :class="{ active: proxyVideoAccessDraft.mode === 'all' }"
+              :disabled="!proxyVideoAccessDraft.enabled"
               @click="setProxyVideoAccessMode('all')"
             >全部成员</button>
             <button
               type="button"
               class="proxy-mode-btn"
               :class="{ active: proxyVideoAccessDraft.mode === 'allowlist' }"
+              :disabled="!proxyVideoAccessDraft.enabled"
               @click="setProxyVideoAccessMode('allowlist')"
             >仅指定成员</button>
           </div>
-          <div v-if="proxyVideoAccessDraft.mode === 'allowlist'" class="proxy-access-body">
+          <div v-if="proxyVideoAccessDraft.enabled && proxyVideoAccessDraft.mode === 'allowlist'" class="proxy-access-body">
             <div class="proxy-user-search">
               <i class="fa-solid fa-magnifying-glass"></i>
               <input
@@ -857,8 +865,8 @@ export default {
       proxyUserTimer: null,
       // 云游戏视频通道（H.264）状态与灰度名单：与「可使用者」相互独立的第二道闸
       proxyVideoInfo: null,
-      proxyVideoAccess: { mode: 'all', users: [] },
-      proxyVideoAccessDraft: { mode: 'all', users: [] },
+      proxyVideoAccess: { enabled: false, mode: 'all', users: [] },
+      proxyVideoAccessDraft: { enabled: false, mode: 'all', users: [] },
       proxyVideoAccessDirty: false,
       proxyVideoSaving: false,
       proxyVideoUserQuery: '',
@@ -1859,6 +1867,7 @@ export default {
     // ===== 云游戏视频通道灰度（与可使用者同构，独立草稿与搜索状态）=====
     syncProxyVideoAccessDraft: function() {
       this.proxyVideoAccessDraft = {
+        enabled: !!this.proxyVideoAccess.enabled,
         mode: this.proxyVideoAccess.mode === 'allowlist' ? 'allowlist' : 'all',
         users: (this.proxyVideoAccess.users || []).map(function(user) {
           return { id: user.id, name: user.name || '' };
@@ -1915,6 +1924,7 @@ export default {
       if (self.proxyVideoSaving) return;
       self.proxyVideoSaving = true;
       api.post('/web-proxy/video-access', {
+        enabled: !!self.proxyVideoAccessDraft.enabled,
         mode: self.proxyVideoAccessDraft.mode,
         users: self.proxyVideoAccessDraft.users
       }).then(function(response) {
@@ -1923,10 +1933,13 @@ export default {
           self.proxyVideoAccess = data;
           self.syncProxyVideoAccessDraft();
         }
-        self.$store.commit('toast/SHOW_TOAST', {
-          message: data && data.mode === 'allowlist' ? '已保存：仅指定成员可使用 H.264 串流' : '已保存：全班成员可使用 H.264 串流',
-          type: 'success'
-        });
+        var msg;
+        if (!data || !data.enabled) msg = '已关闭视频通道，全部使用 JPEG';
+        else if (data.mode === 'allowlist') msg = '已保存：仅指定成员可使用 H.264 串流';
+        else msg = '已保存：全班成员可使用 H.264 串流';
+        self.$store.commit('toast/SHOW_TOAST', { message: msg, type: 'success' });
+        // 开关影响浏览器启动形态（headful/headless），刷新一次会话列表让通道徽标同步
+        self.refreshProxySessions();
       }).catch(function(error) {
         self.proxyError = self.getErrorMessage(error, '保存视频通道灰度失败');
       }).finally(function() {
@@ -2152,6 +2165,16 @@ h1, h2, h3, h4, p { margin: 0; }
 .proxy-access-modes { display: inline-flex; max-width: 100%; margin-top: 12px; padding: 3px; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-control); background: var(--card-bg); }
 .proxy-mode-btn { flex: 1; min-height: 44px; padding: 8px 14px; border: none; border-radius: var(--ci-radius-control); background: transparent; color: var(--ci-secondary-text); font-size: 14px; white-space: nowrap; }
 .proxy-mode-btn.active { background: var(--ci-sidebar-selected); color: var(--ci-link-text); font-weight: 600; }
+.proxy-access-modes.disabled { opacity: 0.45; }
+/* 视频通道总开关：与下面的名单模式联动，关闭时整块置灰 */
+.proxy-video-switch { display: inline-flex; align-items: center; gap: 10px; min-height: 44px; margin-top: 10px; cursor: pointer; user-select: none; }
+.proxy-video-switch input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.proxy-video-switch-track { position: relative; display: inline-block; width: 46px; height: 28px; border-radius: 14px; background: var(--ci-divider); transition: background 0.18s ease; flex-shrink: 0; }
+.proxy-video-switch-dot { position: absolute; top: 3px; left: 3px; width: 22px; height: 22px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,0.2); transition: transform 0.18s ease; }
+.proxy-video-switch input:checked + .proxy-video-switch-track { background: var(--primary-color); }
+.proxy-video-switch input:checked + .proxy-video-switch-track .proxy-video-switch-dot { transform: translateX(18px); }
+.proxy-video-switch input:focus-visible + .proxy-video-switch-track { outline: 2px solid var(--primary-color); outline-offset: 2px; }
+.proxy-video-switch-label { font-size: 14px; color: var(--ci-secondary-text); }
 .proxy-access-body { margin-top: 12px; }
 .proxy-user-search { display: flex; align-items: center; min-height: 48px; padding: 0 12px; border: 1px solid var(--ci-divider); border-radius: var(--ci-radius-row); background: var(--card-bg); }
 .proxy-user-search > i { margin-right: 8px; color: var(--ci-secondary-text); }

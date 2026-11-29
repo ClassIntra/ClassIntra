@@ -215,6 +215,28 @@ NalParser.prototype._drain = function () {
   this.marks = lastNeg ? [lastNeg].concat(shifted) : shifted;
 };
 
+// 强制切出缓冲里的残留 NAL（PES 边界调用）。
+// drain 只切「看到下一个起始码」的完整 NAL，最后一个 NAL 永远留在缓冲里等下一批数据——
+// 那正好是整整一帧的延迟（16.7ms）。而 ffmpeg mpegts 是「一帧一个 PES」
+// （实测 143 PES = 143 AU 一一对应；单帧要超过 64KB 即 30Mbps 码率才会拆 PES，不可能触发），
+// PES 数据到齐时缓冲里的残留必然是完整 NAL，可以立即切出。
+NalParser.prototype.flushPending = function () {
+  var b = this.buf;
+  if (!b.length) return;
+  var s = -1;
+  for (var i = b.length - 3; i >= 0; i--) {
+    if (b[i] === 0 && b[i + 1] === 0 && b[i + 2] === 1) { s = i; break; }
+  }
+  var pts = s >= 0 ? this._ptsAt(s + 3) : this._ptsAt(0);
+  this.buf = new Uint8Array(0);
+  this.marks = [];
+  if (s < 0) return; // 缓冲里连起始码都没有（异常数据）：直接丢弃
+  var end = b.length;
+  while (end > s + 3 && b[end - 1] === 0) end--;
+  var data = b.subarray(s + 3, end);
+  if (data.length > 0 && this.onNal) this.onNal(data[0] & 0x1F, data, pts);
+};
+
 // ---- 播放器：NAL → EncodedVideoChunk → VideoDecoder → canvas ----
 
 function hex2(v) {
@@ -279,7 +301,24 @@ function H264TsPlayer(canvas, opts) {
   var self = this;
   this.demuxer = new TsDemuxer();
   this.nals = new NalParser(function (type, data, pts) { self._onNal(type, data, pts); });
-  this.demuxer.onPes = function (pts, payload) { self.nals.push(payload, pts); };
+  // PES 边界就是帧边界（ffmpeg mpegts 一帧一个 PES，m3 实测 143 PES = 143 AU 一一对应）：
+  // 新 PES 到达时立刻 flush 上一帧去解码，而不是等下一帧的第一个 NAL 触发 pts 变化。
+  // 不 flush 的话每帧平白多等 16.7ms（整整一帧），云游戏里这是最大的单一延迟源。
+  // 同一帧被拆成多个 PES（超大帧）时 pts 相同，此时不切，继续攒。
+  this.lastPesPts = null;
+  this.demuxer.onPes = function (pts, payload) {
+    var sameFrame = pts !== null && self.lastPesPts !== null && pts === self.lastPesPts;
+    self.lastPesPts = pts;
+    self.nals.push(payload, pts);
+    if (!sameFrame) {
+      // 这一帧的数据已经到齐（ffmpeg mpegts 一帧一个 PES）：立刻切出残留 NAL 并解码，
+      // 不等下一帧的第一个 AUD 到来——那是整整一帧（16.7ms）的无谓延迟。
+      // 万一某帧被拆成多个 PES（单帧 > 64KB，需 30Mbps 以上才会发生），
+      // 这里会提前切出半个 NAL；GOP 现在 0.5 秒，最多 0.5 秒就自行恢复。
+      self.nals.flushPending();
+      self._flushAu();
+    }
+  };
 }
 
 // 当前浏览器是否具备解码条件（连接时据此决定要不要向服务端要视频通道）
@@ -326,7 +365,10 @@ H264TsPlayer.prototype._configure = function () {
 // WebCodecs 的 EncodedVideoChunk 是「一个编码帧 = 一个访问单元（AU）」，
 // 而 x264 用切片多线程（ultrafast 默认开）时一帧会被切成 8–9 个 slice NAL。
 // 把每个 slice 当成一帧喂进去，解码器会认为每片都是完整画面 → 解不出帧。
-// 因此这里按「AUD 分隔 / PTS 变化」把 slice NAL 归组，凑满一帧才 decode。
+// 因此这里把 slice NAL 归组，凑满一帧才 decode。帧边界由三处共同触发：
+//   ① AUD NAL（ffmpeg mpegts 每帧写一个）
+//   ② PES 边界（onPes 里 pts 变化时 flush，见构造函数）
+//   ③ PTS 变化兜底（没有 AUD 的流）
 H264TsPlayer.prototype._onNal = function (type, data, pts) {
   if (this.closed) return;
   if (type === 7) { this.sps = new Uint8Array(data); this._configure(); return; }

@@ -1685,11 +1685,14 @@ export default {
       if (!canvas) return;
       self._compatVideo = new H264TsPlayer(canvas, {
         onFrame: function() {
-          // 首帧上屏即收起加载遮罩（与 JPEG 通道的 _compatFrameShown 同一语义）
+          // 首帧上屏即收起加载遮罩（与 JPEG 通道的 _compatFrameShown 同一语义），
+          // 同时清掉首帧超时定时器：画面已经出来了，不需要兜底了
           if (!self._compatFrameShown) {
             self._compatFrameShown = true;
             self.stopLoading();
           }
+          clearTimeout(self._compatVideoFirstFrameTimer);
+          self._compatVideoFirstFrameTimer = null;
           // 视频解码耗时也计入 EWMA：服务端降档逻辑用它判断设备能力
           var st = self._compatVideo.stats();
           if (st.decodeMs > 0) {
@@ -1711,6 +1714,20 @@ export default {
       self.compatVideoMode = true;
       self._compatFrameShown = false;
       self.startLoading();
+      // 首帧超时兜底（改动前先读）：个别内核（尤其 Safari）的 VideoDecoder
+      // 存在「配置成功但静默不出帧」的情况——不报错、也没有 onError。
+      // 没有这层兜底时加载遮罩会一直盖在画布上，触摸全部被遮罩吃掉，
+      // 用户看到的就是「画面卡住 + 触控失灵」。超时后按解码失败处理，回 JPEG。
+      clearTimeout(self._compatVideoFirstFrameTimer);
+      self._compatVideoFirstFrameTimer = setTimeout(function() {
+        if (self.compatVideoMode && !self._compatFrameShown) {
+          console.warn('[compat] 视频通道 2.5 秒无首帧，判定解码失败，回落 JPEG');
+          self._compatVideoCapable = false;
+          self.stopCompatVideo();
+          self.sendCompatInput({ type: 'video-off' });
+          self.flashCompatGameTip('本设备暂不支持视频串流，已恢复普通画质');
+        }
+      }, 2500);
       self.flashCompatGameTip('视频通道已开启 · H.264 ' +
         (msg.width || '?') + '×' + (msg.height || '?') + ' · 60fps');
     },
@@ -1720,6 +1737,8 @@ export default {
         try { v.stop(); } catch (e) {}
         this._compatVideo = null;
       }
+      clearTimeout(this._compatVideoFirstFrameTimer);
+      this._compatVideoFirstFrameTimer = null;
       // 解码器已清空，画布上残留最后一帧没关系：JPEG 帧恢复后会被覆盖
       this.compatVideoMode = false;
     },
