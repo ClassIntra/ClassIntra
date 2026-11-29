@@ -249,12 +249,19 @@ ClassIntra/
 │   └── utils/                # 工具（init-db, db, jwt, cache, crash-logger…）
 ├── server/public/            # 静态资源（setup.html + icons/，前端产物在 client/dist/）
 ├── server/database/          # SQLite 数据库（自动创建）
-├── Resources/                # 🔒 用户自行管理的静态资源
-│   └── public/               # 壁纸、音乐、视频、字体、PDF 预览器…
+├── Resources/                # 🔒 用户自行管理的静态资源（目录内 README.md 说明放什么）
+│   ├── public/               # 壁纸（根目录放自定义，不要建子目录）、天气图标…
+│   ├── engines/              # 棋类引擎与模型（各机按需装，二进制不入库）
+│   ├── cloud/botmedia/       # 机器人生成媒体缓存
+│   └── music/ photos/ videos/  # 本机媒体
+├── server/certs/             # HTTPS 证书（目录内 README.md，私钥不入库）
+├── server/keys/              # JWT 密钥（自动生成，不入库）
+├── market-apps/              # 已安装市场应用（运行时生成，不入库）
+├── market-themes/            # 已安装市场主题（运行时生成，不入库）
 ├── .claude/                  # Claude Code 配置
 ├── start.bat                 # 开发启动脚本 (Windows)
 ├── start-prod.bat            # 生产启动脚本 (Windows)
-├── cn.bat                    # PM2 进程管理 (Windows)
+├── CI.bat                    # PM2 进程管理 (Windows)
 ├── start.sh                  # 启动脚本 (Linux)
 ├── DEPLOY.md                 # 详细部署文档
 └── CLAUDE.md                 # AI 协作规则
