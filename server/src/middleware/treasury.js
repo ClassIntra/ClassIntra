@@ -44,12 +44,15 @@ function treasuryForAdmins(req, res, next) {
   return next();
 }
 
-// 组网银行政策：主从平等共管。
-// 与 requireTreasury 的区别只有一条：member 角色下**不封锁本班班管**——
-// 组网统一管理时，两个班的班管都能调整同一家银行的政策；发行/充值等
-// 「印钱」端点仍只走 requireTreasury，这条口子不会扩大印钞权。
+// 组网银行政策：只有主班班管能改。
+// 「主从平等」指两班地位对等、共同受益，不是「两边都能改」——政策写入口唯一，
+// 由主班承载；从班班管在 member 角色下封锁（与 requireTreasury 同口径），
+// 从班只能读主班下发的政策。系统管理员豁免（排障需要）。
 function requireBankPolicyAdmin(req, res, next) {
   if (!req.user) return res.status(401).json({ code: 401, message: '未登录' });
+  if (xyMesh.blockTreasury(req.user.user_id)) {
+    return res.status(403).json({ code: 403, message: '组网统一管理下，银行政策由主班班管调整；本班为从班，只读' });
+  }
   if (isAdminUser(req)) return next();
   return res.status(403).json({ code: 403, message: '只有班管可以调整银行政策' });
 }

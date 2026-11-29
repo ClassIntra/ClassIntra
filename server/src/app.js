@@ -566,6 +566,11 @@ var server = app.listen(PORT, function() {
   try { require('./services/cross-pay').startRetryLoop(); } catch (e) {
     console.error('[CrossPay] 重试循环启动失败:', e.message);
   }
+  // 组网统一交易所：网络抖动导致 pending 的入金/出金流水自动重试。
+  // 出金 pending = 主班已扣、本地未到账，学生不打开证券页就没人触发重试 → 钱悬空。
+  try { require('./services/mesh-exchange').startRetrySweeper(); } catch (e) {
+    console.error('[mesh-exchange] 桥流水重试循环启动失败:', e.message);
+  }
   // 跨班暖连接：让对跨班班级的 TCP socket 始终是热的。
   // 没有它，学生点「拆」那一刻要付一整次 TCP 握手（Tailscale 冷/热实测差 ~700ms），
   // 抢红包拼的就是这几百毫秒。45s 一轮，低于对端 keepAliveTimeout(65s)。

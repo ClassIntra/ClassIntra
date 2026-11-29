@@ -501,9 +501,9 @@ router.post('/admin/credit/:userId/blacklist', treasury.requireTreasury, wrap(fu
 }));
 
 // ---------- 系统银行政策（班管，第三方应用内可调） ----------
-// 组网统一管理时主从平等共管：两个班的班管都能改同一套政策，改动对全网生效。
-// 鉴权用 requireBankPolicyAdmin（member 角色下不封锁本班班管）——它只放开
-// 「调政策」，发行/充值/核销等印钱端点仍然只走 requireTreasury。
+// 组网统一管理下只有主班班管能改政策；从班只读主班下发的政策。
+// 鉴权用 requireBankPolicyAdmin（member 角色下封锁本班班管）——发行/充值/核销
+// 等印钱端点仍只走 requireTreasury。
 router.get('/admin/bank-policy', treasury.requireBankPolicyAdmin, wrap(function (req, res) {
   var data = bankPolicy.describe();
   data.pool = loan.poolInfo();
@@ -526,17 +526,11 @@ function bankPolicyWrite(req, res, kind) {
       if (k !== 'reason' && k !== 'ref' && k !== 'keys') patch[k] = b[k];
     });
   }
+  // 组网统一管理下只有主班能写政策；从班班管在 requireBankPolicyAdmin 已拦截。
+  // 这里再做一次防御性拒绝：即便绕过中间件，也绝不从从班转发/落库。
   var mesh = xyMesh.getConfig();
   if (mesh.role === 'member') {
-    var payload = kind === 'reset'
-      ? { keys: Array.isArray(b.keys) ? b.keys : [], reason: b.reason, operator: operator, origin_class: origin }
-      : { values: patch, reason: b.reason, operator: operator, origin_class: origin };
-    xyMesh.forwardPolicy(kind, payload).then(function (d) {
-      d.pool = loan.poolInfo();
-      d.mesh_bank = xyMesh.bankSummary();
-      return ok(res, d, kind === 'reset' ? '已恢复默认值，两个班同时生效' : '银行政策已更新，两个班同时生效');
-    }).catch(function (e) { fail(res, e); });
-    return;
+    return fail(res, { message: '组网统一管理下，银行政策由主班班管调整；本班为从班，只读' });
   }
   try {
     var data = kind === 'reset'

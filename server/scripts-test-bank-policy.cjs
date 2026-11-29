@@ -129,9 +129,9 @@ console.log('\n=== 5. 端点财政权守卫 ===');
 var routesSrc = fs.readFileSync(path.join(__dirname, 'src', 'routes', 'ledger.js'), 'utf8');
 ['/admin/bank-policy', '/admin/bank-policy/reset', '/admin/bank-policy/audit'].forEach(function (p) {
   var re = new RegExp("router\\.(get|post)\\('" + p.replace(/\//g, '\\/') + "',\\s*treasury\\.requireBankPolicyAdmin");
-  ok(p + ' 挂 requireBankPolicyAdmin（主从共管）', re.test(routesSrc));
+  ok(p + ' 挂 requireBankPolicyAdmin（政策唯一写入口）', re.test(routesSrc));
 });
-ok('发行端点仍挂 requireTreasury（不因共管扩大印钞权）',
+ok('发行端点仍挂 requireTreasury（不因政策权限扩大印钞权）',
   /router\.post\('\/issue',\s*treasury\.requireTreasury/.test(routesSrc));
 
 console.log('\n=== 6. 账本守恒 ===');

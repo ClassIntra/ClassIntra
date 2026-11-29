@@ -570,6 +570,43 @@ function info(uid) {
   });
 }
 
+// 全量重试所有 pending 流水（后台定时器用）。
+// 关键：pending 出金 = 主班已 burn、本地未 issue，学生不打开 app 时钱一直悬空。
+// 只靠 info() 触发重试不够——学生可能再也不来做证券，钱就永久丢了。
+function retryAllPending(limit) {
+  if (!isMember()) return Promise.resolve(0);
+  ensureFlows();
+  var rows = db.prepare([
+    "SELECT DISTINCT user_id FROM xy_mesh_exchange_flows WHERE status = 'pending'",
+    'ORDER BY id ASC LIMIT ?'
+  ].join(' ')).all(Math.min(Math.max(Number(limit) || 20, 1), 100));
+  if (!rows.length) return Promise.resolve(0);
+  var chain = Promise.resolve();
+  var total = 0;
+  rows.forEach(function (r) {
+    chain = chain.then(function () {
+      return retryPending(r.user_id, 5).then(function (n) { total += n; }).catch(function () {});
+    });
+  });
+  return chain.then(function () { return total; });
+}
+
+// 后台兜底重试：每 60 秒扫一次 pending，保证网络抖动导致的悬空资金最终到账。
+// 句柄挂 global + 启动前先 clear，遵循项目红线（市场应用热挂载会泄漏模块级定时器）。
+var SWEEP_INTERVAL_MS = 60 * 1000;
+function startRetrySweeper() {
+  if (!isMember()) return;
+  if (global.__ciMeshExchangeSweeper) clearInterval(global.__ciMeshExchangeSweeper);
+  global.__ciMeshExchangeSweeper = setInterval(function () {
+    try {
+      retryAllPending(20).then(function (n) {
+        if (n > 0) console.log('[mesh-exchange] 后台重试补回 ' + n + ' 笔悬空流水');
+      }).catch(function () {});
+    } catch (e) { /* 定时器绝不能抛 */ }
+  }, SWEEP_INTERVAL_MS);
+  if (global.__ciMeshExchangeSweeper.unref) global.__ciMeshExchangeSweeper.unref();
+}
+
 function proxy(method, uid, args) {
   invalidate(uid);
   var p = peer();
@@ -594,6 +631,8 @@ module.exports = {
   deposit: deposit,
   withdraw: withdraw,
   retryPending: retryPending,
+  retryAllPending: retryAllPending,
+  startRetrySweeper: startRetrySweeper,
   info: info,
   invalidate: invalidate,
   proxy: proxy,

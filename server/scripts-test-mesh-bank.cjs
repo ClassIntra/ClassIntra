@@ -1,11 +1,11 @@
-// 组网银行 · 统一一家银行 + 主从平等共管（契约回归，独立临时库）
+// 组网银行 · 统一一家银行 + 政策只有主班能改（契约回归，独立临时库）
 // 用法：node server/scripts-test-mesh-bank.cjs
 //
-// 验证四件事：
+// 验证五件事：
 //   1) 主班 bank_state 暴露的聚合口径正确（含政策/银行/准备金/可贷）；
 //   2) 从班镜像主班政策：get()/describe() 都用主班值，标记 source=mesh；
-//   3) 从班本地直接改政策被拒；转发给主班后本地立即生效；
-//   4) 组网 banker 中间件允许 member 班管（平等共管），但仍拒绝普通学生；
+//   3) 从班本地直接改政策被拒；从班班管经中间件也被拒（政策唯一写入口=主班）；
+//   4) 主班班管放行，从班班管/学生都拒绝；
 //   5) 从班放款受主班下发配额约束，不会两个班同时借空合并资金池。
 
 var fs = require('fs');
@@ -128,7 +128,7 @@ async function main() {
   eq('配额随快照下发', d.mesh.quota_cent, 2000000);
   ok('合并口径可见', !!d.mesh.consolidated && d.mesh.consolidated.bank_cent === 5000000, d.mesh.consolidated);
 
-  console.log('\n=== 4. 平等共管：从班也能改，但必须转发主班 ===');
+  console.log('\n=== 4. 政策唯一写入口：只有主班能改，从班不能 ===');
   throws('从班本地直接改被拒', function () {
     bankPolicy.update({ loanInterestPercent: 3 }, { operator: PEER_ADMIN, reason: '私自改' });
   }, /组网统一管理下/);
@@ -141,10 +141,14 @@ async function main() {
   eq('审计从主班读取', audit.length, 1);
   eq('审计记录来源班级', audit[0].origin_class, '18');
 
-  console.log('\n=== 5. 鉴权：member 班管可调政策，学生不行 ===');
-  eq('从班班管放行', nextCalled({ user: { user_id: PEER_ADMIN, is_class_admin: true } }), true);
+  console.log('\n=== 5. 鉴权：只有主班班管能改，从班班管/学生都不行 ===');
+  eq('从班班管被拒绝(只读)', resStatus({ user: { user_id: PEER_ADMIN, is_class_admin: true } }), 403);
   eq('普通学生拒绝', resStatus({ user: { user_id: STUDENT, is_class_admin: false, is_admin: 0 } }), 403);
   eq('未登录拒绝', resStatus({}), 401);
+  // 切回主班：本班班管放行
+  xyMesh.saveConfig({ role: 'master', peers: [{ class: '08', base: 'http://127.0.0.1:19998' }] });
+  eq('主班班管放行', nextCalled({ user: { user_id: ADMIN, is_class_admin: true } }), true);
+  xyMesh.saveConfig({ role: 'member', peers: [{ class: '18', base: 'http://127.0.0.1:' + port }] });
 
   console.log('\n=== 6. 配额约束：从班不能借空合并池 ===');
   meshBank.set({ role: 'member', quota_cent: 50000, consolidated: d.mesh.consolidated, master_class: '18' });
