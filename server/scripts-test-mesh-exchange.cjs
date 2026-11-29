@@ -166,6 +166,24 @@ async function main() {
   eq('交易规则（代理主班）200', arules.status, 200);
   var anotify = await call(SB, 'GET', '/api/stock/notify', T);
   eq('通知（代理主班）200', anotify.status, 200);
+
+  // 到价提醒必须落在主班（统一盘口/统一通知）：从班建 → 主班读 → 从班列 → 取消
+  var aalert = await call(SB, 'POST', '/api/stock/alerts', T, {
+    code: '000001', direction: 'above', target_price: 99999
+  });
+  eq('从班建到价提醒（代理主班）200', aalert.status, 200);
+  var alertId = (aalert.body.data && aalert.body.data.alert && aalert.body.data.alert.id) || null;
+  ok('提醒返回 id', !!alertId, aalert.body && aalert.body.data);
+  var malerts = await call(MB, 'GET', '/api/stock/alerts', T);
+  eq('主班可读到从班建的提醒 200', malerts.status, 200);
+  ok('提醒确实落在主班（同库可读）',
+    !!(malerts.body.data && Array.isArray(malerts.body.data.list) &&
+       malerts.body.data.list.some(function (x) { return String(x.id) === String(alertId); })),
+    malerts.body && malerts.body.data && malerts.body.data.list);
+  if (alertId) {
+    var acancel = await call(SB, 'POST', '/api/stock/alerts/' + alertId + '/cancel', T, {});
+    eq('从班取消提醒（代理主班）200', acancel.status, 200);
+  }
   var aw = await call(SB, 'GET', '/api/stock/wallet', T);
   eq('钱包标记统一市场', !!(aw.body.data && aw.body.data.unified && aw.body.data.unified.member), true);
   near('钱包显示统一余额 30000', aw.body.data.unified.balance, 30000, 2);

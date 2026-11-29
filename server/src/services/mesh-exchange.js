@@ -293,8 +293,8 @@ function masterCall(payload) {
 // 从班的 A 股持仓/委托/排行也要落在主班，否则学员会有「A 股一个账户、
 // 交易所另一个账户」。做法：主班用自己的私钥签发一个短期 JWT，再回环调用
 // 本机 /api/stock/*，完全复用现有路由与撮合，不复制业务逻辑。
-var STOCK_GET = /^\/(overview|orders|trades|positions|rank|ledger|report|peer|achievements|market|search|rules|notify|quote\/[\w.-]+|kline\/[\w.-]+|trends\/[\w.-]+|profile\/[\w.-]+|news(\/[\w.-]+)?)(\?|$)/;
-var STOCK_POST = /^\/(order|order\/condition|order\/\d+\/cancel|orders\/cancel-all|notify\/read)(\?|$)/;
+var STOCK_GET = /^\/(overview|orders|trades|positions|rank|ledger|report|peer|achievements|market|search|rules|notify|alerts|quote\/[\w.-]+|kline\/[\w.-]+|trends\/[\w.-]+|profile\/[\w.-]+|news(\/[\w.-]+)?)(\?|$)/;
+var STOCK_POST = /^\/(order|order\/condition|order\/\d+\/cancel|orders\/cancel-all|notify\/read|alerts|alerts\/\d+\/cancel)(\?|$)/;
 
 function masterStockProxy(payload) {
   var uid = String(payload.user_id || '');
