@@ -37,8 +37,20 @@ var constants = require('../utils/constants');
 
 // 统一错误出口：服务层的业务错误都是 400（参数/余额问题），
 // 未预期异常才是 500 —— 这样前端能把「余额不足」和「服务器挂了」分开。
+// 内部痕迹（amount_cent 等字段名、JS 异常、SQL 报错）一律不外泄给学生。
+var INTERNAL_TRACE = /(?:^|[^A-Za-z])_?cent(?:[^A-Za-z]|$)|is not a function|is not defined|\bundefined\b|SQLITE|[Nn]o such (column|table)|Cannot read propert|\bTypeError\b|ReferenceError|\[object Object\]/;
+
+function hasInternalTrace(msg) {
+  return !!msg && INTERNAL_TRACE.test(msg);
+}
+
 function fail(res, err) {
-  var msg = err && err.message ? err.message : '操作失败';
+  var raw = err && err.message ? err.message : '';
+  if (hasInternalTrace(raw)) {
+    console.error('[xueyuan] 内部错误外泄已拦截:', raw, err);
+    return res.status(500).json({ code: 500, message: '操作没成功，请稍后再试（已记录）' });
+  }
+  var msg = raw || '操作失败';
   var known = /余额不足|可用学元不足|可提现学元不足|充值未生效|不足|超过上限|不能超过|非法|不合法|金额|不存在|已被冻结|至少|不能为空|尚未开通|已关闭|未知的业务类型|不平衡|重复出现|不能给自己|必须|请填写|请选择|一次最多|无法|不能|已有一笔|已处理|只能撤销|支付密码|输错|锁定|未设置|额度|学号|停用|跨班|外班|未生效|钱包/.test(msg);
   if (!known) console.error('[xueyuan] 未预期错误:', err);
   return res.status(known ? 400 : 500).json({ code: known ? 400 : 500, message: msg });

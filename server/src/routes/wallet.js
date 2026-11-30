@@ -55,12 +55,29 @@ var DAILY_BONUS_CENT = xy.LIMITS.DAILY_BONUS_CENT;
 var DAILY_BONUS_FROM_DAY = xy.LIMITS.DAILY_BONUS_FROM_DAY;
 var OFFSET = 8 * 3600 * 1000;   // 全平台按东八区记账
 
+// 内部痕迹绝不进学生眼睛：字段名（amount_cent / x_cent）、JS 异常
+// （is not a function / Cannot read）、SQL 报错（no such column）对用户既看不懂
+// 又像系统崩了。命中就换成可读文案，原文只进服务端日志。
+// 注意 percent/accent/recent 这类正常英文单词不命中（cent 前必须是非字母）。
+var INTERNAL_TRACE = /(?:^|[^A-Za-z])_?cent(?:[^A-Za-z]|$)|is not a function|is not defined|\bundefined\b|SQLITE|[Nn]o such (column|table)|Cannot read propert|\bTypeError\b|ReferenceError|\[object Object\]/;
+
+function hasInternalTrace(msg) {
+  return !!msg && INTERNAL_TRACE.test(msg);
+}
+
+function friendlyMsg(msg) {
+  if (!msg) return '操作没成功，请稍后重试';
+  if (hasInternalTrace(msg)) return '操作没成功，请稍后再试（已记录）';
+  return msg;
+}
+
 // 业务错误 400 / 未预期 500，前端据此区分「余额不足」与「服务器挂了」
 function fail(res, err) {
-  var msg = err && err.message ? err.message : '操作失败';
-  var known = /余额不足|可用学元不足|学元不足|超过上限|单笔|不能超过|非法|不存在|已被冻结|至少|不能为空|尚未开通|已关闭|未知的业务类型|不平衡|重复出现|不能给自己|必须|请填写|请选择|一次最多|无法|不能|已领|过期|不够|红包|学号|支付密码|输错|锁定|未设置|额度|收款|地址|请输入|红包码|口令|跨班|班级|连通|离线|格式|不对|不是给你的|发给你的|还没选|至少选|贷款|借款|还款|逾期|应还|核销|额度池|分期|暂停|产品|期数/.test(msg);
-  if (!known) console.error('[wallet] 未预期错误:', err);
-  var body = { code: known ? 400 : 500, message: msg };
+  var raw = err && err.message ? err.message : '';
+  var msg = friendlyMsg(raw);
+  var known = !hasInternalTrace(raw) && /余额不足|可用学元不足|学元不足|超过上限|单笔|不能超过|非法|不存在|已被冻结|至少|不能为空|尚未开通|已关闭|未知的业务类型|不平衡|重复出现|不能给自己|必须|请填写|请选择|一次最多|无法|不能|已领|过期|不够|红包|学号|支付密码|输错|锁定|未设置|额度|收款|地址|请输入|红包码|口令|跨班|班级|连通|离线|格式|不对|不是给你的|发给你的|还没选|至少选|贷款|借款|还款|逾期|应还|核销|额度池|分期|暂停|产品|期数/.test(raw);
+  if (!known) console.error('[wallet] 未预期错误:', raw || err);
+  var body = { code: known ? 400 : 500, message: known ? raw : msg };
   // 支付密码/额度这类「可恢复的业务拒绝」要带结构化信息：
   // 前端据此弹「去设置密码」/「还剩几次」/「今日额度用完」，而不是一句干巴巴的错。
   if (err && err.pay_pin) body.data = { pay_pin: err.pay_pin };

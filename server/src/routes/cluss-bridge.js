@@ -579,7 +579,7 @@ router.post('/app-credit', requireBridgeSecret, function(req, res) {
 
     var amount = Number(body.amount_cent);
     if (!Number.isInteger(amount) || amount <= 0) {
-      return res.status(400).json({ code: 400, message: 'amount_cent 必须是正整数（账本分）' });
+      return res.status(400).json({ code: 400, message: '支付金额不合法，请重新发起支付' });
     }
     if (amount < 100) {
       return res.status(400).json({ code: 400, message: '单次至少转入 1 学元' });
@@ -589,7 +589,7 @@ router.post('/app-credit', requireBridgeSecret, function(req, res) {
     }
     var ref = String(body.ref || '').trim();
     if (ref.length < 8 || ref.length > 128) {
-      return res.status(400).json({ code: 400, message: 'ref（幂等键）必填，长度 8~128' });
+      return res.status(400).json({ code: 400, message: '支付请求缺少订单号，请重新发起' });
     }
 
     // 日流出预算与扣款必须在**同一个写事务**里。
