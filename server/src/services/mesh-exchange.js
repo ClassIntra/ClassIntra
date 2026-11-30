@@ -379,14 +379,30 @@ function masterStockMigrate(payload) {
 }
 
 // 从班调用：把 A 股请求整体转给主班执行。
+// 主路：HTTP 直连（wwnet 隧道 172.21.180.x，34ms）。
+// 备路：relay RPC（2026-11-30 加）—— 隧道欠费/HTTP 不通时，
+//       经双向 WebSocket 中继转发同一份 stock_proxy 请求。relay 由主班主动
+//       连从班建立（8i 对称 NAT，反向 TCP 不通），建连后消息双向流动。
+// 两条路都落到对端同一个 masterStockProxy，业务语义完全一致。
 function proxyStock(method, path, uid, body) {
   var p = peer();
   if (!p) return Promise.reject(new Error('本班未配置为组网从班，A 股由主班统一承载'));
-  return mesh().sendCommand(p, 'stock_proxy', {
+  var args = {
     method: String(method || 'GET').toUpperCase(),
     path: String(path || ''),
     user_id: String(uid),
     body: body || null
+  };
+  return mesh().sendCommand(p, 'stock_proxy', args).catch(function (httpErr) {
+    // HTTP 失败（隧道断/超时）→ 降级 relay RPC。
+    // 只在「本班是从班」时降级；主班自己不该走这条路。
+    try {
+      var relayRpc = require('../utils/relay-rpc');
+      console.warn('[mesh-exchange] stock_proxy HTTP 失败，降级 relay RPC:', httpErr.message);
+      return relayRpc.call('stock_proxy', args);
+    } catch (e) {
+      throw httpErr;   // relay 模块都没加载成功，抛原始错误
+    }
   });
 }
 

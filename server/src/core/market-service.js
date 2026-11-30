@@ -337,7 +337,17 @@ function _setMount(manifest, baseDir) {
     delete _removedMountPaths[manifest.backend.mountPath];
     return true;
   }
-  var router = _loadRouter(manifest, baseDir);
+  var router = null;
+  try {
+    router = _loadRouter(manifest, baseDir);
+  } catch (e) {
+    // 第三方应用后端的语法/引用错误绝不能拖垮主服务：启动时 require 抛异常会让
+    // 整个进程退出 → PM2 无限重启，外部表现就是「服务器启动不了」。
+    // 这里降级为「该应用未挂载」，其它应用与核心功能照常启动。
+    console.error('[market] 后端加载失败（已跳过该应用）:', manifest.name, e && e.message);
+    if (e && e.stack) console.error(e.stack);
+    return false;
+  }
   if (!router) {
     console.error('[market] 后端入口不存在:', manifest.name, manifest.backend.entry);
     return false;
@@ -518,7 +528,12 @@ function init() {
     manifests = _scanInstalledRaw();
     var count = 0;
     manifests.forEach(function(m) {
-      if (m.backend && _setMount(m)) count++;
+      // 单个应用挂载/拉起失败只影响它自己，不能中断启动循环
+      try {
+        if (m.backend && _setMount(m)) count++;
+      } catch (e) {
+        console.error('[market] 应用挂载失败（已跳过）:', m.name, e && e.message);
+      }
       // 独立端口型：拉起子进程（停用状态的除外——请求期闸门也会拦）。
       // 单写者模式下子进程归主实例托管，本网关只反代，不再拉起（否则同端口撞车/双份状态）。
       if (m.backend && m.backend.process && !_proxyAllTo && isAppEffectivelyEnabled(m.name)) {

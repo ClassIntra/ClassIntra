@@ -461,7 +461,12 @@ var routeAggregator = require('./core/route-aggregator');
 routeAggregator.mountAppRoutes(app);
 
 // 第三方市场应用路由热挂载调度器（安装/卸载/更新不重启服务器）
-marketService.init();
+// 市场应用属于第三方代码：初始化失败只让市场不可用，不能阻止核心服务启动
+try {
+  marketService.init();
+} catch (e) {
+  console.error('[market] 初始化失败（市场应用不可用，核心继续启动）:', e && e.message);
+}
 app.use(marketService.dispatcher());
 
 // 阶段 3：ServiceRegistry 注册后端核心服务（阶段 4 集成系统会扩展）
@@ -580,6 +585,16 @@ var server = app.listen(PORT, function() {
   // 出金 pending = 主班已扣、本地未到账，学生不打开证券页就没人触发重试 → 钱悬空。
   try { require('./services/mesh-exchange').startRetrySweeper(); } catch (e) {
     console.error('[mesh-exchange] 桥流水重试循环启动失败:', e.message);
+  }
+  // Relay RPC：HTTP 直连（wwnet 隧道）不可用时的证券代理备用通道。
+  // relay 是双向 WebSocket，18i 主动连 8i 后两端都能互发消息，
+  // 绕开对称 NAT 与欠费的隧道。只注册 stock_proxy 一个白名单 handler。
+  try {
+    require('./utils/relay-rpc').register('stock_proxy', function (args) {
+      return require('./services/mesh-exchange').masterStockProxy(args);
+    });
+  } catch (e) {
+    console.error('[relay-rpc] handler 注册失败:', e.message);
   }
   // 跨班暖连接：让对跨班班级的 TCP socket 始终是热的。
   // 没有它，学生点「拆」那一刻要付一整次 TCP 握手（Tailscale 冷/热实测差 ~700ms），
