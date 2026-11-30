@@ -4967,10 +4967,13 @@ export default {
       var opt = this.mentionOptions[this.mentionActiveIndex];
       if (opt) this.insertMention(opt.id);
     },
-    // 候选列表打开时 Enter 选人；否则保持原来的发送行为
-    onMentionEnter: function() {
+    // 候选列表打开时 Enter 选人；否则保持原来的发送行为。
+    // ⚠️ 必须把事件透传给 onEnterKey(e)：它要读 e.shiftKey 判断换行。
+    // 旧写法漏传 e，任何一次回车都会抛 TypeError: Cannot read properties of
+    // undefined (reading 'shiftKey')，输入框看着没反应、控制台一片红。
+    onMentionEnter: function(e) {
       if (this.showMentionPicker) { this.pickMentionAtActive(); return; }
-      this.onEnterKey();
+      this.onEnterKey(e);
     },
     insertMention: function(userId) {
       var self = this;
@@ -5941,8 +5944,10 @@ export default {
       this.$router.push('/community');
     },
     onEnterKey: function(e) {
-      if (e.shiftKey) return;
-      e.preventDefault();
+      // e 理论上总由 keydown 事件传入；这里仍做防御，避免任何调用点漏传时
+      // 把一次普通回车变成控制台异常（2026-11-30 修）。
+      if (e && e.shiftKey) return;
+      if (e && e.preventDefault) e.preventDefault();
       this.sendMessage();
     },
     autoResizeInput: function() {

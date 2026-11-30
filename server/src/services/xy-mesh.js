@@ -35,7 +35,10 @@ var constants = require('../utils/constants');
 var meshBank = require('./mesh-bank-cache');
 
 var APP_NAME = 'xueyuan-mesh';
-var NET_TIMEOUT = 8000;
+// 跨机链路（Tailscale 打洞）实测 connect 2~3s + 服务端 first byte 3~9s，
+// 8 秒超时会让正常的 bank_state / bank_policy 轮询被误判为「连不上从班」。
+// 资金桥靠 ref 幂等防重复，放宽超时不会产生双扣，只是慢请求能等到结果。
+var NET_TIMEOUT = 20000;
 var SIG_WINDOW = 5 * 60 * 1000;   // 与 cross-pay 同窗：两机时钟差 5 分钟内可用
 
 // ---------------- 配置 ----------------
@@ -445,7 +448,7 @@ function postJson(base, urlPath, body, headers) {
         resolve({ status: res.statusCode, body: parsed, text: text });
       });
     });
-    req.on('timeout', function () { req.destroy(new Error('对端响应超时（8 秒）')); });
+    req.on('timeout', function () { req.destroy(new Error('对端响应超时（' + (NET_TIMEOUT / 1000) + ' 秒）')); });
     req.on('error', reject);
     req.end(data);
   });
