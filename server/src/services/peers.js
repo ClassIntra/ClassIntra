@@ -79,10 +79,13 @@ function basesOf(serverIdRaw) {
   ensure();
   var id = String(serverIdRaw || '');
   if (!id) return [];
-  return db.prepare([
+  var rows = db.prepare([
     'SELECT server_id, base_url, last_ok, latency FROM xy_peer_base WHERE server_id = ?',
     'ORDER BY last_ok DESC, CASE WHEN latency > 0 THEN latency ELSE 999999 END ASC'
   ].join('\n')).all(id);
+  // 计费专线一律剔除（历史行也挡在出口，不用先清洗库）
+  if (WWNET_ALLOW) return rows;
+  return rows.filter(function (r) { return !isBilledBase(r.base_url); });
 }
 
 function addBase(serverIdRaw, baseUrl, source) {
@@ -90,6 +93,7 @@ function addBase(serverIdRaw, baseUrl, source) {
   var id = String(serverIdRaw || '').trim().slice(0, 32);
   var base = normalizeBase(baseUrl);
   if (!id || !base) return;
+  if (isBilledBase(base)) return;   // 计费专线永不入库
   if (id === serverId()) return;
   if (base === localBaseHint()) return;
   db.prepare('INSERT OR IGNORE INTO xy_peer_base (server_id, base_url, last_ok, latency, source) VALUES (?, ?, 0, 0, ?)')
@@ -114,7 +118,9 @@ function markBaseResult(serverIdRaw, baseUrl, ok, latencyMs) {
 
 function allBases() {
   ensure();
-  return db.prepare('SELECT server_id, base_url, last_ok, latency FROM xy_peer_base').all();
+  var rows = db.prepare('SELECT server_id, base_url, last_ok, latency FROM xy_peer_base').all();
+  if (WWNET_ALLOW) return rows;
+  return rows.filter(function (r) { return !isBilledBase(r.base_url); });
 }
 
 // 最近多久内测通过算「可用」（暖连接 45s 一轮，给两轮余量）
@@ -190,6 +196,7 @@ function upsert(serverIdRaw, baseRaw, name, source) {
   var id = String(serverIdRaw || '').trim().slice(0, 32);
   var base = normalizeBase(baseRaw);
   if (!id || !base) return null;
+  if (isBilledBase(base)) return null;   // 计费专线永不入库
   if (id === serverId()) return null;
   // 防御：对端把「自己的地址」填成我们的（历史上踩过）—— 指向本班的 peer 毫无意义，
   // 而且会让口令探测打到自己的 404 上，所以直接丢弃。
