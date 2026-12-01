@@ -115,6 +115,8 @@ foreach ($p in $state.days.PSObject.Properties) {
 $from = (Get-Date).Date.AddDays(-29)
 $sum30 = 0.0
 $sumBudget = 0.0
+$sumSince = 0.0
+$nSince = 0
 $sum7 = 0.0
 $n7 = 0
 $from7 = (Get-Date).Date.AddDays(-6)
@@ -129,6 +131,7 @@ foreach ($k in $keep.Keys) {
   $d = [datetime]::ParseExact($k, 'yyyy-MM-dd', $null)
   if ($d -ge $from) { $sum30 += $keep[$k] }
   if ($d -ge $from -and $d -ge $since) { $sumBudget += $keep[$k] }
+  if ($d -ge $since) { $sumSince += $keep[$k]; $nSince++ }
   if ($d -ge $from7) { $sum7 += $keep[$k]; $n7++ }
 }
 
@@ -162,13 +165,13 @@ if (-not $Report) {
 $usedGB   = $sumBudget / $GB
 $histGB   = $sum30 / $GB
 $remainGB = $LimitGB - $usedGB
-# 日均按「有记账的天数」算，且剔除整改前的历史存量，否则预测虚高
-if ($n7 -lt 1) { $n7 = 1 }
+# 日均只算整改后的净增（今天的历史存量已被 initBytes 抵掉）
+if ($nSince -lt 1) { $nSince = 1 }
 $initOff = 0.0
 if ($state.initDay -eq $todayKey) { $initOff = [double]$state.initBytes }
-$avgDay   = [Math]::Max(0.0, $sum7 - $initOff) / $n7 / $GB
-# 30 天预测：已用 + 按日均补齐剩余天数（不超过 30 天窗口）
-$daysLeft = 30 - [Math]::Min(30, $keep.Count)
+$avgDay   = [Math]::Max(0.0, $sumSince - $initOff) / $nSince / $GB
+# 30 天预测：已用 + 按日均补齐整改窗口剩余天数
+$daysLeft = 30 - [Math]::Min(30, $nSince)
 $proj30   = $usedGB + $avgDay * [Math]::Max(0, $daysLeft)
 
 # 金额口径（平台单价 ¥0.7/GB，余额只能人工从账单页同步）
