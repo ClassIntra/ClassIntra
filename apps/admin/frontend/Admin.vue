@@ -12,7 +12,10 @@
         :class="{ active: activeTab === tab.key }"
         :aria-current="activeTab === tab.key ? 'page' : null"
         @click="switchTab(tab.key)"
-      >{{ tab.label }}</button>
+      >
+        <span class="admin-tab-icon" :class="'admin-tab-icon-' + tab.key" aria-hidden="true"><i :class="tab.icon"></i></span>
+        <span class="admin-tab-label">{{ tab.label }}</span>
+      </button>
     </nav>
     </aside>
     <!-- Content Area with Transition -->
@@ -2492,18 +2495,18 @@ export default {
       showTempPassword: false,
       tempPasswordInfo: {},
       tabs: [
-  { key: 'users', label: '用户管理' },
-  { key: 'xueyuan', label: '学元管理' },
-  { key: 'permissions', label: '权限管理' },
-  { key: 'announcements', label: '公告管理' },
-  { key: 'broadcast', label: '广播管理' },
-  { key: 'big_text', label: '大字广播' },
-  { key: 'server', label: '服务器状态' },
-  { key: 'relay', label: '联动状态' },
-  { key: 'resources', label: '资源管理' },
-  { key: 'weather', label: '天气提醒' },
-  { key: 'app_control', label: '应用管控' },
-  { key: 'logs', label: '操作日志' }
+  { key: 'users', icon: 'fa-solid fa-users', label: '用户管理' },
+  { key: 'xueyuan', icon: 'fa-solid fa-coins', label: '学元管理' },
+  { key: 'permissions', icon: 'fa-solid fa-user-shield', label: '权限管理' },
+  { key: 'announcements', icon: 'fa-solid fa-bullhorn', label: '公告管理' },
+  { key: 'broadcast', icon: 'fa-solid fa-tower-broadcast', label: '广播管理' },
+  { key: 'big_text', icon: 'fa-solid fa-font', label: '大字广播' },
+  { key: 'server', icon: 'fa-solid fa-server', label: '服务器状态' },
+  { key: 'relay', icon: 'fa-solid fa-diagram-project', label: '联动状态' },
+  { key: 'resources', icon: 'fa-solid fa-folder-open', label: '资源管理' },
+  { key: 'weather', icon: 'fa-solid fa-cloud-sun', label: '天气提醒' },
+  { key: 'app_control', icon: 'fa-solid fa-cubes', label: '应用管控' },
+  { key: 'logs', icon: 'fa-solid fa-clock-rotate-left', label: '操作日志' }
 ],
       loadedTabs: {
         users: false,
@@ -6216,9 +6219,9 @@ export default {
 /* 搜索框与 44px 返回球同排（顶部 12px）：248 − 68 − 12 = 168px，
    输入区仍有约 120px，「搜索功能」不会被截断（与设置页同一套几何）。 */
 .admin-nav { min-height: 64px; padding: calc(12px + env(safe-area-inset-top, 0px)) 12px 4px calc(16px + env(safe-area-inset-left, 0px)); }
-.admin-nav-search { position: absolute; z-index: 21; top: calc(12px + env(safe-area-inset-top, 0px)); left: calc(68px + env(safe-area-inset-left, 0px)); right: 12px; display: flex; align-items: center; box-sizing: border-box; height: 44px; padding: 0 12px; border: 1px solid var(--ci-glass-border); border-radius: var(--radius-pill); background: var(--ci-glass-fill); }
-.admin-nav-search i { margin-right: 7px; color: var(--ci-secondary-text); font-size: 14px; }
-.admin-nav-search input { flex: 1; width: 0; min-width: 0; height: 42px; padding: 0; border: 0; background: transparent; color: var(--text-primary); font: inherit; font-size: 14px; }
+.admin-nav-search { position: absolute; z-index: 21; top: calc(12px + env(safe-area-inset-top, 0px)); left: calc(68px + env(safe-area-inset-left, 0px)); right: 12px; display: flex; align-items: center; box-sizing: border-box; height: var(--ios27-sidebar-search-height, 44px); padding: 0 12px; border: 1px solid var(--ci-glass-border); border-radius: var(--radius-pill); background: var(--ci-glass-fill); -webkit-backdrop-filter: blur(var(--ci-glass-blur)); backdrop-filter: blur(var(--ci-glass-blur)); }
+.admin-nav-search i { margin-right: 8px; color: var(--ci-secondary-text); font-size: 15px; }
+.admin-nav-search input { flex: 1; width: 0; min-width: 0; height: 42px; padding: 0; border: 0; background: transparent; color: var(--text-primary); font: inherit; font-size: 15px; }
 .admin-nav-search input::placeholder { color: var(--ci-secondary-text); opacity: 1; }
 .admin-nav-search input::-webkit-search-cancel-button { display: none; }
 .admin-nav >>> .anb-spacer { display: none; }
@@ -6238,7 +6241,7 @@ export default {
   flex: 1;
   min-height: 0;
   flex-direction: column;
-  padding: 0 12px 16px;
+  padding: 0 12px 20px;
   background: transparent;
   overflow-y: auto;
   -webkit-overflow-scrolling: touch;
@@ -6250,15 +6253,14 @@ export default {
 }
 
 .admin-tab {
-  padding: 12px 16px;
+  padding: 8px 12px;
   margin-bottom: 4px;
   min-height: 48px;
   font-size: 15px;
-  font-weight: var(--font-weight-medium);
-  color: var(--text-secondary);
+  color: var(--text-primary);
   border: 0;
   border-radius: var(--ci-radius-row);
-  transition: color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard), transform var(--duration-fast) var(--ease-standard), opacity var(--duration-fast) var(--ease-standard);
+  transition: background var(--duration-fast) var(--ease-standard), color var(--duration-fast) var(--ease-standard), border-color var(--duration-fast) var(--ease-standard);
   white-space: nowrap;
   flex-shrink: 0;
   display: inline-flex;
@@ -6272,13 +6274,48 @@ export default {
   font-weight: 600;
 }
 
-.admin-tab:hover {
-  color: var(--text-primary);
+/* 与设置页侧栏同一套图标语言：28px 圆角瓦片、白色图标、按功能分配色相 */
+.admin-tab-icon {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin-right: 12px;
+  border-radius: var(--radius-sm);
+  background: var(--ci-action-fill);
+  box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.28);
+  color: #fff;
+  font-size: 13px;
+  flex-shrink: 0;
+}
+
+.admin-tab-icon-xueyuan { background: #f0a020; }
+.admin-tab-icon-permissions { background: #248a3d; }
+.admin-tab-icon-announcements { background: #ff3b30; }
+.admin-tab-icon-broadcast { background: #6854ce; }
+.admin-tab-icon-big_text { background: #c2456f; }
+.admin-tab-icon-server { background: #5b6474; }
+.admin-tab-icon-relay { background: #248d97; }
+.admin-tab-icon-resources { background: #0b7fab; }
+.admin-tab-icon-weather { background: #6b7fd7; }
+.admin-tab-icon-app_control { background: #16a085; }
+.admin-tab-icon-logs { background: #8e7cc3; }
+
+/* 窄容器下标签省略而不是撑破胶囊 */
+.admin-tab-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 与聊天/设置侧栏同一套反馈：悬停铺一层浅填充，按下加深；选中行保持胶囊色不被覆盖 */
+.admin-tab:hover:not(.active) {
+  background: var(--ios27-fill-quaternary, rgba(116, 116, 128, 0.08));
 }
 
 .admin-tab:active {
-  transform: scale(0.98);
-  opacity: 0.7;
+  background: var(--ios27-fill-tertiary, rgba(118, 118, 128, 0.12));
 }
 
 /* ====== Content Area ====== */
@@ -8744,10 +8781,6 @@ export default {
   .admin-content {
     padding: 20px 24px;
   }
-
-  .admin-tabs {
-    padding: 0 24px;
-  }
 }
 
 /* ====== Responsive: Mobile (<768px) ====== */
@@ -8772,6 +8805,14 @@ export default {
     padding: 10px 14px;
     margin: 0 4px 0 0;
     font-size: 14px;
+  }
+
+  /* 横向 chip 带里瓦片收小，避免一屏只放得下两个分类 */
+  .admin-tab-icon {
+    width: 22px;
+    height: 22px;
+    margin-right: 8px;
+    font-size: 11px;
   }
 
   .admin-content {
