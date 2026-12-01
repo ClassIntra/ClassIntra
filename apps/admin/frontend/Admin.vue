@@ -6206,14 +6206,17 @@ export default {
   flex-direction: column;
   flex-shrink: 0;
   min-height: 0;
-  width: 320px; /* 与聊天侧栏同宽：搜索框能与返回球同排且输入区不被挤扁 */
+  /* 与聊天、设置侧栏共用同一宽度令牌（248px）。管理页 12 个 tab 最长 5 个字，
+     248px 足够；再宽只会挤压内容区——1000px 窗口下 320px 侧栏只剩 680px，
+     用户表格的操作列会被迫折行。 */
+  width: var(--ios27-sidebar-width, 248px);
   background: var(--ci-sidebar-bg);
   border-right: 1px solid var(--ci-divider);
 }
-/* 与聊天页一致：侧栏加宽到 320px 后，搜索框与 44px 返回球同排（顶部 12px），
-   输入区仍有 ~230px，「搜索功能」不会挤成一行字都放不下。 */
-.admin-nav { min-height: 60px; padding: calc(12px + env(safe-area-inset-top, 0px)) 12px 4px calc(16px + env(safe-area-inset-left, 0px)); }
-.admin-nav-search { position: absolute; z-index: 21; top: calc(12px + env(safe-area-inset-top, 0px)); left: calc(72px + env(safe-area-inset-left, 0px)); right: 12px; display: flex; align-items: center; box-sizing: border-box; height: 44px; padding: 0 12px; border: 1px solid var(--ci-glass-border); border-radius: var(--radius-pill); background: var(--ci-glass-fill); }
+/* 搜索框与 44px 返回球同排（顶部 12px）：248 − 68 − 12 = 168px，
+   输入区仍有约 120px，「搜索功能」不会被截断（与设置页同一套几何）。 */
+.admin-nav { min-height: 64px; padding: calc(12px + env(safe-area-inset-top, 0px)) 12px 4px calc(16px + env(safe-area-inset-left, 0px)); }
+.admin-nav-search { position: absolute; z-index: 21; top: calc(12px + env(safe-area-inset-top, 0px)); left: calc(68px + env(safe-area-inset-left, 0px)); right: 12px; display: flex; align-items: center; box-sizing: border-box; height: 44px; padding: 0 12px; border: 1px solid var(--ci-glass-border); border-radius: var(--radius-pill); background: var(--ci-glass-fill); }
 .admin-nav-search i { margin-right: 7px; color: var(--ci-secondary-text); font-size: 14px; }
 .admin-nav-search input { flex: 1; width: 0; min-width: 0; height: 42px; padding: 0; border: 0; background: transparent; color: var(--text-primary); font: inherit; font-size: 14px; }
 .admin-nav-search input::placeholder { color: var(--ci-secondary-text); opacity: 1; }
@@ -9933,12 +9936,5 @@ export default {
 
 /* 本地侧栏标题不再形成贯穿主内容的顶栏。 */
 .admin-nav >>> .anb-back { top: 12px; }
-/* 桌面端搜索框独占第二行（见 .admin-nav-search 的 top:64px），nav 必须留足
-   12 + 44 返回键 + 8 + 44 搜索框 + 12 留白 = 120px，否则搜索框与 tabs 重叠。
-   必须用 min-width 限定：这条是 .admin-nav 的后定义，不加条件会把移动端
-   媒体查询里的 68px 也覆盖掉。 */
-@media (min-width: 769px) {
-  .admin-nav { min-height: 120px; padding-top: 12px; padding-bottom: 8px; }
-}
 
 </style>
