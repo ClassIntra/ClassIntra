@@ -30,6 +30,7 @@ param(
   [double]$CritGB  = 9,
   [switch]$Apply,
   [switch]$Report,
+  [double]$BalanceYuan = 0,   # 平台可用余额（只能从账单页读，0 = 用上次同步值）
   [string]$StatePath  = '',
   [string]$Root       = '',
   [string]$SelfTs     = '100.99.237.111',
@@ -113,12 +114,21 @@ foreach ($p in $state.days.PSObject.Properties) {
 # ---------- 30 天滚动 ----------
 $from = (Get-Date).Date.AddDays(-29)
 $sum30 = 0.0
+$sumBudget = 0.0
 $sum7 = 0.0
 $n7 = 0
 $from7 = (Get-Date).Date.AddDays(-6)
+
+# 预算起算日（整改日）：此前的量是历史存量（平台账单实测 30 天烧了 33GB，
+# 钱已经花掉、追不回来），只用于展示；硬预算从整改日重新起算。
+$sinceStr = $state.budgetSince
+if (-not $sinceStr) { $sinceStr = $todayKey }
+$since = [datetime]::ParseExact($sinceStr, 'yyyy-MM-dd', $null)
+
 foreach ($k in $keep.Keys) {
   $d = [datetime]::ParseExact($k, 'yyyy-MM-dd', $null)
   if ($d -ge $from) { $sum30 += $keep[$k] }
+  if ($d -ge $from -and $d -ge $since) { $sumBudget += $keep[$k] }
   if ($d -ge $from7) { $sum7 += $keep[$k]; $n7++ }
 }
 
@@ -131,36 +141,66 @@ if (-not ($state.PSObject.Properties.Name -contains 'initBytes')) {
   $state | Add-Member -NotePropertyName initBytes -NotePropertyValue ([double]$keep[$todayKey]) -Force
   $state | Add-Member -NotePropertyName initDay -NotePropertyValue $todayKey -Force
 }
+# 账本被平台账单校准（导入历史）后，基线要跟着抬到当天实际值，
+# 否则历史量会被当成"今天的速度"，预测虚高十倍。
+if ($state.initDay -eq $todayKey -and [double]$state.initBytes -lt [double]$keep[$todayKey]) {
+  $state.initBytes = [double]$keep[$todayKey]
+}
 
 if (-not $Report) {
   $dir = Split-Path -Parent $StatePath
   if (-not (Test-Path $dir)) { New-Item -ItemType Directory -Path $dir -Force | Out-Null }
-  $state | ConvertTo-Json -Depth 6 | Set-Content -Path $StatePath -Encoding UTF8
+  # 不带 BOM 写，方便 node 侧直接 JSON.parse
+  [System.IO.File]::WriteAllText(
+    $StatePath,
+    ($state | ConvertTo-Json -Depth 6),
+    (New-Object System.Text.UTF8Encoding($false))
+  )
 }
 
 # ---------- 报表 ----------
-$usedGB   = $sum30 / $GB
+$usedGB   = $sumBudget / $GB
+$histGB   = $sum30 / $GB
 $remainGB = $LimitGB - $usedGB
 # 日均按「有记账的天数」算，且剔除整改前的历史存量，否则预测虚高
 if ($n7 -lt 1) { $n7 = 1 }
 $initOff = 0.0
 if ($state.initDay -eq $todayKey) { $initOff = [double]$state.initBytes }
-$avgDay   = [Math]::Max(0, $sum7 - $initOff) / $n7 / $GB
+$avgDay   = [Math]::Max(0.0, $sum7 - $initOff) / $n7 / $GB
 # 30 天预测：已用 + 按日均补齐剩余天数（不超过 30 天窗口）
 $daysLeft = 30 - [Math]::Min(30, $keep.Count)
 $proj30   = $usedGB + $avgDay * [Math]::Max(0, $daysLeft)
+
+# 金额口径（平台单价 ¥0.7/GB，余额只能人工从账单页同步）
+$rate = 0.7
+if ($state.PSObject.Properties.Name -contains 'rateYuanPerGB') { $rate = [double]$state.rateYuanPerGB }
+if (-not ($state.PSObject.Properties.Name -contains 'balanceYuan')) {
+  $state | Add-Member -NotePropertyName balanceYuan -NotePropertyValue $BalanceYuan -Force
+} elseif ($BalanceYuan -gt 0) {
+  $state.balanceYuan = $BalanceYuan
+}
+$balance  = [double]$state.balanceYuan
+$cost     = $usedGB * $rate
+$affordGB = if ($rate -gt 0) { $balance / $rate } else { 0 }
+
 if ($usedGB -ge $CritGB)      { $level = 'CRIT'; $code = 2 }
 elseif ($usedGB -ge $WarnGB)  { $level = 'WARN'; $code = 1 }
 else                          { $level = 'OK';   $code = 0 }
 
 Write-Output "==================== wwnet0 计费流量预算 ===================="
-Write-Output ("窗口            : 最近 30 天滚动（{0} ~ {1}）" -f $from.ToString('yyyy-MM-dd'), (Get-Date).ToString('yyyy-MM-dd'))
-Write-Output ("30天已用        : {0:N2} GB / 上限 {1} GB   余量 {2:N2} GB" -f $usedGB, $LimitGB, $remainGB)
-Write-Output ("近 7 天日均     : {0:N3} GB/天" -f $avgDay)
+Write-Output ("预算窗口        : {0} 起算（历史账另列）" -f $sinceStr)
+Write-Output ("预算已用        : {0:N2} GB / 上限 {1} GB   余量 {2:N2} GB" -f $usedGB, $LimitGB, $remainGB)
+Write-Output ("折合金额        : ¥{0:N2}   余额 ¥{1:N2}（按 ¥{2}/GB 可购 {3:N2} GB）" -f $cost, $balance, $rate, $affordGB)
+# 真正能用的额度 = 红线余量 与 余额能买的量 取小
+$avail = [Math]::Min($remainGB, $affordGB)
+Write-Output ("实际可用        : {0:N2} GB（红线余量与余额取小）" -f $avail)
+Write-Output ("近 7 天日均     : {0:N4} GB/天" -f $avgDay)
 Write-Output ("按此速度推 30 天: {0:N2} GB" -f $proj30)
 Write-Output ("本次采样增量    : {0:N1} MB" -f ($delta / $MB))
 Write-Output ("今日累计        : {0:N0} MB（含整改前存量）" -f ($keep[$todayKey] / $MB))
 Write-Output ("今日净增        : {0:N1} MB（整改后）" -f ((($keep[$todayKey]) - $initOff) / $MB))
+Write-Output ("历史 30 天      : {0:N2} GB / ¥{1:N2}（整改前，仅参考）" -f $histGB, ($histGB * $rate))
+
 Write-Output ("状态            : {0}" -f $level)
 if ($resetNote) { Write-Output ("备注            : " + $resetNote) }
 if ($state.events.Count -gt 0) {
