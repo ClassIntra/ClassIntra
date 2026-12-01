@@ -1,5 +1,6 @@
 var db = require('./db');
 var resolveUniqueName = require('./unique-name').resolveUniqueName;
+var looksLikeGbkMojibake = require('./mojibake-guard').looksLikeGbkMojibake;
 var time = require('./time');
 var preFetchCloudFiles = require('./cloud-prefetch').preFetchCloudFiles;
 
@@ -683,12 +684,21 @@ function applySyncData(syncData) {
           var updateFields = [];
           var updateValues = [];
           if (user.net_name && user.net_name !== '') {
-            updateFields.push('net_name = ?');
-            updateValues.push(resolveUniqueName(db, user.net_name, user.user_id, 'net_name', '用户'));
+            // 编码防御（2026-12 linxi_ai 事故）：对端乱码名字不覆盖本地正确值
+            if (!looksLikeGbkMojibake(user.net_name)) {
+              updateFields.push('net_name = ?');
+              updateValues.push(resolveUniqueName(db, user.net_name, user.user_id, 'net_name', '用户'));
+            } else {
+              console.warn('[Relay-Sync] 跳过疑似 GBK 乱码 net_name: user=' + user.user_id);
+            }
           }
           if (user.real_name && user.real_name !== '') {
-            updateFields.push('real_name = ?');
-            updateValues.push(resolveUniqueName(db, user.real_name, user.user_id, 'real_name', '跨班用户'));
+            if (!looksLikeGbkMojibake(user.real_name)) {
+              updateFields.push('real_name = ?');
+              updateValues.push(resolveUniqueName(db, user.real_name, user.user_id, 'real_name', '跨班用户'));
+            } else {
+              console.warn('[Relay-Sync] 跳过疑似 GBK 乱码 real_name: user=' + user.user_id);
+            }
           }
           if (user.gender && user.gender !== '') {
             updateFields.push('gender = ?');
@@ -730,10 +740,16 @@ function applySyncData(syncData) {
             db.prepare('UPDATE users SET ' + updateFields.join(', ') + ' WHERE user_id = ?').run(updateValues);
           }
         } else {
+          // 编码防御：对端发来的乱码名字不落库，用 user_id 兜底
+          var insertNet = looksLikeGbkMojibake(user.net_name) ? user.user_id : resolveUniqueName(db, user.net_name, user.user_id, 'net_name', '用户');
+          var insertReal = looksLikeGbkMojibake(user.real_name) ? user.user_id : resolveUniqueName(db, user.real_name, user.user_id, 'real_name', '跨班用户');
+          if (insertNet !== user.net_name || insertReal !== user.real_name) {
+            console.warn('[Relay-Sync] 新用户名字疑似 GBK 乱码，已用 user_id 兜底: user=' + user.user_id);
+          }
           s.userInsert.run(
             user.user_id,
-            resolveUniqueName(db, user.net_name, user.user_id, 'net_name', '用户'),
-            resolveUniqueName(db, user.real_name, user.user_id, 'real_name', '跨班用户'),
+            insertNet,
+            insertReal,
             user.gender || '',
             '', user.status || 'active', user.is_admin || 0,
             user.info_json || '{}', user.wechat || '', user.qq || '',
