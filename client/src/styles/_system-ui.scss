@@ -280,6 +280,8 @@
 #app .ci-system-app .settings-sidebar .nav-item.active,
 #app .ci-system-app .admin-sidebar .nav-item i,
 #app .ci-system-app .admin-sidebar .nav-item.active,
+#app .ci-system-app .admin-sidebar .admin-tab-icon i,
+#app .ci-system-app .admin-sidebar .admin-tab.active,
 #app .ci-system-app .sort-select,
 #app .ci-system-app .view-switch-btn.active,
 #app .ci-system-app .group-chip--active,
@@ -294,7 +296,8 @@
 #app .ci-system-app .chat-tools-float button {
   color: var(--text-primary);
 }
-#app .ci-system-app .settings-sidebar .nav-icon-tile {
+#app .ci-system-app .settings-sidebar .nav-icon-tile,
+#app .ci-system-app .admin-sidebar .admin-tab-icon {
   background: var(--ci-sidebar-selected);
   box-shadow: none;
 }

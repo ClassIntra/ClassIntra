@@ -6274,7 +6274,9 @@ export default {
   font-weight: 600;
 }
 
-/* 与设置页侧栏同一套图标语言：28px 圆角瓦片、白色图标、按功能分配色相 */
+/* 与设置页侧栏同一套图标语言：28px 圆角瓦片、单色中性底、图标跟随正文色。
+   基础声明与设置页 .nav-icon-tile 一致，最终外观统一由 _system-ui.scss 的
+   「普通控制层用单色」规则压平（那里同时覆盖 .settings-sidebar 与 .admin-sidebar）。 */
 .admin-tab-icon {
   display: flex;
   align-items: center;
@@ -6283,24 +6285,12 @@ export default {
   height: 28px;
   margin-right: 12px;
   border-radius: var(--radius-sm);
+  color: #fff;
   background: var(--ci-action-fill);
   box-shadow: inset 0 0.5px 0 rgba(255, 255, 255, 0.28);
-  color: #fff;
-  font-size: 13px;
+  font-size: 14px;
   flex-shrink: 0;
 }
-
-.admin-tab-icon-xueyuan { background: #f0a020; }
-.admin-tab-icon-permissions { background: #248a3d; }
-.admin-tab-icon-announcements { background: #ff3b30; }
-.admin-tab-icon-broadcast { background: #6854ce; }
-.admin-tab-icon-big_text { background: #c2456f; }
-.admin-tab-icon-server { background: #5b6474; }
-.admin-tab-icon-relay { background: #248d97; }
-.admin-tab-icon-resources { background: #0b7fab; }
-.admin-tab-icon-weather { background: #6b7fd7; }
-.admin-tab-icon-app_control { background: #16a085; }
-.admin-tab-icon-logs { background: #8e7cc3; }
 
 /* 窄容器下标签省略而不是撑破胶囊 */
 .admin-tab-label {
