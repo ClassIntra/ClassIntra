@@ -13,6 +13,7 @@
  */
 
 var bus = require('./relay-bus');
+var looksLikeGbkMojibake = require('./mojibake-guard').looksLikeGbkMojibake;
 
 // ========== CC 云盘文件预取 ==========
 
@@ -357,17 +358,24 @@ bus.register('user_registered', function(payload, ctx) {
   try {
     var existing = ctx.db.prepare('SELECT user_id FROM users WHERE user_id = ?').get(payload.user_id);
     if (!existing) {
+      // 编码防御（2026-12 linxi_ai 事故）：对端把 UTF-8 字节当 GBK 解码后发来的
+      // 乱码名字不落库，用 user_id 兜底，管理员可后续改名。
+      var safeNet = looksLikeGbkMojibake(payload.net_name) ? payload.user_id : payload.net_name;
+      var safeReal = looksLikeGbkMojibake(payload.real_name) ? payload.user_id : payload.real_name;
+      if (safeNet !== payload.net_name || safeReal !== payload.real_name) {
+        console.warn('[Relay] user_registered 名字疑似 GBK 乱码，已用 user_id 兜底:', payload.user_id);
+      }
       ctx.db.prepare(
         'INSERT OR IGNORE INTO users (user_id, net_name, real_name, gender, password_hash, status, is_admin, info_json, wechat, qq, phone, address, signature, privacy_settings, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)'
       ).run(
-        payload.user_id, payload.net_name, payload.real_name, payload.gender || '',
+        payload.user_id, safeNet, safeReal, payload.gender || '',
         '', 'active', payload.is_admin || 0,
         payload.info_json || '{}', payload.wechat || '', payload.qq || '',
         payload.phone || '', payload.address || '', payload.signature || '',
         payload.privacy_settings || '{}',
         payload.created_at || new Date().toISOString()
       );
-      console.log('[Relay] Synced new user:', payload.user_id, payload.net_name);
+      console.log('[Relay] Synced new user:', payload.user_id, safeNet);
     }
   } catch (e) { console.error('[RelayBus] user_registered error:', e.message); }
 });
@@ -388,6 +396,13 @@ bus.register('password_changed', function(payload, ctx) {
 
 bus.register('user_profile_updated', function(payload, ctx) {
   try {
+    // 编码防御（2026-12 linxi_ai 事故）：对端发来的乱码名字不覆盖本库，
+    // 也不向其他班继续广播，其余资料字段照常同步。
+    var badNetName = looksLikeGbkMojibake(payload.net_name);
+    var badRealName = looksLikeGbkMojibake(payload.real_name);
+    if (badNetName || badRealName) {
+      console.warn('[Relay] user_profile_updated 名字疑似 GBK 乱码，已拦截: user=' + payload.user_id + ' net=' + badNetName + ' real=' + badRealName);
+    }
     // 动态SQL：只更新非空字段，不覆盖 is_admin、status、password_hash
     var fields = [];
     var values = [];
@@ -396,6 +411,7 @@ bus.register('user_profile_updated', function(payload, ctx) {
     var profileFields = ['net_name', 'real_name', 'gender', 'info_json', 'wechat', 'qq', 'phone', 'address', 'signature', 'privacy_settings', 'avatar_hash', 'avatar_crop', 'cover_hash', 'cover_crop'];
     for (var i = 0; i < profileFields.length; i++) {
       var f = profileFields[i];
+      if ((f === 'net_name' && badNetName) || (f === 'real_name' && badRealName)) continue;
       // 头像两个字段**允许空值**：空 hash 代表"用户删掉了头像"，必须能同步过去，
       // 否则对端会一直停在上一个头像上。其余字段沿用"非空才覆盖"的老语义。
       var avatarField = (f === 'avatar_hash' || f === 'avatar_crop' || f === 'cover_hash' || f === 'cover_crop');
@@ -436,6 +452,7 @@ bus.register('user_profile_updated', function(payload, ctx) {
     var bFields = ['net_name', 'real_name', 'gender', 'info_json', 'wechat', 'qq', 'phone', 'address', 'signature', 'privacy_settings', 'avatar_hash', 'avatar_crop', 'cover_hash', 'cover_crop'];
     for (var k = 0; k < bFields.length; k++) {
       var bf = bFields[k];
+      if ((bf === 'net_name' && badNetName) || (bf === 'real_name' && badRealName)) continue;
       var avatarBroadcast = (bf === 'avatar_hash' || bf === 'avatar_crop' || bf === 'cover_hash' || bf === 'cover_crop');
       if (payload[bf] !== undefined && payload[bf] !== null && (avatarBroadcast || payload[bf] !== '')) {
         broadcastData[bf] = payload[bf];

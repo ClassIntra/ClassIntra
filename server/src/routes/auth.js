@@ -422,6 +422,7 @@ router.post('/relay-verify', function(req, res) {
 // 唯一名冲突消解：real_name / net_name 均有 UNIQUE 约束，共用工具实现
 // 跨班登录写入对端用户时若与本班用户同名，冲突时追加班级标记（如「张伟(18班)」）
 var resolveUniqueName = require('../utils/unique-name').resolveUniqueName;
+var looksLikeGbkMojibake = require('../utils/mojibake-guard').looksLikeGbkMojibake;
 
 function tryRelayLogin(account, password, res, opts) {
   // crossClass=true：本地存在该用户但没有密码（跨班同步行），必须靠对端验证。
@@ -516,15 +517,26 @@ function tryRelayLogin(account, password, res, opts) {
           // 落库与签发全程保护：异步回调用 {，任何异常都必须回响应，否则前端挂起等超时
           var userRow;
           try {
-            var existingUser = db.prepare('SELECT user_id FROM users WHERE user_id = ?').get(userData.user_id);
+            var existingUser = db.prepare('SELECT user_id, net_name, real_name FROM users WHERE user_id = ?').get(userData.user_id);
             // real_name / net_name 均有 UNIQUE 约束：冲突时追加班级标记，避免写入失败
             var safeNetName = resolveUniqueName(db, userData.net_name, userData.user_id, 'net_name', '用户');
             var safeRealName = resolveUniqueName(db, userData.real_name, userData.user_id, 'real_name', '跨班用户');
+            // 编码防御（2026-12 linxi_ai 事故）：对端返回的 GBK 乱码名字不覆盖本库；
+            // 已有用户保留本地名字只更新密码，新用户用 user_id 兜底，管理员可后续改名。
+            var badNetName = looksLikeGbkMojibake(userData.net_name);
+            var badRealName = looksLikeGbkMojibake(userData.real_name);
+            if (badNetName || badRealName) {
+              console.warn('[Relay Login] 对端名字疑似 GBK 乱码，已拦截: user=' + userData.user_id + ' net=' + badNetName + ' real=' + badRealName);
+            }
             if (!existingUser) {
+              var insertNetName = badNetName ? userData.user_id : safeNetName;
+              var insertRealName = badRealName ? userData.user_id : safeRealName;
               db.prepare(
                 'INSERT INTO users (user_id, net_name, real_name, gender, password_hash, status, is_admin, info_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, datetime(\'now\'))'
-              ).run(userData.user_id, safeNetName, safeRealName, userData.gender || '', userData.password_hash, userData.status || 'active', userData.is_admin || 0, '{}');
+              ).run(userData.user_id, insertNetName, insertRealName, userData.gender || '', userData.password_hash, userData.status || 'active', userData.is_admin || 0, '{}');
             } else {
+              if (badNetName) safeNetName = existingUser.net_name;
+              if (badRealName) safeRealName = existingUser.real_name;
               db.prepare('UPDATE users SET password_hash = ?, net_name = ?, real_name = ? WHERE user_id = ?')
                 .run(userData.password_hash, safeNetName, safeRealName, userData.user_id);
             }
