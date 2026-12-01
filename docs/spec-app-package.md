@@ -72,6 +72,11 @@ window.ClassIntraMarket.define({
 同 define 结构（`defineOverlay`），宿主挂载于全屏 `pointer-events:none` 容器（z-index 9400），
 应用根元素需自带 `pointer-events:auto`。随安装/启停/更新自动挂摘。
 
+带 `frontend.overlay` 的应用按**常驻悬浮层**对待：即使 manifest 的 `layout.mode` 是
+`fullscreen`（`layout` 只写 `navbar` 时 schema 会补这个默认值）也不会因此被宿主隐藏。
+只有**当前路由**属于另一个 `fullscreen` 应用（棋类、证券、拾光群岛这类）时才整体让位，
+登录页/注册页/封禁页与锁屏永远在最上层（锁屏 99999 > 悬浮层 9400）。
+
 ### 3.3 静态站（frontend.static）
 
 宿主以同源 iframe 加载 `/market-static/<name>/<static>`。无脚本契约。

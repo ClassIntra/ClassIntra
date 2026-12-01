@@ -39,11 +39,19 @@ function isFullscreenApp(app) {
   return !!(app && app.layout && app.layout.mode === 'fullscreen');
 }
 
+// 常驻悬浮层应用：自身带 frontend.overlay 的，默认在任何页面都要能浮着（桌宠这类）。
+// ⚠️ 判据不能只看 layout.mode：manifest 只写 layout.navbar 时，schema 会补默认
+//    mode=fullscreen（manifest-schema.js），桌宠因此被当成「全屏应用」——
+//    在没有全屏应用打开的页面上也把自己藏掉，实测桌面/应用内全都看不到桌宠。
+function isResidentOverlay(app) {
+  return !!(app && app.overlayEntry);
+}
+
 function shouldShowContainer(name) {
   if (!overlayGateVisible) return false;
   if (activeFullscreenApp) return name === activeFullscreenApp;
   var app = marketRegistry.getInstalled(name);
-  return !isFullscreenApp(app);
+  return isResidentOverlay(app) || !isFullscreenApp(app);
 }
 
 function applyContainerVisibility() {
@@ -245,8 +253,9 @@ function setOverlaysVisible(visible) {
 }
 
 // 由 App.vue 在每次路由变化时调用：算出当前路径属于哪个全屏应用。
-// 只认 layout.mode === 'fullscreen' 的应用；常驻悬浮层（pet 之类）没有 route，
-// 也不会抢走归属权。前缀匹配带边界，避免 /pet 误伤 /petition。
+// 只认 layout.mode === 'fullscreen' 的应用。常驻悬浮层（pet 这类既有 /pet 页面、
+// 又在所有页面悬浮的应用）只在自己路由上取得归属权，此时它会把自己的悬浮宠物藏起来，
+// 避免同屏两只。前缀匹配带边界，避免 /pet 误伤 /petition。
 function computeActiveOwner(path) {
   var apps = (marketRegistry.getInstalledApps && marketRegistry.getInstalledApps()) || [];
   var p = String(path || '');
