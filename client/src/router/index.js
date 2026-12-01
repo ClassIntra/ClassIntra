@@ -19,6 +19,24 @@ ROUTE_APP_MAP['/browser'] = 'browser';
 var appControlCache = null;
 var appControlLoading = null;
 
+// 公告活动页（快页）判定：站内 /resources/quickpages/ 下的页面。
+// 这类页面是公告正文的一部分，不是「上网入口」——超能岛浏览器的 browser_enabled
+// 管的是能不能自由浏览外网，不该连带把公告里的活动一起挡掉（关闭该开关的同学
+// 点活动页会被弹回桌面，活动等于完全用不了）。
+// 只认站内路径：外部站点即使 URL 里带 resources/quickpages 也放不进来，
+// 避免有人拿 /browser?url=外部站点 伪装成活动页绕过开关。
+function isQuickpageUrl(rawUrl) {
+  var raw = typeof rawUrl === 'string' ? rawUrl.trim() : '';
+  if (!raw) return false;
+  try {
+    var resolved = new URL(raw, window.location.origin + '/');
+    if (resolved.origin !== window.location.origin) return false;
+    return /^\/resources\/quickpages\//i.test(resolved.pathname);
+  } catch (e) {
+    return false;
+  }
+}
+
 // 后端不可达时的降级：按「本地实际打包的 manifest」推导启用名单，
 // 跟随构建内容，避免硬编码过期应用名（已删除的模块自然不在其列）
 function deriveFallbackApps() {
@@ -214,6 +232,11 @@ router.beforeEach(function(to, from, next) {
     if (appName === 'browser') {
       var browserEnabled = user && user.info && user.info.browser_enabled;
       if (browserEnabled) {
+        proceedWithAdminCheck(to, next);
+      } else if (isQuickpageUrl(to.query && to.query.url)) {
+        // 公告活动页例外：活动是公告的一部分，与「能否自由上网」无关。
+        // 放行后由 Browser.vue 隐藏地址栏（hideAddressBar 对无权限账号恒为真），
+        // 外壳退化为只读活动页容器，不构成可自由输入的浏览器。
         proceedWithAdminCheck(to, next);
       } else {
         next({ name: 'Desktop' });

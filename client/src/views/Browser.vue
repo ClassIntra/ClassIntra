@@ -569,7 +569,11 @@ export default {
     },
     // 班管/班干无浏览器权限时隐藏地址栏（仅允许从社区链接进入浏览，不可自由输入网址）
     hideAddressBar: function() {
-      return !!(this.$route && this.$route.query && this.$route.query.noaddr === '1');
+      if (this.$route && this.$route.query && this.$route.query.noaddr === '1') return true;
+      // 无超能岛浏览器权限的账号：公告活动页仍要能打开（路由守卫对 quickpages 放行），
+      // 但不能给地址栏——否则这个只读外壳又变回一个可自由输入的浏览器。
+      var user = this.$store && this.$store.state && this.$store.state.auth && this.$store.state.auth.user;
+      return !(user && user.info && user.info.browser_enabled);
     },
     // 服务端是否提供网页代理：插件就绪才显示手动开关按钮
     proxyAvailable: function() {
