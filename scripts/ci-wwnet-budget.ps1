@@ -110,16 +110,25 @@ foreach ($p in $state.days.PSObject.Properties) {
   $d = [datetime]::ParseExact($p.Name, 'yyyy-MM-dd', $null)
   if ($d -ge $cut) { $keep[$p.Name] = [double]$p.Value }
 }
+# 平台账单（¥0.7/GB 的权威计费口径）与网卡实测分开存，互不覆盖。
+# 曾经把账单直接写进 days，结果 days 被抬高、initBytes 跟着抬，
+# "今日净增"永远算成 0 —— 整改后真实用掉的那部分被吞掉了。
+$bill = [ordered]@{}
+if ($state.PSObject.Properties.Name -contains 'bill' -and $state.bill) {
+  foreach ($p in $state.bill.PSObject.Properties) {
+    try {
+      $d = [datetime]::ParseExact($p.Name, 'yyyy-MM-dd', $null)
+      if ($d -ge $cut) { $bill[$p.Name] = [double]$p.Value }
+    } catch { }
+  }
+}
 
 # ---------- 30 天滚动 ----------
 $from = (Get-Date).Date.AddDays(-29)
-$sum30 = 0.0
-$sumBudget = 0.0
-$sumSince = 0.0
-$nSince = 0
-$sum7 = 0.0
-$n7 = 0
 $from7 = (Get-Date).Date.AddDays(-6)
+$sumDays30 = 0.0; $sumDaysSince = 0.0; $nSince = 0
+$sumDays7 = 0.0; $n7 = 0
+$sumBill30 = 0.0; $sumBillSince = 0.0
 
 # 预算起算日（整改日）：此前的量是历史存量（平台账单实测 30 天烧了 33GB，
 # 钱已经花掉、追不回来），只用于展示；硬预算从整改日重新起算。
@@ -129,25 +138,26 @@ $since = [datetime]::ParseExact($sinceStr, 'yyyy-MM-dd', $null)
 
 foreach ($k in $keep.Keys) {
   $d = [datetime]::ParseExact($k, 'yyyy-MM-dd', $null)
-  if ($d -ge $from) { $sum30 += $keep[$k] }
-  if ($d -ge $from -and $d -ge $since) { $sumBudget += $keep[$k] }
-  if ($d -ge $since) { $sumSince += $keep[$k]; $nSince++ }
-  if ($d -ge $from7) { $sum7 += $keep[$k]; $n7++ }
+  if ($d -ge $from) { $sumDays30 += $keep[$k] }
+  if ($d -ge $since) { $sumDaysSince += $keep[$k]; $nSince++ }
+  if ($d -ge $from7) { $sumDays7 += $keep[$k]; $n7++ }
+}
+foreach ($k in $bill.Keys) {
+  if ($bill[$k] -le 0) { continue }
+  $d = [datetime]::ParseExact($k, 'yyyy-MM-dd', $null)
+  if ($d -ge $from) { $sumBill30 += $bill[$k] }
+  if ($d -ge $since) { $sumBillSince += $bill[$k] }
 }
 
 $state.days = [pscustomobject]$keep
+$state | Add-Member -NotePropertyName bill -NotePropertyValue ([pscustomobject]$bill) -Force
 if ($state.events.Count -gt 40) { $state.events = $state.events[-40..-1] }
 
 # 基线：首次启用监控时"开机以来已消耗"的那一坨是整改前的历史存量，
-# 不能算进"日常速度"，否则预测会被它一路带歪。
+# 不能算进"日常速度"。只记一次，之后绝不修改 —— 每次往上抬等于把净增抹平。
 if (-not ($state.PSObject.Properties.Name -contains 'initBytes')) {
   $state | Add-Member -NotePropertyName initBytes -NotePropertyValue ([double]$keep[$todayKey]) -Force
   $state | Add-Member -NotePropertyName initDay -NotePropertyValue $todayKey -Force
-}
-# 账本被平台账单校准（导入历史）后，基线要跟着抬到当天实际值，
-# 否则历史量会被当成"今天的速度"，预测虚高十倍。
-if ($state.initDay -eq $todayKey -and [double]$state.initBytes -lt [double]$keep[$todayKey]) {
-  $state.initBytes = [double]$keep[$todayKey]
 }
 
 if (-not $Report) {
@@ -162,14 +172,26 @@ if (-not $Report) {
 }
 
 # ---------- 报表 ----------
-$usedGB   = $sumBudget / $GB
-$histGB   = $sum30 / $GB
+# 计费口径以平台账单为准（按 GB 真扣钱）；某天还没同步到账单时，
+# 用当天网卡实测值兜底，避免"账单未更新"被误读成"今天没花钱"。
+$budgetBytes = $sumBillSince
+$billCoveredToday = $bill.Contains($todayKey) -and ([double]$bill[$todayKey] -gt 0)
+foreach ($k in $keep.Keys) {
+  if (-not $bill.Contains($k)) {
+    $d = [datetime]::ParseExact($k, 'yyyy-MM-dd', $null)
+    if ($d -ge $since -and $d -ge $from) { $budgetBytes += $keep[$k] }
+  }
+}
+$usedGB   = $budgetBytes / $GB
+# 历史 30 天：优先平台账单（权威），没有账单记录时才退回网卡实测
+if ($sumBill30 -gt 0) { $histGB = $sumBill30 / $GB } else { $histGB = $sumDays30 / $GB }
 $remainGB = $LimitGB - $usedGB
-# 日均只算整改后的净增（今天的历史存量已被 initBytes 抵掉）
-if ($nSince -lt 1) { $nSince = 1 }
+# 日均只算整改后的网卡净增（initBytes 是整改前存量，已经花掉，不参与速度）
+if ($n7 -lt 1) { $n7 = 1 }
 $initOff = 0.0
 if ($state.initDay -eq $todayKey) { $initOff = [double]$state.initBytes }
-$avgDay   = [Math]::Max(0.0, $sumSince - $initOff) / $nSince / $GB
+$net7MB = [Math]::Max(0.0, $sumDays7 - $initOff)
+$avgDay = $net7MB / $n7 / $GB
 # 30 天预测：已用 + 按日均补齐整改窗口剩余天数
 $daysLeft = 30 - [Math]::Min(30, $nSince)
 $proj30   = $usedGB + $avgDay * [Math]::Max(0, $daysLeft)
@@ -191,12 +213,21 @@ elseif ($usedGB -ge $WarnGB)  { $level = 'WARN'; $code = 1 }
 else                          { $level = 'OK';   $code = 0 }
 
 Write-Output "==================== wwnet0 计费流量预算 ===================="
+if ($sumBill30 -gt 0) {
+  Write-Output ("口径            : 平台账单（账户级，权威）")
+} else {
+  Write-Output ("口径            : 本机网卡实测（账户总额请查主班 18i 的账本）")
+}
 Write-Output ("预算窗口        : {0} 起算（历史账另列）" -f $sinceStr)
 Write-Output ("预算已用        : {0:N2} GB / 上限 {1} GB   余量 {2:N2} GB" -f $usedGB, $LimitGB, $remainGB)
-Write-Output ("折合金额        : ¥{0:N2}   余额 ¥{1:N2}（按 ¥{2}/GB 可购 {3:N2} GB）" -f $cost, $balance, $rate, $affordGB)
-# 真正能用的额度 = 红线余量 与 余额能买的量 取小
-$avail = [Math]::Min($remainGB, $affordGB)
-Write-Output ("实际可用        : {0:N2} GB（红线余量与余额取小）" -f $avail)
+if ($balance -gt 0) {
+  Write-Output ("折合金额        : ¥{0:N2}   余额 ¥{1:N2}（按 ¥{2}/GB 可购 {3:N2} GB）" -f $cost, $balance, $rate, $affordGB)
+  # 真正能用的额度 = 红线余量 与 余额能买的量 取小
+  $avail = [Math]::Min($remainGB, $affordGB)
+  Write-Output ("实际可用        : {0:N2} GB（红线余量与余额取小）" -f $avail)
+} else {
+  Write-Output ("折合金额        : ¥{0:N2}   余额未同步（用 -BalanceYuan 传入账单页余额）" -f $cost)
+}
 Write-Output ("近 7 天日均     : {0:N4} GB/天" -f $avgDay)
 Write-Output ("按此速度推 30 天: {0:N2} GB" -f $proj30)
 Write-Output ("本次采样增量    : {0:N1} MB" -f ($delta / $MB))
@@ -221,11 +252,23 @@ if ($code -ge 1) {
 # ---------- 告急时收紧配置（幂等）----------
 if ($code -ge 2 -and $Apply) {
   $patch = Join-Path $Root 'scripts\ci-wwnet-to-tailscale.cjs'
-  if (Test-Path $patch) {
+  # 计划任务以 SYSTEM 身份跑时 PATH 里可能没有用户级 node，
+  # 优先用系统安装目录，再退回 PATH。
+  $nodeExe = ''
+  foreach ($cand in @('C:\Program Files\nodejs\node.exe', 'C:\Program Files (x86)\nodejs\node.exe')) {
+    if (Test-Path $cand) { $nodeExe = $cand; break }
+  }
+  if (-not $nodeExe) {
+    $cmd = Get-Command node -ErrorAction SilentlyContinue
+    if ($cmd) { $nodeExe = $cmd.Source }
+  }
+  if (Test-Path $patch -and $nodeExe) {
     Write-Output "用量已超 $CritGB GB，执行配置收敛（专线地址 → Tailscale）..."
-    & node $patch $Root $SelfTs $PeerTs
-  } else {
+    & $nodeExe $patch $Root $SelfTs $PeerTs
+  } elseif (-not (Test-Path $patch)) {
     Write-Output "未找到 $patch，跳过自动收敛。"
+  } else {
+    Write-Output "未找到 node 可执行文件，跳过自动收敛（配置需人工处理）。"
   }
 }
 

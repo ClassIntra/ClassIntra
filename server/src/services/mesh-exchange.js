@@ -379,8 +379,10 @@ function masterStockMigrate(payload) {
 }
 
 // 从班调用：把 A 股请求整体转给主班执行。
-// 主路：HTTP 直连（wwnet 隧道 172.21.180.x，34ms）。
-// 备路：relay RPC（2026-11-30 加）—— 隧道欠费/HTTP 不通时，
+// 主路：HTTP 直连（Tailscale 100.x，约 290ms；8i 对称 NAT 走 DERP 中继）。
+//       2026-12-01 起**禁止**走 wwnet 计费专线（172.21.180.0/24），
+//       该网段在 peers.js 里是硬黑名单，见 WWNET_DENY_PREFIX。
+// 备路：relay RPC（2026-11-30 加）—— HTTP 不通时，
 //       经双向 WebSocket 中继转发同一份 stock_proxy 请求。relay 由主班主动
 //       连从班建立（8i 对称 NAT，反向 TCP 不通），建连后消息双向流动。
 // 两条路都落到对端同一个 masterStockProxy，业务语义完全一致。
