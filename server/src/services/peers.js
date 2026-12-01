@@ -19,20 +19,30 @@ var ready = false;
 // 自己的对外基址：优先 env WALLET_BASE；否则从任意一次带 Origin 的请求里学会
 var localBaseCache = '';
 
-// ---- 计费专线黑名单（2026-12-01 定：30 天预算 < 10GB）----
-// 172.21.180.0/24 是 WideWired 按 GB 计费的全球流量隧道。
-// 这张表按「延迟最低」择优，34ms 的专线永远赢过 289ms 的 Tailscale，
-// 于是任何一次抖动都会静默回落到计费线路（11-30 学生刷视频烧 3GB 就是这么来的）。
-// 所以在这里做硬拦截：默认永不选、永不学、永不落库；只有应急时显式 WWNET_ALLOW=1 才放行。
-var WWNET_ALLOW = String(process.env.WWNET_ALLOW || '') === '1';
-var WWNET_DENY_PREFIX = '172.21.180.';
-function isBilledBase(base) {
-  if (WWNET_ALLOW) return false;
+// ---- 计费专线（172.21.180.0/24）的选路政策 ----
+// WideWired 按 GB 计费，所以**分流按流量特征，不按网段一刀切**：
+//
+//   · 小包 + 强实时（组网命令 stock_proxy / bank_state、跨班支付、红包）
+//     → **专线**。实测 74-96ms、0% 丢包；全套 mesh 命令合计 1.3MB/h，
+//       30 天 < 1GB ≈ ¥0.7，预算内完全放得下。
+//   · 大流量 + 弱实时（聊天附件、云盘媒体、Syncthing 同步）
+//     → **Tailscale**，走 PEER_MEDIA_BASES，不经这张表，一分钱不花。
+//
+// 血泪教训（2026-12-01）：11-30 学生刷视频烧掉 3GB，当时的处置是把整个
+// 172.21.180.0/24 列为硬黑名单。结果把**小包命令**也一起赶到 Tailscale，
+// 而 Tailscale 当时无直连、走 DERP 洛杉矶、抖动到 20 秒超时 ——
+// 8 班证券 stock_proxy 全线超时，学生端「加载不出来」。当天改回专线后
+// 实测 /overview 66-233ms、/market 243-698ms。
+// 结论：禁的应该是**大流量**，不是**这条链路**。
+//
+// 应急开关：WWNET_DENY=1 时恢复全禁（例如账单异常暴涨要立刻止血）。
+var WWNET_DENY = String(process.env.WWNET_DENY || '') === '1';
+var WWNET_PREFIX = '172.21.180.';
+
+function isWwnetBase(base) {
   var b = String(base || '');
-  if (b.indexOf(WWNET_DENY_PREFIX) !== -1) return true;
-  try {
-    return /^172\.21\.180\.\d+$/.test(new URL(b).hostname);
-  } catch (e) { return false; }
+  if (b.indexOf(WWNET_PREFIX) !== -1) return true;
+  try { return /^172\.21\.180\.\d+$/.test(new URL(b).hostname); } catch (e) { return false; }
 }
 
 // ---- 局域网私网地址黑名单（2026-12-01）----
@@ -64,7 +74,10 @@ function isPrivateBase(base) {
 }
 
 function isUnusableBase(base) {
-  return isBilledBase(base) || isPrivateBase(base);
+  // 专线是 172.16/12 内的私网地址，必须显式放行，否则会被 isPrivateBase 误杀。
+  // 媒体/同步不走这条路径（它们读 PEER_MEDIA_BASES），所以放行不会烧计费流量。
+  if (isWwnetBase(base)) return WWNET_DENY;
+  return isPrivateBase(base);
 }
 
 function ensure() {
@@ -115,8 +128,7 @@ function basesOf(serverIdRaw) {
     'SELECT server_id, base_url, last_ok, latency FROM xy_peer_base WHERE server_id = ?',
     'ORDER BY last_ok DESC, CASE WHEN latency > 0 THEN latency ELSE 999999 END ASC'
   ].join('\n')).all(id);
-  // 计费专线一律剔除（历史行也挡在出口，不用先清洗库）
-  if (WWNET_ALLOW) return rows;
+  // 出口再滤一遍：历史脏行（局域网/回环/link-local）不必先清洗库
   return rows.filter(function (r) { return !isUnusableBase(r.base_url); });
 }
 
@@ -151,7 +163,6 @@ function markBaseResult(serverIdRaw, baseUrl, ok, latencyMs) {
 function allBases() {
   ensure();
   var rows = db.prepare('SELECT server_id, base_url, last_ok, latency FROM xy_peer_base').all();
-  if (WWNET_ALLOW) return rows;
   return rows.filter(function (r) { return !isUnusableBase(r.base_url); });
 }
 
