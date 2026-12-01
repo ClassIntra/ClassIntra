@@ -19,6 +19,22 @@ var ready = false;
 // 自己的对外基址：优先 env WALLET_BASE；否则从任意一次带 Origin 的请求里学会
 var localBaseCache = '';
 
+// ---- 计费专线黑名单（2026-12-01 定：30 天预算 < 10GB）----
+// 172.21.180.0/24 是 WideWired 按 GB 计费的全球流量隧道。
+// 这张表按「延迟最低」择优，34ms 的专线永远赢过 289ms 的 Tailscale，
+// 于是任何一次抖动都会静默回落到计费线路（11-30 学生刷视频烧 3GB 就是这么来的）。
+// 所以在这里做硬拦截：默认永不选、永不学、永不落库；只有应急时显式 WWNET_ALLOW=1 才放行。
+var WWNET_ALLOW = String(process.env.WWNET_ALLOW || '') === '1';
+var WWNET_DENY_PREFIX = '172.21.180.';
+function isBilledBase(base) {
+  if (WWNET_ALLOW) return false;
+  var b = String(base || '');
+  if (b.indexOf(WWNET_DENY_PREFIX) !== -1) return true;
+  try {
+    return /^172\.21\.180\.\d+$/.test(new URL(b).hostname);
+  } catch (e) { return false; }
+}
+
 function ensure() {
   if (ready) return;
   db.exec(`
