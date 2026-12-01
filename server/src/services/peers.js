@@ -35,6 +35,38 @@ function isBilledBase(base) {
   } catch (e) { return false; }
 }
 
+// ---- 局域网私网地址黑名单（2026-12-01）----
+// 18i 与 8i 分处两个校区，对端上报的 RFC1918 地址（如 192.168.40.17）在本端
+// 必然不可达；更糟的是本端也可能在 192.168.40.0/24 网段里，直连会打到
+// 「隔壁那台不相干的机器」上。跨班包 packet-in 会把发送方自报地址学进来，
+// 所以这里直接拒掉私网地址，只保留 Tailscale(100.64/10) 与公网地址。
+// nip.io / xip.io 这类「把 IP 写进域名」的形式也一并识别。
+function isPrivateBase(base) {
+  var host = '';
+  try { host = new URL(String(base || '')).hostname; } catch (e) { return false; }
+  var ip = '';
+  if (/^\d{1,3}(\.\d{1,3}){3}$/.test(host)) {
+    ip = host;
+  } else {
+    // 192-168-40-17.nip.io -> 192.168.40.17
+    var m = host.match(/^(\d{1,3})-(\d{1,3})-(\d{1,3})-(\d{1,3})\.(nip|xip)\.io$/i);
+    if (m) ip = m[1] + '.' + m[2] + '.' + m[3] + '.' + m[4];
+  }
+  if (!ip) return false;
+  var p = ip.split('.').map(function (x) { return parseInt(x, 10); });
+  if (p.some(function (x) { return isNaN(x) || x < 0 || x > 255; })) return false;
+  if (p[0] === 10) return true;                                  // 10.0.0.0/8
+  if (p[0] === 172 && p[1] >= 16 && p[1] <= 31) return true;     // 172.16.0.0/12
+  if (p[0] === 192 && p[1] === 168) return true;                 // 192.168.0.0/16
+  if (p[0] === 127) return true;                                 // 回环
+  if (p[0] === 169 && p[1] === 254) return true;                 // link-local
+  return false;
+}
+
+function isUnusableBase(base) {
+  return isBilledBase(base) || isPrivateBase(base);
+}
+
 function ensure() {
   if (ready) return;
   db.exec(`
@@ -85,7 +117,7 @@ function basesOf(serverIdRaw) {
   ].join('\n')).all(id);
   // 计费专线一律剔除（历史行也挡在出口，不用先清洗库）
   if (WWNET_ALLOW) return rows;
-  return rows.filter(function (r) { return !isBilledBase(r.base_url); });
+  return rows.filter(function (r) { return !isUnusableBase(r.base_url); });
 }
 
 function addBase(serverIdRaw, baseUrl, source) {
@@ -93,7 +125,7 @@ function addBase(serverIdRaw, baseUrl, source) {
   var id = String(serverIdRaw || '').trim().slice(0, 32);
   var base = normalizeBase(baseUrl);
   if (!id || !base) return;
-  if (isBilledBase(base)) return;   // 计费专线永不入库
+  if (isUnusableBase(base)) return;   // 计费专线/局域网私网永不入库
   if (id === serverId()) return;
   if (base === localBaseHint()) return;
   db.prepare('INSERT OR IGNORE INTO xy_peer_base (server_id, base_url, last_ok, latency, source) VALUES (?, ?, 0, 0, ?)')
@@ -120,7 +152,7 @@ function allBases() {
   ensure();
   var rows = db.prepare('SELECT server_id, base_url, last_ok, latency FROM xy_peer_base').all();
   if (WWNET_ALLOW) return rows;
-  return rows.filter(function (r) { return !isBilledBase(r.base_url); });
+  return rows.filter(function (r) { return !isUnusableBase(r.base_url); });
 }
 
 // 最近多久内测通过算「可用」（暖连接 45s 一轮，给两轮余量）
@@ -196,7 +228,7 @@ function upsert(serverIdRaw, baseRaw, name, source) {
   var id = String(serverIdRaw || '').trim().slice(0, 32);
   var base = normalizeBase(baseRaw);
   if (!id || !base) return null;
-  if (isBilledBase(base)) return null;   // 计费专线永不入库
+  if (isUnusableBase(base)) return null;   // 计费专线/局域网私网永不入库
   if (id === serverId()) return null;
   // 防御：对端把「自己的地址」填成我们的（历史上踩过）—— 指向本班的 peer 毫无意义，
   // 而且会让口令探测打到自己的 404 上，所以直接丢弃。
