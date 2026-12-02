@@ -6057,12 +6057,30 @@ export default {
     },
     autoResizeInput: function() {
       var self = this;
-      self.$nextTick(function() {
-        var el = self.$el.querySelector('.chat-input');
-        if (el) {
-          el.style.height = 'auto';
-          el.style.height = Math.min(el.scrollHeight, 120) + 'px';
+      // 输入框自适应高度是「每敲一个键都要量一次内容高度」的活。
+      // 旧实现放在 $nextTick 里同步做：先 height='auto'（样式失效）→ 读 scrollHeight
+      // （强制同步重排）→ 写 height（再失效一次）。这一步抢在文字上屏之前，
+      // 低端平板上打字会明显「黏手」。
+      // 改成下一帧再量：本帧先把字画出来让用户看见，高度调整晚一帧不可感知；
+      // 同一帧内连敲多个键也只量一次。
+      if (self._resizeRaf) return;
+      var raf = (typeof window !== 'undefined' && window.requestAnimationFrame)
+        ? window.requestAnimationFrame.bind(window)
+        : function(fn) { return setTimeout(fn, 16); };
+      self._resizeRaf = raf(function() {
+        self._resizeRaf = null;
+        // 缓存元素引用：每次按键在近万行的组件里重新 querySelector 没必要；
+        // 组件 DOM 若被重建（v-if 切换），isConnected 会告诉我们引用已失效。
+        var el = self._inputEl;
+        if (!el || el.isConnected === false) {
+          el = self._inputEl = self.$el.querySelector('.chat-input');
         }
+        if (!el) return;
+        var prev = el.style.height;
+        el.style.height = 'auto';
+        var next = Math.min(el.scrollHeight, 120) + 'px';
+        // 高度没变就别写回去：写入与原值相同的样式仍会让样式表失效
+        el.style.height = (prev === next) ? prev : next;
         if (self.showEmoji && self.$refs.emojiPicker) self.$refs.emojiPicker.updatePosition();
       });
     },

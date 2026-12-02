@@ -44,6 +44,11 @@ ws.onmessage = ev => {
   if (m.id && pending.has(m.id)) { const { res, rej } = pending.get(m.id); pending.delete(m.id); m.error ? rej(new Error(JSON.stringify(m.error))) : res(m.result); }
 };
 const send = (m, p = {}) => new Promise((res, rej) => { const id = ++msgId; pending.set(id, { res, rej }); ws.send(JSON.stringify({ id, method: m, params: p })); });
+const evalJS = async e => {
+  const r = await send('Runtime.evaluate', { expression: e, returnByValue: true, awaitPromise: true });
+  if (r.exceptionDetails) throw new Error(JSON.stringify(r.exceptionDetails).slice(0, 300));
+  return r.result.value;
+};
 
 await send('Page.enable');
 await send('Runtime.enable');
@@ -59,6 +64,39 @@ await send('Page.addScriptToEvaluateOnNewDocument', {
 await send('Profiler.start');
 await send('Page.navigate', { url: BASE + PATH });
 await sleep(SETTLE);
+
+// scroll 模式：在真实滚动过程中采样，抓「滚动为什么掉帧」
+const SCROLL_MODE = process.argv[6] === 'scroll';
+let scrollInfo = null;
+if (SCROLL_MODE) {
+  await send('Runtime.evaluate', { expression: 'window.__profStart = performance.now(); 1' });
+  scrollInfo = await evalJS(`new Promise(function(resolve){
+    var best = null, bestH = 0;
+    var all = document.querySelectorAll('div,main,section');
+    for (var i = 0; i < all.length; i++) {
+      var el = all[i];
+      if (el.scrollHeight - el.clientHeight > bestH && el.clientHeight > 200) { best = el; bestH = el.scrollHeight - el.clientHeight; }
+    }
+    if (!best) { resolve({ error: '无可滚动容器' }); return; }
+    best.scrollTop = best.scrollHeight;
+    var dir = -1, frames = [], last = performance.now(), running = true;
+    function tick(){ var now = performance.now(); frames.push(now - last); last = now; if (running) requestAnimationFrame(tick); }
+    requestAnimationFrame(tick);
+    var iv = setInterval(function(){
+      best.scrollTop += dir * 320;
+      if (best.scrollTop <= 0) dir = 1;
+      if (best.scrollTop >= best.scrollHeight - best.clientHeight) dir = -1;
+    }, 16);
+    setTimeout(function(){
+      running = false; clearInterval(iv);
+      frames.sort(function(a,b){ return a - b; });
+      var sum = frames.reduce(function(a,b){ return a + b; }, 0);
+      resolve({ fps: Math.round(1000 / (sum / frames.length) * 10) / 10,
+        p95: Math.round(frames[Math.floor(frames.length * 0.95)] * 10) / 10,
+        worst: Math.round(frames[frames.length - 1] * 10) / 10 });
+    }, 2600);
+  })`);
+}
 const { profile } = await send('Profiler.stop');
 
 // 自耗时聚合：timeDeltas[i] 属于 samples[i]
@@ -80,7 +118,8 @@ for (let i = 0; i < profile.samples.length; i++) {
 const total = [...self.values()].reduce((a, b) => a + b, 0);
 const top = [...self.entries()].sort((a, b) => b[1] - a[1]).slice(0, 22);
 
-console.log(`页面 ${PATH} · 节流 ${THROTTLE}x · 采样 ${(total / 1000).toFixed(0)}ms（含采样间隔误差）\n`);
+console.log(`页面 ${PATH} · 节流 ${THROTTLE}x · 采样 ${(total / 1000).toFixed(0)}ms（含采样间隔误差）${SCROLL_MODE ? ' · 滚动模式' : ''}\n`);
+if (scrollInfo) console.log('滚动实测:', JSON.stringify(scrollInfo), '\n');
 console.log('占比    自耗时ms  函数 @ 文件:行');
 console.log('-'.repeat(96));
 for (const [k, us] of top) {
