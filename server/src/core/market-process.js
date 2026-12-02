@@ -23,6 +23,13 @@ var fs = require('fs');
 
 var MAX_RESTARTS = 5;
 var RESTART_BASE_MS = 3000;
+// 跑满这么久就算「站稳了」：把连续崩溃计数清零。
+// 否则计数只增不减，一个已稳定运行数日的应用某天正常重启 5 次后
+// 会被判定为「连续崩溃 5 次」并永久放弃拉起 —— 与事实不符。
+var STABLE_MS = 60000;
+// 连续崩溃达到上限后的冷却期：不是放弃，而是放慢到「每分钟试一次」。
+// 这样既不会崩溃循环刷屏，也不会让应用永久躺平、只能人工介入。
+var RESTART_COOLDOWN_MS = 60000;
 
 // name -> { proc, port, restarts, startedAt, lastExitCode, stopping }
 var _running = {};
@@ -107,7 +114,25 @@ function killTree(pid) {
 // 命令行只给相对路径（`node game/server/index.js`），靠它认不出是哪个应用，
 // 所以 spawn 成功后把真实 PID 落到 pidfile；重启时用 pidfile 认领孤儿进程。
 // 只认「pidfile 里的 PID 且它确实在监听这个端口」——两者都对上才敢杀。
+//
+// 位置固定在 server/database/market-pids/，不放 os.tmpdir()：
+// tmpdir 随「跑主服务的用户/会话」变化（pm2 daemon 用 iflytek、ssh 用 cideploy、
+// 服务账户又是 SYSTEM），一旦两处不是同一个目录，写进去的和读出来的就不是一个文件，
+// 孤儿认领会静默失效 —— 表现是端口被旧进程占着、新进程反复起不来。
+function pidDir() {
+  var dir = path.join(__dirname, '..', '..', 'database', 'market-pids');
+  try { fs.mkdirSync(dir, { recursive: true }); } catch (e) {}
+  return dir;
+}
+
 function pidFilePath(name) {
+  var safe = String(name).replace(/[^\w.-]/g, '_');
+  return path.join(pidDir(), safe + '.pid');
+}
+
+// 旧版本把 pidfile 写在 os.tmpdir()。升级后仍可能残留一个「上一轮」的文件，
+// 认领时一并看一眼，避免升级瞬间的孤儿没人管。
+function legacyPidFilePath(name) {
   var safe = String(name).replace(/[^\w.-]/g, '_');
   return path.join(os.tmpdir(), 'classintra-market-' + safe + '.pid');
 }
@@ -119,17 +144,22 @@ function writePidFile(name, info) {
 }
 
 function readPidFile(name) {
-  try {
-    var raw = fs.readFileSync(pidFilePath(name), 'utf8');
-    var o = JSON.parse(raw);
-    return o && typeof o.pid === 'number' ? o : null;
-  } catch (e) {
-    return null;
+  var candidates = [pidFilePath(name), legacyPidFilePath(name)];
+  for (var i = 0; i < candidates.length; i++) {
+    try {
+      var raw = fs.readFileSync(candidates[i], 'utf8');
+      var o = JSON.parse(raw);
+      if (o && typeof o.pid === 'number') return o;
+    } catch (e) {}
   }
+  return null;
 }
 
 function clearPidFile(name) {
-  try { fs.unlinkSync(pidFilePath(name)); } catch (e) {}
+  var candidates = [pidFilePath(name), legacyPidFilePath(name)];
+  for (var i = 0; i < candidates.length; i++) {
+    try { fs.unlinkSync(candidates[i]); } catch (e) {}
+  }
 }
 
 // 端口可用性回收。返回 { ok, blockers:[pid] }
@@ -250,8 +280,33 @@ function startApp(manifest, appDir) {
     if (pf && pf.pid === proc.pid) clearPidFile(name);
     recordExit(name, code);
     if (!r || r.stopping) return;
+    // 存活超过 STABLE_MS 的进程算「站稳过」，连续崩溃计数归零再重新计。
+    // 没有这一步，restarts 会跨越多日累积，最终把健康应用误判为顽固崩溃。
+    var lived = r.startedAt ? (Date.now() - r.startedAt) : 0;
+    if (lived >= STABLE_MS && r.restarts > 0) {
+      console.log('[market-process] "' + name + '" 已稳定运行 ' + Math.round(lived / 1000) +
+        's，崩溃计数重置（原 ' + r.restarts + ' 次）');
+      r.restarts = 0;
+    }
     if (r.restarts >= MAX_RESTARTS) {
-      console.error('[market-process] "' + name + '" 连续崩溃 ' + r.restarts + ' 次，放弃自动重启');
+      // 放弃「快速连续重启」，但不等于永久放弃：等一个冷却期再试一轮。
+      // 否则一次短暂的系统抖动（内存紧张、端口被临时占用）就会让应用
+      // 永久停在停止状态，只能靠人工重启主服务才能恢复。
+      var cooldown = RESTART_COOLDOWN_MS;
+      r.lastError = '连续崩溃 ' + r.restarts + ' 次，' + Math.round(cooldown / 1000) + 's 后重新尝试';
+      console.error('[market-process] "' + name + '" 连续崩溃 ' + r.restarts + ' 次，' +
+        Math.round(cooldown / 1000) + 's 后重新尝试（不计入放弃）');
+      setTimeout(function() {
+        var still = _running[name];
+        if (!still || still.stopping) return;
+        try {
+          if (!isAppEnabledSafe(name)) return;
+        } catch (e) {}
+        console.warn('[market-process] "' + name + '" 冷却结束，重新拉起');
+        still.restarts = 0;
+        still.lastError = null;
+        startApp(manifest, appDir);
+      }, cooldown).unref();
       return;
     }
     r.restarts += 1;
