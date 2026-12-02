@@ -64,18 +64,35 @@ var ALLOWED_EXTS = [
   // 多语言源码与工程文件（进程形态 backend.process 可为任意语言）
   '.py', '.rb', '.go', '.java', '.rs', '.php', '.sh', '.bat', '.ps1',
   '.toml', '.yaml', '.yml', '.xml', '.csv', '.ini', '.cfg', '.lock',
-  '.c', '.h', '.cpp', '.cs', '.kt', '.sql', '.wasm', '.map'
+  '.c', '.h', '.cpp', '.cs', '.kt', '.sql', '.wasm', '.map',
+  // Spine 骨骼动画（卫戍协议 arknights：889 组 skel/atlas 共 185MB）。
+  // .skel 是二进制的骨骼/时间轴数据，.atlas 是纯文本图集描述，两者都只被
+  // 前端 Canvas/WebGL 读取，属静态美术资源，与 .png 同一安全级别。
+  '.skel', '.atlas',
+  // CommonJS 与 TypeScript 源码：.cjs 与 .js 完全同级（纯文本源码）；
+  // .ts/.mts/.cts 多为随包 node_modules 的类型声明与 cjs 源码，同样只是文本。
+  '.cjs', '.ts', '.mts', '.cts',
+  // Windows 批处理（与已放行的 .bat 同级）
+  '.cmd'
 ];
 // 无扩展名文件：只放行常见的合规/工程文本（如 GPL 引擎的 AUTHORS、LICENSE、COPYING）。
 // 这些文件过去被白名单误拦，导致「象棋」整包装不上；放行仍限定文件名 + 下载后必须是
 // 纯文本（无 NUL 字节、不超过 512KB），避免借无扩展名夹带可执行文件。
-var ALLOWED_NOEXT_NAMES = ['AUTHORS', 'LICENSE', 'COPYING', 'NOTICE', 'README', 'CHANGELOG', 'Makefile', 'Dockerfile', 'MANIFEST', 'INSTALL'];
+var ALLOWED_NOEXT_NAMES = ['AUTHORS', 'LICENSE', 'COPYING', 'NOTICE', 'README', 'CHANGELOG', 'Makefile', 'Dockerfile', 'MANIFEST', 'INSTALL', 'release-without-llm'];
+// 无扩展名的许可证/说明文件常有后缀变体（ses 的 LICENSE-aura / LICENSE-caja 等），
+// 按前缀放行，仍走「纯文本 + 512KB」的内容检查。
+var ALLOWED_NOEXT_PREFIXES = ['LICENSE', 'COPYING', 'NOTICE', 'AUTHORS', 'README', 'CHANGELOG'];
 var MAX_TEXT_FILE_BYTES = 512 * 1024;
 
 function isAllowedMarketFile(rel) {
   var ext = path.extname(rel).toLowerCase();
   if (ALLOWED_EXTS.indexOf(ext) !== -1) return true;
-  return ALLOWED_NOEXT_NAMES.indexOf(path.basename(rel)) !== -1;
+  var base = path.basename(rel).toUpperCase();
+  if (ALLOWED_NOEXT_NAMES.indexOf(path.basename(rel)) !== -1) return true;
+  for (var i = 0; i < ALLOWED_NOEXT_PREFIXES.length; i++) {
+    if (base.indexOf(ALLOWED_NOEXT_PREFIXES[i]) === 0) return true;
+  }
+  return false;
 }
 
 function isSafeBundledText(buf) {
