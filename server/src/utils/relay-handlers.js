@@ -577,6 +577,8 @@ bus.register('user_deleted', function(payload, ctx) {
 
 bus.register('user_settings_updated', function(payload, ctx) {
   try {
+    // 墓碑拦截：已删用户的设置行不再写入（防止对端滞后事件复活孤儿行）
+    if (ctx.db.prepare('SELECT 1 FROM sync_tombstones WHERE data_type = ? AND record_id = ?').get('users', payload.user_id)) return;
     var existing = ctx.ss.settingsCheck.get(payload.user_id);
     if (existing) {
       ctx.ss.settingsUpdate.run(payload.theme, payload.wallpaper, payload.notifications_json, payload.user_id);
@@ -590,6 +592,8 @@ bus.register('user_settings_updated', function(payload, ctx) {
 
 bus.register('exp_updated', function(payload, ctx) {
   try {
+    // 墓碑拦截：已删用户的经验行不再写入（防止对端滞后事件复活孤儿行）
+    if (ctx.db.prepare('SELECT 1 FROM sync_tombstones WHERE data_type = ? AND record_id = ?').get('users', payload.user_id)) return;
     var existingExp = ctx.ss.expCheck.get(payload.user_id);
     if (existingExp) {
       var localExp = ctx.ss.expGetLocal.get(payload.user_id);

@@ -780,6 +780,10 @@ function applySyncData(syncData) {
       var uexp = syncData.user_experience[ue];
       if (!uexp || !uexp.user_id) continue;
       try {
+        // 墓碑拦截（同 users 快照）：已删用户的经验行不再从对端复活。
+        // 250801 清理时两端删除间隔十几秒，一个 catchup 窗口就把对端未删的行
+        // 重新灌回来，且此后没有墓碑再拉，孤儿行永远留在两端。
+        if (s.tombstoneCheck.get('users', uexp.user_id)) continue;
         var existingExp = s.expCheck.get(uexp.user_id);
         if (existingExp) {
           var localExp = s.expGetLocal.get(uexp.user_id);
@@ -799,6 +803,8 @@ function applySyncData(syncData) {
       var usetting = syncData.user_settings[us];
       if (!usetting || !usetting.user_id) continue;
       try {
+        // 墓碑拦截（同 users 快照）：已删用户的设置行不再从对端复活。
+        if (s.tombstoneCheck.get('users', usetting.user_id)) continue;
         var existingSetting = s.settingsCheck.get(usetting.user_id);
         if (existingSetting) {
           s.settingsUpdate.run(usetting.theme, usetting.wallpaper, usetting.notifications_json, usetting.user_id);
