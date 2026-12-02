@@ -824,17 +824,50 @@ function pushNewlyAppliedFromSync(syncResult) {
   }
 }
 
-function removeRelayPeerByServerId(serverId) {
-  var removed = false;
-  for (var i = relayPeers.length - 1; i >= 0; i--) {
-    if (relayPeers[i].serverId === serverId) {
-      try { relayPeers[i].ws.close(); } catch (e) {}
-      relayPeers.splice(i, 1);
-      removed = true;
-    }
+// v5.24.1 双拨打架修复（联机卡住真凶）：
+// 两个节点同时向对方拨号时，relayPeers 里会同时存在「我拨出去的」和「对方拨进来的」
+// 两条同 ID 连接。旧代码在任一方认证成功时无条件 removeRelayPeerByServerId()，
+// 于是：8i 拨进来 → 我关掉自己的出向 → 我判定断线重拨 → 8i 关掉它的入向 → 它重拨……
+// 每 4~10 秒一轮，每轮都重跑 auth_ok 分支（全量 catchup 41KB + 补发上千条历史消息 +
+// relay_sync 用户列表）。09 点一小时实测 312 次重连 / 790 次 catchup / 32MB 补发，
+// 事件循环被反复按住 —— 拾光 10Hz 世界模拟与 /v5/sync 直接停摆近 3 分钟。
+//
+// 修法：只清理「另一条入向连接」，绝不关闭选中的那一条；同一 serverId 只保留先到的。
+// side: 'in' = 对方拨进来（合入），'out' = 我拨出去（选出）。
+function relayPeerFor(serverId) {
+  for (var i = 0; i < relayPeers.length; i++) {
+    if (relayPeers[i].serverId === serverId) return relayPeers[i];
   }
-  return removed;
+  return null;
 }
+// 关掉同 ID 的其它连接（保留 keepWs 那一条）
+function dropDuplicateRelayPeers(serverId, keepWs) {
+  var dropped = 0;
+  for (var i = relayPeers.length - 1; i >= 0; i--) {
+    var p = relayPeers[i];
+    if (p.serverId !== serverId) continue;
+    if (p.ws === keepWs) continue;
+    try { p.ws.close(); } catch (e) {}
+    relayPeers.splice(i, 1);
+    dropped++;
+  }
+  return dropped;
+}
+// catchup 冷却：同一对端 30 秒内只做一次全量对账。
+// 认证抖动（双拨、网络毛刺）不该每次都拉 41KB + 回放千条历史。
+var relayCatchupAt = {};
+var RELAY_CATCHUP_COOLDOWN_MS = 30000;
+function shouldRunCatchup(serverId) {
+  var now = Date.now();
+  var last = relayCatchupAt[serverId] || 0;
+  if (now - last < RELAY_CATCHUP_COOLDOWN_MS) return false;
+  relayCatchupAt[serverId] = now;
+  return true;
+}
+
+// v5.24.1：出向通道注册表 —— 入向链路断开时，用它把「为对端让位而停下的拨号」重新拉起。
+// 键是配置里的 relay URL（一个 URL 对应一条出向通道）；值是该通道的立即重连函数。
+var relayOutboundRevivers = {};
 
 function onRelayEvent(eventType, callback) {
   if (!relayCallbacks[eventType]) {
@@ -940,10 +973,21 @@ function handleRelayConnection(ws) {
         }
         authenticated = true;
         peerServerId = data.server_id || 'unknown';
-        console.log('[Relay] Inbound auth from:', peerServerId, '- removing existing peers with same ID, current relayPeers count:', relayPeers.length);
-        removeRelayPeerByServerId(peerServerId);
+        // v5.24.1：入向认证不再无条件踢掉同 ID 连接（双拨打架根因，见 dropDuplicateRelayPeers 注释）。
+        // 若已有一条到同一对端的连接，**保留先到的那条**，把新的这条直接关掉：
+        // 两条都活着会让两边各自以为「对方断了」，互相重拨形成每 4~10 秒一轮的风暴。
+        var existingPeer = relayPeerFor(peerServerId);
+        if (existingPeer) {
+          var exOpen = existingPeer.ws && existingPeer.ws.readyState === WebSocket.OPEN;
+          if (exOpen) {
+            console.log('[Relay] Inbound auth from:', peerServerId, 'but an existing link is alive — keeping it, closing the duplicate');
+            try { ws.close(); } catch (e) {}
+            return;
+          }
+          dropDuplicateRelayPeers(peerServerId, ws);
+        }
         relayPeers.push({ ws: ws, serverId: peerServerId });
-        console.log('[Relay] After inbound push, relayPeers:', relayPeers.map(function(p) { return p.serverId; }).join(','));
+        console.log('[Relay] Inbound peer accepted:', peerServerId, '| peers:', relayPeers.map(function(p) { return p.serverId; }).join(','));
         ws.send(JSON.stringify({
           type: 'relay_auth_ok',
           server_id: RELAY_SERVER_ID
@@ -973,13 +1017,18 @@ function handleRelayConnection(ws) {
           online_users: onlineUsersList
         }));
 
-        var mySyncState = relaySync.getSyncState();
-        ws.send(JSON.stringify({
-          type: 'relay_catchup_request',
-          server_id: RELAY_SERVER_ID,
-          sync_state: mySyncState
-        }));
-        console.log('[Relay] Sent catchup request to', peerServerId, 'my state:', JSON.stringify(mySyncState));
+        // v5.24.1：入向也带 catchup 冷却（同一对端 30s 内只全量对账一次）
+        if (shouldRunCatchup(peerServerId)) {
+          var mySyncState = relaySync.getSyncState();
+          ws.send(JSON.stringify({
+            type: 'relay_catchup_request',
+            server_id: RELAY_SERVER_ID,
+            sync_state: mySyncState
+          }));
+          console.log('[Relay] Sent catchup request to', peerServerId, 'my state:', JSON.stringify(mySyncState));
+        } else {
+          console.log('[Relay] Catchup skipped for inbound', peerServerId, '(cooldown)');
+        }
       }
       return;
     }
@@ -1199,10 +1248,28 @@ function handleRelayConnection(ws) {
         delete remoteOnlineUsers[toRemove[ti]];
         broadcast({ type: 'remote_user_offline', user_id: toRemove[ti] }, null, true);
       }
+      // v5.24.1 让位恢复：入向链路断了，而我们之前为它让位停掉了出向拨号 ——
+      // 若不主动重拨，两端会永久失联（都等对方拨）。这里直接触发一次出向重连。
+      if (!relayPeerFor(disconnectedServerId)) {
+        try { scheduleRelayReconnectFor(disconnectedServerId); } catch (e) {}
+      }
     }
   });
 
   ws.on('error', function() {});
+}
+
+// v5.24.1：入向链路断开后，把出向拨号唤回来。
+// 没有这个，双方都可能停在「我让位了、等对方拨」的死锁上（对端若也实现了让位逻辑）。
+// 实现上不区分 serverId ↔ URL：把所有出向通道都试一次（通常只有一条），
+// 通道自己会判「已有活连接就不拨」。
+function scheduleRelayReconnectFor(serverId) {
+  var keys = Object.keys(relayOutboundRevivers);
+  if (!keys.length) return;
+  console.log('[Relay] Link to', serverId, 'gone — reviving outbound dial for', keys.length, 'channel(s)');
+  for (var i = 0; i < keys.length; i++) {
+    try { relayOutboundRevivers[keys[i]](); } catch (e) {}
+  }
 }
 
 function connectToRelayPeers() {
@@ -1240,6 +1307,7 @@ function connectToRelayPeers() {
       var connectUrl = targetUrl;
       var triedFallback = false;
       var authSucceeded = false;
+      var yieldedToPeer = false;   // v5.24.1：本次出向连接主动让位给入向链路（close 时不重拨）
 
       function connect() {
         var now = Date.now();
@@ -1289,11 +1357,20 @@ function connectToRelayPeers() {
             authSucceeded = true;
             peerState = 'connected';
             var remoteServerId = data.server_id || 'unknown';
-            console.log('[Relay] Outbound auth ok from:', remoteServerId, '- removing existing peers with same ID, current relayPeers count:', relayPeers.length);
-            removeRelayPeerByServerId(remoteServerId);
+            // v5.24.1：出向认证同样不再无条件踢同 ID 连接。
+            // 若入向那条还活着，说明对方已经拨到我们这里 —— 这条出向连接是多余的，
+            // 主动关掉自己（并停止重拨），避免「我关它、它关我」的双拨风暴。
+            var exOutPeer = relayPeerFor(remoteServerId);
+            if (exOutPeer && exOutPeer.ws && exOutPeer.ws !== relayWs && exOutPeer.ws.readyState === WebSocket.OPEN) {
+              console.log('[Relay] Outbound auth ok from:', remoteServerId, 'but an inbound link is already alive — closing this outbound duplicate');
+              authSucceeded = false;              // 不算成功，避免 close 里走「连接稳定」分支
+              yieldedToPeer = true;               // v5.24.1：让位，close 时不再重拨（否则又是一轮）
+              try { relayWs.close(); } catch (e) {}
+              return;
+            }
+            dropDuplicateRelayPeers(remoteServerId, relayWs);
             relayPeers.push({ ws: relayWs, serverId: remoteServerId, connectedAt: Date.now(), state: peerState });
-            console.log('[Relay] After outbound push, relayPeers:', relayPeers.map(function(p) { return p.serverId; }).join(','));
-            console.log('[Relay] Authenticated with:', remoteServerId);
+            console.log('[Relay] Outbound peer accepted:', remoteServerId, '| peers:', relayPeers.map(function(p) { return p.serverId; }).join(','));
 
             // 连接就绪 → 立即补发断线期间缓冲的消息（避免接收方要靠刷新才能看到）
             try { flushRelayOutbox(); } catch (e) { console.error('[Relay-Queue] flush error:', e.message); }
@@ -1308,13 +1385,18 @@ function connectToRelayPeers() {
               online_users: onlineUsersList
             }));
 
-            var mySyncState = relaySync.getSyncState();
-            relayWs.send(JSON.stringify({
-              type: 'relay_catchup_request',
-              server_id: RELAY_SERVER_ID,
-              sync_state: mySyncState
-            }));
-            console.log('[Relay] Sent catchup request to', remoteServerId, 'my state:', JSON.stringify(mySyncState));
+            // v5.24.1：全量 catchup 带冷却 —— 认证抖动时重复对账正是 3 分钟停摆的放大器。
+            if (shouldRunCatchup(remoteServerId)) {
+              var mySyncState = relaySync.getSyncState();
+              relayWs.send(JSON.stringify({
+                type: 'relay_catchup_request',
+                server_id: RELAY_SERVER_ID,
+                sync_state: mySyncState
+              }));
+              console.log('[Relay] Sent catchup request to', remoteServerId, 'my state:', JSON.stringify(mySyncState));
+            } else {
+              console.log('[Relay] Catchup skipped for', remoteServerId, '(cooldown', RELAY_CATCHUP_COOLDOWN_MS + 'ms', ')');
+            }
 
             relayWs.isAlive = true;
             relayHeartbeat = setInterval(function() {
@@ -1527,6 +1609,13 @@ function connectToRelayPeers() {
           if (logClose) {
             console.warn('[Relay] Connection closed to', connectUrl, 'code:', code, 'reason:', reason || 'none');
           }
+          // v5.24.1：主动让位（双拨去重）不触发重拨 —— 对方已经有一条活链路到我们，
+          // 再拨回去就是新一轮互相踢。等那条真的断了，入向 close 会让对端重拨，
+          // 我们这边保持「无出向连接」即可。
+          if (yieldedToPeer) {
+            console.log('[Relay] Outbound channel yielded to existing peer link — staying idle');
+            return;
+          }
           if (!authSucceeded && !triedFallback && fallbackUrl) {
             triedFallback = true;
             connectUrl = fallbackUrl;
@@ -1553,6 +1642,19 @@ function connectToRelayPeers() {
         console.log('[Relay] Reconnecting to', targetUrl, 'in', delay + jitter, 'ms (attempt', reconnectAttempts, ')');
         setTimeout(connect, delay + jitter);
       }
+
+      // v5.24.1：登记「立即重拨」入口（入向链路断开时由 scheduleRelayReconnectFor 调用）。
+      // 只在当前没有活连接时才拨，避免把已有的健康链路顶掉。
+      relayOutboundRevivers[rawUrl] = function () {
+        for (var pi = 0; pi < relayPeers.length; pi++) {
+          if (relayPeers[pi].ws && relayPeers[pi].ws.readyState === WebSocket.OPEN) return;
+        }
+        reconnectAttempts = 0;
+        yieldedToPeer = false;
+        connectUrl = targetUrl;
+        triedFallback = false;
+        setTimeout(connect, 300 + Math.floor(Math.random() * 400));
+      };
 
       connect();
     })(RELAY_SERVERS[i].trim());
