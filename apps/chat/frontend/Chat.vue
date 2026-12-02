@@ -262,6 +262,12 @@
             <div class="bot-typing-bubble"><span></span><span></span><span></span></div>
             <span class="bot-typing-label">{{ botName }} 正在回复…</span>
           </div>
+          <!-- 翻历史时窗口下方还有没渲染的更新消息：给一条明确的回底入口。
+               窗口化之后底部会被裁掉，没有这句用户会以为「消息没了」。 -->
+          <div v-if="hiddenNewerCount > 0" class="load-older-hint load-newer-hint" @click="scrollToBottomAndClear">
+            <span>下方还有 {{ hiddenNewerCount }} 条更新的消息</span>
+            <i class="fa-solid fa-angles-down"></i>
+          </div>
         </div>
         <!-- 新消息悬浮提示 / 回到底部（对齐 QQ：翻看历史时新消息不打扰，但给出计数与一键回底） -->
         <transition name="fade-quick">
@@ -1548,6 +1554,13 @@ export default {
       // 只渲染最近这么多个气泡。数据全在 store 里，往上滑会先把已加载但没渲染的
       // 历史放出来（每次 +60），放完才发接口 —— DOM 规模恒定，几千条也不卡。
       renderWindowSize: 80,
+      // 渲染窗口的锚点（filteredMessages 的下标，窗口末端不含该条）。
+      // -1 = 贴底跟随最新消息；>=0 = 固化在用户正在翻的那一段。
+      // 为什么需要它：旧实现只用一个「从末尾往前数 N 条」的窗口，往上翻历史时
+      // 只能靠 renderWindowSize += 50 把窗口越撑越大 —— 撑到 1500 条时单次重渲染
+      // 要 3.5 秒（实测 4x CPU 节流，DOM 16507 个节点）。加上锚点之后，翻历史是
+      // 「窗口整体平移」而不是「窗口变长」，DOM 规模恒定为 renderWindowSize。
+      renderWindowAnchor: -1,
       privateHasMore: {},
       privateLoadingMore: {},
       groupHasMore: {},
@@ -1659,21 +1672,34 @@ export default {
       return this.$store.state.chat.remoteOnlineUsers;
     },
     contacts: function() {
-      var local = this.$store.state.chat.contacts;
-      var remote = this.remoteOnlineUsers;
+      var local = this.$store.state.chat.contacts || [];
+      var remote = this.remoteOnlineUsers || [];
       var merged = local.slice();
+      // 没有跨班在线用户时直接返回（绝大多数场景走这条捷径，省掉建索引）
+      if (!remote.length) return merged;
+      // 旧实现在循环里 merged.find() 逐个线性比对：远程用户 n 个 × 本地联系人 m 个
+      // = n×m 次比较。这个 computed 被 msgUserMetaMap → renderRows 依赖，而
+      // remoteOnlineUsers 在公共聊天室几乎每次有人进出都会变 —— 一次上下线就等于
+      // 整张消息列表重算 renderRows。改成先建 user_id 索引，查找降到 O(1)。
+      var index = {};
+      for (var k = 0; k < merged.length; k++) {
+        var c0 = merged[k];
+        if (c0 && c0.user_id) index[String(c0.user_id)] = c0;
+      }
       for (var i = 0; i < remote.length; i++) {
         // 跳过无效的远程用户（缺少 user_id）
         if (!remote[i] || !remote[i].user_id) continue;
-        var existing = merged.find(function(c) { return c.user_id === remote[i].user_id; });
+        var existing = index[String(remote[i].user_id)];
         if (!existing) {
-          merged.push({
+          var created = {
             user_id: remote[i].user_id,
             net_name: remote[i].net_name || remote[i].user_id,
             real_name: remote[i].real_name || '',
             gender: remote[i].gender || '',
             remote: true
-          });
+          };
+          merged.push(created);
+          index[String(remote[i].user_id)] = created;
         } else {
           if (remote[i].net_name) existing.net_name = remote[i].net_name;
           if (remote[i].real_name) existing.real_name = remote[i].real_name;
@@ -1978,11 +2004,26 @@ export default {
       var self = this;
       var msgs = self.currentMessages;
       // 机器人插件会把内部任务日志（如 [ImageGenerationTask] delivered_paths=[...]）
-      // 当成消息发出来：整条都是日志的直接不渲染，避免空气泡和裸露路径
-      msgs = msgs.filter(function(msg) {
-        if (msg.type && msg.type !== 'text') return true;
-        return !(ChatX.isBotChat(msg.sender_id) && isBotNoiseOnly(msg.content));
-      });
+      // 当成消息发出来：整条都是日志的直接不渲染，避免空气泡和裸露路径。
+      //
+      // 性能：这条 computed 依赖 messages 的每一次变更（每来一条新消息就整表重算）。
+      // 旧写法对每条消息都调一次 isBotChat(sender_id)（内部 3 次 indexOf），
+      // 公共聊天室积到上万条时等于「每来一条消息，几万次字符串扫描」。
+      // 这里按发送者做一次局部判定缓存 —— 会话里发言的人通常只有几十个，
+      // 判定次数从 O(消息数) 降到 O(发言人数)。
+      var botCache = {};
+      var kept = [];
+      for (var i = 0; i < msgs.length; i++) {
+        var msg = msgs[i];
+        if (msg.type && msg.type !== 'text') { kept.push(msg); continue; }
+        var sid = msg.sender_id || msg.user_id || '';
+        if (sid) {
+          if (botCache[sid] === undefined) botCache[sid] = ChatX.isBotChat(sid);
+          if (botCache[sid] && isBotNoiseOnly(msg.content)) continue;
+        }
+        kept.push(msg);
+      }
+      msgs = kept;
       if (self.searchText) {
         var term = self.searchText.toLowerCase();
         msgs = msgs.filter(function(msg) {
@@ -1996,13 +2037,25 @@ export default {
       // 数据一条不丢，DOM 也不会无限长。
       return msgs;
     },
-    // 渲染窗口起点：只留最近 N 条。搜索命中也走同一套窗口 ——
+    // 渲染窗口终点（不含）。锚点为 -1 时跟随列表末尾，否则固化在锚点处。
+    // 固化有两个作用：① 往上翻历史时新到的消息不会把用户正在看的内容挤出窗口；
+    // ② 窗口只平移、不增长，DOM 规模恒定在 renderWindowSize 条。
+    windowEnd: function() {
+      var total = this.filteredMessages.length;
+      if (this.renderWindowAnchor < 0) return total;
+      return Math.min(total, this.renderWindowAnchor);
+    },
+    // 渲染窗口起点：以 windowEnd 为准往前取 renderWindowSize 条。搜索命中也走同一套窗口 ——
     // 搜「的」命中好几百条时若全量渲染，等于一夜回到优化前。
     windowStart: function() {
-      return ChatX.renderWindow(this.filteredMessages.length, this.renderWindowSize).start;
+      return ChatX.renderWindow(this.windowEnd, this.renderWindowSize).start;
     },
     hiddenOlderCount: function() {
       return this.windowStart;
+    },
+    // 窗口下沿之外还有多少条没渲染（只有用户往上翻历史时才会 > 0）
+    hiddenNewerCount: function() {
+      return Math.max(0, this.filteredMessages.length - this.windowEnd);
     },
     olderHintText: function() {
       if (this.searchText) return '还有 ' + this.hiddenOlderCount + ' 条匹配消息，上滑查看';
@@ -2037,8 +2090,9 @@ export default {
       var self = this;
       var all = self.filteredMessages;
       var start = self.windowStart;
+      var end = self.windowEnd;
       var rows = [];
-      if (!all.length) return rows;
+      if (!all.length || end <= start) return rows;
 
       var user = self.currentUser;
       var myId = user ? String(user.user_id) : '';
@@ -2058,7 +2112,7 @@ export default {
       var prevTs = prevMsg ? new Date(prevMsg.created_at).getTime() : NaN;
       var prevDay = prevMsg ? self._dayKeyOf(prevMsg.created_at) : NaN;
 
-      for (var i = start; i < all.length; i++) {
+      for (var i = start; i < end; i++) {
         var msg = all[i];
         var mid = msg.id || msg.message_id;
         var sid = String(msg.sender_id || msg.user_id || '');
@@ -2346,6 +2400,8 @@ export default {
       self._lastMarkReadMsgId = null;
       // 换会话要重置渲染窗口，否则上一个会话翻出来的几十条会把新会话顶出视口
       self.renderWindowSize = 80;
+      self.renderWindowAnchor = -1;
+      self._lastGrowAt = 0;
       // 切换会话即重置浮动提示，避免把上一个会话的待读计数带过来
       self.pendingNewCount = 0;
       self.showScrollToBottom = false;
@@ -2661,13 +2717,8 @@ export default {
           if (!isOwn && !packetAlerted) {
             self.playNotificationSound();
           }
-          self.$nextTick(function() {
-            if (isOwn) {
-              self.scrollToBottom();
-            } else {
-              self._handleIncomingScroll();
-            }
-          });
+          // 滚动走合批器：同一帧内多条消息只测量一次、只滚一次
+          self._queueScrollFlush(isOwn);
         }
       };
       wsManager.on('new_message', self._wsHandlers['new_message']);
@@ -2735,17 +2786,9 @@ export default {
           if (self.currentChat === chatId) {
             self.sendMarkRead();
           }
-          self.$nextTick(function() {
-            // 仅当消息属于当前打开的会话时才滚动/计数，
-            // 否则会给其他会话的消息错误地累加"新消息"提示。
-            if (self.currentChat === chatId) {
-              if (isPmOwn) {
-                self.scrollToBottom();
-              } else {
-                self._handleIncomingScroll();
-              }
-            }
-          });
+          // 仅当消息属于当前打开的会话时才滚动/计数，
+          // 否则会给其他会话的消息错误地累加"新消息"提示。
+          if (self.currentChat === chatId) self._queueScrollFlush(isPmOwn);
         }
       };
       wsManager.on('private_message', self._wsHandlers['private_message']);
@@ -2801,16 +2844,8 @@ export default {
         if (!isOwn && !data.historical && !self.$store.getters['chat/isDnd'](groupId)) {
           self.playNotificationSound();
         }
-        self.$nextTick(function() {
-          // 同私聊：只有当前会话的消息才滚动或计数
-          if (self.currentChat === groupId) {
-            if (isOwn) {
-              self.scrollToBottom();
-            } else {
-              self._handleIncomingScroll();
-            }
-          }
-        });
+        // 同私聊：只有当前会话的消息才滚动或计数
+        if (self.currentChat === groupId) self._queueScrollFlush(isOwn);
       };
       wsManager.on('group_message', self._wsHandlers['group_message']);
 
@@ -4631,6 +4666,9 @@ export default {
     },
     scrollToBottom: function() {
       var self = this;
+      // 回到底部就意味着放弃「翻历史」视图：先解除锚定，窗口才会重新覆盖最新消息，
+      // 否则 scrollHeight 变短、scrollTop 钳不住，看起来像滚不到底。
+      self.renderWindowAnchor = -1;
       self.$nextTick(function() {
         var container = self.$refs.messageContainer;
         if (!container) return;
@@ -4662,14 +4700,61 @@ export default {
     //   已在底部 → 自动跟随滚动，不打扰；
     //   已上翻     → 不动视口，改为累计「新消息」计数，由浮动按钮一键回底。
     _handleIncomingScroll: function() {
+      // 保留原语义（单条消息到达时判断是否贴底），但实现落到合批器上：
+      // 刷屏时 N 条消息共用一次测量、一次滚动。
+      this._queueScrollFlush(false);
+    },
+    /**
+     * 消息到达滚动的合批器。
+     *
+     * 卡顿链路（改造前）：每条 WS 消息 → $nextTick → isNearBottom() 读
+     * scrollHeight/scrollTop/clientHeight（三者都会强制同步重排）→ scrollToBottom
+     * 再嵌一层 $nextTick → 再读两次 scrollHeight → 写 scrollTop。
+     * 一条消息 = 2 次强制重排 + 2 层微任务。群聊刷屏 20 条/秒、或断线重连后补
+     * 几十条历史时，主线程就被这些「读-写-读」的布局往返占满，表现就是整页卡住、
+     * 输入框打字掉字。
+     *
+     * 现在所有到达路径都排进同一个 rAF：一帧内无论来多少条，只测量一次、只滚一次。
+     * 自己发的消息仍然强制到底（_scrollFlushOwn），别人的消息沿用「贴底才跟随，
+     * 否则只累加待读计数」的原规则。
+     */
+    _queueScrollFlush: function(isOwn) {
       var self = this;
-      var wasNearBottom = self.isNearBottom();
-      if (wasNearBottom) {
-        self.scrollToBottom();
-      } else {
-        self.pendingNewCount = (self.pendingNewCount || 0) + 1;
-        self.showScrollToBottom = true;
-      }
+      if (isOwn) self._scrollFlushOwn = true;
+      self._scrollFlushCount = (self._scrollFlushCount || 0) + 1;
+      if (self._scrollFlushPending) return;
+      self._scrollFlushPending = true;
+      var raf = (typeof window !== 'undefined' && window.requestAnimationFrame)
+        ? window.requestAnimationFrame.bind(window)
+        : function(fn) { return setTimeout(fn, 16); };
+      raf(function() {
+        self._scrollFlushPending = false;
+        var count = self._scrollFlushCount || 0;
+        var own = !!self._scrollFlushOwn;
+        self._scrollFlushCount = 0;
+        self._scrollFlushOwn = false;
+        self.$nextTick(function() {
+          var container = self.$refs.messageContainer;
+          if (!container) return;
+          var threshold = 150;
+          var near = (container.scrollHeight - container.scrollTop - container.clientHeight) <= threshold;
+          if (own || near) {
+            self.pendingNewCount = 0;
+            self.showScrollToBottom = false;
+            container.scrollTop = container.scrollHeight;
+            // 一屏都没填满的会话（刚建的群、只聊过两句的私聊）：
+            // 顺手把更早的一页拉上来，别让学生对着一片空白以为消息丢了。
+            if (container.scrollHeight <= container.clientHeight + 20 &&
+                self.currentMessages.length > 0 && self.currentMessages.length < 30 &&
+                self.hasMoreMessages) {
+              self.loadOlderMessages();
+            }
+          } else {
+            self.pendingNewCount = (self.pendingNewCount || 0) + count;
+            self.showScrollToBottom = true;
+          }
+        });
+      });
     },
     scrollToBottomIfNear: function() {
       var self = this;
@@ -4696,8 +4781,10 @@ export default {
         if (String(mid) === String(messageId)) { idx = i; break; }
       }
       if (idx < 0) return;
-      if (idx < self.windowStart) {
-        self.renderWindowSize = Math.min(msgs.length, msgs.length - idx + 10);
+      // 目标可能落在渲染窗口之外：把锚点平移到目标附近，窗口滑过去
+      // （旧实现是 renderWindowSize 撑大，翻几次搜索就把 DOM 撑到几百条）
+      if (idx < self.windowStart || idx >= self.windowEnd) {
+        self.renderWindowAnchor = Math.min(msgs.length, idx + 11);
       }
       self.$nextTick(function() {
         var el = container.querySelector('[data-msg-id="' + messageId + '"]');
@@ -5551,20 +5638,37 @@ export default {
     },
     // 往上翻：先把「已加载但没渲染」的历史放出来，视觉位置保持不动。
     // 只有窗口已经覆盖全部已加载消息时，才值得去打扰服务器。
+    /**
+     * 把渲染窗口往「更早」方向平移 step 条 —— 注意是平移，不是加长。
+     *
+     * 旧实现是 renderWindowSize += 60：窗口只增不减，翻 20 次就有 1280 条气泡
+     * 同时挂在 DOM 上。实测（4x CPU 节流，2000 条数据）：窗口 80 条重渲染 210ms、
+     * 300 条 1.1s、800 条 2.4s、1500 条 3.6s —— 这就是「公共聊天室翻历史越翻越卡」
+     * 的全部原因。改成平移锚点后窗口条数恒定，DOM 规模不再随翻页增长。
+     *
+     * 返回 false = 已加载的最早一条都已显示，调用方据此决定要不要发网络请求。
+     */
     growRenderWindow: function(step) {
-      var total = this.filteredMessages.length;
-      if (this.renderWindowSize >= total) return false;
+      var start = this.windowStart;
+      if (start <= 0) return false;
       var add = step && step > 0 ? step : 60;
-      // 首次点击提示条时直接补满到还有 1 屏缓冲，避免一次只挤 60 条
+      // 连续上滑时别每帧都平移：两次平移之间至少间隔 90ms
+      var now = Date.now();
+      if (this._lastGrowAt && now - this._lastGrowAt < 90) return true;
+      this._lastGrowAt = now;
+      var move = Math.min(add, start);
       var container = this.$refs.messageContainer;
       var prevHeight = container ? container.scrollHeight : 0;
       var prevTop = container ? container.scrollTop : 0;
-      this.renderWindowSize = Math.min(total, this.renderWindowSize + add);
+      // 先把「贴底」状态固化成当前末端，再整体往更早方向挪 move 条
+      this.renderWindowAnchor = this.windowEnd - move;
       var self = this;
       this.$nextTick(function() {
         if (!container) return;
-        // 新增内容全部在顶部：把多出来的高度补给 scrollTop，视线不跳
-        container.scrollTop = ChatX.scrollAnchor(prevHeight, container.scrollHeight, prevTop);
+        // 顶部移出、底部移入，高度差补给 scrollTop，视线不跳。
+        // 保底 100px：补偿后若贴着 0，滚动事件会立刻再次触发平移 —— 一次上滑
+        // 就直接翻到「已加载的最早一条」，看起来像跳转而不是滚动。
+        container.scrollTop = Math.max(100, ChatX.scrollAnchor(prevHeight, container.scrollHeight, prevTop));
       });
       return true;
     },
@@ -5627,10 +5731,10 @@ export default {
         if (!awayFromBottom && self.pendingNewCount > 0) {
           self.pendingNewCount = 0;
         }
-        // 已经回到最新消息：把翻历史时撑大的渲染窗口收回去，DOM 不会越用越长。
-        // 只在贴底时收，视线本来就在底部，不会看到内容凭空消失。
-        if (distToBottom <= 40 && self.renderWindowSize > 120) {
-          self.renderWindowSize = 80;
+        // 已经回到最新消息：解除锚定，窗口自动回到「贴底最近 N 条」。
+        // 只在贴底时解，视线本来就在底部，不会看到内容凭空消失。
+        if (distToBottom <= 40 && self.renderWindowAnchor >= 0) {
+          self.renderWindowAnchor = -1;
           var el = container;
           self.$nextTick(function() {
             el.scrollTop = el.scrollHeight;
@@ -5656,8 +5760,9 @@ export default {
           if (olderMessages.length > 0) {
             var container = self.$refs.messageContainer;
             var prevScrollHeight = container ? container.scrollHeight : 0;
-            // 窗口按「尾部 N 条」算：不把窗口一起扩大，新拉到的历史会立刻被挤出去
-            self.renderWindowSize += olderMessages.length;
+            // 不再靠加长窗口来容纳新历史（那会让 DOM 随翻页线性膨胀）。
+            // prepend 后已有消息的下标整体后移，而窗口锚定的是下标 —— 保持不变
+            // 就等于自动往「更早」平移了一页，起点被钳在 0 时还会把这批顶进视口。
             self.$store.commit('chat/PREPEND_MESSAGES', olderMessages);
             self.$nextTick(function() {
               if (container) {
@@ -5685,7 +5790,7 @@ export default {
           if (olderMessages.length > 0) {
             var container = self.$refs.messageContainer;
             var prevScrollHeight = container ? container.scrollHeight : 0;
-            self.renderWindowSize += olderMessages.length;
+            // 同上：窗口平移取代窗口加长，DOM 规模恒定
             self.$store.commit('chat/PREPEND_GROUP_MESSAGES', { groupId: chatId, messages: olderMessages });
             self.$nextTick(function() {
               if (container) {
@@ -5717,7 +5822,7 @@ export default {
             var container = self.$refs.messageContainer;
             var prevHeight = container ? container.scrollHeight : 0;
             var prevTop = container ? container.scrollTop : 0;
-            self.renderWindowSize += older.length;
+            // 同上：窗口平移取代窗口加长
             // SET_PRIVATE_MESSAGES 是合并语义：传入更早的一页即自动按时间归并去重
             self.$store.commit('chat/SET_PRIVATE_MESSAGES', { chatId: chatId, messages: older });
             self.$nextTick(function() {
@@ -6976,6 +7081,17 @@ export default {
 
 .load-older-hint:active {
   opacity: 0.75;
+}
+
+/* 底部「还有更新的消息」提示：图标在右，间距方向与顶部提示相反 */
+.load-newer-hint {
+  margin-top: 8px;
+  margin-bottom: 2px;
+}
+
+.load-newer-hint i {
+  margin-right: 0;
+  margin-left: 6px;
 }
 
 /* 底板与弹层是兄弟层：祖先不模糊，避免第二次取样变成一块不透的磨砂。 */

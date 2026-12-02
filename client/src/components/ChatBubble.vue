@@ -566,30 +566,22 @@ export default {
     }
   },
   watch: {
-    'message.content': function() { this.loadPayCardTruth(); }
+    'message.content': function() {
+      this.loadPayCardTruth();
+      // 内容变化时 v-html 会换掉节点，媒体事件需要重新挂
+      this._syncMediaInit();
+    }
   },
   mounted: function() {
     this.loadPayCardTruth();
     // 这里原来挂了一个 document click 监听，只为把 showContextMenu 置 false ——
     // 但这个状态从来没有被置为 true，模板也没读它。500 条消息 = 500 个全局监听，
     // 每次点击都要挨个跑一遍。右键菜单由父组件的 openContextMenu 统一管理，直接删掉。
-    var self = this;
-    this.$nextTick(function() {
-      self.audioManager.initBars(self.$el);
-      self.initVideoDurations(self.$el);
-      self.initVideoErrorStates(self.$el);
-      self.initImageRatios(self.$el);
-    });
+    this._syncMediaInit();
   },
   updated: function() {
     // v-html 重新渲染后，初始化新增的语音条 / 视频时长角标
-    var self = this;
-    this.$nextTick(function() {
-      self.audioManager.initBars(self.$el);
-      self.initVideoDurations(self.$el);
-      self.initVideoErrorStates(self.$el);
-      self.initImageRatios(self.$el);
-    });
+    this._syncMediaInit();
   },
   beforeDestroy: function() {
     if (this.longPressTimer) {
@@ -600,6 +592,30 @@ export default {
   },
   methods: {
     packetSkinStyle: packetSkinStyle,
+    /**
+     * 媒体后处理（语音条事件 / 视频时长角标 / 视频失效态 / 图片宽高比）统一入口。
+     *
+     * 旧实现把四件事无条件挂在 updated 里：每个气泡每次更新都跑 4 次
+     * querySelectorAll。渲染窗口 80 个气泡、每分钟推一次钟，就是每分钟 320 次
+     * 全量 DOM 扫描（窗口放大到几百条时是上千次），而其中绝大多数气泡里
+     * 压根没有媒体节点 —— 扫完数组还是空的。
+     *
+     * 富文本渲染器（utils/rich-text-renderer.js）给每个媒体元素都加了 msg-media
+     * 标记，直接看已经算好的 renderedContent 里有没有它即可：没有就一次 DOM
+     * 查询都不发，纯文本气泡的更新成本降到零。
+     */
+    _syncMediaInit: function() {
+      var html = this.renderedContent;
+      if (!html || html.indexOf('msg-media') === -1) return;
+      var self = this;
+      this.$nextTick(function() {
+        if (!self.$el || self._isDestroyed) return;
+        self.audioManager.initBars(self.$el);
+        self.initVideoDurations(self.$el);
+        self.initVideoErrorStates(self.$el);
+        self.initImageRatios(self.$el);
+      });
+    },
     // 只按卡片里的 id / code 回查服务端；查不到就一律显示中性文案。
     // 伪造 [[pay:transfer]]{"amount":1000000} 改不了这里显示的数字。
     loadPayCardTruth: function() {
