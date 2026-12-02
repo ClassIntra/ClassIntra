@@ -154,6 +154,16 @@ function listFlows(uid, limit) {
 function ensureMirrorUser(uid, netName) {
   var id = String(uid || '');
   if (!/^\d{6}$/.test(id)) throw new Error('学号格式不正确');
+  // 墓碑拦截：已删除的学号不再建镜像行。否则从班残留的持仓/流水一旦重放，
+  // 就会在主班造出一个「班同学」占位账号，并被中继快照同步回两端
+  // （2026-11-28 250801「08班同学」复活事故）。
+  try {
+    var tomb = db.prepare('SELECT 1 FROM sync_tombstones WHERE data_type = ? AND record_id = ? LIMIT 1').get('users', id);
+    if (tomb) throw new Error('该学号已被删除，不再建立交易所镜像账户');
+  } catch (e) {
+    if (e && e.message && e.message.indexOf('已被删除') >= 0) throw e;
+    // 墓碑表查询本身出错不阻断正常入金
+  }
   var row = db.prepare('SELECT user_id, password_hash FROM users WHERE user_id = ?').get(id);
   if (row && row.password_hash) {
     // 同号真实账号 = 同一个人（学号按班级前缀全局唯一）。跨班钱包/中继可能

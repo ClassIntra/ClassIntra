@@ -380,7 +380,11 @@ function getSyncStmts() {
     settingsInsert: db.prepare('INSERT OR IGNORE INTO user_settings (user_id, theme, wallpaper, notifications_json) VALUES (?, ?, ?, ?)'),
     settingsUpdate: db.prepare('UPDATE user_settings SET theme = ?, wallpaper = ?, notifications_json = ? WHERE user_id = ?'),
     settingsCheck: db.prepare('SELECT user_id FROM user_settings WHERE user_id = ?'),
-    tombstoneInsert: db.prepare('INSERT OR IGNORE INTO sync_tombstones (data_type, record_id, deleted_at) VALUES (?, ?, ?)'),
+    // 墓碑写入必须是 upsert：同一记录被删两次时，OR IGNORE 会让 deleted_at 停留在
+    // 第一次删除的时间，对端按「墓碑时间 > 本地水位」拉取，永远看不到这次新删除，
+    // 于是删掉的用户/帖子又被同步回来（2026-11-28 8i「08班同学」复活事故）。
+    tombstoneInsert: db.prepare('INSERT INTO sync_tombstones (data_type, record_id, deleted_at) VALUES (?, ?, ?) ON CONFLICT(data_type, record_id) DO UPDATE SET deleted_at = excluded.deleted_at'),
+    tombstoneCheck: db.prepare('SELECT 1 FROM sync_tombstones WHERE data_type = ? AND record_id = ? LIMIT 1'),
     chatCheckRecent: db.prepare('SELECT id, recalled, created_at FROM chat_messages WHERE sender_id = ? AND content = ? ORDER BY id DESC LIMIT 5'),
     pmCheckRecent: db.prepare('SELECT id, recalled, created_at FROM private_messages WHERE sender_id = ? AND receiver_id = ? AND content = ? ORDER BY id DESC LIMIT 5'),
     gmCheckRecent: db.prepare('SELECT id, recalled, created_at FROM group_messages WHERE group_id = ? AND sender_id = ? AND content = ? ORDER BY id DESC LIMIT 5')
@@ -740,6 +744,13 @@ function applySyncData(syncData) {
             db.prepare('UPDATE users SET ' + updateFields.join(', ') + ' WHERE user_id = ?').run(updateValues);
           }
         } else {
+          // 墓碑拦截（对照上面 groups 的 grpTombstoned 检查）：已被删除的用户不再从
+          // 对端快照复活。250801「08班同学」事故——账号 9/9 删除后，证券迁移给残留
+          // 持仓建了占位镜像行，全量快照又把它同步回两端，且重复删除时墓碑时间不刷新
+          // （现已改为 upsert），导致怎么删都删不掉。
+          if (s.tombstoneCheck.get('users', user.user_id)) {
+            continue;
+          }
           // 编码防御：对端发来的乱码名字不落库，用 user_id 兜底
           var insertNet = looksLikeGbkMojibake(user.net_name) ? user.user_id : resolveUniqueName(db, user.net_name, user.user_id, 'net_name', '用户');
           var insertReal = looksLikeGbkMojibake(user.real_name) ? user.user_id : resolveUniqueName(db, user.real_name, user.user_id, 'real_name', '跨班用户');
@@ -964,7 +975,9 @@ function updateGroupWatermark() {
 
 function recordTombstone(dataType, recordId) {
   try {
-    db.prepare('INSERT OR IGNORE INTO sync_tombstones (data_type, record_id, deleted_at) VALUES (?, ?, datetime(\'now\'))').run(dataType, String(recordId));
+    // upsert（见 getSyncStmts.tombstoneInsert 注释）：重复删除必须刷新 deleted_at，
+    // 否则对端拉不到新墓碑，删除的用户会被同步复活。
+    db.prepare('INSERT INTO sync_tombstones (data_type, record_id, deleted_at) VALUES (?, ?, datetime(\'now\')) ON CONFLICT(data_type, record_id) DO UPDATE SET deleted_at = excluded.deleted_at').run(dataType, String(recordId));
   } catch (e) {
     console.error('[relay-sync] Error recording tombstone:', e.message);
   }
@@ -1015,7 +1028,7 @@ function applyTombstones(tombstones) {
         db.prepare('DELETE FROM groups WHERE id = ?').run(t.record_id);
         count++;
       }
-      db.prepare('INSERT OR IGNORE INTO sync_tombstones (data_type, record_id, deleted_at) VALUES (?, ?, ?)').run(t.data_type, t.record_id, t.deleted_at);
+      db.prepare('INSERT INTO sync_tombstones (data_type, record_id, deleted_at) VALUES (?, ?, ?) ON CONFLICT(data_type, record_id) DO UPDATE SET deleted_at = excluded.deleted_at').run(t.data_type, t.record_id, t.deleted_at);
     } catch (e) {
       console.error('[relay-sync] Error applying tombstone:', t.data_type, t.record_id, e.message);
     }

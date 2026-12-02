@@ -376,6 +376,11 @@ bus.register('user_registered', function(payload, ctx) {
         payload.created_at || new Date().toISOString()
       );
       console.log('[Relay] Synced new user:', payload.user_id, safeNet);
+      // 重新注册的合法用户要清掉旧墓碑：否则后续全量快照会把这行拦掉，
+      // 对端下发的旧墓碑也会把它误删（250801 幽灵账号事故的连锁问题）。
+      try {
+        ctx.db.prepare('DELETE FROM sync_tombstones WHERE data_type = ? AND record_id = ?').run('users', payload.user_id);
+      } catch (te) { console.warn('[Relay] 清理用户墓碑失败:', payload.user_id, te.message); }
     }
   } catch (e) { console.error('[RelayBus] user_registered error:', e.message); }
 });

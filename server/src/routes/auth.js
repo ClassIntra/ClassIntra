@@ -121,6 +121,11 @@ router.post('/register', function(req, res) {
       'INSERT INTO users (net_name, real_name, user_id, gender, password_hash, status, is_admin, info_json) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
     ).run(net_name, real_name, assigned_user_id, assigned_gender, password_hash, 'active', is_admin, '{}');
 
+    // 该学号若以前被删除过会留有墓碑，不清掉的话对端收到旧墓碑会把刚注册的号又删掉
+    try {
+      db.prepare('DELETE FROM sync_tombstones WHERE data_type = ? AND record_id = ?').run('users', assigned_user_id);
+    } catch (tErr) { console.warn('[Register] 清理用户墓碑失败:', tErr.message); }
+
     db.prepare('UPDATE users SET updated_at = datetime(\'now\') WHERE user_id = ?').run(assigned_user_id);
 
     // 9. Generate JWT token
