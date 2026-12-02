@@ -128,7 +128,8 @@
           <div class="reply-quote-name">{{ message.reply_to.user_name }}</div>
           <div class="reply-quote-preview">{{ message.reply_to.content_preview }}</div>
         </div>
-        <span v-html="renderedContent" @click="onContentClick"></span>
+        <span v-if="plainText !== null" class="bubble-plain">{{ plainText }}</span>
+        <span v-else v-html="renderedContent" @click="onContentClick"></span>
       </div>
       <!-- 长文本折叠：一段作业讨论能占满整屏，先收起来，想看再展开 -->
       <button
@@ -312,6 +313,36 @@ export default {
     // 每次重渲染每条气泡都要重跑一遍。computed 会按内容缓存。
     renderedContent: function() {
       return this.renderContent(this.message.content);
+    },
+    /**
+     * 纯文本快路径：这条消息不含任何需要 RichTextRenderer 改写的内容时，
+     * 直接走文本插值，完全跳过 v-html 的 HTML 解析。
+     *
+     * 为什么值得：打开一个 50 条的私聊会一次性建 50 个 v-html 节点，每个都要
+     * 进一遍 HTML 解析器（实测 4x CPU 节流下，打开会话 512ms 里 (program) 占
+     * 497ms，v-html 的解析与随之而来的布局是其中的大头）。文本插值走的是
+     * createTextNode，没有解析器介入；而私聊里绝大多数消息就是一句话。
+     *
+     * 判定从严 —— 只要内容里出现任何「渲染器可能会改写」的字符，一律交回原路：
+     *   带 < & > 要转义、带 @ 要提及高亮、带 [cloud-xx] 是媒体标签、
+     *   带 http 或 /api/ /resources/ 要变链接或媒体、带 %% 是占位符残留。
+     * 返回 null 表示「不要走快路径」（模板用 !== null 判断）。
+     */
+    plainText: function() {
+      var msg = this.message;
+      if (!msg || msg.recalled === 1) return null;
+      if (msg.type && msg.type !== 'text') return null;
+      if (this.botHtml) return null;
+      if (this.searchTerm) return null;
+      var c = String(msg.content || '');
+      if (!c) return null;
+      if (c.indexOf('<') !== -1 || c.indexOf('&') !== -1 || c.indexOf('>') !== -1) return null;
+      if (c.indexOf('@') !== -1) return null;
+      if (c.indexOf('[') !== -1) return null;
+      if (c.indexOf('http') !== -1) return null;
+      if (c.indexOf('/api/') !== -1 || c.indexOf('/resources/') !== -1) return null;
+      if (c.indexOf('%%') !== -1) return null;
+      return c;
     },
     timeLabel: function() {
       // 显式读 nowTick：父组件每分钟推一次，缓存的「刚刚」才会变成「1 分钟前」

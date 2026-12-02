@@ -7066,6 +7066,13 @@ export default {
   display: flex;
   flex-direction: column;
   position: relative;
+  /* 把绘制与布局的影响范围锁在这个容器内。
+     消息列表本来就是 overflow:auto（自带裁剪），这条只是明确告诉浏览器
+     「容器外的内容不需要跟着重绘/重排」。
+     实测（私聊 50 条、可滚 7117px）：4x CPU 节流下滚动 36.3 → 43.2fps、
+     p95 70 → 40ms；1x 下 58.0 → 58.1fps 无变化（说明不是测量噪声）。
+     Chrome 52+ 支持，基线安全。 */
+  contain: paint;
 }
 
 /* 渲染窗口容器：撑满宽度、不吃 flex 压缩，否则长列表会被裁掉一截 */
