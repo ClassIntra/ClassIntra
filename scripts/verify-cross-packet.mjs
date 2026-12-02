@@ -15,8 +15,10 @@ fs.mkdirSync(tmp, { recursive: true });
 const SECRET = 'verify-secret-1234567890';
 const PORT_A = 19101; // 发送方班级（A）
 const PORT_B = 19102; // 领取方班级（B）
-const AURL = `http://127.0.0.1:${PORT_A}`;
-const BURL = `http://127.0.0.1:${PORT_B}`;
+// 对端地址用 localhost：peers.js 的私网黑名单（d233d79）会拒 127.0.0.1，
+// 种子里写 127.0.0.1 会导致跨班探测全部报「对方班级当前离线」。
+const AURL = `http://localhost:${PORT_A}`;
+const BURL = `http://localhost:${PORT_B}`;
 
 // 挂真实模块的极简服务器：跨班端点 + 领取方完整链路（claimRemote/resolveOwner）
 function startServer(port, serverId, dbPath, peerBase) {
@@ -26,7 +28,7 @@ function startServer(port, serverId, dbPath, peerBase) {
     RELAY_SECRET: SECRET,
     RELAY_SERVER_ID: serverId,
     WALLET_SERVER_ID: serverId,
-    WALLET_BASE: `http://127.0.0.1:${port}`,
+    WALLET_BASE: `http://localhost:${port}`,
     WALLET_PEERS: `${serverId === 'A' ? 'B' : 'A'}=${peerBase}`,
   };
   const code = `
