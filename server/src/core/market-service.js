@@ -357,6 +357,21 @@ function _setMount(manifest, baseDir) {
     delete _removedMountPaths[manifest.backend.mountPath];
     return true;
   }
+  // 独立端口型（backend.process）：manifest 里的 backend.entry 只是给安装期做存在性校验，
+  // 真正服务由子进程提供、dispatcher 直接反代到 127.0.0.1:<port>，绝不能再 require 一次。
+  // 否则 ESM 入口（含 top-level await）会触发 ERR_REQUIRE_ASYNC_MODULE，
+  // 主服务每次启动都会刷一条「后端加载失败」的假错误。
+  if (manifest.backend.process && manifest.backend.process.port) {
+    _mounts[manifest.backend.mountPath] = {
+      appName: manifest.name,
+      layers: [],
+      processPort: manifest.backend.process.port
+    };
+    delete _removedMountPaths[manifest.backend.mountPath];
+    console.log('[market] 挂载独立端口应用:', manifest.name, '->', manifest.backend.mountPath,
+      '(127.0.0.1:' + manifest.backend.process.port + ')');
+    return true;
+  }
   var router = null;
   try {
     router = _loadRouter(manifest, baseDir);
