@@ -893,6 +893,13 @@ function peerIdHint() {
 var RELAY_AUTH_TIMEOUT_MS = 45000;      // 认证窗口（原 15s）
 var RELAY_HEARTBEAT_MS = 15000;         // 心跳间隔（原 30s）：更快发现真断，也更宽容于抖动
 var RELAY_HEARTBEAT_MISS = 3;           // 连续错过 3 次才判死（原 1 次，慢链路上必误杀）
+// v5.24.2：**隧道的连接寿命**。实测（2026-12-02）本机↔8i 走 wwnet0 时，
+// 即使每 10 秒一个 ping 且每个都收到 pong，连接也必在 **60128ms** 时被 code 1006 掐断。
+// 这不是空闲超时（有流量也没用），是隧道/中间设备的硬上限。
+// 对策：在寿命到之前主动重建，让重连发生在「我们自己选的时刻」而不是
+// 玩家正在打怪的时刻 —— 被动被掐会导致这一帧的命中/技能全丢。
+var RELAY_LINK_LIFETIME_MS = 55000;     // 主动重建阈值（比实测 60s 早 5s）
+var RELAY_LIFETIME_GUARD = true;        // 关掉它可退回「被动重建」行为
 
 function onRelayEvent(eventType, callback) {
   if (!relayCallbacks[eventType]) {
@@ -1340,6 +1347,7 @@ function connectToRelayPeers() {
       // 内的指数退避（3/6/12/24/48/60s，连通后回落 1s）负责。
       var lastConnectTime = 0;
       var relayHeartbeat = null;
+      var relayLifetimeTimer = null;   // v5.24.2：隧道寿命守卫定时器
       var lastErrorTime = 0;
       var peerState = 'disconnected';
       var connectUrl = targetUrl;
@@ -1476,6 +1484,15 @@ function connectToRelayPeers() {
 
             relayWs.isAlive = true;
             relayWs.missCount = 0;
+            // v5.24.2：寿命守卫 —— 隧道有 60 秒硬上限，在 55 秒时主动重建，
+            // 让重连落在我们选的时刻，而不是玩家正打怪时被 code 1006 掐断。
+            if (RELAY_LIFETIME_GUARD) {
+              if (relayLifetimeTimer) { try { clearTimeout(relayLifetimeTimer); } catch (e) {} }
+              relayLifetimeTimer = setTimeout(function () {
+                console.log('[Relay] Link reached soft lifetime (' + RELAY_LINK_LIFETIME_MS + 'ms) — rebuilding proactively');
+                try { relayWs.close(); } catch (e) {}
+              }, RELAY_LINK_LIFETIME_MS);
+            }
             relayHeartbeat = setInterval(function() {
               if (relayWs.readyState === WebSocket.OPEN) {
                 // v5.24.1：连续错过 N 次才判死（原单次即杀）。
@@ -1684,6 +1701,7 @@ function connectToRelayPeers() {
         relayWs.on('close', function(code, reason) {
           clearTimeout(authTimeout);
           clearInterval(relayHeartbeat);
+          if (relayLifetimeTimer) { try { clearTimeout(relayLifetimeTimer); } catch (e) {} relayLifetimeTimer = null; }
           peerState = 'disconnected';
           if (connectingWs === relayWs) connectingWs = null;   // v5.24.1：释放单例守卫
           for (var j = 0; j < relayPeers.length; j++) {
