@@ -62,7 +62,7 @@ const inject = `(function(){
       type: 'text', created_at: new Date(base + i * 37000).toISOString(), recalled: 0 });
   }
   vm.$store.commit('chat/SET_MESSAGES', list);
-  vm.renderWindowSize = 80;
+  // 用组件自己的默认窗口大小（不要在这里覆盖，否则测的不是线上行为）
   window.__vm = vm;
   return { ok: true };
 })()`;

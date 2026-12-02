@@ -280,6 +280,15 @@ if (pages.length >= 3) {
   console.log('   首尾对比: ' + first + 'ms → ' + last + 'ms（' + (last > first * 2 ? '⚠️ 随累积明显变慢' : '基本持平') + '）');
 }
 
+// 可选截图：CI_SHOT=1 时存一张，用于确认「窗口变小后一屏仍能填满」
+if (process.env.CI_SHOT) {
+  const { writeFileSync } = await import('node:fs');
+  const shot = await send('Page.captureScreenshot', { format: 'png' });
+  const out = join(tmpdir(), 'ci-shot-private.png');
+  writeFileSync(out, Buffer.from(shot.data, 'base64'));
+  console.log('\n截图:', out);
+}
+
 ws.close();
 chrome.kill();
 process.exit(0);
