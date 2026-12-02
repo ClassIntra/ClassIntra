@@ -869,6 +869,31 @@ function shouldRunCatchup(serverId) {
 // 键是配置里的 relay URL（一个 URL 对应一条出向通道）；值是该通道的立即重连函数。
 var relayOutboundRevivers = {};
 
+// v5.24.1 拨号仲裁（双拨死锁的最终解法）：
+// 两端各自「已有连接时拒绝对方的入向」，会导致双方都拒绝、都重拨，永远收敛不了。
+// 确定性规则：**只有 serverId 字典序较小的一方负责拨号**（较小方主动拨，较大方只接受入向）。
+// 这样与启动顺序、重启时机、网络抖动都无关，任何时刻最多一条链路。
+function iShouldDial(remoteServerId) {
+  if (!remoteServerId) return true;
+  return String(RELAY_SERVER_ID) < String(remoteServerId);
+}
+
+// 对端 ID 提示：优先用已知还在的 peer；否则从 URL 最后一段推（RELAY_SERVERS 以主机为主，
+// 无法反推 ID 时返回空串 → iShouldDial 视为「可以拨」，与原行为一致，不会误锁死）。
+function peerIdHint() {
+  for (var i = 0; i < relayPeers.length; i++) {
+    if (relayPeers[i].serverId) return relayPeers[i].serverId;
+  }
+  return '';
+}
+
+// v5.24.1 链路超时参数（原值全部按「同机房」校准，跨机虚拟网实测不适用）：
+//   本机 ↔ 8i：ping 平均 704ms / 最差 1712ms（0% 丢包）；
+//   握手要 3 次往返 → 单次认证正常就要 4~6 秒，抖动时 15s 会误杀。
+var RELAY_AUTH_TIMEOUT_MS = 45000;      // 认证窗口（原 15s）
+var RELAY_HEARTBEAT_MS = 15000;         // 心跳间隔（原 30s）：更快发现真断，也更宽容于抖动
+var RELAY_HEARTBEAT_MISS = 3;           // 连续错过 3 次才判死（原 1 次，慢链路上必误杀）
+
 function onRelayEvent(eventType, callback) {
   if (!relayCallbacks[eventType]) {
     relayCallbacks[eventType] = [];
@@ -953,7 +978,7 @@ function handleRelayConnection(ws) {
     if (!authenticated) {
       try { ws.close(); } catch (e) {}
     }
-  }, 10000);
+  }, RELAY_AUTH_TIMEOUT_MS);
 
   ws.on('message', function(rawMessage) {
     if (rawMessage.length > 10 * 1024 * 1024) {
@@ -995,17 +1020,25 @@ function handleRelayConnection(ws) {
         console.log('[Relay] Peer connected:', peerServerId);
 
         ws.isAlive = true;
+        ws.missCount = 0;
         peerHeartbeat = setInterval(function() {
           if (ws.readyState === WebSocket.OPEN) {
+            // v5.24.1：同出向 —— 连续错过 N 次才判死（慢链路单次迟到是常态）
             if (ws.isAlive === false) {
-              console.warn('[Relay] Server heartbeat timeout for peer:', peerServerId);
-              try { ws.terminate(); } catch (e) {}
-              return;
+              ws.missCount = (ws.missCount || 0) + 1;
+              if (ws.missCount >= RELAY_HEARTBEAT_MISS) {
+                console.warn('[Relay] Server heartbeat timeout for peer:', peerServerId, '(' + ws.missCount + ' misses)');
+                try { ws.terminate(); } catch (e) {}
+                return;
+              }
+              console.warn('[Relay] Server heartbeat miss ' + ws.missCount + '/' + RELAY_HEARTBEAT_MISS + ' for', peerServerId);
+            } else {
+              ws.missCount = 0;
             }
             ws.isAlive = false;
             try { ws.send(JSON.stringify({ type: 'relay_ping' })); } catch (e) {}
           }
-        }, 30000);
+        }, RELAY_HEARTBEAT_MS);
 
         var onlineUsersList = [];
         for (var uid in onlineUsers) {
@@ -1287,19 +1320,24 @@ function connectToRelayPeers() {
         var urlObj = new URL(rawUrl);
         var urlPort = parseInt(urlObj.port, 10);
         if (urlPort === PORT) {
+          // 配置写的是 HTTP 端口 → 换到 relay 端口，并把原始写入的留作 fallback
           urlObj.port = RELAY_PORT;
           targetUrl = urlObj.toString();
           fallbackUrl = rawUrl;
-        } else if (urlPort === RELAY_PORT) {
-          var fallbackObj = new URL(rawUrl);
-          fallbackObj.port = PORT + '';
-          fallbackObj.pathname = '/relay';
-          fallbackUrl = fallbackObj.toString();
         }
+        // v5.24.1：**删掉了「relay 端口 → PORT」的 fallback**。
+        // 旧逻辑会把 ws://...:10011/relay 回退到 ws://...:9001/relay —— 而 9001 是
+        // Express HTTP 端口，收到 relay_auth 也没有 relay_auth_ok 可回，
+        // 于是每次都卡到 Auth timeout（code 1006）再重拨。这是「连接反复断开」的直接制造者。
+        // 另一处同源问题：WS_PORT(10001) 上确实有 WS 服务在听，fallback 到那里的握手会成功、
+        // 认证永远失败 —— 比连不上更糟（还会占着一条 ESTABLISHED 连接）。
+        // 结论：relay 端口只认 relay 端口，宁可不 fallback。
       } catch (e) {}
 
       var reconnectAttempts = 0;
-      var maxReconnectDelay = 5000; // 原 60000：65s 断连周期下 60s 退避导致消息延迟分钟级；压平到 5s 让断连窗口收敛到 ~10s
+      // v5.24.1：旧的线性「3s×n、封顶 5s」退避已废弃 —— 它让对端长时间不可达时每 5 秒
+      // 重拨一次，配合 close→revive→close 循环就是「连接风暴」。改由 scheduleReconnect
+      // 内的指数退避（3/6/12/24/48/60s，连通后回落 1s）负责。
       var lastConnectTime = 0;
       var relayHeartbeat = null;
       var lastErrorTime = 0;
@@ -1308,13 +1346,37 @@ function connectToRelayPeers() {
       var triedFallback = false;
       var authSucceeded = false;
       var yieldedToPeer = false;   // v5.24.1：本次出向连接主动让位给入向链路（close 时不重拨）
+      // v5.24.1 单例守卫（连接风暴的最后一环）：
+      // close → scheduleReconnect、入向断开 → revive、connect 内部的延迟自递归，
+      // 三条路径各自 setTimeout(connect)，会同时排出 5~8 个拨号，日志里
+      // 「attempt 1/2/3/4/5」并存就是这个。这里用三个状态位把并发压成单例：
+      //   connectingWs : 当前那条正在握手的 socket（非空时绝不再拨）
+      //   pendingTimer : 已排队的重拨定时器（非空时绝不再排）
+      //   everConnected: 本通道是否成功连通过（决定退避是否重置）
+      var connectingWs = null;
+      var pendingTimer = null;
+      var everConnected = false;
+
+      function clearPending() {
+        if (pendingTimer) { clearTimeout(pendingTimer); pendingTimer = null; }
+      }
+      function scheduleConnect(delay) {
+        if (pendingTimer || connectingWs) return;      // 已有待办或在握手中
+        pendingTimer = setTimeout(function () {
+          pendingTimer = null;
+          connect();
+        }, Math.max(0, delay || 0));
+      }
 
       function connect() {
         var now = Date.now();
+        // 单例：已有握手中的 socket 就不拨（旧代码会在这里自递归排一堆定时器）
+        if (connectingWs) return;
         if (now - lastConnectTime < 1000) {
-          setTimeout(connect, 1000 - (now - lastConnectTime));
+          scheduleConnect(1000 - (now - lastConnectTime));
           return;
         }
+        clearPending();
         lastConnectTime = now;
         authSucceeded = false;
         peerState = 'connecting';
@@ -1328,11 +1390,16 @@ function connectToRelayPeers() {
           scheduleReconnect();
           return;
         }
+        connectingWs = relayWs;    // v5.24.1：登记握手中的 socket（单例守卫）
 
+        // v5.24.1：认证超时 15s → 40s。本机到 8i 的虚拟网链路实测 ping 平均 704ms、
+        // 最差 1712ms（0% 丢包但抖动剧烈）。HTTP 握手 + relay_auth + auth_ok 三次往返
+        // 在这种链路上轻松超过 15s，于是连接被我们自己掐断（code 1006），
+        // 每次掐断又触发重拨 —— 与双拨打架叠加，就是「联机一直卡住」的另一半。
         var authTimeout = setTimeout(function() {
           try { relayWs.close(); } catch (e) {}
           console.warn('[Relay] Auth timeout for:', targetUrl);
-        }, 15000);
+        }, RELAY_AUTH_TIMEOUT_MS);
 
         relayWs.on('open', function() {
           reconnectAttempts = 0;
@@ -1354,10 +1421,19 @@ function connectToRelayPeers() {
 
           if (data.type === 'relay_auth_ok') {
             clearTimeout(authTimeout);
+            var remoteServerId = data.server_id || 'unknown';
+            // v5.24.1 拨号仲裁：只有字典序小的一方拨号。若我不该拨（对方更小），
+            // 这条出向连接立刻让位，等对方拨进来。这样两端永远不会同时拨。
+            if (!iShouldDial(remoteServerId)) {
+              console.log('[Relay] Outbound auth ok from:', remoteServerId, '— but peer has dial priority, yielding');
+              authSucceeded = false;
+              yieldedToPeer = true;
+              try { relayWs.close(); } catch (e) {}
+              return;
+            }
             authSucceeded = true;
             peerState = 'connected';
-            var remoteServerId = data.server_id || 'unknown';
-            // v5.24.1：出向认证同样不再无条件踢同 ID 连接。
+            everConnected = true;      // v5.24.1：连通过了 → 后续重连用短退避（快速恢复）
             // 若入向那条还活着，说明对方已经拨到我们这里 —— 这条出向连接是多余的，
             // 主动关掉自己（并停止重拨），避免「我关它、它关我」的双拨风暴。
             var exOutPeer = relayPeerFor(remoteServerId);
@@ -1399,17 +1475,27 @@ function connectToRelayPeers() {
             }
 
             relayWs.isAlive = true;
+            relayWs.missCount = 0;
             relayHeartbeat = setInterval(function() {
               if (relayWs.readyState === WebSocket.OPEN) {
+                // v5.24.1：连续错过 N 次才判死（原单次即杀）。
+                // 704ms 平均 / 1712ms 峰值的链路上，单次 ping 迟到是常态，
+                // 原逻辑把「慢」当成「死」，每次误杀都会触发一轮重连。
                 if (relayWs.isAlive === false) {
-                  console.warn('[Relay] Heartbeat timeout, terminating connection to', targetUrl);
-                  relayWs.terminate();
-                  return;
+                  relayWs.missCount = (relayWs.missCount || 0) + 1;
+                  if (relayWs.missCount >= RELAY_HEARTBEAT_MISS) {
+                    console.warn('[Relay] Heartbeat timeout (' + relayWs.missCount + ' misses), terminating connection to', targetUrl);
+                    relayWs.terminate();
+                    return;
+                  }
+                  console.warn('[Relay] Heartbeat miss ' + relayWs.missCount + '/' + RELAY_HEARTBEAT_MISS + ' — keeping link alive');
+                } else {
+                  relayWs.missCount = 0;
                 }
                 relayWs.isAlive = false;
                 try { relayWs.send(JSON.stringify({ type: 'relay_ping' })); } catch (e) {}
               }
-            }, 30000);
+            }, RELAY_HEARTBEAT_MS);
 
             return;
           }
@@ -1599,6 +1685,7 @@ function connectToRelayPeers() {
           clearTimeout(authTimeout);
           clearInterval(relayHeartbeat);
           peerState = 'disconnected';
+          if (connectingWs === relayWs) connectingWs = null;   // v5.24.1：释放单例守卫
           for (var j = 0; j < relayPeers.length; j++) {
             if (relayPeers[j].ws === relayWs) {
               relayPeers.splice(j, 1);
@@ -1620,7 +1707,7 @@ function connectToRelayPeers() {
             triedFallback = true;
             connectUrl = fallbackUrl;
             console.log('[Relay] Trying fallback URL:', fallbackUrl);
-            setTimeout(connect, 1000);
+            scheduleConnect(1000);
           } else {
             scheduleReconnect();
           }
@@ -1637,15 +1724,20 @@ function connectToRelayPeers() {
         reconnectAttempts++;
         connectUrl = targetUrl;
         triedFallback = false;
-        var delay = Math.min(3000 * reconnectAttempts, maxReconnectDelay);
-        var jitter = Math.floor(Math.random() * 1000);
+        // v5.24.1：指数退避（3s → 6s → 12s → 24s → 封顶 60s）。
+        // 原来是线性 3s×n + 5s 封顶 —— 等于「永远每 5 秒重试一次」，
+        // 对端真的不可达时会一直刷屏并持续占 CPU。连通过一次后立刻回到 3s（快速恢复）。
+        var base = everConnected ? 1000 : 3000;
+        var delay = Math.min(base * Math.pow(2, Math.min(reconnectAttempts - 1, 5)), 60000);
+        var jitter = Math.floor(Math.random() * Math.min(1000, delay * 0.2));
         console.log('[Relay] Reconnecting to', targetUrl, 'in', delay + jitter, 'ms (attempt', reconnectAttempts, ')');
-        setTimeout(connect, delay + jitter);
+        scheduleConnect(delay + jitter);
       }
 
       // v5.24.1：登记「立即重拨」入口（入向链路断开时由 scheduleRelayReconnectFor 调用）。
-      // 只在当前没有活连接时才拨，避免把已有的健康链路顶掉。
+      // 只在当前没有活连接、且本方有拨号优先权时才拨。
       relayOutboundRevivers[rawUrl] = function () {
+        if (!iShouldDial(peerIdHint())) return;
         for (var pi = 0; pi < relayPeers.length; pi++) {
           if (relayPeers[pi].ws && relayPeers[pi].ws.readyState === WebSocket.OPEN) return;
         }
@@ -1653,7 +1745,7 @@ function connectToRelayPeers() {
         yieldedToPeer = false;
         connectUrl = targetUrl;
         triedFallback = false;
-        setTimeout(connect, 300 + Math.floor(Math.random() * 400));
+        scheduleConnect(300 + Math.floor(Math.random() * 400));
       };
 
       connect();
