@@ -449,6 +449,100 @@ function payBank(appId, userId, amountCent, ref, memo, opts) {
   return { tx_id: tx.tx_id, duplicate: tx.duplicate, view: practiceAccount(appId, uid) };
 }
 
+// ---------- 应用专户（2026-12-02 彩票接入） ----------
+// 为什么要有：彩票是封闭经济，必须做到「收多少、派多少、留存永远 >= 0」。
+// 如果购票款进共享银行、奖金从银行出，银行被贷款/其他应用抽干时彩票可能兑不出，
+// 或者要靠 clearing 印钱兜底 —— 前者体验差，后者是平台亏本。
+// 专户把彩票资金隔离出来：购票 user → app 专户，派奖 app 专户 → user，
+// 专户是 platform 账户（allow_negative=0），余额不足时账本直接拒绝，物理上不可能透支。
+// 只有 PRACTICE，不涉及充值/赠金，也不改变任何既有调用方的行为。
+function appEscrowOwner(appId) {
+  var a = assertApp(appId);
+  return 'app:' + a.id;
+}
+
+function appEscrowAccount(appId) {
+  return ledger.systemAccount('platform', appEscrowOwner(appId));
+}
+
+function appBalance(appId) {
+  assertApp(appId);
+  return Math.max(0, ledger.balanceOf(appEscrowAccount(appId).id, 'PRACTICE'));
+}
+
+// 收入：用户练习金 → 应用专户
+function payApp(appId, userId, amountCent, ref, memo) {
+  var a = traderAccount(appId, userId);
+  var uid = String(userId);
+  var amt = Math.floor(Number(amountCent));
+  if (!isFinite(amt) || amt <= 0) throw new Error('金额必须是正整数');
+  var r = String(ref == null ? '' : ref).trim();
+  if (!r) throw new Error('必须提供 ref（幂等键）');
+  var acc = ledger.findAccount('user', uid);
+  var bal = ledger.balanceOf(acc.id, 'PRACTICE');
+  if (bal < amt) throw new Error('练习金不足（可用 ' + Math.round(bal) / 100 + ' 学元）');
+  var tx = ledger.post({
+    ref: r,
+    kind: 'fee',
+    initiator: 'app:' + a.id,
+    memo: memo || '应用支出',
+    entries: [
+      { account_id: acc.id, asset: 'PRACTICE', direction: -1, amount_cent: amt },
+      { account_id: appEscrowAccount(appId).id, asset: 'PRACTICE', direction: 1, amount_cent: amt }
+    ]
+  });
+  return { tx_id: tx.tx_id, duplicate: tx.duplicate, balance_cent: appBalance(appId) };
+}
+
+// 平台向应用专户注资：只允许 bank → app 专户，用于历史资金迁移/风险准备金。
+// 不发行新钱（银行余额真实扣减），也不改变任何既有调用方。
+function fundApp(appId, amountCent, ref, memo) {
+  var a = assertApp(appId);
+  var amt = Math.floor(Number(amountCent));
+  if (!isFinite(amt) || amt <= 0) throw new Error('金额必须是正整数');
+  var r = String(ref == null ? '' : ref).trim();
+  if (!r) throw new Error('必须提供 ref（幂等键）');
+  var bank = ledger.bankAccount();
+  var slot = appEscrowAccount(appId);
+  var bal = ledger.balanceOf(bank.id, 'PRACTICE');
+  if (bal < amt) throw new Error('银行余额不足（可用 ' + Math.round(bal) / 100 + ' 学元）');
+  var tx = ledger.post({
+    ref: r,
+    kind: 'adjust',
+    initiator: 'platform',
+    memo: memo || '应用专户注资',
+    entries: [
+      { account_id: bank.id, asset: 'PRACTICE', direction: -1, amount_cent: amt },
+      { account_id: slot.id, asset: 'PRACTICE', direction: 1, amount_cent: amt }
+    ]
+  });
+  return { tx_id: tx.tx_id, duplicate: tx.duplicate, balance_cent: appBalance(appId) };
+}
+
+// 支出：应用专户 → 用户练习金。专户余额不足时抛错，调用方负责稍后重试。
+function payFromApp(appId, userId, amountCent, ref, memo) {
+  var a = traderAccount(appId, userId);
+  var uid = String(userId);
+  var amt = Math.floor(Number(amountCent));
+  if (!isFinite(amt) || amt <= 0) throw new Error('金额必须是正整数');
+  var r = String(ref == null ? '' : ref).trim();
+  if (!r) throw new Error('必须提供 ref（幂等键）');
+  var slot = appEscrowAccount(appId);
+  var bal = ledger.balanceOf(slot.id, 'PRACTICE');
+  if (bal < amt) throw new Error('应用专户余额不足（可用 ' + Math.round(bal) / 100 + ' 学元）');
+  var tx = ledger.post({
+    ref: r,
+    kind: 'profit',
+    initiator: 'app:' + a.id,
+    memo: memo || '应用中奖',
+    entries: [
+      { account_id: slot.id, asset: 'PRACTICE', direction: -1, amount_cent: amt },
+      { account_id: ledger.accountOf('user', uid).id, asset: 'PRACTICE', direction: 1, amount_cent: amt }
+    ]
+  });
+  return { tx_id: tx.tx_id, duplicate: tx.duplicate, balance_cent: appBalance(appId) };
+}
+
 module.exports = {
   APPS: APPS,
   practiceAccount: practiceAccount,
@@ -459,6 +553,12 @@ module.exports = {
   settleSell: settleSell,
   issue: issue,
   payBank: payBank,
+  appEscrowOwner: appEscrowOwner,
+  appEscrowAccount: appEscrowAccount,
+  appBalance: appBalance,
+  payApp: payApp,
+  payFromApp: payFromApp,
+  fundApp: fundApp,
   giftGrant: giftGrant,
   accountView: accountView,
   invest: investMove,

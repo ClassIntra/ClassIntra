@@ -154,17 +154,25 @@ function listFlows(uid, limit) {
 function ensureMirrorUser(uid, netName) {
   var id = String(uid || '');
   if (!/^\d{6}$/.test(id)) throw new Error('学号格式不正确');
-  // 墓碑拦截：已删除的学号不再建镜像行。否则从班残留的持仓/流水一旦重放，
-  // 就会在主班造出一个「班同学」占位账号，并被中继快照同步回两端
-  // （2026-11-28 250801「08班同学」复活事故）。
-  try {
-    var tomb = db.prepare('SELECT 1 FROM sync_tombstones WHERE data_type = ? AND record_id = ? LIMIT 1').get('users', id);
-    if (tomb) throw new Error('该学号已被删除，不再建立交易所镜像账户');
-  } catch (e) {
-    if (e && e.message && e.message.indexOf('已被删除') >= 0) throw e;
-    // 墓碑表查询本身出错不阻断正常入金
+  // ⚠️ 顺序很重要：**先认活人，再查墓碑**。
+  // 墓碑的本意是「已删除的学号不许复活」，但如果这个学号此刻在 users 表里就是
+  // status='active'（镜像行或真实行），那它显然没被删 —— 此时再拿墓碑拦人，
+  // 就会把一整个班拒之门外（2026-12-02：42 个 8 班活跃学号被历史墓碑误标，
+  // 主班一律回「该学号已被删除」，全班进不去证券）。
+  var row = db.prepare('SELECT user_id, status, password_hash FROM users WHERE user_id = ?').get(id);
+  var alive = !!(row && row.status === 'active');
+  if (!alive) {
+    // 墓碑拦截：已删除的学号不再建镜像行。否则从班残留的持仓/流水一旦重放，
+    // 就会在主班造出一个「班同学」占位账号，并被中继快照同步回两端
+    // （2026-11-28 250801「08班同学」复活事故）。
+    try {
+      var tomb = db.prepare('SELECT 1 FROM sync_tombstones WHERE data_type = ? AND record_id = ? LIMIT 1').get('users', id);
+      if (tomb) throw new Error('该学号已被删除，不再建立交易所镜像账户');
+    } catch (e) {
+      if (e && e.message && e.message.indexOf('已被删除') >= 0) throw e;
+      // 墓碑表查询本身出错不阻断正常入金
+    }
   }
-  var row = db.prepare('SELECT user_id, password_hash FROM users WHERE user_id = ?').get(id);
   if (row && row.password_hash) {
     // 同号真实账号 = 同一个人（学号按班级前缀全局唯一）。跨班钱包/中继可能
     // 已在主班建过真实账户，此时应合并使用，而不是拒绝整个统一市场。
@@ -264,7 +272,21 @@ var METHODS = {
   margin_close: 'marginClose',
   option_chain: 'optionChain',
   option_buy: 'optionBuy',
-  option_list: 'optionList'
+  option_list: 'optionList',
+  // 彩票（2026-12-02）：组网统一管理时全校一套奖池、一套开奖，从班整体代理。
+  lottery_overview: 'lotteryOverview',
+  lottery_buy: 'lotteryBuy',
+  lottery_quick: 'lotteryQuick',
+  lottery_scratch_buy: 'lotteryScratchBuy',
+  lottery_scratch_open: 'lotteryScratchOpen',
+  lottery_mine: 'lotteryMine',
+  lottery_scratch_mine: 'lotteryScratchMine',
+  lottery_history: 'lotteryHistory',
+  lottery_leaders: 'lotteryLeaders',
+  lottery_daily: 'lotteryDaily',
+  lottery_dice_overview: 'lotteryDiceOverview',
+  lottery_dice_bet: 'lotteryDiceBet',
+  lottery_dice_mine: 'lotteryDiceMine'
 };
 
 function provider() {
@@ -292,7 +314,9 @@ function masterCall(payload) {
   };
   // 会改持仓/余额的方法必须幂等：超时重试不能再成交一次。
   var mutating = ['buy', 'sell', 'perp_open', 'perp_close', 'perp_margin',
-    'margin_open', 'margin_close', 'option_buy'];
+    'margin_open', 'margin_close', 'option_buy',
+    'lottery_buy', 'lottery_quick', 'lottery_scratch_buy', 'lottery_scratch_open', 'lottery_daily',
+    'lottery_dice_bet'];
   if (mutating.indexOf(method) >= 0) {
     return withDedupe(dedupeKey('exchange', uid, method + ' ' + JSON.stringify(args)), exec);
   }
