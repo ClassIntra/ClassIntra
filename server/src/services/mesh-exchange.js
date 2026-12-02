@@ -396,15 +396,41 @@ function masterStockMigrate(payload) {
 //       经双向 WebSocket 中继转发同一份 stock_proxy 请求。relay 由主班主动
 //       连从班建立（8i 对称 NAT，反向 TCP 不通），建连后消息双向流动。
 // 两条路都落到对端同一个 masterStockProxy，业务语义完全一致。
+// /market 单次 136KB（136 只股票 × 30 根分时 + 27 个板块），
+// 前端原按 5s 轮询 —— 一个学生开着行情页就是 27KB/s，24h 上 GB。
+// 已把前端降到 15s，这里再加 12s 缓存兜住多标签页/重复挂载：
+// 行情快照本身按秒级更新，12s  lag 完全可接受；下单类 POST 一律不缓存。
+var STOCK_CACHE_TTL = {
+  '/market': 12000,
+  '/overview': 5000,
+  '/news': 30000,
+  '/rank': 15000
+};
+var stockCache = Object.create(null);
+
 function proxyStock(method, path, uid, body) {
   var p = peer();
   if (!p) return Promise.reject(new Error('本班未配置为组网从班，A 股由主班统一承载'));
+  var m = String(method || 'GET').toUpperCase();
+  var route = String(path || '');
   var args = {
-    method: String(method || 'GET').toUpperCase(),
-    path: String(path || ''),
+    method: m,
+    path: route,
     user_id: String(uid),
     body: body || null
   };
+  if (m !== 'GET') clearUserCache(uid);   // 下单/撤单后私有快照立即失效
+  if (m === 'GET' && STOCK_CACHE_TTL[route]) {
+    var key = route + '|' + uid;
+    var hit = stockCache[key];
+    if (hit && Date.now() - hit.at < STOCK_CACHE_TTL[route]) return hit.p;
+    var pr = mesh().sendCommand(p, 'stock_proxy', args).catch(function (e) {
+      if (stockCache[key] && stockCache[key].p === pr) delete stockCache[key];
+      throw e;
+    });
+    stockCache[key] = { at: Date.now(), p: pr };
+    return pr;
+  }
   return mesh().sendCommand(p, 'stock_proxy', args).catch(function (httpErr) {
     // HTTP 失败（隧道断/超时）→ 降级 relay RPC。
     // 只在「本班是从班」时降级；主班自己不该走这条路。
@@ -635,16 +661,72 @@ function startRetrySweeper() {
   if (global.__ciMeshExchangeSweeper.unref) global.__ciMeshExchangeSweeper.unref();
 }
 
+// ---- 只读行情的短 TTL 缓存（2026-12-02）----
+// 背景：把组网命令切到计费专线后，账单仍一天跑掉 1.2GB。查 xy_mesh_log 发现
+// 24 小时 22636 次 exchange_call，其中 90% 是行情轮询：
+//   overview 9170 次 × 实测 10.9KB、chart 4975、book 6131、history 1129。
+// 行情是「大流量 + 弱实时」，本该走 Tailscale；但当前 DERP 中继 1.5-14s，
+// 挪过去会让证券再次「加载不出来」。所以在从班侧加短 TTL 缓存止血：
+// 同一用户重复轮询直接命中本地，跨班请求量可降 60-80%。
+// 交易类 method 一律不缓存 —— 持仓/余额必须实时，绝不能脏读。
+var READ_CACHE_TTL = {
+  overview: 12000,       // 配合前端 15s 轮询
+  book: 12000,
+  chart: 30000,          // K 线本来就是 1 分钟一根
+  history: 30000,
+  option_chain: 60000,
+  option_list: 60000,
+  margin_stats: 15000,
+  margin_preview: 15000
+};
+var readCache = Object.create(null);
+var readCacheN = 0;
+
+// overview 里带「我的持仓/余额」，是用户私有快照：一旦发生交易必须立刻失效，
+// 否则买入后 12 秒内还看到旧持仓（契约测试就是这么抓出来的）。
+function clearUserCache(uid) {
+  var u = String(uid) + '|';
+  Object.keys(readCache).forEach(function (k) { if (k.indexOf(u) === 0) delete readCache[k]; });
+  var tail = '|' + String(uid);
+  Object.keys(stockCache).forEach(function (k) { if (k.indexOf(tail) === stockCache[k].length - tail.length) delete stockCache[k]; });
+}
+
 function proxy(method, uid, args) {
+  var m = String(method || '');
+  var ttl = READ_CACHE_TTL[m];
   invalidate(uid);
   var p = peer();
   if (!p) return Promise.reject(new Error('本班未配置为组网从班，统一交易由主班承载'));
-  return mesh().sendCommand(p, 'exchange_call', {
-    method: String(method),
+  var payload = {
+    method: m,
     user_id: String(uid),
     net_name: netNameOf(uid),
     args: Array.isArray(args) ? args : []
-  }).then(function (d) { return d; });
+  };
+  if (!ttl) {
+    // 交易类：先清该用户的私有快照缓存，再执行
+    clearUserCache(uid);
+    return mesh().sendCommand(p, 'exchange_call', payload);
+  }
+
+  var key = String(uid) + '|' + m + '|' + JSON.stringify(payload.args);
+  var hit = readCache[key];
+  if (hit && (Date.now() - hit.at) < ttl) return hit.p;   // 单飞：连未完成的请求一起复用
+
+  var pr = mesh().sendCommand(p, 'exchange_call', payload).catch(function (e) {
+    if (readCache[key] && readCache[key].p === pr) { delete readCache[key]; readCacheN--; }
+    throw e;
+  });
+  if (!hit) readCacheN++;
+  readCache[key] = { at: Date.now(), p: pr };
+  // 惰性清理：超过 20 万条时扫一次，只留 2 分钟内的（TTL 最长 60s）
+  if (readCacheN > 200000) {
+    var now = Date.now();
+    Object.keys(readCache).forEach(function (k) {
+      if (now - readCache[k].at > 120000) { delete readCache[k]; readCacheN--; }
+    });
+  }
+  return pr;
 }
 
 module.exports = {
