@@ -19,7 +19,7 @@ const ALLOWED_EXTS = [
   '.skel', '.atlas',
   '.cjs', '.ts', '.mts', '.cts', '.cmd'
 ];
-const NOEXT = ['AUTHORS', 'LICENSE', 'COPYING', 'NOTICE', 'README', 'CHANGELOG', 'Makefile', 'Dockerfile', 'MANIFEST', 'INSTALL', 'release-without-llm'];
+const NOEXT = ['AUTHORS', 'LICENSE', 'COPYING', 'NOTICE', 'README', 'CHANGELOG', 'Makefile', 'Dockerfile', 'MANIFEST', 'INSTALL', 'release-without-llm', '.studio-key'];
 const NOEXT_PREFIX = ['LICENSE', 'COPYING', 'NOTICE', 'AUTHORS', 'README', 'CHANGELOG'];
 
 function allowedNoext(base) {

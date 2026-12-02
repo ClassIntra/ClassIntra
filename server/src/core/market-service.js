@@ -78,7 +78,10 @@ var ALLOWED_EXTS = [
 // 无扩展名文件：只放行常见的合规/工程文本（如 GPL 引擎的 AUTHORS、LICENSE、COPYING）。
 // 这些文件过去被白名单误拦，导致「象棋」整包装不上；放行仍限定文件名 + 下载后必须是
 // 纯文本（无 NUL 字节、不超过 512KB），避免借无扩展名夹带可执行文件。
-var ALLOWED_NOEXT_NAMES = ['AUTHORS', 'LICENSE', 'COPYING', 'NOTICE', 'README', 'CHANGELOG', 'Makefile', 'Dockerfile', 'MANIFEST', 'INSTALL', 'release-without-llm'];
+var ALLOWED_NOEXT_NAMES = ['AUTHORS', 'LICENSE', 'COPYING', 'NOTICE', 'README', 'CHANGELOG', 'Makefile', 'Dockerfile', 'MANIFEST', 'INSTALL', 'release-without-llm',
+  // 插件 Studio 的本地访问密钥：服务端首次启动时自动生成的 128bit 随机串，
+  // 仅用于本机/局域网后台入口，不含任何上游凭据；缺了会在启动时重新生成。
+  '.studio-key'];
 // 无扩展名的许可证/说明文件常有后缀变体（ses 的 LICENSE-aura / LICENSE-caja 等），
 // 按前缀放行，仍走「纯文本 + 512KB」的内容检查。
 var ALLOWED_NOEXT_PREFIXES = ['LICENSE', 'COPYING', 'NOTICE', 'AUTHORS', 'README', 'CHANGELOG'];
