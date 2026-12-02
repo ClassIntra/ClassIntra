@@ -857,7 +857,16 @@ function dropDuplicateRelayPeers(serverId, keepWs) {
 // 认证抖动（双拨、网络毛刺）不该每次都拉 41KB + 回放千条历史。
 var relayCatchupAt = {};
 var RELAY_CATCHUP_COOLDOWN_MS = 30000;
+// v5.24.3：隧道寿命重建（每 55 秒一次，见 RELAY_LINK_LIFETIME_MS）**不需要**全量对账。
+// 寿命重建是「同一条链路换了个 socket」，relaySync 的增量状态一直保留着，
+// 重建后照常持续同步即可 —— 全量 catchup 只是白白多传 41KB 并回放历史消息。
+// 这个标记由寿命守卫置位，重建成功后清掉；只有「意外断线」才走全量对账。
+var relayLifetimeRebuild = false;
 function shouldRunCatchup(serverId) {
+  if (relayLifetimeRebuild) {
+    console.log('[Relay] Catchup skipped for', serverId, '(planned lifetime rebuild — state kept)');
+    return false;
+  }
   var now = Date.now();
   var last = relayCatchupAt[serverId] || 0;
   if (now - last < RELAY_CATCHUP_COOLDOWN_MS) return false;
@@ -1478,9 +1487,11 @@ function connectToRelayPeers() {
                 sync_state: mySyncState
               }));
               console.log('[Relay] Sent catchup request to', remoteServerId, 'my state:', JSON.stringify(mySyncState));
-            } else {
+            } else if (!relayLifetimeRebuild) {
               console.log('[Relay] Catchup skipped for', remoteServerId, '(cooldown', RELAY_CATCHUP_COOLDOWN_MS + 'ms', ')');
             }
+            // v5.24.3：计划内重建已完成，标记复位（后续意外断线仍走全量对账）
+            relayLifetimeRebuild = false;
 
             relayWs.isAlive = true;
             relayWs.missCount = 0;
@@ -1490,6 +1501,7 @@ function connectToRelayPeers() {
               if (relayLifetimeTimer) { try { clearTimeout(relayLifetimeTimer); } catch (e) {} }
               relayLifetimeTimer = setTimeout(function () {
                 console.log('[Relay] Link reached soft lifetime (' + RELAY_LINK_LIFETIME_MS + 'ms) — rebuilding proactively');
+                relayLifetimeRebuild = true;   // v5.24.3：计划内重建，跳过全量 catchup
                 try { relayWs.close(); } catch (e) {}
               }, RELAY_LINK_LIFETIME_MS);
             }
