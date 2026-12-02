@@ -1251,6 +1251,9 @@ export default {
       }
 
       self.performanceCheckTimer = setInterval(function() {
+        // 后台标签页不需要巡检壁纸视频：看不见的画面救回来也没人看，
+        // 而每 10 秒一次的状态读取在低端平板上是纯电耗。
+        if (document.hidden) return;
         self.checkVideoHealth();
       }, 10000);
     },

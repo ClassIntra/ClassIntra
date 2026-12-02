@@ -124,6 +124,11 @@ function sendAck(uids) {
 
 function sync() {
   if (!running || inFlight) return;
+  // 页面在后台时不打兜底补拉：设备的管控指令主路径是 WS 实时推送，兜底轮询
+  // 只是补漏。全班几十台平板挂着后台标签页各拉一次 /device-commands/pending，
+  // 对服务端是纯浪费；回到前台时 App.vue 的 visibilitychange 会立刻 syncNow，
+  // 所以不会漏掉离线期间的指令。
+  if (typeof document !== 'undefined' && document.hidden) return;
   inFlight = true;
   var ok = false;
   var authFailed = false;

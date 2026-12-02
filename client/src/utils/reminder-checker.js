@@ -13,6 +13,9 @@ var running = false;
 function checkAll() {
   // 登录页也会启动本定时器；没有会话时不要打两个必然 401 的请求污染控制台/服务端日志。
   if (!store.state.auth.token) return;
+  // 后台标签页不做巡检：灵动岛通知用户看不见，而这两条 HTTP 请求会一直发。
+  // 回到前台后最迟一个周期（60s）内会正常补上，不会漏提醒。
+  if (typeof document !== 'undefined' && document.hidden) return;
   if (running) return;
   running = true;
   Promise.all([

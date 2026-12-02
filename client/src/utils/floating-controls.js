@@ -8,6 +8,10 @@ export function createFloatingControlsController(element, options) {
   var disposed = false;
   var selector = 'button, a[href], [role="button"]';
   function update(button) {
+    // 这里不能因为「标记还在」就提前返回：第三方用 textContent 重绘按钮标签时会
+    // 清空子节点，材质底板必须接回去，否则按钮会永久失去玻璃质感（有专门测试守这条）。
+    // 真正昂贵的那一步（getComputedStyle 强制样式重算）已经在 optical-glass 的
+    // refresh 里按需跳过 —— 优化放在那里，不能放在这里。
     button.classList.add('ci-floating-control');
     if (!controls.has(button)) controls.set(button, factory(button, { variant: 'regular' }));
     else controls.get(button).refresh();
@@ -15,14 +19,30 @@ export function createFloatingControlsController(element, options) {
   function refresh() {
     if (disposed) return;
     var buttons = Array.prototype.slice.call(element.querySelectorAll(selector));
+    // 存活集合用 Set：旧实现是 buttons.indexOf(button)，控件一多就是 O(n²)
+    var alive = typeof Set === 'function' ? new Set(buttons) : null;
     controls.forEach(function(controller, button) {
-      if (buttons.indexOf(button) === -1) {
+      var stillThere = alive ? alive.has(button) : buttons.indexOf(button) !== -1;
+      if (!stillThere) {
         controller.destroy();
         button.classList.remove('ci-floating-control');
         controls.delete(button);
       }
     });
-    buttons.forEach(update);
+    for (var i = 0; i < buttons.length; i++) update(buttons[i]);
+  }
+  // 同一轮 Vue patch 会连续触发多个 componentUpdated：合并成一次微任务刷新，
+  // 否则一次渲染要扫整棵子树 N 遍。
+  var scheduled = false;
+  function scheduleRefresh() {
+    if (disposed || scheduled) return;
+    scheduled = true;
+    var flush = function() {
+      scheduled = false;
+      refresh();
+    };
+    if (typeof Promise === 'function') Promise.resolve().then(flush);
+    else setTimeout(flush, 0);
   }
   function includesControl(node) {
     if (!node || node.nodeType !== 1) return false;
@@ -66,6 +86,7 @@ export function createFloatingControlsController(element, options) {
   refresh();
   return {
     refresh: refresh,
+    scheduleRefresh: scheduleRefresh,
     destroy: function() {
       if (disposed) return;
       disposed = true;
@@ -77,6 +98,6 @@ export function createFloatingControlsController(element, options) {
 }
 export var floatingControlsDirective = {
   inserted: function(element) { if (!groups.has(element)) groups.set(element, createFloatingControlsController(element)); },
-  componentUpdated: function(element) { var controller = groups.get(element); if (controller) controller.refresh(); },
+  componentUpdated: function(element) { var controller = groups.get(element); if (controller) controller.scheduleRefresh(); },
   unbind: function(element) { var controller = groups.get(element); if (controller) controller.destroy(); groups.delete(element); }
 };

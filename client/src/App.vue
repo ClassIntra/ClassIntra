@@ -434,15 +434,40 @@ export default {
       }
     },
     detectPerformance: function() {
-      var canvas = document.createElement('canvas');
-      var gl = canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
       var cores = navigator.hardwareConcurrency || 2;
       var memory = navigator.deviceMemory || 4;
-      var isLow = cores <= 2 || memory <= 2;
-      if (!gl) return 'low';
-      if (isLow) return 'low';
-      if (cores <= 4 && memory <= 4) return 'medium';
-      return 'high';
+      // 结果只跟硬件有关，但 getContext('webgl') 在没有可用 GPU 的机型上会退化成
+      // 软件上下文，个别平板一次要几百毫秒 —— 而它只是启动期的一次性档位判断。
+      // 缓存 7 天：换设备（核数/内存变）或浏览器内核升级（UA 变）时指纹不同，
+      // 缓存自动失效，不会把降级状态永久钉在旧判断上。
+      var fp = cores + 'x' + memory + 'x' + String(navigator.userAgent || '').slice(0, 48);
+      var cacheKey = 'ci:perf-level';
+      try {
+        var cached = JSON.parse(localStorage.getItem(cacheKey) || 'null');
+        if (cached && cached.fp === fp && cached.level && (Date.now() - cached.at) < 7 * 86400000) {
+          return cached.level;
+        }
+      } catch (e) { /* 缓存损坏按未命中处理 */ }
+
+      var level = 'high';
+      try {
+        var canvas = document.createElement('canvas');
+        var gl = canvas.getContext('webgl') || canvas.getContext('experimental-webgl');
+        var isLow = cores <= 2 || memory <= 2;
+        if (!gl || isLow) level = 'low';
+        else if (cores <= 4 && memory <= 4) level = 'medium';
+        // 探测用的上下文立刻回收，别让它占着一个 GL 上下文（某些机型上限只有 8 个）
+        if (gl && gl.getExtension) {
+          var lose = gl.getExtension('WEBGL_lose_context');
+          if (lose && typeof lose.loseContext === 'function') lose.loseContext();
+        }
+      } catch (e) {
+        level = 'low';
+      }
+      try {
+        localStorage.setItem(cacheKey, JSON.stringify({ fp: fp, level: level, at: Date.now() }));
+      } catch (e) { /* 隐私模式写入失败不影响本次结果 */ }
+      return level;
     },
 
     /**
