@@ -143,6 +143,22 @@ function consume(userId, since) {
   return result;
 }
 
+// 只走 WS 定向投递，不入长轮询队列。
+// 用途：高频「状态流」消息（如市场应用的 10Hz 世界快照）——这类消息每秒 10 条，
+// 入队只会把 200 条容量的队列灌满（20 秒后旧行被挤掉，等于全部白存），
+// 而真正的投递本来就靠 deliveryHook 的 WS 直发。WS 不在线的用户直接跳过，
+// 由应用自行降级回 HTTP 轮询。
+function publishToUsersNow(userIds, event) {
+  if (typeof deliveryHook !== 'function') return 0;
+  var ids = Array.isArray(userIds) ? userIds : [];
+  if (!ids.length) return 0;
+  var sent = 0;
+  for (var i = 0; i < ids.length; i++) {
+    try { deliveryHook([ids[i]], event); sent++; } catch (e) {}
+  }
+  return sent;
+}
+
 setInterval(function() {
   var now = Date.now();
   Object.keys(lastSeen).forEach(function(userId) {
@@ -155,6 +171,7 @@ module.exports = {
   unregister: unregister,
   publish: publish,
   publishToUsers: publishToUsers,
+  publishToUsersNow: publishToUsersNow,
   consume: consume,
   setDeliveryHook: setDeliveryHook,
   isRegistered: function(userId) { return !!queues[userId]; },
