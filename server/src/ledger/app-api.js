@@ -470,6 +470,15 @@ function appBalance(appId) {
   return Math.max(0, ledger.balanceOf(appEscrowAccount(appId).id, 'PRACTICE'));
 }
 
+// 银行可兑付余额（只读）。issue({source:'bank'}) 是从 platform/bank 真实出钱，
+// 而 bank 是 allow_negative=0 的经营账户 —— 攒一个「银行付不起」的奖池，
+// 到开奖那一刻就会 INSUFFICIENT_BALANCE，并把调用它的整页接口一起拖垮
+// （2026-12-03 交易所 overview 400 就是这么来的：池 3738.92 / 银行 1710.54）。
+// 因此凡是「先记账、后兑付」的奖池，累积时就必须拿这个数当上限。
+function bankBalance() {
+  return Math.max(0, ledger.balanceOf(ledger.bankId(), 'PRACTICE'));
+}
+
 // 收入：用户练习金 → 应用专户
 function payApp(appId, userId, amountCent, ref, memo) {
   var a = traderAccount(appId, userId);
@@ -556,6 +565,7 @@ module.exports = {
   appEscrowOwner: appEscrowOwner,
   appEscrowAccount: appEscrowAccount,
   appBalance: appBalance,
+  bankBalance: bankBalance,
   payApp: payApp,
   payFromApp: payFromApp,
   fundApp: fundApp,
