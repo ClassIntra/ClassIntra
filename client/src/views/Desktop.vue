@@ -442,6 +442,7 @@ import appOpenTransition from '@/core/app-open-transition';
 import { resolveAppIcon } from '@/utils/icon-resolver.js';
 import { prefetchRoutes } from '@/core/route-prefetch';
 import { ROUTE_APP_MAP } from '@/core/router-aggregator';
+import { loadManifests } from '@/core/manifest-loader';
 import { isVideoWallpaper, resolveStaticWallpaper, resolveVideoWallpaperUrl } from '@/utils/wallpaper-bg';
 
 // 壁纸解析统一走 utils/wallpaper-bg（应用打开/返回转场要在页面背后露出同一套壁纸）
@@ -2107,11 +2108,26 @@ export default {
           self.$router.clearAppControlCache();
         }
       }).catch(function() {
-        // 降级：全部启用（过滤掉当前用户不可见的应用用于布局生成）
+        // 降级：与路由守卫同口径 fail-closed，只放行不可停用的基础应用，
+        // 避免「后端不可达 → 桌面仍显示社区图标 → 点进去被守卫弹回」的割裂。
         var allApps = self.dockApps.map(function(app) { return app.name; });
-        self.enabledApps = allApps;
-        self.$store.commit('desktop/SET_ENABLED_APPS', allApps);
-        var visibleFallback = allApps.filter(function(name) { return self.isVisibleForUser(name); });
+        var failClosed = [];
+        try {
+          var manifests = loadManifests();
+          var alwaysOn = {};
+          manifests.forEach(function(m) {
+            if (m && m.canDisable === false && m.name) alwaysOn[m.name] = true;
+          });
+          alwaysOn.browser = true; // browser 走 per-user browser_enabled 单独控制
+          allApps.forEach(function(name) {
+            if (alwaysOn[name]) failClosed.push(name);
+          });
+        } catch (e) {
+          failClosed = ['settings', 'profile', 'admin'];
+        }
+        self.enabledApps = failClosed;
+        self.$store.commit('desktop/SET_ENABLED_APPS', failClosed);
+        var visibleFallback = failClosed.filter(function(name) { return self.isVisibleForUser(name); });
         self.$store.dispatch('desktop/loadDesktopLayout', visibleFallback);
         if (self.$router && self.$router.clearAppControlCache) {
           self.$router.clearAppControlCache();

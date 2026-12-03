@@ -37,10 +37,17 @@ function isQuickpageUrl(rawUrl) {
   }
 }
 
-// 后端不可达时的降级：按「本地实际打包的 manifest」推导启用名单，
-// 跟随构建内容，避免硬编码过期应用名（已删除的模块自然不在其列）
+// 后端不可达时的降级：fail-closed，只放行「不可停用」的基础应用。
+//
+// 原实现放行全部本地 manifest 应用（fail-open），存在一个真实绕过：
+// 只要 /system/app-control 请求失败（弱网/后端抖动），社区等被管理员停用的
+// 应用会被误判为启用，从主页帖子深链 /community?post=id 就能进社区。
+// 现在改为：拿不到真相时，只信任 canDisable===false 的常开应用
+// （profile/settings/admin/market/integration 等），受管控应用一律按「未启用」处理。
+// browser 走 per-user browser_enabled 单独控制，与 app_control 无关，照常保留。
 function deriveFallbackApps() {
   var fallback = loadManifests()
+    .filter(function(m) { return m && m.canDisable === false; })
     .map(function(m) { return m.name; })
     .filter(function(n) { return !!n; });
   if (fallback.indexOf('browser') === -1) {
@@ -58,7 +65,12 @@ function getAppControl(opts) {
     appControlLoading = null;
   }
   if (appControlCache !== null) {
-    return Promise.resolve(appControlCache);
+    // 降级名单带短 TTL（10s）：过期后重新向后端取真相，
+    // 让「后端恢复」自动收敛，而不是等市场事件才刷新。
+    if (!appControlCache._degraded || (Date.now() - (appControlCache._at || 0) < 10000)) {
+      return Promise.resolve(appControlCache);
+    }
+    appControlCache = null;
   }
   if (appControlLoading) {
     return appControlLoading;
@@ -75,9 +87,11 @@ function getAppControl(opts) {
     // 返回本地引用，避免下游 .then 执行期间缓存被清空（如 Desktop 拉完即失效）
     return data;
   }).catch(function() {
-    var data = { enabled_apps: deriveFallbackApps() };
+    var data = { enabled_apps: deriveFallbackApps(), _degraded: true, _at: Date.now() };
     // 降级路径按 standard 处理（spec §4：宁多勿少，edu 闸门宁可少放开）
     setEdition();
+    // fail-closed 名单只做短缓存：标记 _degraded，下次 getAppControl 时
+    // 若已过期就重新请求后端，避免一次弱网把「只放行常开应用」固化太久。
     appControlCache = data;
     appControlLoading = null;
     return data;

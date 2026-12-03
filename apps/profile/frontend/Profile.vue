@@ -148,10 +148,10 @@
 
       <nav class="profile-navigation" aria-label="个人主页内容">
         <div class="profile-tabs">
-          <button class="profile-tab" :class="{ active: tab === 'posts' }" :aria-pressed="tab === 'posts'" @click="switchTab('posts')">帖子</button>
-          <button class="profile-tab" :class="{ active: tab === 'info' }" :aria-pressed="tab === 'info'" @click="switchTab('info')">资料</button>
+          <button v-if="showPostsSection" class="profile-tab" :class="{ active: tab === 'posts' }" :aria-pressed="tab === 'posts'" @click="switchTab('posts')">帖子</button>
+          <button class="profile-tab" :class="{ active: tab === 'info' || (tab === 'posts' && !showPostsSection) }" :aria-pressed="tab === 'info' || (tab === 'posts' && !showPostsSection)" @click="switchTab('info')">资料</button>
         </div>
-        <div class="profile-filters" v-if="tab === 'posts' && !postsError" role="group" aria-label="帖子分类">
+        <div class="profile-filters" v-if="showPostsSection && tab === 'posts' && !postsError" role="group" aria-label="帖子分类">
           <button
             v-for="f in postFilters"
             :key="f.key"
@@ -163,7 +163,7 @@
       </nav>
 
       <!-- 内容直接沿文档流展开，不再放进右侧卡片列。 -->
-      <section v-if="tab === 'posts'" class="profile-panel" aria-label="发布的帖子">
+      <section v-if="showPostsSection && tab === 'posts'" class="profile-panel" aria-label="发布的帖子">
         <div v-if="postsLoading && posts.length === 0" class="profile-post-skeletons">
           <div v-for="n in 3" :key="n" class="sk-post sk-shimmer"></div>
         </div>
@@ -371,6 +371,8 @@ export default {
       followBusy: false,
 
       tab: 'posts',
+      // 社区是否启用：停用时整块隐藏帖子 tab / 列表，也不再拉帖子、不生成深链
+      communityEnabled: true,
       posts: [],
       postTotal: 0,
       postPage: 1,
@@ -398,6 +400,10 @@ export default {
     },
     hasProfileSkin: function() {
       return Object.keys(this.profileSkinStyle).length > 0;
+    },
+    // 社区停用时帖子区必须整块消失：不再给深链入口，也不渲染空态骗人
+    showPostsSection: function() {
+      return this.communityEnabled;
     },
     isSelf: function() {
       var me = this.$store.state.auth.user;
@@ -504,7 +510,7 @@ export default {
       this.postType = 'all';
       this.coverFailed = false;
       this.coverNatural = { w: 0, h: 0 };
-      this.tab = 'posts';
+      this.tab = this.communityEnabled ? 'posts' : 'info';
       this.load();
     }
   },
@@ -564,6 +570,29 @@ export default {
 
     load: function() {
       var self = this;
+      // 社区启停状态：与路由守卫/桌面复用同一份缓存，不再单独打接口。
+      // 拿不到（后端不可达）时 getAppControl 内部已 fail-closed，只放行常开应用，
+      // community 不在其中 → 帖子区隐藏，符合最小化暴露原则。
+      try {
+        var router = self.$router;
+        var loader = (router && router.getAppControl) ? router.getAppControl() : null;
+        if (loader && typeof loader.then === 'function') {
+          loader.then(function(data) {
+            var enabled = (data && Array.isArray(data.enabled_apps)) ? data.enabled_apps : [];
+            var wasEnabled = self.communityEnabled;
+            self.communityEnabled = enabled.indexOf('community') !== -1;
+            // 社区停用且当前停在帖子 tab → 无内容可看，自动切到资料
+            if (!self.communityEnabled && self.tab === 'posts') self.tab = 'info';
+            // 状态从「未确定/停用」变为启用时补拉一次帖子（load() 里的首次调用
+            // 可能被守卫挡住），避免用户停在空列表
+            if (self.communityEnabled && !wasEnabled && !self.posts.length) self.loadPosts(true);
+          }).catch(function() {
+            self.communityEnabled = false;
+            if (self.tab === 'posts') self.tab = 'info';
+          });
+        }
+      } catch (e) {}
+
       var cached = _profileCache[String(self.userId)];
 
       // ① 有缓存就先渲染 —— 不闪骨架，也不把名字/统计空着
@@ -692,6 +721,8 @@ export default {
 
     loadPosts: function(reset) {
       var self = this;
+      // 社区停用时整条链路都不走：不拉接口、不渲染列表、不生成深链
+      if (!self.communityEnabled) return;
       if (reset) {
         self.postPage = 1;
         self.posts = [];
@@ -924,6 +955,8 @@ export default {
 
     // ---- 帖子 ----
     openPost: function(postId) {
+      // 社区停用时绝不生成深链：这是「设置 → 我的主页 → 帖子链接」绕进社区的最后一环
+      if (!this.communityEnabled) return;
       this.$router.push('/community?post=' + postId);
     },
     postTypeText: function(type) {

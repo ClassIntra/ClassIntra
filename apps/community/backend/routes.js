@@ -9,6 +9,53 @@ var constants = require('../../../server/src/utils/constants');
 
 router.use(auth.requireAuth);
 
+// ===== 应用启停闸门（社区内容接口）=====
+// 社区被管理员停用（app_control.community.enabled=0）后，帖子/评论/榜单/收藏/分组
+// 等社区内容接口必须整体下线：否则从「设置 → 我的主页 → 帖子链接」这条深链
+// （/community?post=id）仍能绕过前端路由管控读到社区内容，应用停启形同虚设。
+//
+// 但 /api/community 同时被多个常开应用复用，以下接口属于「公共基础设施」，
+// 社区停用必须照常放行，否则会把主页/设置/聊天/搜索一起打瘫：
+//   /profile          设置页 + ProfileEditor 的个人资料读写
+//   /users/:id/overview  个人主页首屏（资料/统计/等级/封面/关注，不含帖子正文）
+//   /likes            个人主页「赞这个人」（target_type=user）
+//   /reactions        聊天消息表情回应
+//   /search           宿主全局搜索
+//   /config           表单下拉数据源（无内容，放行无害）
+// 注意白名单按「请求期」读库，停启即时生效、无需重启进程。
+var COMMUNITY_INFRA_PATHS = [
+  /^\/config$/,
+  /^\/profile$/,
+  /^\/users\/[^/]+\/overview$/,
+  /^\/reactions(?:\/[^/]+)?$/,
+  /^\/search$/
+];
+function isCommunityInfraRequest(req) {
+  var p = req.path || '';
+  for (var i = 0; i < COMMUNITY_INFRA_PATHS.length; i++) {
+    if (COMMUNITY_INFRA_PATHS[i].test(p)) return true;
+  }
+  // /likes 是共享端点：个人主页只赞用户（target_type=user），必须放行；
+  // 社区帖子赞（target_type=post）属于社区内容，社区停用后一并封掉。
+  if (p === '/likes') {
+    var body = req.body || {};
+    return String(body.target_type || '') === 'user';
+  }
+  return false;
+}
+router.use(function communityEnabledGate(req, res, next) {
+  if (isCommunityInfraRequest(req)) return next();
+  try {
+    var row = db.prepare('SELECT enabled FROM app_control WHERE app_name = ?').get('community');
+    if (row && !row.enabled) {
+      return res.status(404).json({ code: 404, message: '社区已停用' });
+    }
+  } catch (e) {
+    // 查询失败按启用处理，与 route-aggregator._isModuleEnabled 的降级口径一致（可用性优先）
+  }
+  next();
+});
+
 // 社区可配置项。
 // 食堂列表由部署方在 setup 初始化页配置（写入 .env 的 CANTEEN_LIST，逗号分隔），
 // 避免在代码里写死特定学校/单位的名称——这是开源项目，不同部署环境的食堂叫法各不相同。
