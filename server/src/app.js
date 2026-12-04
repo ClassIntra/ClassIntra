@@ -750,6 +750,16 @@ try {
   console.error('[LedgerReconcile] 启动失败:', e.message);
 }
 
+// ======== 系统银行水位守护 ========
+// 银行是永续/期权/做市的对手方与放款人：水位见底时学生会「赢了兑不出来」。
+// 低于 3% 从发行方补到 5%（不动学生余额、不改供给口径），每 60 秒看一次。
+try {
+  require('./ledger/bank-liquidity').start();
+  console.log('[BankWater] 水位守护已启动（floor 3% / target 5%）');
+} catch (e) {
+  console.error('[BankWater] 启动失败:', e.message);
+}
+
 // ======== 天气提醒定时检查 ========
 // 模块化边界：weather 是可选项业务模块（apps/weather），核心不得静态 require 其路径。
 // 通过 optional-module 探测存在性；模块未安装时停用调度器，不影响核心启动。

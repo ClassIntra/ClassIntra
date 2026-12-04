@@ -102,7 +102,7 @@ function saveConfig(patch) {
 //   · 交易：两个班的手续费/亏损/利息本来就回流各自 bank，合并后属于同一家银行。
 // 主班只是「承载方」，不是上级；审计记录 origin_class，谁改的一目了然。
 var MASTER_WRITE_COMMANDS = {
-  bank_policy_apply: 1, bank_policy_reset: 1,
+  bank_policy_apply: 1, bank_policy_reset: 1, supply_state: 1,
   exchange_deposit: 1, exchange_withdraw: 1, exchange_call: 1,
   stock_proxy: 1, stock_migrate: 1
 };
@@ -110,6 +110,10 @@ var _localClass = null;
 var _localClassAt = 0;
 var bankSnap = null;
 var bankSnapAt = 0;
+// 组网流通量缓存（主班视角：本地 + 各班上报，20 秒刷新一次）
+var meshCircCent = 0;
+var meshCircAt = 0;
+var supplyWarnAt = 0;
 var bankInflight = null;
 var syncStarted = false;
 var bankTimer = null;
@@ -139,6 +143,11 @@ function bankState() {
   return {
     class_no: localClassNo(),
     role: cfg.role,
+    // 本班流通中的练习金（学生 + 挂单托管）。组网后两个班各报各的，
+    // 主班加起来才是「两个班加起来」的真实货币总量。
+    circulation_cent: (function () {
+      try { return require('../ledger/supply-policy').localCirculationCent(); } catch (e) { return 0; }
+    })(),
     bank_cent: info.local_bank_cent != null ? info.local_bank_cent : info.bank_cent,
     used_cent: info.used_cent,
     reserved_cent: info.reserved_cent,
@@ -168,16 +177,42 @@ function getMeshBankSummary(opts) {
   if (bankInflight) return bankInflight;
 
   var local = bankState();
+  // 流通量口径：上次快照里各班报上来的数（变动很慢，月度补足级别），
+  // 用来给每个从班算「除你之外的全世界流通量」，让它自己算剩余额度，避免双记账。
+  var sp0 = null;
+  try { sp0 = require('../ledger/supply-policy'); } catch (e) { sp0 = null; }
+  var lastMembers = (bankSnap && bankSnap.members) || [];
+  function lastCircOf(cls) {
+    for (var i = 0; i < lastMembers.length; i++) {
+      if (String(lastMembers[i].class_no) === String(cls)) return Number(lastMembers[i].circulation_cent) || 0;
+    }
+    return 0;
+  }
   bankInflight = Promise.all(cfg.peers.map(function (p) {
-    return sendCommand(p, 'bank_state', {}).then(function (d) {
+    var other = Number(local.circulation_cent) || 0;
+    cfg.peers.forEach(function (q) {
+      if (String(q.class) !== String(p.class)) other += lastCircOf(q.class);
+    });
+    return sendCommand(p, 'bank_state', {
+      supply_cap_cent: sp0 ? sp0.capCent() : 0,
+      supply_other_cent: other
+    }).then(function (d) {
       return {
         class_no: p.class, online: true,
         bank_cent: Number(d.bank_cent) || 0,
         used_cent: Number(d.used_cent) || 0,
-        reserved_cent: Number(d.reserved_cent) || 0
+        reserved_cent: Number(d.reserved_cent) || 0,
+        circulation_cent: (d && d.circulation_cent != null)
+          ? (Number(d.circulation_cent) || 0)
+          : lastCircOf(p.class),   // 对端版本旧、没报流通量：沿用上次已知，别当成 0
+        circulation_reported: !!(d && d.circulation_cent != null)
       };
     }).catch(function (e) {
-      return { class_no: p.class, online: false, error: String(e.message || e), bank_cent: 0, used_cent: 0, reserved_cent: 0 };
+      return {
+        class_no: p.class, online: false, error: String(e.message || e),
+        bank_cent: 0, used_cent: 0, reserved_cent: 0,
+        circulation_cent: lastCircOf(p.class), circulation_reported: false
+      };
     });
   })).then(function (members) {
     var units = require('../ledger/units');
@@ -202,7 +237,8 @@ function getMeshBankSummary(opts) {
       master_class: local.class_no,
       members: [{
         class_no: local.class_no, online: true, local: true,
-        bank_cent: local.bank_cent, used_cent: local.used_cent, reserved_cent: local.reserved_cent
+        bank_cent: local.bank_cent, used_cent: local.used_cent, reserved_cent: local.reserved_cent,
+        circulation_cent: Number(local.circulation_cent) || 0
       }].concat(members),
       consolidated: {
         bank_cent: bank, used_cent: used, reserved_cent: reserved,
@@ -214,6 +250,21 @@ function getMeshBankSummary(opts) {
     };
     bankSnap = snap;
     bankSnapAt = Date.now();
+    meshCircAt = Date.now();
+    var missing = [];
+    snap.members.forEach(function (m) {
+      if (m.online && !m.local && !m.circulation_reported) missing.push(m.class_no);
+    });
+    if (missing.length && Date.now() - (supplyWarnAt || 0) > 60 * 1000) {
+      supplyWarnAt = Date.now();
+      console.warn('[Supply] 从班 ' + missing.join('/') + ' 未上报流通量（对端版本较旧？），' +
+        '当前按上次已知值计入 —— 更新从班后总量才准');
+    }
+    meshCircCent = 0;
+    snap.members.forEach(function (m) {
+      // 只累加「别的班」：本班由 supply-policy 直接读库，算进来会双计
+      if (m.online && !m.local) meshCircCent += Number(m.circulation_cent) || 0;
+    });
     meshBank.set({
       role: 'master',
       mesh_extra_bank_cent: Math.max(0, bank - (Number(local.bank_cent) || 0)),
@@ -230,6 +281,73 @@ function getMeshBankSummary(opts) {
     return r;
   });
   return bankInflight;
+}
+
+// ---------------- 货币总量（组网口径） ----------------
+// 主班：本地流通 + 各班上报的流通（20 秒缓存，由 bank_state 轮询刷新）。
+// 从班：主班下发的 {cap, other} 快照；超过 30 分钟没刷新就当作不可用（宁可不发，不可超发）。
+function supplyMeshInfo() {
+  var cfg = getConfig();
+  if (cfg.role === 'master') {
+    return {
+      role: 'master',
+      members_cent: Number(meshCircCent) || 0,
+      at: meshCircAt || 0,
+      incomplete: (bankSnap && bankSnap.members || []).some(function (m) {
+        return m.online && !m.local && !m.circulation_reported;
+      }),
+      classes: (bankSnap && bankSnap.members) ? bankSnap.members.map(function (m) {
+        return { class_no: m.class_no, online: !!m.online, circulation_cent: Number(m.circulation_cent) || 0 };
+      }) : []
+    };
+  }
+  if (cfg.role === 'member') {
+    var vals = appConfig.readValues(APP_NAME);
+    var snap = null;
+    try { snap = vals.mesh_supply ? JSON.parse(vals.mesh_supply) : null; } catch (e) { snap = null; }
+    if (!snap) {
+      ensureSupplySync();
+      return { role: 'member', member_cap_cent: null, member_other_cent: null, at: 0, stale: true };
+    }
+    var stale = (Date.now() - (Number(snap.at) || 0)) > 30 * 60 * 1000;
+    if (stale) ensureSupplySync();
+    return {
+      role: 'member',
+      member_cap_cent: Number(snap.cap_cent) || 0,
+      member_other_cent: Number(snap.other_cent) || 0,
+      at: Number(snap.at) || 0,
+      stale: stale
+    };
+  }
+  return { role: cfg.role || 'none' };
+}
+
+// 从班主动问一次主班的全局额度（异步、去抖 60 秒），失败就等下一轮 bank_state。
+var supplySyncAt = 0;
+var supplySyncInflight = null;
+function ensureSupplySync() {
+  var cfg = getConfig();
+  if (cfg.role !== 'member' || !cfg.peers.length) return;
+  if (supplySyncInflight) return;
+  if (Date.now() - supplySyncAt < 60 * 1000) return;
+  supplySyncAt = Date.now();
+  supplySyncInflight = sendCommand(cfg.peers[0], 'supply_state', {}).then(function (d) {
+    try {
+      appConfig.saveValues(APP_NAME, {
+        mesh_supply: JSON.stringify({
+          cap_cent: Math.max(0, Number(d && d.cap_cent) || 0),
+          other_cent: Math.max(0, Number(d && d.mesh_cent) || 0),
+          at: Date.now()
+        })
+      });
+    } catch (e) { /* 忽略：下一轮再试 */ }
+    return d;
+  }).catch(function () {
+    return null;
+  }).then(function (r) {
+    supplySyncInflight = null;
+    return r;
+  });
 }
 
 // 写政策的响应也带上当前合并口径：否则从班拿到 values 后会把本地的
@@ -584,6 +702,19 @@ function dispatch(command, payload) {
     // bank_state 供主班聚合与从班镜像；只含聚合口径，不含任何学员身份。
     case 'bank_state': {
       var st = bankState();
+      // 主班随车下发供给口径：cap 是全局上限，other 是「除本班之外」的流通量。
+      // 从班据此算自己的剩余额度（cap - other - 本班流通），不需要主班代记账。
+      if (payload && (payload.supply_cap_cent != null || payload.supply_other_cent != null)) {
+        try {
+          appConfig.saveValues(APP_NAME, {
+            mesh_supply: JSON.stringify({
+              cap_cent: Math.max(0, Number(payload.supply_cap_cent) || 0),
+              other_cent: Math.max(0, Number(payload.supply_other_cent) || 0),
+              at: Date.now()
+            })
+          });
+        } catch (e) { /* 存不下来就退回本班口径，不阻塞银行同步 */ }
+      }
       var cfgB = getConfig();
       if (cfgB.role === 'master') {
         st.members = bankSnap ? bankSnap.members : [];
@@ -600,6 +731,21 @@ function dispatch(command, payload) {
         };
       }
       return st;
+    }
+
+    // 从班问「现在还剩多少发行额度」：主班按本地 + 各班上报的流通量现算。
+    case 'supply_state': {
+      var spx = require('../ledger/supply-policy');
+      var stx = spx.status();
+      return {
+        cap_cent: spx.capCent(),
+        local_cent: spx.localCirculationCent(),
+        mesh_cent: Number(meshCircCent) || 0,
+        circulation_cent: Number(stx.circulation_cent) || 0,
+        budget_cent: Number(stx.budget_cent) || 0,
+        at: Date.now(),
+        role: 'master'
+      };
     }
 
     // 从班班管改政策 → 主班代为落库（主班是承载方，不是上级）。
@@ -934,5 +1080,8 @@ module.exports = {
   fetchPolicyAudit: fetchPolicyAudit,
   ensureBankSync: ensureBankSync,
   localClassNo: localClassNo,
-  meshHealth: meshHealth
+  meshHealth: meshHealth,
+  // —— 货币总量（两个班一起看）——
+  supplyMeshInfo: supplyMeshInfo,
+  ensureSupplySync: ensureSupplySync
 };

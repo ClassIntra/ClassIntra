@@ -22,6 +22,7 @@
 
 var ledger = require('./ledger');
 var assets = require('./assets');
+var supplyPolicy = require('./supply-policy');
 var db = require('../utils/db');
 
 function nowIso() { return new Date().toISOString(); }
@@ -223,6 +224,20 @@ function settleSell(userId, netCent, opts) {
   var o = opts || {};
   var uid = String(userId);
   var net = positiveInt(netCent, '卖出净额');
+  // 卖出费用（佣金 / 印花税 / 过户费）此前是「不印发」= 直接蒸发：
+  // 毛额卖 1000、费用 5，只给卖方结 995，那 5 永远不存在。
+  // 净额与供给都没错，但费用没有落到任何经营账户，银行一分钱收不到 ——
+  // 于是「手续费回流银行」在卖出侧是断的。现在把费用单独落进 feeSink（默认 bank）：
+  // 发行方付毛额、卖方拿净额、银行收费用。用户余额与供给口径完全不变。
+  var fee = Math.max(0, Math.floor(Number(o.feeCent) || 0));
+  var gross = net + fee;
+  var entries = [
+    { account_id: payoutSource(o.source, 'PRACTICE', gross), asset: 'PRACTICE', direction: -1, amount_cent: gross },
+    { account_id: ledger.accountOf('user', uid).id, asset: 'PRACTICE', direction: 1, amount_cent: net }
+  ];
+  if (fee > 0) {
+    entries.push({ account_id: counterpartyId(o.feeSink || 'bank'), asset: 'PRACTICE', direction: 1, amount_cent: fee });
+  }
 
   var tx = ledger.post({
     ref: String(o.ref || genRef('sell')),
@@ -230,13 +245,10 @@ function settleSell(userId, netCent, opts) {
     initiator: uid,
     memo: o.memo || '证券卖出回款',
     payload: o.meta || null,
-    entries: [
-      { account_id: payoutSource(o.source, 'PRACTICE', net), asset: 'PRACTICE', direction: -1, amount_cent: net },
-      { account_id: ledger.accountOf('user', uid).id, asset: 'PRACTICE', direction: 1, amount_cent: net }
-    ]
+    entries: entries
   });
 
-  return { tx_id: tx.tx_id, duplicate: tx.duplicate, view: view(uid) };
+  return { tx_id: tx.tx_id, duplicate: tx.duplicate, fee_cent: fee, view: view(uid) };
 }
 
 // 发行练习金（月度补发 / 教学发放）。练习金不可兑付，所以不走充值配额。
@@ -245,6 +257,29 @@ function issue(userId, amountCent, opts) {
   var uid = String(userId);
   var amount = positiveInt(amountCent, '发放金额');
   assets.assertKnown('PRACTICE');
+
+  // 供给上限：只有「发行」受约束（来源是 clearing），银行把自己的库存付出去不算发行。
+  // 到顶就按剩余预算削减，一分不剩就整笔拒绝 —— 会计口径上这仍是 clearing 出钱，
+  // 只是「印多少」第一次有了预算，不再随玩法无限膨胀。
+  var sourceId = payoutSource(o.source, 'PRACTICE', amount);
+  var isIssuance = (sourceId === clearingId());
+  if (isIssuance) {
+    var room = supplyPolicy.clampIssue(amount);
+    if (room <= 0) {
+      var st = supplyPolicy.status();
+      // 从班拿不到主班口径（掉线/快照过期）时别报「已达上限」骗人，直说额度没同步
+      if (st.role === 'member' && st.mesh_stale) {
+        throw new Error('组网额度暂未同步（主班暂不可达），稍后会自动重试，本次不发行');
+      }
+      throw new Error('练习金流通量已达上限（' + st.circulation.toFixed(0) + ' / ' +
+        (st.cap || 0).toFixed(0) + ' 学元），暂停发行');
+    }
+    if (room < amount) {
+      console.warn('[Supply] 发行被预算削减：' + (amount / 100).toFixed(2) + ' → ' +
+        (room / 100).toFixed(2) + ' 学元（' + (o.memo || '') + '）');
+      amount = room;
+    }
+  }
 
   var tx = ledger.post({
     ref: String(o.ref || genRef('practice')),
@@ -255,12 +290,12 @@ function issue(userId, amountCent, opts) {
     initiator: o.operator || 'system',
     memo: o.memo || '发放练习金',
     entries: [
-      { account_id: payoutSource(o.source, 'PRACTICE', amount), asset: 'PRACTICE', direction: -1, amount_cent: amount },
+      { account_id: sourceId, asset: 'PRACTICE', direction: -1, amount_cent: amount },
       { account_id: ledger.accountOf('user', uid).id, asset: 'PRACTICE', direction: 1, amount_cent: amount }
     ]
   });
 
-  return { tx_id: tx.tx_id, duplicate: tx.duplicate, view: view(uid) };
+  return { tx_id: tx.tx_id, duplicate: tx.duplicate, issued_cent: amount, view: view(uid) };
 }
 
 // 托管槽总额（对账用）

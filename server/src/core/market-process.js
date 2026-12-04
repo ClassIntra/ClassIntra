@@ -259,7 +259,8 @@ function startApp(manifest, appDir) {
   });
   var proc;
   try {
-    proc = spawn(cmd, args, { cwd: appDir, env: env, stdio: ['ignore', 'pipe', 'pipe'] });
+    // windowsHide：Windows 上不弹控制台窗口，输出全部走日志文件（后台静默运行）
+    proc = spawn(cmd, args, { cwd: appDir, env: env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true });
   } catch (e) {
     console.error('[market-process] 启动失败:', name, e.message);
     recordExit(name, -1);

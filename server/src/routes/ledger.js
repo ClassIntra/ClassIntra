@@ -507,6 +507,8 @@ router.post('/admin/credit/:userId/blacklist', treasury.requireTreasury, wrap(fu
 router.get('/admin/bank-policy', treasury.requireBankPolicyAdmin, wrap(function (req, res) {
   var data = bankPolicy.describe();
   data.pool = loan.poolInfo();
+  // 货币总量闸门：全班流通量 / 上限 / 剩余发行额度（班管在应用里就能看见）
+  try { data.supply = require('../ledger/supply-policy').status(); } catch (e) { data.supply = null; }
   data.stats = loan.stats();
   data.mesh_bank = xyMesh.bankSummary();
   return ok(res, data);

@@ -121,6 +121,9 @@ function settleSell(appId, userId, netCent, opts) {
     ref: o.ref,
     memo: o.memo,
     source: o.source,
+    // 卖出费用单独落账（默认进银行）。老调用方不传 = 行为与以前一字不差。
+    feeCent: Math.max(0, Math.floor(Number(o.feeCent) || 0)),
+    feeSink: o.feeSink,
     meta: { app: String(appId) }
   });
 }
