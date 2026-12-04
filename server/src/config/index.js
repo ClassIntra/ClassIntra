@@ -68,8 +68,9 @@ module.exports = {
     // 贷款池同时改为「银行实有资金」约束，利息回流后可贷额度会自己长大。
     loanEnabled: (process.env.XUEYUAN_LOAN_ENABLED || 'true') !== 'false',
     loanMinYuan: Number(process.env.XUEYUAN_LOAN_MIN_YUAN || 0.1),
-    loanMaxYuan: Number(process.env.XUEYUAN_LOAN_MAX_YUAN || 20),
-    loanBaseLimitYuan: Number(process.env.XUEYUAN_LOAN_BASE_LIMIT_YUAN || 1),
+    // 2026-12-04 上调：单笔 20 元 -> 50 元（1 元 = 1000 学元），配合基础额度 5000 学元
+    loanMaxYuan: Number(process.env.XUEYUAN_LOAN_MAX_YUAN || 50),
+    loanBaseLimitYuan: Number(process.env.XUEYUAN_LOAN_BASE_LIMIT_YUAN || 5),
     loanStepYuan: Number(process.env.XUEYUAN_LOAN_STEP_YUAN || 1),
     loanMaxLimitYuan: Number(process.env.XUEYUAN_LOAN_MAX_LIMIT_YUAN || 20),
     loanTermDays: Number(process.env.XUEYUAN_LOAN_TERM_DAYS || 7),
@@ -86,7 +87,7 @@ module.exports = {
     // 到期后的宽限小时数：宽限内不算逾期、不影响「按时还清」提额。
     loanGraceHours: Number(process.env.XUEYUAN_LOAN_GRACE_HOURS || 24),
     // 全班同时未还本金上限（人民币元）。防止贷款把整个班的赠金供给放大。
-    loanPoolYuan: Number(process.env.XUEYUAN_LOAN_POOL_YUAN || 200),
+    loanPoolYuan: Number(process.env.XUEYUAN_LOAN_POOL_YUAN || 1000),
     // 核销后的冷静期：防止「借了不还 → 求班管核销 → 立刻再借」循环。
     loanWriteOffCooldownDays: Number(process.env.XUEYUAN_LOAN_WRITE_OFF_COOLDOWN_DAYS || 7)
   },

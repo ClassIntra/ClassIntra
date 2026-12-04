@@ -31,6 +31,11 @@ var TARGET = envNum('XY_BANK_WATER_TARGET', 0.05);      // 补到 5%
 // 留这个上限只是防止「供给被异常拉大」时一次划出天量。
 var MAX_TOPUP_YUAN = envNum('XY_BANK_WATER_MAX_TOPUP', 500000);
 var ENABLED = String(process.env.XY_BANK_WATER_ENABLED || '1') !== '0';
+// 上限：国库超过「流通 × 2」就是囤积了没有对应财富的虚钱（它们多是历史上凭空铸出、
+// 后来被充公/回收进来的）。超过部分按 MAX → SWEEP_TO 销毁，回到发行方。
+// 下限（3% 补到 5%）与上限一起，构成对称的水位区间。
+var MAX_RATIO = envNum('XY_BANK_WATER_MAX', 2);
+var SWEEP_TO_RATIO = envNum('XY_BANK_WATER_SWEEP_TO', 1.5);
 
 // 供给：全班练习金（含挂单冻结在外面的部分，那也是学生的钱）
 function supplyCent() {
@@ -57,6 +62,8 @@ function status() {
     floor: FLOOR,
     target: TARGET,
     enabled: ENABLED,
+    max_ratio: MAX_RATIO,
+    sweep_to: SWEEP_TO_RATIO,
     healthy: supply > 0 ? bank / supply >= FLOOR : true
   };
 }
@@ -107,11 +114,49 @@ function topUpToRatio(ratio) {
   return r;
 }
 
+// 国库回吐：把超过上限的部分销毁回发行方。只动国库，不碰任何学生余额。
+function sweepExcess(reason) {
+  var s = status();
+  if (s.supply_cent <= 0) return { burned_cent: 0, skipped: 'no-supply' };
+  if (s.ratio <= MAX_RATIO) return { burned_cent: 0, skipped: 'within-band' };
+  var want = s.bank_cent - Math.floor(s.supply_cent * SWEEP_TO_RATIO);
+  if (want <= 0) return { burned_cent: 0, skipped: 'nothing-to-burn' };
+
+  var bucket = Math.floor(Date.now() / 60000);
+  var ref = 'bank:sweep:' + bucket;
+  if (ledger.findTxByRef(ref)) return { burned_cent: 0, skipped: 'already-swept-this-minute' };
+
+  var bank = ledger.bankAccount();
+  var clearing = ledger.systemAccount('clearing');
+  var tx = ledger.post({
+    ref: ref,
+    kind: 'adjust',
+    initiator: 'system',
+    memo: reason || ('国库超配销毁（水位 ' + (s.ratio * 100).toFixed(0) + '% → ' +
+      Math.round(SWEEP_TO_RATIO * 100) + '%）'),
+    payload: { purpose: 'bank-sweep', amount_cent: want, ratio: Math.round(s.ratio * 1000) / 1000 },
+    entries: [
+      { account_id: bank.id, asset: 'PRACTICE', direction: -1, amount_cent: want },
+      { account_id: clearing.id, asset: 'PRACTICE', direction: 1, amount_cent: want }
+    ]
+  });
+  return { burned_cent: tx.duplicate ? 0 : want, tx_id: tx.tx_id };
+}
+
 function tick() {
   if (!ENABLED) return;
   try {
     var s = status();
     if (s.supply_cent <= 0) return;
+    // 先看上限：国库囤得太多就销毁，再看下限：不够就补足
+    if (s.ratio > MAX_RATIO) {
+      var swept = sweepExcess();
+      if (swept.burned_cent > 0) {
+        console.log('[BankWater] 国库水位 ' + (s.ratio * 100).toFixed(0) + '% 超上限，销毁 ' +
+          (swept.burned_cent / 100).toFixed(2) + ' 学元');
+      }
+      return;
+    }
     if (s.ratio >= s.floor) return;
     var want = Math.floor(s.supply_cent * s.target) - s.bank_cent;
     var r = topUp(want, '系统银行 · 水位低于 ' + Math.round(s.floor * 100) + '%，自动补足到 ' +
@@ -141,6 +186,8 @@ module.exports = {
   status: status,
   topUp: topUp,
   topUpToRatio: topUpToRatio,
+  sweepExcess: sweepExcess,
+  maxRatio: function () { return MAX_RATIO; },
   tick: tick,
   start: start,
   config: function () { return { floor: FLOOR, target: TARGET, maxTopUpYuan: MAX_TOPUP_YUAN, enabled: ENABLED }; }

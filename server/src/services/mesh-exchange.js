@@ -48,9 +48,13 @@ function normalizeAmount(amountCent) {
 
 // ---------------- 网络层：幂等与延迟 ----------------
 // 一次下单要跨一跳主班；客户端超时重试/双击如果没幂等，会变成两笔。
-// 同一用户 + 同一路径 + 同一参数在 6 秒窗口内只执行一次，第二次回放结果。
-// 6 秒 > 主班 HTTP 超时 5 秒，覆盖「执行成功但回包丢了」的重试。
-var DEDUPE_WINDOW_MS = 6000;
+// 同一用户 + 同一路径 + 同一参数在 20 秒窗口内只执行一次，第二次回放结果。
+// 20 秒 > 主班 HTTP 超时 15 秒（见 masterStockProxy），必须留足余量，否则
+// 「执行成功但回包慢」时重试会掉进新时间桶 → 变成第二笔真单。
+// ⚠️ 只影响 POST：GET 在 masterStockProxy 里直接 run()，不进幂等表（重复查询无害，
+//    回放反而会让行情/余额陈旧）。下单 POST 带 client_ref 走 'stock-ref:' 无时间桶 key，
+//    也不受本窗口约束 —— 本窗口只兜「没带 client_ref 的 POST」这条历史路径。
+var DEDUPE_WINDOW_MS = 20000;
 
 function ensureDedupe() {
   db.exec('CREATE TABLE IF NOT EXISTS xy_mesh_dedupe (key TEXT PRIMARY KEY, result_json TEXT, created_at INTEGER)');
@@ -362,7 +366,10 @@ function masterStockProxy(payload) {
           reject(new Error((parsed && parsed.message) || ('主班证券接口返回 ' + res.statusCode)));
         });
       });
-      req.setTimeout(5000, function () { req.destroy(new Error('主班证券接口超时（5 秒）')); });
+      // 15 秒而非 5 秒：高峰期 30 人同时下单时，SQLite 写锁排队 + 事件循环阻塞
+      // 很容易把单笔撮合推过 5 秒，旧值导致「大量买股票时全体报组网失败」。
+      // 15 秒仍远小于 xy-mesh 的 NET_TIMEOUT(20s)，不会先被外层掐断。
+      req.setTimeout(15000, function () { req.destroy(new Error('主班证券接口超时（15 秒）')); });
       req.on('error', reject);
       if (bodyText) req.write(bodyText);
       req.end();
@@ -456,11 +463,20 @@ function proxyStock(method, path, uid, body) {
     return pr;
   }
   return mesh().sendCommand(p, 'stock_proxy', args).catch(function (httpErr) {
-    // HTTP 失败（隧道断/超时）→ 降级 relay RPC。
+    var msg = String((httpErr && httpErr.message) || httpErr);
+    // ⚠️ 超时类错误绝不能降级 relay 重发：请求可能已经到达主班并成交（只是回包慢），
+    //    重发会变成第二笔真单（stock_orders 无 client_ref 唯一约束兜底）。这类错误
+    //    直接抛回上层，让用户「刷新查看」实际结果，而不是赌一次可能重复的下单。
+    // 只有连接类失败（隧道断 / 连接拒绝 / 主班压根没收到）才降级 relay RPC 兜底。
+    var isTimeout = /超时|timeout|ETIMEDOUT|ECONNABORTED/i.test(msg);
+    if (isTimeout) {
+      throw new Error('交易已提交但结果未知（主班响应超时），请下拉刷新查看是否成交，不要重复提交');
+    }
+    // 连接类失败（隧道断/超时）→ 降级 relay RPC。
     // 只在「本班是从班」时降级；主班自己不该走这条路。
     try {
       var relayRpc = require('../utils/relay-rpc');
-      console.warn('[mesh-exchange] stock_proxy HTTP 失败，降级 relay RPC:', httpErr.message);
+      console.warn('[mesh-exchange] stock_proxy 连接失败，降级 relay RPC:', msg);
       return relayRpc.call('stock_proxy', args);
     } catch (e) {
       throw httpErr;   // relay 模块都没加载成功，抛原始错误

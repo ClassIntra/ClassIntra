@@ -1,0 +1,44 @@
+{
+  "exported_at": "2026-12-04T16:11:01.740Z",
+  "reason": "删除早期开发期脏轮次（locks_at/closes_at=1, status=settled, result=NULL），资金已于当时原路退回，账本净额 0",
+  "rounds": [
+    {
+      "id": 1,
+      "code": "XYC",
+      "opens_at": 1796385600000,
+      "locks_at": 1,
+      "closes_at": 1,
+      "anchor_e6": 20342315,
+      "close_e6": 20342315,
+      "up_cent": 10000,
+      "down_cent": 10000,
+      "status": "settled",
+      "created_at": 1796386271968,
+      "result": null,
+      "rake_cent": 0,
+      "settled_at": null
+    }
+  ],
+  "bets": [
+    {
+      "id": 2,
+      "round_id": 1,
+      "user_id": "251802",
+      "side": "down",
+      "amount_cent": 10000,
+      "payout_cent": 10000,
+      "created_at": 1796386279016,
+      "paid": 1
+    },
+    {
+      "id": 1,
+      "round_id": 1,
+      "user_id": "251801",
+      "side": "up",
+      "amount_cent": 10000,
+      "payout_cent": 10000,
+      "created_at": 1796386278946,
+      "paid": 1
+    }
+  ]
+}

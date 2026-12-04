@@ -459,18 +459,26 @@ function payBank(appId, userId, amountCent, ref, memo, opts) {
 // 专户把彩票资金隔离出来：购票 user → app 专户，派奖 app 专户 → user，
 // 专户是 platform 账户（allow_negative=0），余额不足时账本直接拒绝，物理上不可能透支。
 // 只有 PRACTICE，不涉及充值/赠金，也不改变任何既有调用方的行为。
-function appEscrowOwner(appId) {
+// pocket（分账钱包）：同一个应用里有多条**互不相通**的资金闭环时用它隔开。
+// 为什么必须有：彩票拿 app:stock 主专户余额当「返奖准备金」（lottery.reserveCent），
+// 对赌盘的注单一进主专户，彩票就会以为准备金凭空变多，开出自己兑不出的奖 ——
+// 池子是封闭的，账却串了。pocket 让每个玩法自己收自己派，谁也别想花别人的钱。
+// 不传 pocket 时行为与以前一字不差（老调用方零改动）。
+function appEscrowOwner(appId, pocket) {
   var a = assertApp(appId);
-  return 'app:' + a.id;
+  var p = String(pocket == null ? '' : pocket).trim();
+  if (!p) return 'app:' + a.id;
+  if (!/^[a-z0-9_\-]{1,24}$/.test(p)) throw new Error('pocket 名不合法: ' + p);
+  return 'app:' + a.id + ':' + p;
 }
 
-function appEscrowAccount(appId) {
-  return ledger.systemAccount('platform', appEscrowOwner(appId));
+function appEscrowAccount(appId, pocket) {
+  return ledger.systemAccount('platform', appEscrowOwner(appId, pocket));
 }
 
-function appBalance(appId) {
+function appBalance(appId, pocket) {
   assertApp(appId);
-  return Math.max(0, ledger.balanceOf(appEscrowAccount(appId).id, 'PRACTICE'));
+  return Math.max(0, ledger.balanceOf(appEscrowAccount(appId, pocket).id, 'PRACTICE'));
 }
 
 // 银行可兑付余额（只读）。issue({source:'bank'}) 是从 platform/bank 真实出钱，
@@ -483,7 +491,8 @@ function bankBalance() {
 }
 
 // 收入：用户练习金 → 应用专户
-function payApp(appId, userId, amountCent, ref, memo) {
+function payApp(appId, userId, amountCent, ref, memo, opts) {
+  var o = opts || {};
   var a = traderAccount(appId, userId);
   var uid = String(userId);
   var amt = Math.floor(Number(amountCent));
@@ -500,22 +509,23 @@ function payApp(appId, userId, amountCent, ref, memo) {
     memo: memo || '应用支出',
     entries: [
       { account_id: acc.id, asset: 'PRACTICE', direction: -1, amount_cent: amt },
-      { account_id: appEscrowAccount(appId).id, asset: 'PRACTICE', direction: 1, amount_cent: amt }
+      { account_id: appEscrowAccount(appId, o.pocket).id, asset: 'PRACTICE', direction: 1, amount_cent: amt }
     ]
   });
-  return { tx_id: tx.tx_id, duplicate: tx.duplicate, balance_cent: appBalance(appId) };
+  return { tx_id: tx.tx_id, duplicate: tx.duplicate, balance_cent: appBalance(appId, o.pocket) };
 }
 
 // 平台向应用专户注资：只允许 bank → app 专户，用于历史资金迁移/风险准备金。
 // 不发行新钱（银行余额真实扣减），也不改变任何既有调用方。
-function fundApp(appId, amountCent, ref, memo) {
+function fundApp(appId, amountCent, ref, memo, opts) {
+  var o = opts || {};
   var a = assertApp(appId);
   var amt = Math.floor(Number(amountCent));
   if (!isFinite(amt) || amt <= 0) throw new Error('金额必须是正整数');
   var r = String(ref == null ? '' : ref).trim();
   if (!r) throw new Error('必须提供 ref（幂等键）');
   var bank = ledger.bankAccount();
-  var slot = appEscrowAccount(appId);
+  var slot = appEscrowAccount(appId, o.pocket);
   var bal = ledger.balanceOf(bank.id, 'PRACTICE');
   if (bal < amt) throw new Error('银行余额不足（可用 ' + Math.round(bal) / 100 + ' 学元）');
   var tx = ledger.post({
@@ -528,18 +538,19 @@ function fundApp(appId, amountCent, ref, memo) {
       { account_id: slot.id, asset: 'PRACTICE', direction: 1, amount_cent: amt }
     ]
   });
-  return { tx_id: tx.tx_id, duplicate: tx.duplicate, balance_cent: appBalance(appId) };
+  return { tx_id: tx.tx_id, duplicate: tx.duplicate, balance_cent: appBalance(appId, o.pocket) };
 }
 
 // 支出：应用专户 → 用户练习金。专户余额不足时抛错，调用方负责稍后重试。
-function payFromApp(appId, userId, amountCent, ref, memo) {
+function payFromApp(appId, userId, amountCent, ref, memo, opts) {
+  var o = opts || {};
   var a = traderAccount(appId, userId);
   var uid = String(userId);
   var amt = Math.floor(Number(amountCent));
   if (!isFinite(amt) || amt <= 0) throw new Error('金额必须是正整数');
   var r = String(ref == null ? '' : ref).trim();
   if (!r) throw new Error('必须提供 ref（幂等键）');
-  var slot = appEscrowAccount(appId);
+  var slot = appEscrowAccount(appId, o.pocket);
   var bal = ledger.balanceOf(slot.id, 'PRACTICE');
   if (bal < amt) throw new Error('应用专户余额不足（可用 ' + Math.round(bal) / 100 + ' 学元）');
   var tx = ledger.post({
@@ -552,7 +563,7 @@ function payFromApp(appId, userId, amountCent, ref, memo) {
       { account_id: ledger.accountOf('user', uid).id, asset: 'PRACTICE', direction: 1, amount_cent: amt }
     ]
   });
-  return { tx_id: tx.tx_id, duplicate: tx.duplicate, balance_cent: appBalance(appId) };
+  return { tx_id: tx.tx_id, duplicate: tx.duplicate, balance_cent: appBalance(appId, o.pocket) };
 }
 
 module.exports = {
