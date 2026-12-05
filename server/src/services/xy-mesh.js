@@ -28,6 +28,7 @@
 
 var crypto = require('crypto');
 var http = require('http');
+var zlib = require('zlib');
 var https = require('https');
 var db = require('../utils/db');
 var appConfig = require('../utils/app-config');
@@ -554,13 +555,24 @@ function postJson(base, urlPath, body, headers) {
       timeout: NET_TIMEOUT,
       headers: Object.assign({
         'Content-Type': 'application/json',
-        'Content-Length': data.length
+        'Content-Length': data.length,
+        // 2026-12-05：跨机隧道一直没带这个头，等于每次把 136KB 的行情快照
+        // 原样塞过去 —— 而 18i 明明开着 compression，压完只有 25KB（-81%）。
+        // 一行头换来 5 倍流量下降，专线/隧道都直接受益。
+        'Accept-Encoding': 'gzip'
       }, headers || {})
     }, function (res) {
       var chunks = [];
       res.on('data', function (c) { chunks.push(c); });
       res.on('end', function () {
-        var text = Buffer.concat(chunks).toString('utf8');
+        var raw = Buffer.concat(chunks);
+        var enc = String(res.headers['content-encoding'] || '').toLowerCase();
+        var text;
+        try {
+          text = enc === 'gzip' ? zlib.gunzipSync(raw).toString('utf8') : raw.toString('utf8');
+        } catch (e) {
+          return reject(new Error('对端响应解压失败（' + enc + '）: ' + e.message));
+        }
         var parsed = null;
         try { parsed = JSON.parse(text); } catch (e) { /* 非 JSON 当原始文本 */ }
         resolve({ status: res.statusCode, body: parsed, text: text });

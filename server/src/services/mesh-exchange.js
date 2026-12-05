@@ -19,6 +19,7 @@ var db = require('../utils/db');
 var ledger = require('../ledger/ledger');
 var units = require('../ledger/units');
 var http = require('http');
+var zlib = require('zlib');
 var cryptoHash = require('crypto');
 
 var MAX_BRIDGE_CENT = 3000000;  // 单笔 3,000,000 单位 = 30,000 学元（月度练习金全额入金所需）
@@ -53,6 +54,83 @@ function now() { return Date.now(); }
 var CLOUD_PEER_BASE = String(process.env.XY_CLOUD_PEER || '').trim().replace(/\/+$/, '');
 function cloudPeer() {
   return CLOUD_PEER_BASE ? { class: 'cloud', base: CLOUD_PEER_BASE } : null;
+}
+// 云缓存服务地址（阿里云 ci-hub 市场数据缓存，8.133.254.113:8080）
+// 配置后，/market 等公共行情直接从云缓存拉取，不经过 mesh 命令、
+// 不走专线、不走 STCP 隧道，延迟 ~5ms，专线流量为零。
+var CLOUD_CACHE_BASE = String(process.env.CLOUD_CACHE_BASE || '').trim().replace(/\/+$/, '');
+function cloudCache() {
+  return CLOUD_CACHE_BASE ? { base: CLOUD_CACHE_BASE } : null;
+}
+
+// 云缓存直取（真正省流量的那一步）
+// ---------------------------------------------
+// 上面的 cloudPeer() 走的是「隧道转发」——请求照样落到主班，主班照样现算一份
+// 136KB 行情，只是换了个中转站。它救的是「专线断了」，不是「主班太累」。
+//
+// 云缓存是另一回事：ci-hub 自己每 5 秒从主班拉一次 /market 存进内存，从班
+// 40 个平板共用这同一份。效果是
+//   · 主班被压的频率从「每个平板每次刷新」降到「固定 12 次/分钟」；
+//   · 从班完全不占专线、也不占隧道；
+//   · 主班重启/卡顿时云端仍有上一份快照可发（STALE），平板看到的是
+//     「价格暂时没跳」而不是「组网失败」——这是体验上最值钱的一点。
+//
+// ⚠️ 只给**公共只读**路由用（响应里没有任何个人字段）。私有快照
+//    /overview、/rank 绝不能走这里：云端不认识谁是谁。
+var CLOUD_CACHE_ROUTES = { '/market': 1 };
+// 本地缓存有效期：云端本身已有 5~7 秒滞后，本地再叠太久，「行情比真实慢
+// 半分钟」就会被学生一眼看出来。取 5 秒，最坏 ~12 秒。
+var CLOUD_CACHE_LOCAL_TTL = 5000;
+var CLOUD_CACHE_TIMEOUT_MS = 3000;
+var cloudCacheStat = {
+  ok: 0, fail: 0, last_ms: null, last_age_ms: null,
+  last_at: 0, last_err: '', down_until: 0
+};
+function markCloudCacheDown(err) {
+  cloudCacheStat.fail++;
+  cloudCacheStat.last_err = String(err || '').slice(0, 160);
+  cloudCacheStat.last_at = Date.now();
+  // 30 秒内不再尝试：否则隧道/云端真挂了时，每个请求都要先白等 3 秒超时，
+  // 比直接回落到组网链路慢一个数量级。
+  cloudCacheStat.down_until = Date.now() + 30000;
+}
+function cloudCacheGet(route) {
+  var cc = cloudCache();
+  if (!cc) return Promise.reject(new Error('未配置 CLOUD_CACHE_BASE'));
+  var t0 = Date.now();
+  return new Promise(function (resolve, reject) {
+    var req = http.request(cc.base + '/api/stock' + route, {
+      method: 'GET',
+      headers: { 'Accept': 'application/json', 'Accept-Encoding': 'gzip' }
+    }, function (res) {
+      var chunks = [];
+      res.on('data', function (c) { chunks.push(c); });
+      res.on('end', function () {
+        var buf = Buffer.concat(chunks);
+        var enc = String(res.headers['content-encoding'] || '').toLowerCase();
+        var text;
+        try {
+          text = enc === 'gzip' ? zlib.gunzipSync(buf).toString('utf8') : buf.toString('utf8');
+        } catch (e) { return reject(new Error('云缓存解压失败: ' + e.message)); }
+        var parsed = null;
+        try { parsed = JSON.parse(text); } catch (e) { parsed = null; }
+        if (!parsed || parsed.code !== 200) {
+          return reject(new Error((parsed && parsed.message) || ('云缓存返回 ' + res.statusCode)));
+        }
+        cloudCacheStat.ok++;
+        cloudCacheStat.last_ms = Date.now() - t0;
+        cloudCacheStat.last_at = Date.now();
+        var age = Number(res.headers['x-cache-age']);
+        cloudCacheStat.last_age_ms = isFinite(age) ? age : null;
+        resolve(parsed.data);
+      });
+    });
+    req.setTimeout(CLOUD_CACHE_TIMEOUT_MS, function () {
+      req.destroy(new Error('云缓存超时（' + CLOUD_CACHE_TIMEOUT_MS + 'ms）'));
+    });
+    req.on('error', reject);
+    req.end();
+  });
 }
 function isNeverConnected(msg) {
   return /ECONNREFUSED|EHOSTUNREACH|ENETUNREACH|ENOTFOUND|EAI_AGAIN|ECONNRESET/i.test(String(msg || ''));
@@ -142,7 +220,19 @@ function pathStatus() {
     dedicated: Object.assign({}, pathHealth.dedicated),
     cloud: Object.assign({}, pathHealth.cloud),
     dedicated_degraded: dedicatedDegraded(),
-    cloud_available: cloudAvailable()
+    cloud_available: cloudAvailable(),
+    cloud_cache: {
+      configured: !!CLOUD_CACHE_BASE,
+      base: CLOUD_CACHE_BASE || null,
+      routes: Object.keys(CLOUD_CACHE_ROUTES),
+      ok: cloudCacheStat.ok,
+      fail: cloudCacheStat.fail,
+      last_ms: cloudCacheStat.last_ms,
+      last_age_ms: cloudCacheStat.last_age_ms,
+      last_at: cloudCacheStat.last_at,
+      last_err: cloudCacheStat.last_err,
+      down: Date.now() < cloudCacheStat.down_until
+    }
   };
 }
 
@@ -595,9 +685,23 @@ function proxyStock(method, path, uid, body) {
   if (m === 'GET' && STOCK_CACHE_TTL[route]) {
     // 公共行情键不带 uid：全班共享一份，并发请求自动合并成一次对端访问
     var key = STOCK_PUBLIC_GET[route] ? route : route + '|' + uid;
+    // 云缓存优先（仅公共只读路由）：一次 ~5ms 的云端读，主班完全不知道有人
+    // 在看行情。云挂了就退回 mesh（专线/隧道），语义与原来一模一样，学生无感。
+    var useCloudCache = !!(CLOUD_CACHE_ROUTES[route] && cloudCache()
+      && Date.now() >= cloudCacheStat.down_until);
+    var ttl = useCloudCache
+      ? Math.min(STOCK_CACHE_TTL[route], CLOUD_CACHE_LOCAL_TTL)
+      : STOCK_CACHE_TTL[route];
     var hit = stockCache[key];
-    if (hit && Date.now() - hit.at < STOCK_CACHE_TTL[route]) return hit.p;
-    var pr = sendMesh(target, 'stock_proxy', args).catch(function (e) {
+    if (hit && Date.now() - hit.at < ttl) return hit.p;
+    var pr = useCloudCache
+      ? cloudCacheGet(route).catch(function (e) {
+          markCloudCacheDown((e && e.message) || e);
+          console.warn('[mesh-exchange] 云缓存不可用，退回组网链路:', cloudCacheStat.last_err);
+          return sendMesh(target, 'stock_proxy', args);
+        })
+      : sendMesh(target, 'stock_proxy', args);
+    pr = pr.catch(function (e) {
       if (target && target.class === 'cloud' && isNeverConnected(String((e && e.message) || e))) {
         markCloudFail();   // 云隧道挂了，30秒内不再优先走云
       }

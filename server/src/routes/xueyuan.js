@@ -389,6 +389,22 @@ router.get('/admin/health', requireTreasury, function (req, res) {
   }
 });
 
+// 组网链路状态：班管在管控中心就能看到「专线 / 云隧道 / 云缓存」谁在扛流量，
+// 不用 ssh 上机翻日志。纯只读，不触发任何探测（数字由后台探测与请求本身累积）。
+// 从班（member）才有意义 —— 主班自己不走代理，返回 configured=false。
+router.get('/admin/mesh-paths', requireTreasury, function (req, res) {
+  try {
+    var meshExchange = require('../services/mesh-exchange');
+    res.json({
+      code: 200,
+      message: 'ok',
+      data: Object.assign({ role: meshExchange.role() }, meshExchange.pathStatus())
+    });
+  } catch (err) {
+    fail(res, err);
+  }
+});
+
 router.get('/admin/audit', requireTreasury, function (req, res) {
   try {
     res.json({ code: 200, message: 'ok', data: xy.audit() });
