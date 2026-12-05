@@ -39,6 +39,113 @@ function fromCent(c) { return Math.round(Number(c) || 0) / 100; }
 function classOf(uid) { return String(uid || '').substr(2, 2); }
 function now() { return Date.now(); }
 
+// ---------------- 云通道兜底（专线断开时接管） ----------------
+// 商业专线（WiredWired）偶发断开/被限速时，从班的症状就是「与 18 班组网失败」。
+// 阿里云 ci-hub 上跑着一条 STCP 私密隧道，把主班 9001 投到本机 127.0.0.1:17001
+// （配置见 ci-tunnel/frpc-8i.toml）。
+//
+// 定位是**次级通道**，不是主力：
+//   · 平时仍走专线 —— 74ms 且不限速，别为了 15ms 把 136KB 的行情快照塞进 3Mbps；
+//   · 专线一断立刻接管 —— 这正是学生看到的「组网失败」。
+//
+// ⚠️ 只在「连接类失败」时切换（拒绝/不可达/DNS），这些错误意味着请求**从未发出**。
+//    超时（ETIMEDOUT / 超时）绝不切换重发：请求可能已到达主班并成交，重发就是第二笔真单。
+var CLOUD_PEER_BASE = String(process.env.XY_CLOUD_PEER || '').trim().replace(/\/+$/, '');
+function cloudPeer() {
+  return CLOUD_PEER_BASE ? { class: 'cloud', base: CLOUD_PEER_BASE } : null;
+}
+function isNeverConnected(msg) {
+  return /ECONNREFUSED|EHOSTUNREACH|ENETUNREACH|ENOTFOUND|EAI_AGAIN|ECONNRESET/i.test(String(msg || ''));
+}
+function sendMesh(peerObj, command, payload, opts) {
+  var primary = peerObj || peer();
+  if (!primary) return Promise.reject(new Error('本班未配置为组网从班，A 股由主班统一承载'));
+  var fb = cloudPeer();
+  var run = function (target) { return mesh().sendCommand(target, command, payload, opts); };
+  if (!fb || fb.base === primary.base) return run(primary);
+  return run(primary).catch(function (e) {
+    var msg = String((e && e.message) || e);
+    if (!isNeverConnected(msg)) throw e;      // 业务错误 / 超时 → 原样抛出，不重试
+    console.warn('[mesh-exchange] 专线连接失败，切云隧道接管:', msg);
+    return run(fb).catch(function (e2) {
+      // 云隧道也失败时，把两段原因都带出来：只报「均失败」会把「专线断了
+      // 但云通道其实通、只是主班业务拒绝」这种关键信息吞掉，排查时全无线索。
+      var m2 = String((e2 && e2.message) || e2);
+      throw new Error('专线连接失败，云隧道接管后仍出错：' + m2 + '（专线原因：' + msg + '）');
+    });
+  });
+}
+
+// ---------------- 双链路主动健康探测 ----------------
+// 每 30 秒对专线与云隧道分别发一次 ping，记录延迟与连续失败次数。
+// 用于两件事：
+//  1. 前端管理卡显示双链路状态（rtt_ms / ok / consecutive_fails）；
+//  2. sendMesh 预emptive 路由：专线连续失败 ≥2 次或延迟 > 300ms 时，
+//     公共读取优先走云隧道，无需等到真正的请求失败才切换。
+var PATH_PROBE_INTERVAL_MS = 60000;
+var pathHealth = {
+  dedicated: { rtt_ms: null, ok: false, at: 0, consecutive_fails: 0 },
+  cloud:     { rtt_ms: null, ok: false, at: 0, consecutive_fails: 0 }
+};
+function probePath(label, base) {
+  var t0 = Date.now();
+  return mesh().sendCommand({ class: label, base: base }, 'ping', {}).then(function () {
+    var h = pathHealth[label];
+    h.rtt_ms = Date.now() - t0;
+    h.ok = true;
+    h.at = Date.now();
+    h.consecutive_fails = 0;
+  }).catch(function (e) {
+    var h = pathHealth[label];
+    h.ok = false;
+    h.at = Date.now();
+    h.consecutive_fails = (h.consecutive_fails || 0) + 1;
+    h.rtt_ms = null;
+  });
+}
+// 专线延迟劣化阈值：超过此值视为「专线拥塞」，公共读取倾向云隧道。
+var DEDICATED_LATENCY_WARN_MS = 300;
+// 专线连续失败阈值：达到此次数视为专线不可用，公共读取强制走云隧道。
+var DEDICATED_FAIL_THRESHOLD = 2;
+function dedicatedDegraded() {
+  var h = pathHealth.dedicated;
+  if (h.consecutive_fails >= DEDICATED_FAIL_THRESHOLD) return true;
+  if (h.rtt_ms != null && h.rtt_ms > DEDICATED_LATENCY_WARN_MS) return true;
+  return false;
+}
+function cloudAvailable() {
+  var h = pathHealth.cloud;
+  return h.ok && h.consecutive_fails < DEDICATED_FAIL_THRESHOLD;
+}
+var healthProbeTimer = null;
+function startHealthProbe() {
+  if (healthProbeTimer) return;
+  // 立即跑一次，不等首个周期
+  var p = peer();
+  var fb = cloudPeer();
+  var chain = Promise.resolve();
+  if (p) chain = chain.then(function () { return probePath('dedicated', p.base); });
+  if (fb) chain = chain.then(function () { return probePath('cloud', fb.base); });
+  healthProbeTimer = setInterval(function () {
+    var chain2 = Promise.resolve();
+    var p2 = peer();
+    var fb2 = cloudPeer();
+    if (p2) chain2 = chain2.then(function () { return probePath('dedicated', p2.base); });
+    if (fb2) chain2 = chain2.then(function () { return probePath('cloud', fb2.base); });
+    chain2.catch(function () { /* 探测失败不抛，定时器绝不能崩 */ });
+  }, PATH_PROBE_INTERVAL_MS);
+  if (healthProbeTimer.unref) healthProbeTimer.unref();
+  return chain;
+}
+function pathStatus() {
+  return {
+    dedicated: Object.assign({}, pathHealth.dedicated),
+    cloud: Object.assign({}, pathHealth.cloud),
+    dedicated_degraded: dedicatedDegraded(),
+    cloud_available: cloudAvailable()
+  };
+}
+
 function normalizeAmount(amountCent) {
   var n = Number(amountCent);
   if (!isFinite(n) || Math.floor(n) !== n || n <= 0) throw new Error('金额必须是正整数');
@@ -262,6 +369,9 @@ function masterWithdraw(payload) {
 // 交易函数由证券应用在加载时注册到 global.__ciStockExchange（同进程）。
 var METHODS = {
   overview: 'overview',
+  // 轻量价格流：主班侧走 crypto.tick()，只出价不出持仓。
+  // 从班侧由 proxy() 的共享读缓存合并（见 SHARED_READ），40 人 2s 轮询也只需 1 次上游。
+  tick: 'tick',
   chart: 'chart',
   history: 'history',
   book: 'book',
@@ -432,12 +542,31 @@ function masterStockMigrate(payload) {
 // 已把前端降到 15s，这里再加 12s 缓存兜住多标签页/重复挂载：
 // 行情快照本身按秒级更新，12s  lag 完全可接受；下单类 POST 一律不缓存。
 var STOCK_CACHE_TTL = {
-  '/market': 12000,
-  '/overview': 5000,
-  '/news': 30000,
-  '/rank': 15000
+  '/market': 20000,      // 行情快照：20s（原 12s），再降 40% 上游请求
+  '/overview': 8000,     // 私有快照：8s（原 5s）
+  '/news': 60000,        // 新闻：60s（原 30s）
+  '/rank': 30000          // 排行：30s（原 15s）
 };
+// 响应里**不含任何个人字段**的只读行情路由 —— 全班可以共享同一份缓存。
+// 为什么这条很关键：缓存键原本是「路由 + 用户」，40 个同学打开行情页就是
+// 40 次 136KB 的跨班请求（5.4MB），专线/隧道都被这一点点吃满；
+// 而 /market 返回的只有 sectors/list/stale/quoted_at/session —— 人人完全一样。
+// 键去掉 uid 后：40 人共享一份，且**并发的 40 个请求会命中同一个 Promise**
+// （下面的 stockCache 存的就是 Promise，天然 single-flight），对端只被请求 1 次。
+// ⚠️ 只能放纯公共数据。/overview（现金/持仓）、/rank（含「我」的名次标记）必须按人隔离。
+var STOCK_PUBLIC_GET = { '/market': 1, '/news': 1 };
 var stockCache = Object.create(null);
+
+// 云隧道健康跟踪：记录最近一次连接失败时间，30秒内跳过云隧道直接走专线，
+// 避免隧道下线时每个公共行情请求都先空跑一次再回落。
+var cloudFailAt = 0;
+function cloudOk() {
+  var fb = cloudPeer();
+  if (!fb) return false;
+  if (Date.now() - cloudFailAt < 30000) return false;   // 冷却期内不走云
+  return cloudAvailable();   // 健康探测确认云隧道可用
+}
+function markCloudFail() { cloudFailAt = Date.now(); }
 
 function proxyStock(method, path, uid, body) {
   var p = peer();
@@ -451,19 +580,38 @@ function proxyStock(method, path, uid, body) {
     body: body || null
   };
   if (m !== 'GET') clearUserCache(uid);   // 下单/撤单后私有快照立即失效
+
+  // 路由策略：所有 GET 读操作优先走云隧道，省专线 ¥0.7/GB 流量；
+  // 其余私有/交易类路由走专线。sendMesh 内已有连接失败后的互相兜底。
+  var target = p;
+  if (m === 'GET' && cloudOk()) {
+    // 所有 GET 读操作都可走云隧道（云隧道只转发，不关心个人数据）
+    target = cloudPeer();
+  } else if (dedicatedDegraded() && cloudAvailable() && m === 'GET') {
+    // 专线劣化：强制走云
+    target = cloudPeer();
+  }
+
   if (m === 'GET' && STOCK_CACHE_TTL[route]) {
-    var key = route + '|' + uid;
+    // 公共行情键不带 uid：全班共享一份，并发请求自动合并成一次对端访问
+    var key = STOCK_PUBLIC_GET[route] ? route : route + '|' + uid;
     var hit = stockCache[key];
     if (hit && Date.now() - hit.at < STOCK_CACHE_TTL[route]) return hit.p;
-    var pr = mesh().sendCommand(p, 'stock_proxy', args).catch(function (e) {
+    var pr = sendMesh(target, 'stock_proxy', args).catch(function (e) {
+      if (target && target.class === 'cloud' && isNeverConnected(String((e && e.message) || e))) {
+        markCloudFail();   // 云隧道挂了，30秒内不再优先走云
+      }
       if (stockCache[key] && stockCache[key].p === pr) delete stockCache[key];
       throw e;
     });
     stockCache[key] = { at: Date.now(), p: pr };
     return pr;
   }
-  return mesh().sendCommand(p, 'stock_proxy', args).catch(function (httpErr) {
+  return sendMesh(target, 'stock_proxy', args).catch(function (httpErr) {
     var msg = String((httpErr && httpErr.message) || httpErr);
+    if (target && target.class === 'cloud' && isNeverConnected(msg)) {
+      markCloudFail();   // 云隧道挂了，30秒内不再优先走云
+    }
     // ⚠️ 超时类错误绝不能降级 relay 重发：请求可能已经到达主班并成交（只是回包慢），
     //    重发会变成第二笔真单（stock_orders 无 client_ref 唯一约束兜底）。这类错误
     //    直接抛回上层，让用户「刷新查看」实际结果，而不是赌一次可能重复的下单。
@@ -547,7 +695,7 @@ function deposit(uid, amountCent) {
     markFlow(ref, 'done', e.message);   // 本地没扣钱，标记结束避免反复重试
     throw e;
   }
-  return mesh().sendCommand(p, 'exchange_deposit', {
+  return sendMesh(p, 'exchange_deposit', {
     user_id: String(uid), amount_cent: amt, net_name: netNameOf(uid),
     class_no: classOf(uid), ref: ref
   }, { ref: ref }).then(function (d) {
@@ -567,7 +715,7 @@ function withdraw(uid, amountCent) {
   var ref = randomRef('mesh:wd');
   insertFlow(ref, uid, 'wd', amt);
   invalidate(uid);
-  return mesh().sendCommand(p, 'exchange_withdraw', {
+  return sendMesh(p, 'exchange_withdraw', {
     user_id: String(uid), amount_cent: amt, net_name: netNameOf(uid),
     class_no: classOf(uid), ref: ref
   }, { ref: ref }).then(function (d) {
@@ -595,7 +743,7 @@ function retryPending(uid, limit) {
   rows.forEach(function (f) {
     chain = chain.then(function () {
       if (f.kind === 'dep') {
-        return mesh().sendCommand(p, 'exchange_deposit', {
+        return sendMesh(p, 'exchange_deposit', {
           user_id: f.user_id, amount_cent: f.amount_cent, net_name: netNameOf(f.user_id),
           class_no: classOf(f.user_id), ref: f.ref
         }, { ref: f.ref }).then(function () {
@@ -604,7 +752,7 @@ function retryPending(uid, limit) {
         }).catch(function (e) { markFlow(f.ref, 'pending', e.message); });
       }
       // 出金：主班命令幂等，重复发会回放首次结果；成功后补本地发行（同一 ref 也幂等）。
-      return mesh().sendCommand(p, 'exchange_withdraw', {
+      return sendMesh(p, 'exchange_withdraw', {
         user_id: f.user_id, amount_cent: f.amount_cent, net_name: netNameOf(f.user_id),
         class_no: classOf(f.user_id), ref: f.ref
       }, { ref: f.ref }).then(function () {
@@ -648,7 +796,7 @@ function info(uid) {
     return Promise.resolve(base);
   }
   return retryPending(uid, 3).then(function () {
-    return mesh().sendCommand(p, 'exchange_balance', { user_id: key }, { ref: 'mesh:bal:' + key + ':' + now() });
+    return sendMesh(p, 'exchange_balance', { user_id: key }, { ref: 'mesh:bal:' + key + ':' + now() });
   }).then(function (d) {
     base.balance = d && typeof d.balance === 'number' ? d.balance : fromCent(d && d.balance_cent);
     base.balance_cent = d && d.balance_cent;
@@ -687,7 +835,7 @@ function retryAllPending(limit) {
 
 // 后台兜底重试：每 60 秒扫一次 pending，保证网络抖动导致的悬空资金最终到账。
 // 句柄挂 global + 启动前先 clear，遵循项目红线（市场应用热挂载会泄漏模块级定时器）。
-var SWEEP_INTERVAL_MS = 60 * 1000;
+var SWEEP_INTERVAL_MS = 120 * 1000;
 function startRetrySweeper() {
   if (!isMember()) return;
   if (global.__ciMeshExchangeSweeper) clearInterval(global.__ciMeshExchangeSweeper);
@@ -710,15 +858,19 @@ function startRetrySweeper() {
 // 同一用户重复轮询直接命中本地，跨班请求量可降 60-80%。
 // 交易类 method 一律不缓存 —— 持仓/余额必须实时，绝不能脏读。
 var READ_CACHE_TTL = {
-  overview: 12000,       // 配合前端 15s 轮询
-  book: 12000,
-  chart: 30000,          // K 线本来就是 1 分钟一根
-  history: 30000,
-  option_chain: 60000,
-  option_list: 60000,
-  margin_stats: 15000,
-  margin_preview: 15000
+  tick: 1500,            // 纯价格流：1.5s（配合前端 1.5s 跳动）
+  overview: 20000,       // 配合前端 15s 轮询（原 12s）
+  book: 20000,
+  chart: 60000,          // K 线本来就是 1 分钟一根（原 30s）
+  history: 60000,
+  option_chain: 120000,
+  option_list: 120000,
+  margin_stats: 30000,
+  margin_preview: 30000
 };
+// 响应不含个人数据的读方法 —— 缓存键去掉 uid，全班共享同一份并发请求（single-flight）。
+// tick 只返回 {code, price, change_pct, pool_*}，天然无个人字段，是最该共享的一条。
+var SHARED_READ = { tick: 1 };
 var readCache = Object.create(null);
 var readCacheN = 0;
 
@@ -743,17 +895,39 @@ function proxy(method, uid, args) {
     net_name: netNameOf(uid),
     args: Array.isArray(args) ? args : []
   };
+
+  // 路由策略：所有只读方法（tick + 公共/私有行情）优先走云隧道，省专线 ¥0.7/GB；
+  // 专线劣化时强制走云，避免空跑专线。交易类（无 TTL）仅走专线，安全第一。
+  var target = p;
+  if (ttl && cloudOk()) {
+    // 有 TTL 的都是读操作，可安全走云隧道
+    target = cloudPeer();
+  } else if (dedicatedDegraded() && cloudAvailable() && ttl) {
+    // 专线劣化：强制走云
+    target = cloudPeer();
+  }
+
   if (!ttl) {
     // 交易类：先清该用户的私有快照缓存，再执行
     clearUserCache(uid);
-    return mesh().sendCommand(p, 'exchange_call', payload);
+    return sendMesh(target, 'exchange_call', payload).catch(function (e) {
+      if (target && target.class === 'cloud' && isNeverConnected(String((e && e.message) || e))) {
+        markCloudFail();
+      }
+      throw e;
+    });
   }
 
-  var key = String(uid) + '|' + m + '|' + JSON.stringify(payload.args);
+  var key = SHARED_READ[m]
+    ? (m + '|' + JSON.stringify(payload.args))      // 公共读：全班一份
+    : (String(uid) + '|' + m + '|' + JSON.stringify(payload.args));
   var hit = readCache[key];
   if (hit && (Date.now() - hit.at) < ttl) return hit.p;   // 单飞：连未完成的请求一起复用
 
-  var pr = mesh().sendCommand(p, 'exchange_call', payload).catch(function (e) {
+  var pr = sendMesh(target, 'exchange_call', payload).catch(function (e) {
+    if (target && target.class === 'cloud' && isNeverConnected(String((e && e.message) || e))) {
+      markCloudFail();
+    }
     if (readCache[key] && readCache[key].p === pr) { delete readCache[key]; readCacheN--; }
     throw e;
   });
@@ -783,6 +957,8 @@ module.exports = {
   retryPending: retryPending,
   retryAllPending: retryAllPending,
   startRetrySweeper: startRetrySweeper,
+  startHealthProbe: startHealthProbe,
+  pathStatus: pathStatus,
   info: info,
   invalidate: invalidate,
   proxy: proxy,

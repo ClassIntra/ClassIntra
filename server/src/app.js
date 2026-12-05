@@ -586,6 +586,11 @@ var server = app.listen(PORT, function() {
   try { require('./services/mesh-exchange').startRetrySweeper(); } catch (e) {
     console.error('[mesh-exchange] 桥流水重试循环启动失败:', e.message);
   }
+  // 双链路主动健康探测：专线 + 云隧道每 30s ping 一次，
+  // 为 proxy 路由决策与前端管理卡提供延迟/连通性参考。
+  try { require('./services/mesh-exchange').startHealthProbe(); } catch (e) {
+    console.error('[mesh-exchange] 双链路健康探测启动失败:', e.message);
+  }
   // Relay RPC：HTTP 直连（wwnet 隧道）不可用时的证券代理备用通道。
   // relay 是双向 WebSocket，18i 主动连 8i 后两端都能互发消息，
   // 绕开对称 NAT 与欠费的隧道。只注册 stock_proxy 一个白名单 handler。

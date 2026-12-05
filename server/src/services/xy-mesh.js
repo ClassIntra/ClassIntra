@@ -329,7 +329,7 @@ function ensureSupplySync() {
   var cfg = getConfig();
   if (cfg.role !== 'member' || !cfg.peers.length) return;
   if (supplySyncInflight) return;
-  if (Date.now() - supplySyncAt < 60 * 1000) return;
+  if (Date.now() - supplySyncAt < 120 * 1000) return;
   supplySyncAt = Date.now();
   supplySyncInflight = sendCommand(cfg.peers[0], 'supply_state', {}).then(function (d) {
     try {
@@ -488,7 +488,7 @@ function ensureBankSync() {
   syncStarted = true;
   var t = setTimeout(tickBank, 2000);
   if (t.unref) t.unref();
-  bankTimer = setInterval(tickBank, 60000);
+  bankTimer = setInterval(tickBank, 120000);
   if (bankTimer.unref) bankTimer.unref();
 }
 
