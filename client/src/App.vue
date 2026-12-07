@@ -392,6 +392,17 @@ export default {
       if (this.isLocked && this._offlineLocked) return;
       // 第一步：同步隐藏所有内容（CSS优先，0ms生效）
       document.documentElement.classList.add('offline-secure');
+      // 黑匣子（2026-12-07）：拉起黑幕的同一毫秒上报一次，只为在服务端留下时间线。
+      // 断网时这请求大概率也失败 —— 无所谓，成功的那几条足以分辨全班/个别。
+      try {
+        var wsOk = false;
+        try { wsOk = !!(wsManager && wsManager.isReady && wsManager.isReady()); } catch (e0) {}
+        api.post('/system/offline-report', {
+          path: location.pathname,
+          ws: wsOk,
+          online: !!(this.$store.state.network && this.$store.state.network.online)
+        }, { timeout: 4000 }).catch(function() {});
+      } catch (e1) {}
       // 第二步：清除标题
       this._savedTitle = document.title;
       document.title = '';
@@ -1286,14 +1297,25 @@ html.offline-secure #app .lock-screen {
   position: fixed !important;
   z-index: 99999 !important;
 }
-/* 断网时黑屏遮罩：在LockScreen渲染前立即覆盖 */
+/* 断网时黑屏遮罩：在LockScreen渲染前立即覆盖
+   2026-12-07：原来是一块纯黑，用户只能看到「什么都没有」，既恐慌又无法归因。
+   现在补一行弱提示，同时它变成一支探针：
+     · 看到这行字  → LockScreen 没渲染出来（锁屏组件或状态有问题）
+     · 看到挂锁「锁屏中」→ 锁屏正常，走的是断网保护
+     · 两样都没有却仍全黑 → 根本不是这条路径（设备层/MDM/系统息屏） */
 html.offline-secure::after {
-  content: '';
+  content: '网络连接中断，正在恢复…';
   position: fixed;
   top: 0;
   left: 0;
   right: 0;
   bottom: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: rgba(255, 255, 255, 0.45);
+  font-size: 15px;
+  letter-spacing: 1px;
   background: #000;
   z-index: 99998;
 }

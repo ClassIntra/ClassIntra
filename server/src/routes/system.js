@@ -260,6 +260,32 @@ router.get('/network-info', function(req, res) {
 });
 
 // ============================================================
+// POST /api/system/offline-report - 断网黑幕黑匣子（2026-12-07）
+//
+// 现场：全班同时「纯黑无字」。服务端心跳曲线平坦、锁屏指纹几乎为零，
+// 说明黑幕不是服务端递出去的，但也无法区分是「网络抖动 / 旧前端 / 设备层」。
+// 前端在拉起 offline-secure 的那一毫秒上报一次，这里只落日志（不写库，
+// 避免黑屏瞬间再给 SQLite 加压）。下次「全班同时黑」可直接对齐时间线：
+//   · 同一秒十几条 → 共享链路（WiFi AP / 网关）
+//   · 只有个别几条 → 单设备问题
+//   · 一条都没有   → 根本不是这条路径（设备层/MDM/系统息屏）
+// ============================================================
+router.post('/offline-report', function(req, res) {
+  try {
+    var b = req.body || {};
+    var uid = (req.user && req.user.user_id) || 'anon';
+    var line = '[offline] uid=' + uid +
+      ' reason=' + String(b.reason || '-').slice(0, 40) +
+      ' path=' + String(b.path || '-').slice(0, 60) +
+      ' ws=' + (b.ws ? 'ready' : 'down') +
+      ' online=' + (b.online ? '1' : '0') +
+      ' ua=' + String(req.get('user-agent') || '-').slice(0, 40);
+    console.log(line);
+  } catch (e) { /* 上报失败绝不能影响黑幕本身 */ }
+  res.json({ code: 200 });
+});
+
+// ============================================================
 // GET /api/system/runtime-health - 运行时健康快照（仅管理员）
 // 进程/内存/数据库/生态模块的一站式只读聚合，线上排障第一入口。
 // ============================================================
