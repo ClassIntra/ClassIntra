@@ -182,6 +182,31 @@ function reclaimPort(name, port, appDir) {
     if (blockers.indexOf(mine) === -1) clearPidFile(name);
   }
 
+  // ── pidfile 认领失败时的兜底（2026-12-07）─────────────────────────
+  // 上面只杀「pidfile 里记的、且正在监听该端口」的那个 PID。但 exit 处理器
+  // 一退出就把 pidfile 清了；若孤儿进程比 pidfile 活得久（例如 taskkill 失败、
+  // 或主服务自己重启导致 pidfile 丢失），mine 就是 null → 整段回收被跳过 →
+  // 端口永远 busy → 监护器无限「退出 code=1 → 重启 → 仍 busy」循环。
+  // 实测 arknights 从 12:19 起每分钟重启 1~4 次，全班卫戍协议对局每次都被踢。
+  //
+  // 兜底原则：只回收**命令行确认是本项目 node 应用**的进程，绝不误杀别的软件。
+  // 端口来自 manifest（应用专属），能占住它的基本只有上一轮自己的进程。
+  var rest = blockers.filter(function(pid) { return pid !== mine; });
+  rest.forEach(function(pid) {
+    var cmd = '';
+    try { cmd = processCommandLine(pid); } catch (e) {}
+    var isOurNode = /node(\.exe)?/i.test(cmd) && /ClassIntra/i.test(cmd);
+    if (!isOurNode) return;   // 认不出/不是自家进程 → 不动，交给 blockers 报错
+    console.warn('[market-process] 兜底回收占端口的 node 孤儿:', name, 'pid=' + pid,
+      '(pidfile 已丢失，按命令行识别)');
+    try {
+      killTree(pid);
+      var idx = blockers.indexOf(pid);
+      if (idx !== -1) blockers.splice(idx, 1);
+    } catch (e) { /* 留在 blockers 里，让上层报端口被占用 */ }
+  });
+  if (!blockers.length) clearPidFile(name);
+
   if (blockers.length) return { ok: false, blockers: blockers };
 
   // taskkill 返回后端口通常立刻释放，但给系统一点时间，避免紧接着 bind 失败
