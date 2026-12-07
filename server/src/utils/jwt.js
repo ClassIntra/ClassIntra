@@ -209,6 +209,11 @@ function generateToken(userInfo) {
   return jwt.sign(userInfo, config.jwt.secret, { expiresIn: config.jwt.expiresIn });
 }
 
+// HS256 兜底日志的按用户节流表（见下方 verifyToken 内的说明）。
+// 挂 global：热重载不会把窗口清空，否则每次重载又开始刷。
+var HS256_LOG_WINDOW_MS = 10 * 60 * 1000;
+var _hs256LogAt = global.__ciJwtHs256LogAt || (global.__ciJwtHs256LogAt = {});
+
 // 依次尝试：RS256 公钥 → HS256 共享密钥（兼容过渡期与兜底模式）
 function verifyToken(token) {
   if (!token) return { valid: false, data: null };
@@ -241,7 +246,16 @@ function verifyToken(token) {
 
   try {
     var decoded2 = jwt.verify(token, config.jwt.secret);
-    console.warn('[jwt] 命中 HS256 共享密钥兜底（过渡期路径）user_id=%s', decoded2 && decoded2.user_id);
+    // 注释上写着「按 user_id 聚合」，但此前实现是**每个请求一行** ——
+    // 证券/聊天这类每秒都在轮询的应用会把它刷成一天近两万行纯噪声（磁盘 I/O + 轮转）。
+    // 现在真正实现聚合：同一 user_id 10 分钟内只记一次。判据完全不变 ——
+    // 只要还有输出，就说明旧 token 没退干净；聚合后仍能看出是哪些人还在用。
+    var uid = String((decoded2 && decoded2.user_id) || '?');
+    var now = Date.now();
+    if (!_hs256LogAt[uid] || now - _hs256LogAt[uid] > HS256_LOG_WINDOW_MS) {
+      _hs256LogAt[uid] = now;
+      console.warn('[jwt] 命中 HS256 共享密钥兜底（过渡期路径）user_id=%s（同一用户 10 分钟内只记一次）', uid);
+    }
     return { valid: true, data: decoded2 };
   } catch (err) {
     return { valid: false, data: null };

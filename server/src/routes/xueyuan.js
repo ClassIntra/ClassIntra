@@ -72,7 +72,7 @@ router.post('/mesh/command', function (req, res) {
   function reply(r) { res.json(r); }
   function fail(err) {
     var msg = err && err.message ? err.message : '组网命令失败';
-    var known = /签名|过期|缺少|未知|余额|上限|不存在|停用|镜像|金额|学号|请|未生效|不能|已失败|不允许代理|超时/.test(msg);
+    var known = /签名|过期|缺少|未知|余额|不足|库存|停买|保证金|杠杆|上限|不存在|停用|镜像|金额|学号|请|未生效|不能|已失败|不允许代理|超时/.test(msg);
     if (!known) console.error('[xueyuan-mesh] 未预期错误:', err);
     res.status(known ? 400 : 500).json({ code: known ? 400 : 500, message: msg });
   }

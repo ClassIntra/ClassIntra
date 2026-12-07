@@ -440,7 +440,19 @@ app.use('/api/app-permissions', rateLimit({ max: 300, windowMs: 60000 }), requir
 app.use('/api/device-commands', require('./routes/device-commands'));
 // 学元（平台统一虚拟货币）：账本读写在 services/xueyuan.js，这里只做 HTTP 门面。
 // 它不依赖任何第三方应用，卸载应用不影响余额与流水。
-app.use('/api/xueyuan', rateLimit({ max: 300, windowMs: 60000 }), require('./routes/xueyuan'));
+//
+// ⚠️ 组网命令通道必须单独给配额（2026-12-07 定位）：
+//   /api/xueyuan/mesh/command 是**机器对机器**通道 —— 只认 HMAC(RELAY_SECRET)，
+//   没有 JWT，因此 identityKey() 退回出口 IP，整班 8i 的买卖动作全挤进同一个
+//   300/min 桶。实测高峰 590/min（10:14 一小时内 289 笔被 429 打回），
+//   学生侧表现就是「点买入没反应 / 提示请求过于频繁」，而钱其实没动。
+//   一条这类请求承载的是「某个学生的一笔交易」，不是一次页面轮询，配额应按人次算。
+app.use('/api/xueyuan/mesh/command', rateLimit({ max: 3000, windowMs: 60000 }));
+app.use('/api/xueyuan', rateLimit({
+  max: 300,
+  windowMs: 60000,
+  skip: function(req) { return req.path === '/mesh/command'; }
+}), require('./routes/xueyuan'));
 // 学元钱包（系统应用 apps/wallet 的门面）：账户/津贴/流水/转账/红包/榜单。
 // 与 /api/xueyuan 读同一套账本，不另记账；红包实现已上移到 services/yuanbao.js，
 // 证券应用里的红包面板也调它 —— 两个入口看到的是同一份数据。

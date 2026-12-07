@@ -35,6 +35,8 @@ var WebSocketManager = function() {
   this._pollStopped = false;
   this._pollRetryDelay = 1000; // 错误重试延迟（指数退避，初始 1s，最大 30s）
   this._wsSupported = (typeof WebSocket !== 'undefined');
+  // poll 模式下"探回 WS"的定时器：见 _startWsUpgradeProbe
+  this._wsUpgradeTimer = null;
 };
 
 // ===== WebSocket transport =====
@@ -94,6 +96,15 @@ WebSocketManager.prototype.connect = function(url) {
     self._connectionState = 'connected';
     self.emit('_connectionStateChange', { state: 'connected' });
     self.reconnectAttempts = 0;
+    // WS 已接管：立刻停掉 HTTP 长轮询。
+    // 双通道并行时同一条私聊会被投递两次 —— 表现为「一条消息弹两个通知、
+    // 未读数跳 2」，而轮询那一路还在白占服务端 /api/chat/poll 的长连接。
+    // 2026-12-07 实测：全班一天仍有 2.8 万次 poll，其中多半是这种残留。
+    self._stopWsUpgradeProbe();
+    if (self._pollTimer || self._pollInFlight) {
+      self._stopPolling();
+      self._transport = 'ws';
+    }
     self.startHeartbeat();
     self.emit('_wsOpen', {});
     self._sendConnectMessage();
@@ -158,6 +169,7 @@ WebSocketManager.prototype.disconnect = function() {
     this.ws = null;
   }
   this._stopPolling();
+  this._stopWsUpgradeProbe();
   this.connected = false;
   this.authenticated = false;
 };
@@ -343,6 +355,69 @@ WebSocketManager.prototype._switchToPolling = function() {
   this.connected = false;
   this.authenticated = false;
   this._startPolling();
+  this._startWsUpgradeProbe();
+};
+
+// ===== poll → WS 回升探测 =====
+// 历史行为：一旦重连次数耗尽降级到 poll，_transport 就永久是 'poll'，
+// 直到用户刷新页面。可 WS 断线往往只是 momentary（服务端重启 / Wi-Fi 抖动），
+// 之后整节课都在用长轮询：延迟更高、服务端每台设备都多压一条长连接。
+//
+// 这里每 60 秒悄悄建一条探测连接，握上手就切回 WS。用独立连接而不是复用
+// 主状态机，是为了不惊动 poll 循环 —— 探测失败时学生完全无感。
+var WS_UPGRADE_INTERVAL_MS = 60000;
+var WS_UPGRADE_TIMEOUT_MS = 5000;
+WebSocketManager.prototype._startWsUpgradeProbe = function() {
+  var self = this;
+  if (self._wsUpgradeTimer) return;
+  if (!self._wsSupported) return;
+  self._wsUpgradeTimer = setInterval(function() {
+    if (self._transport !== 'poll' || self._intentionalDisconnect) return;
+    var token = localStorage.getItem('token');
+    if (!token) return;   // 未登录不探测：登录后会走正常 ensureConnected
+    var protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
+    var host = window.location.hostname;
+    var wsPort = window.__WS_PORT__ || (window.location.protocol === 'https:' ? '443' : '10001');
+    var probe = null;
+    var settled = false;
+    var watchdog = null;
+    try {
+      probe = new WebSocket(protocol + '//' + host + ':' + wsPort + '/ws?token=' + encodeURIComponent(token));
+    } catch (e) { return; }
+    function settle() {
+      if (settled) return true;
+      settled = true;
+      if (watchdog) { clearTimeout(watchdog); watchdog = null; }
+      return false;
+    }
+    watchdog = setTimeout(function() {
+      if (settle()) return;
+      try { probe.onopen = probe.onerror = null; probe.close(); } catch (e) {}
+    }, WS_UPGRADE_TIMEOUT_MS);
+    probe.onopen = function() {
+      if (settle()) { try { probe.close(); } catch (e) {} return; }
+      try { probe.close(); } catch (e) {}
+      // 握手成功：切回 WS 通道，让主状态机重新建连（带 connect 消息 / 心跳 / 离线冲刷）
+      self._transport = 'ws';
+      self._stopWsUpgradeProbe();
+      self._stopPolling();
+      self.reconnectAttempts = 0;
+      self._intentionalDisconnect = false;
+      self.connect();
+    };
+    probe.onerror = function() {
+      if (settle()) return;
+      try { probe.close(); } catch (e) {}
+    };
+  }, WS_UPGRADE_INTERVAL_MS);
+  if (self._wsUpgradeTimer.unref) self._wsUpgradeTimer.unref();
+};
+
+WebSocketManager.prototype._stopWsUpgradeProbe = function() {
+  if (this._wsUpgradeTimer) {
+    clearInterval(this._wsUpgradeTimer);
+    this._wsUpgradeTimer = null;
+  }
 };
 
 WebSocketManager.prototype._getPollHeaders = function() {

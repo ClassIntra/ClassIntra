@@ -51,10 +51,15 @@ function createRateLimiter(options) {
   var maxRequests = options.max || 100;
   var windowMs = options.windowMs || 60000;
   var message = options.message || '请求过于频繁，请稍后再试';
+  // 逃生口：某些路径挂在同一个 use() 前缀下，但语义完全不同（典型是
+  // /api/xueyuan/mesh/command —— 机器对机器通道，按 IP 计会和整班学生抢配额）。
+  // 让它在这里放行，由更外层更贴切的限流器接管。
+  var skip = typeof options.skip === 'function' ? options.skip : null;
 
   return function(req, res, next) {
     // CORS 预检不消耗配额
     if (req.method === 'OPTIONS') return next();
+    if (skip && skip(req)) return next();
 
     var key = identityKey(req) + ':' + (options.keyGenerator ? options.keyGenerator(req) : req.path);
     var now = Date.now();
