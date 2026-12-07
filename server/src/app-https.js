@@ -34,6 +34,9 @@ var initDb = require('./utils/init-db');
 
 initDb.initDatabase();
 
+// 事件循环阻塞探针：9443 是平板的实际入口，它自己冻住同样会让全班黑屏
+require('./utils/event-loop-probe');
+
 var app = express();
 // 兜底 9443：与主服务 PORT=9001 错开。直接 `node src/app-https.js` 且不加载 .env 时，
 // 早先的 9001 会与主服务撞端口并无声退出；PM2 下由 ecosystem.config.js 注入 9443。

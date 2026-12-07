@@ -21,6 +21,9 @@ var initDb = require('./utils/init-db');
 
 initDb.initDatabase();
 
+// 事件循环阻塞探针：抓「十几个无关接口耗时齐平」的主线程冻结（见模块注释）
+require('./utils/event-loop-probe');
+
 var app = express();
 var PORT = process.env.PORT || 9001;
 
