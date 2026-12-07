@@ -335,10 +335,20 @@ WebSocketManager.prototype.ensureConnected = function() {
     try { this.disconnect(); } catch (e) {}
   }
   if (this.connected) return;
+  this.connect(this._wsEndpointUrl());
+};
+
+// 计算 WS 端点。关键（2026-12-07）：
+// · http  → ws://host:10001/ws（主实例明文监听）
+// · https → wss://host/ws（同源，默认 443；由 app-https 实例的升级代理转发到 10001）
+//   此前 https 也硬拼 wss://host:10001 —— TLS 握手打到明文端口必失败，
+//   导致全班平板永久退回长轮询（单条 poll 挂 5~26 秒）。
+WebSocketManager.prototype._wsEndpointUrl = function() {
   var protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
   var host = window.location.hostname;
-  var wsPort = window.__WS_PORT__ || (window.location.protocol === 'https:' ? '443' : '10001');
-  this.connect(protocol + '//' + host + ':' + wsPort + '/ws');
+  if (protocol === 'wss:') return protocol + '//' + host + '/ws';
+  var wsPort = window.__WS_PORT__ || '10001';
+  return protocol + '//' + host + ':' + wsPort + '/ws';
 };
 
 // ===== HTTP 长轮询回退 =====
@@ -375,14 +385,11 @@ WebSocketManager.prototype._startWsUpgradeProbe = function() {
     if (self._transport !== 'poll' || self._intentionalDisconnect) return;
     var token = localStorage.getItem('token');
     if (!token) return;   // 未登录不探测：登录后会走正常 ensureConnected
-    var protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    var host = window.location.hostname;
-    var wsPort = window.__WS_PORT__ || (window.location.protocol === 'https:' ? '443' : '10001');
     var probe = null;
     var settled = false;
     var watchdog = null;
     try {
-      probe = new WebSocket(protocol + '//' + host + ':' + wsPort + '/ws?token=' + encodeURIComponent(token));
+      probe = new WebSocket(self._wsEndpointUrl() + '?token=' + encodeURIComponent(token));
     } catch (e) { return; }
     function settle() {
       if (settled) return true;
@@ -663,10 +670,7 @@ var instance = new WebSocketManager();
 var autoConnect = function() {
   var token = localStorage.getItem('token');
   if (token && !instance.connected) {
-    var protocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:';
-    var host = window.location.hostname;
-    var wsPort = window.__WS_PORT__ || (window.location.protocol === 'https:' ? '443' : '10001');
-    instance.connect(protocol + '//' + host + ':' + wsPort + '/ws');
+    instance.connect(instance._wsEndpointUrl());
   }
 };
 

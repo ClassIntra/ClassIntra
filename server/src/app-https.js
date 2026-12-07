@@ -505,6 +505,70 @@ app.use(function(err, req, res, next) {
 var server = https.createServer(sslOptions);
 require('./routes/cluss-proxy').mount(server, app);
 
+// ── WSS → WS 升级代理（2026-12-07）──────────────────────────────
+// 根因：HTTPS 页面注入 __WS_PORT__=10001，客户端算出 wss://host:10001/ws，
+// 但 10001 只跑**明文 ws**（主实例），且本 https 实例明确「跳过 WS 监听」。
+// TLS 握手打到明文端口必然失败 → 全班平板永久退回 HTTP 长轮询
+// （实测 19 分钟 754 次 poll、单次挂 5~26 秒，而 10001 上只有 2 条本机自连）。
+//
+// 修法：本实例在 443 上接住 /ws 升级，转成明文 ws 连到 127.0.0.1:10001，
+// 双向裸转发帧。客户端改为同源 wss://host/ws（不带端口），走这条代理。
+// 只做转发不解析业务，鉴权仍由 10001 的 chat-server 负责（token 原样透传）。
+(function mountWsProxy() {
+  var WS;
+  try { WS = require('ws'); } catch (e) { console.warn('[WSS] ws 模块缺失，跳过 WS 代理:', e.message); return; }
+  var WebSocketServer = WS.WebSocketServer || WS.Server;
+  var upstreamPort = Number(process.env.WS_PORT || 10001);
+  var wss = new WebSocketServer({ noServer: true });
+
+  server.on('upgrade', function(req, socket, head) {
+    // 只接管 /ws；其余升级请求（如 cluss SSE 不走 upgrade）保持原状不动
+    var pathname = String(req.url || '').split('?')[0];
+    if (pathname !== '/ws') return;   // 不 destroy：留给其它可能的 upgrade 处理者
+    wss.handleUpgrade(req, socket, head, function(client) {
+      var query = req.url.indexOf('?') >= 0 ? req.url.slice(req.url.indexOf('?')) : '';
+      var up;
+      try {
+        up = new WS('ws://127.0.0.1:' + upstreamPort + '/ws' + query, {
+          perMessageDeflate: false,
+          maxPayload: 8 * 1024 * 1024
+        });
+      } catch (e) { try { client.close(1011, 'upstream init failed'); } catch (_) {} return; }
+
+      var closed = false;
+      function shutdown(code, reason) {
+        if (closed) return;
+        closed = true;
+        try { client.close(code, reason); } catch (_) {}
+        try { up.close(); } catch (_) {}
+      }
+      // 上游未就绪时先缓存客户端消息，避免丢掉首帧 connect（含 token）
+      var pending = [];
+      client.on('message', function(data, isBinary) {
+        if (up.readyState === WS.OPEN) { try { up.send(data, { binary: isBinary }); } catch (_) {} }
+        else pending.push([data, isBinary]);
+      });
+      up.on('open', function() {
+        for (var i = 0; i < pending.length; i++) {
+          try { up.send(pending[i][0], { binary: pending[i][1] }); } catch (_) {}
+        }
+        pending = null;
+      });
+      up.on('message', function(data, isBinary) {
+        if (client.readyState === WS.OPEN) { try { client.send(data, { binary: isBinary }); } catch (_) {} }
+      });
+      client.on('close', function(c, r) { shutdown(c || 1000, r); });
+      up.on('close', function(c, r) { shutdown(c || 1000, r); });
+      client.on('error', function() { shutdown(1011, 'client error'); });
+      up.on('error', function(e) {
+        console.warn('[WSS] 上游 10001 连接失败:', e && e.code || e.message);
+        shutdown(1011, 'upstream error');
+      });
+    });
+  });
+  console.log('[WSS] /ws 升级代理已挂载 → ws://127.0.0.1:' + upstreamPort + '/ws');
+})();
+
 // 连接层调优（与 app.js 同口径，TLS 握手成本更高，长连接收益也更大）
 server.keepAliveTimeout = 65000;
 server.headersTimeout = 66000;
