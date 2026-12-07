@@ -18,6 +18,76 @@ var config = require('../config');
 
 var _botMediaInflight = {};
 
+// ── 路径合法性白名单（2026-12-07）──
+// 现场：前端把多张图 URL 拼成一条（/a.png/resources/cloud/botmedia/remote/b.png/...），
+// 服务端拿着这种畸形地址去对端回源，8i 失联时每个请求干等满 20 秒。
+// 今日 65 次、中位 19.7 秒、最长 52.7 秒，全被白白耗掉。
+// botmedia 是平铺结构（remote/<hash>.<ext> 或 <hash>.<ext>），所以只放行
+// 「一层目录 + 单段文件名 + 合法媒体扩展名」，其余一律 404，绝不发回源。
+var PEER_MEDIA_FILE_RE = /^(?:remote\/)?[A-Za-z0-9][A-Za-z0-9._-]*\.(?:png|jpe?g|gif|webp|bmp|svg|avif|mp4|webm|mov|m4v|mp3|wav|m4a|ogg|aac|flac)$/i;
+
+function isPlainMediaPath(rel) {
+  return PEER_MEDIA_FILE_RE.test(rel);
+}
+
+// ── 对端熔断（2026-12-07）──
+// 8i relay 整天不通时，若每个请求都去撞 20 秒超时，服务端会被一次次的
+// 等待拖垮（连接与句柄堆积）。连续失败 3 次即冷却 60 秒，冷却期内直接跳过回源。
+var PEER_FAIL_THRESHOLD = 3;
+var PEER_COOLDOWN_MS = 60000;
+var PEER_TIMEOUT_MS = 4000;
+var _peerFailStreak = {};    // base -> 连续失败次数
+var _peerCooldownUntil = {}; // base -> 冷却截止时间戳
+
+function markPeerFailure(base) {
+  var n = (_peerFailStreak[base] || 0) + 1;
+  _peerFailStreak[base] = n;
+  if (n >= PEER_FAIL_THRESHOLD && !_peerCooldownUntil[base]) {
+    _peerCooldownUntil[base] = Date.now() + PEER_COOLDOWN_MS;
+    console.warn('[BotMedia] 对端连续失败 ' + n + ' 次，熔断 ' + (PEER_COOLDOWN_MS / 1000) + 's: ' + base);
+  }
+}
+
+function markPeerSuccess(base) {
+  _peerFailStreak[base] = 0;
+  delete _peerCooldownUntil[base];
+}
+
+function isPeerCooling(base) {
+  var until = _peerCooldownUntil[base];
+  if (!until) return false;
+  if (Date.now() < until) return true;
+  // 冷却结束：放一个请求去试探（半开），失败会立刻重新熔断
+  delete _peerCooldownUntil[base];
+  _peerFailStreak[base] = 0;
+  return false;
+}
+
+// ── 负缓存（2026-12-07）──
+// 对端仍是旧版（不认 X-BotMedia-Hop）时，两跳循环依然可能发生。
+// 这一层只在本机生效：同一个 rel 回源失败后 60 秒内直接 404，
+// 不再向对端发起任何请求 —— 即便对面还在死循环，本机也只付一次代价。
+var PEER_NEGATIVE_TTL_MS = 60000;
+var _peerNegativeUntil = {};
+
+function isNegativeCached(rel) {
+  var until = _peerNegativeUntil[rel];
+  if (!until) return false;
+  if (Date.now() < until) return true;
+  delete _peerNegativeUntil[rel];
+  return false;
+}
+
+function markNegative(rel) {
+  // 惰性清理，避免键无限增长
+  var keys = Object.keys(_peerNegativeUntil);
+  if (keys.length > 2000) {
+    var now = Date.now();
+    keys.forEach(function(k) { if (_peerNegativeUntil[k] <= now) delete _peerNegativeUntil[k]; });
+  }
+  _peerNegativeUntil[rel] = Date.now() + PEER_NEGATIVE_TTL_MS;
+}
+
 // 回源请求的凭据：对端 /resources/cloud 段已加 requireAuth（2026-11-22 加固），
 // 裸 fetch 一律 401 —— 表现为「文件明明在对面节点，这边却永远 404」。
 // 用本机私钥签一个服务 token 即可通过对端验签（各节点共享同一密钥对）。
@@ -83,10 +153,12 @@ function fetchPeerMedia(url, dest, cb) {
   // （与 /api/cloud/peer-fetch 同一信任模型），Bearer 头保留给旧入口兼容。
   var relaySecret = (config.relay && config.relay.secret) || '';
   var req = mod.get(url, {
-    timeout: 20000,
+    timeout: PEER_TIMEOUT_MS,
     headers: {
       Authorization: 'Bearer ' + peerMediaToken(),
-      'X-Relay-Secret': relaySecret
+      'X-Relay-Secret': relaySecret,
+      // 防环标记：对端收到后不再发起第二跳回源（见 botMediaFallback 顶部说明）
+      'X-BotMedia-Hop': '1'
     }
   }, function(resp) {
     if (resp.statusCode !== 200) { resp.resume(); return fail(new Error('HTTP ' + resp.statusCode)); }
@@ -152,12 +224,26 @@ function botMediaFallback(prefix, remotePrefix) {
   return function(req, res, next) {
     if (req.method !== 'GET' && req.method !== 'HEAD') return next();
     if (req.path.indexOf(prefix) !== 0) return next();
+    // ── 防环（2026-12-07）──
+    // 两个节点都配了对方的 RELAY_SERVERS 时，A 找不到文件会问 B，B 也找不到
+    // 就回头问 A —— 谁都没有，于是两端各挂一个请求互相干等到 timeout。
+    // 今日实测：畸形图与不存在文件每次耗 20s（我方 timeout 20s，对端同样在等），
+    // 人多时几十条并发直接把两端的事件循环与连接拖满。
+    // 回源请求统一带 X-BotMedia-Hop，对端看到就说明「这已经是一次回源了」，
+    // 绝不再发起第二跳，立即交还静态层的 404。
+    if (req.get('X-BotMedia-Hop')) return next();
     var rel = req.path.substring(prefix.length);
     // 安全：只接受不含穿越的相对路径
     if (!rel || rel.indexOf('..') !== -1 || rel.indexOf('\\') !== -1 || rel.charAt(0) === '/') return next();
+    // 形状检查：畸形拼接路径（多个 .ext/ 段）当场 404，绝不进回源队列
+    if (!isPlainMediaPath(rel)) {
+      return res.status(404).json({ code: 404, message: '资源路径无效' });
+    }
     var dest = path.join(config.resourcesDir, 'cloud', 'botmedia', rel);
     if (fs.existsSync(dest)) return next();
-    var bases = botMediaPeerBases();
+    // 负缓存命中：这个 rel 刚回源失败过，60 秒内不再打扰对端
+    if (isNegativeCached(rel)) return next();
+    var bases = botMediaPeerBases().filter(function(b) { return !isPeerCooling(b); });
     if (!bases.length) return next();
 
     // 同一文件的并发请求合并成一次回源，完成后各自把字节发给自己的响应
@@ -170,6 +256,8 @@ function botMediaFallback(prefix, remotePrefix) {
     function settle(ok) {
       var waiters = _botMediaInflight[rel] || [];
       delete _botMediaInflight[rel];
+      // 回源失败：记负缓存，60 秒内同 rel 直接 404（也切断与旧版对端的循环）
+      if (!ok) markNegative(rel);
       waiters.forEach(function(w) {
         try {
           if (ok && fs.existsSync(dest)) serveMedia(w.req, w.res, dest);
@@ -184,7 +272,11 @@ function botMediaFallback(prefix, remotePrefix) {
       if (idx >= bases.length) return settle(false);
       var base = bases[idx++];
       fetchPeerMedia(base + remotePrefix + rel, dest, function(err) {
-        if (err) return tryNext();
+        if (err) {
+          markPeerFailure(base);
+          return tryNext();
+        }
+        markPeerSuccess(base);
         console.log('[BotMedia] 跨机回源成功: ' + rel + ' ← ' + base);
         settle(true);
       });

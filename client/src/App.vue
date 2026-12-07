@@ -804,7 +804,10 @@ export default {
     //   · WS 已鉴权 → 每 3 拍（6s）一次：实时消息/封禁走 WS，HTTP 心跳只做兜底；
     //   · WS 断开   → 每拍（2s）一次：尽快发现服务器不可达并触发离线锁屏；
     //   · 页面隐藏  → 不发请求（平板息屏/切后台不空转），回前台后下一拍立即补。
-    // 超时 3s、连续 5 次失败才锁屏的规则不变（WS 正常时最坏 30s 发现断网，期间 WS 也会暴露）。
+    // 超时 8s、连续 3 次失败才锁屏（WS 正常时最坏约 24s 发现断网，期间 WS 也会暴露）。
+    // 2026-12-07：原为「超时 3s / 连续 5 次」。现场反馈「人多时动不动就黑」——
+    // 人多时服务端偶发整秒级停顿（十几个无关接口同时卡 5.7s），3s 探针被瞬间击穿，
+    // 全班同一秒一起判「断网」→ 一起拉 offline-secure 黑幕。放宽到 8s 留出排队余量。
     self._heartbeatPending = false;
     self._heartbeatFailCount = 0;
     self._heartbeatTick = 0;
@@ -818,7 +821,7 @@ export default {
       if (wsReady && self._heartbeatTick !== 0) return;
       if (self._heartbeatPending) return;
       self._heartbeatPending = true;
-      api.get('/auth/check-status', { timeout: 3000 }).then(function(res) {
+      api.get('/auth/check-status', { timeout: 8000 }).then(function(res) {
         self._heartbeatPending = false;
         self._heartbeatFailCount = 0;
         // 成功响应拦截器可能已先设 online=true，仍须释放此前的断网遮罩。
@@ -832,8 +835,8 @@ export default {
         self._heartbeatPending = false;
         if (!err.response) {
           self._heartbeatFailCount++;
-          // 连续5次失败才触发锁屏，容忍PM2重启（~10秒容错）
-          if (self._heartbeatFailCount >= 5 && self.$store.state.network.online) {
+          // 连续 3 次失败才触发锁屏（约 24s），容忍服务端偶发秒级停顿与 PM2 重启
+          if (self._heartbeatFailCount >= 3 && self.$store.state.network.online) {
             self.$store.commit('network/SET_ONLINE', false);
             self._offlineLocked = true;
             self.lockForOffline();
@@ -857,26 +860,30 @@ export default {
     };
     wsManager.on('_wsOpen', self._onWsOpen);
 
-    // WebSocket断连检测：延迟验证，避免WS短暂重连误触发锁屏
+    // WebSocket断连检测：延迟验证 + 连续两次失败才认定离线
+    // 2026-12-07：原实现「3s 后一次 check-status 超时即黑」。人多时服务端偶发整秒级
+    // 停顿（十几个无关接口同时卡 5.7s），单次 3s 超时会把全班同一秒一起拉黑幕。
+    // 改为：3s 后探测，间隔 2s 再探测一次，两次都失败才锁屏；任一次成功即清零。
     self._onWsClose = function() {
-      if (self.$store.state.network.online && !self._offlineLocked) {
-        // 延迟3秒验证，给WS重连时间
-        setTimeout(function() {
-          if (self.$store.state.network.online && !self._offlineLocked) {
-            api.get('/auth/check-status', { timeout: 3000 }).then(function(res) {
-              if (res.data && res.data.code === 403) self.handleStatusCheckError(res.data);
-            }).catch(function(err) {
-              if (!err.response) {
-                self.$store.commit('network/SET_ONLINE', false);
-                self._offlineLocked = true;
-                self.lockForOffline();
-                return;
-              }
-              self.handleStatusCheckError(err);
-            });
+      if (!self.$store.state.network.online || self._offlineLocked) return;
+      var attempt = 0;
+      function probe() {
+        attempt++;
+        api.get('/auth/check-status', { timeout: 8000 }).then(function(res) {
+          if (res.data && res.data.code === 403) self.handleStatusCheckError(res.data);
+        }).catch(function(err) {
+          if (err.response) return self.handleStatusCheckError(err);
+          if (!self.$store.state.network.online || self._offlineLocked) return;
+          if (attempt >= 2) {
+            self.$store.commit('network/SET_ONLINE', false);
+            self._offlineLocked = true;
+            self.lockForOffline();
+          } else {
+            setTimeout(probe, 2000);
           }
-        }, 3000);
+        });
       }
+      setTimeout(probe, 3000);
     };
     self._onWsError = function() {
       // WS错误不立即触发锁屏，等onclose或心跳检测
@@ -886,18 +893,24 @@ export default {
 
     // 浏览器网络事件监听
     self._onBrowserOffline = function() {
-      // 浏览器报告离线，延迟验证避免误触发
-      setTimeout(function() {
-        api.get('/auth/check-status', { timeout: 3000 }).catch(function(err) {
-          if (!err.response) {
+      // 浏览器报告离线：同样要求连续两次探测失败才锁屏（避免信号波动误触发）
+      if (self._offlineLocked) return;
+      var attempt = 0;
+      function probe() {
+        attempt++;
+        api.get('/auth/check-status', { timeout: 8000 }).catch(function(err) {
+          if (err.response) return self.handleStatusCheckError(err);
+          if (self._offlineLocked) return;
+          if (attempt >= 2) {
             self.$store.commit('network/SET_ONLINE', false);
             self._offlineLocked = true;
             self.lockForOffline();
-            return;
+          } else {
+            setTimeout(probe, 2000);
           }
-          self.handleStatusCheckError(err);
         });
-      }, 2000);
+      }
+      setTimeout(probe, 2000);
     };
     self._onBrowserOnline = function() {
       // 浏览器报告在线时，验证服务器可达性

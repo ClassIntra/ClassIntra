@@ -176,20 +176,25 @@ function generateMediaHtml(url, type) {
     // ⚠️ 重试基于**当前 src**（保留 token/_r 等既有参数）而不是裸 data-media-url：
     //    跨站 iframe 场景 src 里带着 token，回到裸 URL 会丢凭据 → 必 401 →
     //    降级「文件已删除」；media-auth 的捕获层兜底会先补 token，此处跟随即可。
+    // ⚠️ 2026-12-07 修：原实现在 _i.src 上累加 `_r`，每重试一次就变成一条**全新 URL**
+    //    （_r 越叠越长），服务端永远命中不了缓存，每次都重新跨机回源，8i 失联时
+    //    一条畸形图就是 20 秒。改为以 data-ci-base（首屏那次 src）为固定基准 +
+    //    单个新 _r，重试仍能绕开 404 缓存，但不会无限增生新资源。
     var retryScript =
-      'var _i=this,_n=parseInt(_i.getAttribute(\'data-ci-retry\')||\'0\',10);' +
+      'var _i=this,_n=parseInt(_i.getAttribute(\'data-ci-retry\')||\'0\',10),' +
+      '_b=_i.getAttribute(\'data-ci-base\')||_i.src;' +
       'if(_i.src.indexOf(\'data:image/svg+xml\')===-1){' +
         'if(_n<3){' +
           '_i.setAttribute(\'data-ci-retry\',String(_n+1));' +
           'setTimeout(function(){' +
-            '_i.src=_i.src+(_i.src.indexOf(\'?\')>-1?\'&\':\'?\')+\'_r=\'+Date.now();' +
+            '_i.src=_b+(_b.indexOf(\'?\')>-1?\'&\':\'?\')+\'_r=\'+Date.now();' +
           '},[600,1500,3000][_n]);' +
         '}else{' +
           '_i.src=\'' + deletedPlaceholder + '\';' +
           '_i.classList.add(\'msg-image-deleted\');' +
         '}' +
       '}';
-    return '<img class="msg-image msg-media" data-media-url="' + url + '" data-media-type="image" src="' + src + '" alt="图片" loading="lazy" decoding="async" width="240" height="180" ' +
+    return '<img class="msg-image msg-media" data-media-url="' + url + '" data-media-type="image" data-ci-base="' + src + '" src="' + src + '" alt="图片" loading="lazy" decoding="async" width="240" height="180" ' +
       'onerror="' + retryScript + '" />';
   }
   if (type === 'video') {

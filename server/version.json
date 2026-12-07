@@ -1,9 +1,9 @@
 {
   "minClientVersion": "1.0.0",
   "version": "2.0.0",
-  "changelog": "【其他】\nchore(env): 补棋类引擎与桌宠签名的可选变量占位\nfeat(ops): 内网运维补齐——VACUUM 一致备份脚本与 health/PM2 探针\nchore(prod): 生产就绪补齐——version.json 入库、运维手册、WAL 安全备份、诊断脱敏与端口口径",
-  "buildTime": "2026-11-28T18:52:14.872Z",
-  "buildHash": "97e29a69b8b79742",
+  "changelog": "【新增】\n管理页侧栏图标瓦片对齐设置页单色语言（去彩色瓦片，统一 --ci-sidebar-selected 中性底）\n云游戏视频接管不再闪遮罩（已有画面时直接切换）\n\n【修复/优化】\nuser_settings/user_experience 同步加墓碑拦截，已删账号的孤儿行不再复活\n删除的账号不再被中继同步/交易所镜像复活\n公告活动页不再受超能岛浏览器开关限制\n离线补同步路径同样拦截 GBK 乱码名字（relay-sync 用户拉取/新增）\n拦截 GBK 误解码乱码名字写入（中继登录/用户同步/注册三处入口）\n修复视频通道延迟与触控问题（rAF 限速、GOP 0.5s、总开关配置化、首帧超时兜底）\n\n【其他】\nperf(mesh): 云缓存直取 + 隧道 gzip，行情流量降 82%\ndocs(weilan): 政治篇新增 §11（开战理由/战争疲劳/均势/国策卡/派系/中立城镇），同步内容表与验收\nchore(net): 结案 IPv6 悬案 + 三路径实测工具\ndocs(weilan): 新增《绳伴·维兰大陆》完整设计文档集（12 篇，含政治与战争篇）\nfix(community): 封堵从个人主页帖子深链绕过社区停启的访问漏洞\nchore(tools): 证券页真实浏览器探针（CDP 抓控制台错误+逐 tab 渲染）\nfix(ledger): 奖池兑付不得超过银行实存，堵住交易所整页 400\nfeat(realtime-bus): publishToUsersNow —— 只 WS 直发、不入长轮询队列\nledger/mesh: 彩票应用专户 + 中继路由 + 交易额上限上调（12-02 已上线，补提交）\nfix(market): 进程型应用不再永久停摆，pidfile 移到确定的目录\nfix(relay): 计划内寿命重建跳过全量 catchup\nfix(market): 进程型应用端口独占治理，消除 9106 双绑导致的加载卡死\nfix(relay): 适配隧道 60 秒硬上限 + 中继改走内网 wwnet\nfix(traffic): 行情轮询降频+缓存，堵住 1.2GB/天黑洞\nperf(聊天): 首屏渲染窗口 80→25，打开会话的布局量砍半\nperf(私聊): 纯文本气泡跳过 v-html 解析，消息容器锁绘制范围\nfix(relay): 联机卡住真凶——中继双拨风暴\nperf(体验): 打字不再抢在文字上屏前重排，社区长列表滚动 +30% 帧率\nperf(全站): 玻璃控件不再每次更新强制样式重算，常驻轮询在后台停摆\nperf(chat): 公共聊天室翻历史不再越翻越卡，渲染窗口改为平移锚定\nchore(tools): 链路体检按分流政策重写判定\nchore(mesh): 删掉会把 8i 改回 Tailscale 的恢复脚本，换成专线版\ndocs(mesh): 写明三条通道的分流原则与证券排障顺序\nfix(mesh): 8班证券回源改走计费专线，不再一刀切禁用 172.21.180.0/24\nfix(net): 拒学局域网私网地址 + 链路体检/迁移工具\nfix(net): 拆账本双源 + 拆 8i 恢复脚本里的专线雷 + 排除 logs 同步\nfeat(net): 预算看门狗接入平台账单口径（单价/余额/历史双窗口）\nfix(pet): 常驻悬浮层不再被自身 fullscreen 布局判据隐藏\nstyle(admin): 侧栏行几何与图标瓦片对齐聊天/设置标准\nfeat(net): wwnet 计费专线黑名单 + 30天流量预算看门狗\nfix(admin): 侧栏改用 248px 共享宽度令牌，消除搜索框下方 64px 空档\nops(8i): 恢复脚本改为 wwnet 版，并提示 WideWired 欠费\nops(8i): Tailscale 单向断链恢复脚本\nfix(chat,mesh): 回车发送 TypeError 与跨机链路超时误判\nchore(stock): 练习金跨班白领的审计与纠错脚本\nfix(wallet): 学生提示条不再泄露 cent/字段名等内部错误\nfix(stock): 跨班对决按班级隔离——战报不混班/奖励只发本班/到价提醒代理主班\nfix(media): 修复跨班 botmedia 回源——虚拟账号被拒 + 回源后无静态接手\nfix(mesh): 银行政策中间件读写分离——从班可读不可写\ndocs(mesh): 更新统一银行权限语义——政策唯一写入口=主班，从班只读\nfix(mesh): 三修——政策仅主班可改 / 从班班级不串号 / 悬空流水后台重试\ndocs(deploy): 外置目录加占位 README，部署者可直接看懂放什么；补 Default.png 封面\nchore(release): 2.0.0 发布快照（仅内置内容，历史大文件不入库）",
+  "buildTime": "2026-12-07T00:20:00.127Z",
+  "buildHash": "81dfb8740f27f856",
   "forceUpdate": false,
   "updateUrl": "",
   "lastBuiltVersion": "2.0.0"
