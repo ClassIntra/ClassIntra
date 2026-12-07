@@ -318,6 +318,32 @@ function setProxyAll(port) {
   return true;
 }
 
+// 是否由「本实例」托管独立端口型市场应用的子进程。
+// 规范：只有跑在 .env 约定主端口（PORT=9001）的主实例才拉起子进程。
+// 同一项目目录可能并存「第二个 app.js 实例」——典型是开发沙箱（DeepSeek Harness
+// 把 PORT 换成 21001、DB_PATH 指向拷贝库）。这种实例的市场应用端口**没有被隔离**
+// （manifest 里写死 9106 等），一启动就会和生产主实例争抢同一端口，双方互把对方的
+// 子进程当孤儿回收，形成无限重启（卫戍协议表现为「服务器断开连接，正在重试」）。
+// 因此：PORT 与主端口不一致时，本实例只挂路由、不托管子进程。
+// 显式设 MARKET_PROXY_ALL=0 的纯 https 部署不受影响（那条路走 _proxyAllTo）。
+var _canonicalMainPort = null;
+function shouldManageProcesses() {
+  if (_proxyAllTo) return false;
+  if (_canonicalMainPort === null) {
+    // 读取 server/.env 的 PORT（生产主实例的约定端口）；读不到则退回 9001。
+    try {
+      var envFile = path.join(__dirname, '..', '..', '.env');
+      var txt = fs.readFileSync(envFile, 'utf8');
+      var m = /^PORT\s*=\s*"?(\d+)"?/m.exec(txt);
+      _canonicalMainPort = m ? Number(m[1]) : 9001;
+    } catch (e) {
+      _canonicalMainPort = 9001;
+    }
+  }
+  var selfPort = Number(process.env.PORT || _canonicalMainPort);
+  return selfPort === _canonicalMainPort;
+}
+
 function _clearRequireCache(appDir) {
   Object.keys(require.cache).forEach(function(k) {
     if (k.indexOf(appDir + path.sep) === 0) {
@@ -571,7 +597,7 @@ function init() {
       }
       // 独立端口型：拉起子进程（停用状态的除外——请求期闸门也会拦）。
       // 单写者模式下子进程归主实例托管，本网关只反代，不再拉起（否则同端口撞车/双份状态）。
-      if (m.backend && m.backend.process && !_proxyAllTo && isAppEffectivelyEnabled(m.name)) {
+      if (m.backend && m.backend.process && !_proxyAllTo && shouldManageProcesses() && isAppEffectivelyEnabled(m.name)) {
         try { marketProcess.startApp(m, path.join(marketAppsDir, m.name)); } catch (e) {
           console.error('[market] 进程型应用启动失败:', m.name, e.message);
         }
@@ -1437,8 +1463,8 @@ function _finishInstall(ctx) {
       }
       console.warn('[market] 后端挂载失败（应用仍安装，重启后自动重试）');
     }
-    // 独立端口型：拉起子进程
-    if (manifest.backend.process) {
+    // 独立端口型：拉起子进程（仅主实例托管，见 shouldManageProcesses）
+    if (manifest.backend.process && shouldManageProcesses()) {
       try {
         marketProcess.startApp(manifest, path.join(marketAppsDir, manifest.name));
       } catch (e) {

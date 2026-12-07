@@ -168,7 +168,15 @@ function reclaimPort(name, port, appDir) {
   if (!owners.length) return { ok: true, blockers: [] };
 
   var rec = readPidFile(name);
-  var mine = rec && Number(rec.port) === Number(port) && owners.indexOf(rec.pid) !== -1 ? rec.pid : null;
+  // owner 校验：只有「本 supervisor 拉起的」或「owner 已不在（上一轮主服务重启）」
+  // 才允许认领回收。别的活着的 supervisor（开发沙箱/另一实例）拉起的进程绝不碰，
+  // 否则两个实例会互相把对方的子进程当孤儿杀掉，形成无限重启乒乓。
+  var ownerAlive = false;
+  if (rec && rec.owner) {
+    try { process.kill(Number(rec.owner), 0); ownerAlive = true; } catch (e) {}
+  }
+  var mine = rec && Number(rec.port) === Number(port) && owners.indexOf(rec.pid) !== -1 &&
+    (!rec.owner || rec.owner === process.pid || !ownerAlive) ? rec.pid : null;
   var blockers = owners.filter(function(pid) { return pid !== mine; });
 
   if (mine) {
@@ -180,6 +188,9 @@ function reclaimPort(name, port, appDir) {
       blockers.push(mine);
     }
     if (blockers.indexOf(mine) === -1) clearPidFile(name);
+  } else if (rec && rec.owner && rec.owner !== process.pid && ownerAlive) {
+    console.warn('[market-process] 端口 ' + port + ' 被另一个运行中的实例占用（owner pid=' +
+      rec.owner + '），不抢占、不回收。请确认该实例是否应托管此应用。');
   }
 
   // ── pidfile 认领失败时的兜底（2026-12-07）─────────────────────────
@@ -293,7 +304,16 @@ function startApp(manifest, appDir) {
   }
   rec.proc = proc;
   if (proc.pid) {
-    writePidFile(name, { pid: proc.pid, port: procConf.port, startedAt: Date.now(), appDir: appDir });
+    // owner 记录「谁拉起的这个进程」（= 发起 supervisor 的 pid）。
+    // 同一台机器上可能同时存在多个主服务实例（例如开发沙箱在项目目录里另起一个
+    // app.js，端口换到 21001 但市场应用端口没隔离）。它们共享这一份 pidfile，
+    // 各自都把「监听该端口的进程」当成自己的孤儿回收 → 双方互杀 → 应用无限
+    // 重启（卫戍协议表现为「服务器断开连接，正在重试」）。
+    // 带 owner 后只回收「自己拉起的」或「owner 已死的」进程，互不误杀。
+    writePidFile(name, {
+      pid: proc.pid, port: procConf.port, startedAt: Date.now(), appDir: appDir,
+      owner: process.pid
+    });
   }
   proc.stdout.on('data', function(d) { log(name, 'out', d); });
   proc.stderr.on('data', function(d) { log(name, 'err', d); });
