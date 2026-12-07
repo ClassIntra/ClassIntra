@@ -1,9 +1,9 @@
 {
   "minClientVersion": "1.0.0",
   "version": "2.0.0",
-  "changelog": "【修复/优化】\n修复人多时全班同时黑屏（跨班回源死循环 + 断网判定过敏感）",
-  "buildTime": "2026-12-07T05:52:25.239Z",
-  "buildHash": "5098bfb3339cd7b2",
+  "changelog": "版本更新",
+  "buildTime": "2026-12-07T07:13:57.223Z",
+  "buildHash": "aa11dd661f7dcb01",
   "forceUpdate": false,
   "updateUrl": "",
   "lastBuiltVersion": "2.0.0"

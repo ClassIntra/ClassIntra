@@ -390,18 +390,30 @@ export default {
     // 断网时立即锁屏并隐藏敏感信息（同步执行，零延迟，不删除本地数据）
     lockForOffline: function() {
       if (this.isLocked && this._offlineLocked) return;
+      this._offlineSince = Date.now();
       // 第一步：同步隐藏所有内容（CSS优先，0ms生效）
       document.documentElement.classList.add('offline-secure');
       // 黑匣子（2026-12-07）：拉起黑幕的同一毫秒上报一次，只为在服务端留下时间线。
-      // 断网时这请求大概率也失败 —— 无所谓，成功的那几条足以分辨全班/个别。
+      // ⚠️ 断网时这请求必然发不出去 —— 所以失败后写本地队列，等心跳恢复时补发
+      //    （见 _flushOfflineQueue）。否则"断网黑幕"这条最关键的证据永远落不了地。
       try {
         var wsOk = false;
         try { wsOk = !!(wsManager && wsManager.isReady && wsManager.isReady()); } catch (e0) {}
-        api.post('/system/offline-report', {
+        var payload = {
+          at: Date.now(),
           path: location.pathname,
           ws: wsOk,
           online: !!(this.$store.state.network && this.$store.state.network.online)
-        }, { timeout: 4000 }).catch(function() {});
+        };
+        var self0 = this;
+        api.post('/system/offline-report', payload, { timeout: 4000 }).catch(function() {
+          try {
+            var q = JSON.parse(localStorage.getItem('_ci_offline_q') || '[]');
+            q.push(payload);
+            if (q.length > 20) q = q.slice(-20);
+            localStorage.setItem('_ci_offline_q', JSON.stringify(q));
+          } catch (e2) { /* 队列写不进去也不影响黑幕 */ }
+        });
       } catch (e1) {}
       // 第二步：清除标题
       this._savedTitle = document.title;
@@ -413,6 +425,18 @@ export default {
       requestAnimationFrame(function() {
         self._clearSensitiveContent();
       });
+    },
+    // 补发断网期间沉没的上报（心跳恢复成功时调用）
+    _flushOfflineQueue: function() {
+      var q = [];
+      try { q = JSON.parse(localStorage.getItem('_ci_offline_q') || '[]'); } catch (e) { q = []; }
+      if (!q.length) return;
+      try { localStorage.removeItem('_ci_offline_q'); } catch (e2) {}
+      for (var i = 0; i < q.length; i++) {
+        try {
+          api.post('/system/offline-report', q[i], { timeout: 5000 }).catch(function() {});
+        } catch (e3) {}
+      }
     },
     // 恢复网络时解锁
     restoreFromOffline: function() {
@@ -840,6 +864,8 @@ export default {
           self.$store.commit('network/SET_ONLINE', true);
           self.restoreFromOffline();
         }
+        // 网络一恢复就补发断网期间沉没的黑匣子记录
+        self._flushOfflineQueue();
         // 心跳同时检测封禁状态（200 + body.code 403）
         if (res.data && res.data.code === 403) self.handleStatusCheckError(res.data);
       }).catch(function(err) {
@@ -885,12 +911,12 @@ export default {
         }).catch(function(err) {
           if (err.response) return self.handleStatusCheckError(err);
           if (!self.$store.state.network.online || self._offlineLocked) return;
-          if (attempt >= 2) {
+          if (attempt >= 3) {
             self.$store.commit('network/SET_ONLINE', false);
             self._offlineLocked = true;
             self.lockForOffline();
           } else {
-            setTimeout(probe, 2000);
+            setTimeout(probe, 2500);
           }
         });
       }
@@ -912,12 +938,12 @@ export default {
         api.get('/auth/check-status', { timeout: 8000 }).catch(function(err) {
           if (err.response) return self.handleStatusCheckError(err);
           if (self._offlineLocked) return;
-          if (attempt >= 2) {
+          if (attempt >= 3) {
             self.$store.commit('network/SET_ONLINE', false);
             self._offlineLocked = true;
             self.lockForOffline();
           } else {
-            setTimeout(probe, 2000);
+            setTimeout(probe, 2500);
           }
         });
       }
@@ -1304,7 +1330,7 @@ html.offline-secure #app .lock-screen {
      · 看到挂锁「锁屏中」→ 锁屏正常，走的是断网保护
      · 两样都没有却仍全黑 → 根本不是这条路径（设备层/MDM/系统息屏） */
 html.offline-secure::after {
-  content: '网络连接中断，正在恢复…';
+  content: '网络不稳定，正在重连…';
   position: fixed;
   top: 0;
   left: 0;
