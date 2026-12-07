@@ -141,15 +141,26 @@ function sendMesh(peerObj, command, payload, opts) {
   var fb = cloudPeer();
   var run = function (target) { return mesh().sendCommand(target, command, payload, opts); };
   if (!fb || fb.base === primary.base) return run(primary);
-  return run(primary).catch(function (e) {
+
+  // 专线劣化时翻转主备：云隧道优先，专线降为兜底。
+  // 原逻辑只在「连接类失败」时才切云，但专线 100% 丢包时 TCP connect 是**超时**
+  // （不是 refused），isNeverConnected 不命中 → 请求干挂 20 秒后直接抛「结果未知」，
+  // 云隧道明明 74ms 可用却白白浪费。翻转后所有操作（含交易）先走云。
+  // 安全性：两条路都打同一个 18i 实例，主班侧 withDedupe / xy_mesh_log 幂等兜底，
+  // 不会重复成交；且只在**健康探测已确认专线劣化**时才翻转，平时仍以专线为主。
+  var flip = primary.class !== 'cloud' && dedicatedDegraded() && cloudAvailable();
+  var first = flip ? fb : primary;
+  var second = flip ? primary : fb;
+  return run(first).catch(function (e) {
     var msg = String((e && e.message) || e);
     if (!isNeverConnected(msg)) throw e;      // 业务错误 / 超时 → 原样抛出，不重试
-    console.warn('[mesh-exchange] 专线连接失败，切云隧道接管:', msg);
-    return run(fb).catch(function (e2) {
-      // 云隧道也失败时，把两段原因都带出来：只报「均失败」会把「专线断了
-      // 但云通道其实通、只是主班业务拒绝」这种关键信息吞掉，排查时全无线索。
+    console.warn('[mesh-exchange]', (flip ? '云隧道连接失败，试专线兜底:' : '专线连接失败，切云隧道接管:'), msg);
+    return run(second).catch(function (e2) {
+      // 两路都失败时，把两段原因都带出来：只报「均失败」会把「一路断了
+      // 但另一路其实通、只是主班业务拒绝」这种关键信息吞掉，排查时全无线索。
       var m2 = String((e2 && e2.message) || e2);
-      throw new Error('专线连接失败，云隧道接管后仍出错：' + m2 + '（专线原因：' + msg + '）');
+      throw new Error((flip ? '云隧道' : '专线') + '连接失败，' + (flip ? '专线' : '云隧道')
+        + '接管后仍出错：' + m2 + '（第一路原因：' + msg + '）');
     });
   });
 }
@@ -160,7 +171,10 @@ function sendMesh(peerObj, command, payload, opts) {
 //  1. 前端管理卡显示双链路状态（rtt_ms / ok / consecutive_fails）；
 //  2. sendMesh 预emptive 路由：专线连续失败 ≥2 次或延迟 > 300ms 时，
 //     公共读取优先走云隧道，无需等到真正的请求失败才切换。
-var PATH_PROBE_INTERVAL_MS = 60000;
+// 探测周期 60s → 20s：专线断开的瞬间，pathHealth 若不及时刷新，
+// sendMesh 的翻转判断就会拿着上一轮的 ok:true 继续往死路上撞。
+// ping 只有几十字节，20 秒一次的开销可以忽略。
+var PATH_PROBE_INTERVAL_MS = 20000;
 var pathHealth = {
   dedicated: { rtt_ms: null, ok: false, at: 0, consecutive_fails: 0 },
   cloud:     { rtt_ms: null, ok: false, at: 0, consecutive_fails: 0 }
