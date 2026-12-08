@@ -17,6 +17,7 @@
 // 编码约定：var / function（服务端 CommonJS 风格）
 
 var ledger = require('./ledger');
+var ledgerQueries = require('./queries');
 var trading = require('./trading');
 var invest = require('./invest');
 var loan = require('./loan');
@@ -200,18 +201,7 @@ function history(appId, userId, limit, beforeId) {
   var n = Math.min(Math.max(parseInt(limit, 10) || 50, 1), 200);
   var before = parseInt(beforeId, 10) || 0;
 
-  var rows = require('../utils/db').prepare([
-    'SELECT e.id, e.tx_id, e.asset, e.direction, e.amount_cent, e.created_at,',
-    '       t.kind, t.memo,',
-    '  (SELECT COALESCE(SUM(e2.direction * e2.amount_cent), 0)',
-    '     FROM xy_ledger_entries e2',
-    '    WHERE e2.account_id = e.account_id AND e2.id <= e.id',
-    "      AND (CASE WHEN e.asset = 'PRACTICE' THEN e2.asset = 'PRACTICE' ELSE e2.asset <> 'PRACTICE' END)",
-    '  ) AS balance_after',
-    'FROM xy_ledger_entries e JOIN xy_ledger_transactions t ON t.id = e.tx_id',
-    'WHERE e.account_id = ? AND (? = 0 OR e.id < ?)',
-    'ORDER BY e.id DESC LIMIT ?'
-  ].join('\n')).all(acc.id, before, before, n);
+  var rows = ledgerQueries.recentEntries(acc.id, n, before, 'basic');
 
   var list = rows.map(function (r) {
     var deltaCent = r.direction * r.amount_cent;

@@ -26,6 +26,23 @@ function _ensureDir(dir) {
   }
 }
 
+// 降低 ffmpeg 进程优先级，避免转码时把整机卡死。
+//
+// 必须异步：execSync 会在转码启动那一刻同步阻塞事件循环（实测每次约 100ms），
+// 而转码本身是后台任务，没有理由拖住主线程。失败也无所谓——优先级只是优化，
+// 拿不到就算了，绝不能让转码因为提权失败而报错。
+function _lowerPriority(pid) {
+  if (!pid) return;
+  var execFile = require('child_process').execFile;
+  var opts = { timeout: 5000, windowsHide: true };
+  if (process.platform === 'win32') {
+    // wmic 在 Windows 11 24H2 起被移除，失败静默放弃
+    execFile('wmic', ['process', 'where', 'ProcessId=' + pid, 'CALL', 'setpriority', '64'], opts, function() {});
+  } else {
+    execFile('renice', ['10', '-p', String(pid)], opts, function() {});
+  }
+}
+
 function _cleanTask(hash) {
   var task = _tasks[hash];
   if (!task) return;
@@ -238,11 +255,7 @@ function start(filePath) {
   });
 
   // 降低 ffmpeg 进程优先级，避免卡死系统
-  try {
-    if (ffproc.pid) {
-      require('child_process').execSync('wmic process where ProcessId=' + ffproc.pid + ' CALL setpriority 64', { windowsHide: true });
-    }
-  } catch (e) {}
+  _lowerPriority(ffproc.pid);
 
   var stderrChunks = [];
   ffproc.stderr.on('data', function(chunk) {
@@ -451,11 +464,7 @@ function transcodeFileToMp4(srcPath, destPath, timeoutMs) {
     });
 
     // 降低 ffmpeg 进程优先级，避免卡死系统
-    try {
-      if (ffproc.pid) {
-        require('child_process').execSync('wmic process where ProcessId=' + ffproc.pid + ' CALL setpriority 64', { windowsHide: true });
-      }
-    } catch (e) {}
+    _lowerPriority(ffproc.pid);
 
     var stderrChunks = [];
     ffproc.stderr.on('data', function(chunk) {

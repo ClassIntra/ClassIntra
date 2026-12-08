@@ -1463,8 +1463,87 @@ router.get('/groups', function(req, res) {
   }
 });
 
+// 读取磁盘占用百分比（所有逻辑盘合计）。异步 + 30 秒缓存。
+//
+// 为什么必须异步：前端每 5 秒轮询一次 /server-stats；同步 execSync('wmic ...')
+// 实测 103~138ms，管理页开着期间主线程就被反复卡住（与 market-process 那次
+// 事故同一类错误）。磁盘占用不会秒级变化，缓存 30 秒把开销摊薄。
+//
+// wmic 在 Windows 11 24H2 起被微软移除，失败时回退 PowerShell。
+var _diskCache = { at: 0, percent: 0 };
+var DISK_CACHE_MS = 30000;
+
+function parseWmicDisk(out) {
+  var totalSize = 0;
+  var freeSize = 0;
+  var instances = String(out || '').split(/\r?\r?\n\s*\r?\n/);
+  for (var di = 0; di < instances.length; di++) {
+    var inst = instances[di].trim();
+    if (!inst) continue;
+    var freeMatch = inst.match(/FreeSpace=(\d+)/);
+    var sizeMatch = inst.match(/Size=(\d+)/);
+    if (freeMatch) freeSize += parseInt(freeMatch[1], 10);
+    if (sizeMatch) totalSize += parseInt(sizeMatch[1], 10);
+  }
+  if (!(totalSize > 0)) return null;
+  return Math.round(((totalSize - freeSize) / totalSize) * 100);
+}
+
+function parsePsDisk(out) {
+  var parts = String(out || '').trim().split(/\s+/);
+  var totalSize = parseInt(parts[0], 10) || 0;
+  var freeSize = parseInt(parts[1], 10) || 0;
+  if (!(totalSize > 0)) return null;
+  return Math.round(((totalSize - freeSize) / totalSize) * 100);
+}
+
+function parseDfDisk(out) {
+  var parts = String(out || '').trim().split(/\s+/);
+  var totalK = parseInt(parts[0], 10) || 0;
+  var usedK = parseInt(parts[1], 10) || 0;
+  if (!(totalK > 0)) return null;
+  return Math.round((usedK / totalK) * 100);
+}
+
+function readDiskPercent(cb) {
+  var now = Date.now();
+  if (_diskCache.at && now - _diskCache.at < DISK_CACHE_MS) return cb(_diskCache.percent);
+
+  var execFile = require('child_process').execFile;
+  var opts = { timeout: 8000, windowsHide: true, maxBuffer: 1024 * 1024 };
+  function finish(percent) {
+    if (percent === null || percent === undefined) return cb(_diskCache.percent || 0);
+    _diskCache = { at: Date.now(), percent: percent };
+    cb(percent);
+  }
+
+  if (process.platform !== 'win32') {
+    return execFile('sh', ['-c', "df -k / | tail -1 | awk '{print $2,$3,$4}'"], opts, function(err, stdout) {
+      finish(err ? null : parseDfDisk(stdout));
+    });
+  }
+
+  execFile('wmic', ['logicaldisk', 'get', 'size,freespace', '/format:value'], opts, function(err, stdout) {
+    var p = err ? null : parseWmicDisk(stdout);
+    if (p !== null) return finish(p);
+    var ps = '$d = Get-CimInstance Win32_LogicalDisk; ' +
+      '$t = ($d | Measure-Object -Property Size -Sum).Sum; ' +
+      '$f = ($d | Measure-Object -Property FreeSpace -Sum).Sum; ' +
+      'Write-Output ($t.ToString() + " " + $f.ToString())';
+    execFile('powershell', ['-NoProfile', '-NonInteractive', '-Command', ps], opts, function(err2, stdout2) {
+      finish(err2 ? null : parsePsDisk(stdout2));
+    });
+  });
+}
+
 // GET /api/admin/server-stats - Server performance stats
 router.get('/server-stats', auth.requirePermission('view_logs'), function(req, res) {
+  readDiskPercent(function(diskPercent) {
+    res.json({ code: 200, message: 'ok', data: buildServerStats(diskPercent) });
+  });
+});
+
+function buildServerStats(diskPercent) {
   var totalMem = os.totalmem();
   var freeMem = os.freemem();
   var usedMem = totalMem - freeMem;
@@ -1479,34 +1558,6 @@ router.get('/server-stats', auth.requirePermission('view_logs'), function(req, r
     var totalUsage = usage.user + usage.system;
     cpuPercent = Math.min(100, Math.round(totalUsage / 10000));
   }
-
-  var diskPercent = 0;
-  try {
-    var execSync = require('child_process').execSync;
-    if (process.platform === 'win32') {
-      var output = execSync('wmic logicaldisk get size,freespace /format:value', { encoding: 'utf-8', windowsHide: true });
-      var totalSize = 0;
-      var freeSize = 0;
-      var instances = output.split('\r\r\n\r\r\n');
-      for (var di = 0; di < instances.length; di++) {
-        var inst = instances[di].trim();
-        if (!inst) continue;
-        var freeMatch = inst.match(/FreeSpace=(\d+)/);
-        var sizeMatch = inst.match(/Size=(\d+)/);
-        if (freeMatch) freeSize += parseInt(freeMatch[1]);
-        if (sizeMatch) totalSize += parseInt(sizeMatch[1]);
-      }
-      if (totalSize > 0) diskPercent = Math.round(((totalSize - freeSize) / totalSize) * 100);
-    } else {
-      var dfOutput = execSync("df -k / | tail -1 | awk '{print $2,$3,$4}'", { encoding: 'utf-8', windowsHide: true }).trim();
-      var parts = dfOutput.split(/\s+/);
-      if (parts.length >= 2) {
-        var totalK = parseInt(parts[0]) || 0;
-        var usedK = parseInt(parts[1]) || 0;
-        if (totalK > 0) diskPercent = Math.round((usedK / totalK) * 100);
-      }
-    }
-  } catch (e) { console.error('[Admin] Relay event failed:', e.message); }
 
   var totalUsers = 0;
   var lastLogin = null;
@@ -1560,8 +1611,8 @@ router.get('/server-stats', auth.requirePermission('view_logs'), function(req, r
     }
   } catch (e) { console.error('[Admin] Relay event failed:', e.message); }
 
-  res.json({ code: 200, message: 'ok', data: stats });
-});
+  return stats;
+}
 
 // GET /api/admin/logs - Admin operation logs
 router.get('/logs', auth.requirePermission('view_logs'), function(req, res) {

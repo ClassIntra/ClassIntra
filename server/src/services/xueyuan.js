@@ -33,6 +33,7 @@
 var db = require('../utils/db');
 var config = require('../config');
 var ledger = require('../ledger/ledger');
+var ledgerQueries = require('../ledger/queries');
 var invariants = require('../ledger/invariants');
 var cashbook = require('../ledger/cashbook');
 var rechargeTpl = require('../ledger/templates/recharge');
@@ -1654,19 +1655,7 @@ function history(userId, opts) {
   var acc = ledger.findAccount('user', String(userId));
   if (!acc) return { list: [], next_before_id: 0 };
 
-  var rows = db.prepare([
-    'SELECT e.id, e.tx_id, e.asset, e.direction, e.amount_cent, e.created_at,',
-    '       t.kind, t.initiator, t.memo, t.payload,',
-    '  (SELECT COALESCE(SUM(e2.direction * e2.amount_cent), 0)',
-    '     FROM xy_ledger_entries e2',
-    '    WHERE e2.account_id = e.account_id AND e2.id <= e.id',
-    "      AND (CASE WHEN e.asset = 'PRACTICE' THEN e2.asset = 'PRACTICE' ELSE e2.asset <> 'PRACTICE' END)",
-    '  ) AS balance_after',
-    'FROM xy_ledger_entries e',
-    'JOIN xy_ledger_transactions t ON t.id = e.tx_id',
-    'WHERE e.account_id = ? AND (? = 0 OR e.id < ?)',
-    'ORDER BY e.id DESC LIMIT ?'
-  ].join('\n')).all(acc.id, beforeId, beforeId, limit);
+  var rows = ledgerQueries.recentEntries(acc.id, limit, beforeId, 'full');
 
   var list = rows.map(function (r) {
     var meta = null;

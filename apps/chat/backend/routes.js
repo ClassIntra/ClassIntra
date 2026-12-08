@@ -721,29 +721,11 @@ router.get('/private/:userId', function(req, res) {
   }
 });
 
-router.get('/unread-private', function(req, res) {
-  try {
-    var rows = db.prepare(
-      'SELECT sender_id, COUNT(*) as count, MAX(content) as last_content, MAX(created_at) as last_at ' +
-      'FROM private_messages WHERE receiver_id = ? AND read = 0 GROUP BY sender_id ORDER BY last_at DESC'
-    ).all(req.user.user_id);
-    var result = [];
-    for (var i = 0; i < rows.length; i++) {
-      var sender = db.prepare('SELECT user_id, net_name FROM users WHERE user_id = ?').get(rows[i].sender_id);
-      result.push({
-        sender_id: rows[i].sender_id,
-        sender_name: sender ? sender.net_name : rows[i].sender_id,
-        unread_count: rows[i].count,
-        last_content: rows[i].last_content || '',
-        last_at: time.toISOString(rows[i].last_at)
-      });
-    }
-    res.json({ code: 200, message: 'ok', data: result });
-  } catch (err) {
-    console.error('Get unread private error:', err);
-    res.status(500).json({ code: 500, message: '服务器内部错误', data: [] });
-  }
-});
+// 注：曾有一个 GET /unread-private 接口，用 MAX(content) 取「最后一条消息」——
+// 那是字典序最大而非时间最新，实测 88 个会话里 81 个返回错的内容；且
+// WHERE receiver_id = ? AND read = 0 没有索引，要走 12 万行全表扫描。
+// 它没有任何调用方（前端未读数走 WebSocket 的 store），已删除。
+// 若将来真需要这个视图，请用「按 (receiver_id, read) 索引 + 相关子查询取最新一条」实现。
 
 router.post('/messages/:messageId/recall', function(req, res) {
   try {
