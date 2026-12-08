@@ -438,13 +438,17 @@ var stmtGetGroupMessage = db.prepare(
 );
 
 var stmtGetGroupHistory = db.prepare(
-  'SELECT m.id, m.sender_id, COALESCE(u.net_name, m.sender_name) AS sender_name, m.content, m.type, m.extra_json, m.recalled, m.created_at ' +
-  'FROM group_messages m LEFT JOIN users u ON u.user_id = m.sender_id WHERE m.group_id = ? ORDER BY m.id DESC LIMIT ?'
+  'SELECT m.id, m.sender_id, COALESCE(NULLIF(kv.value, \'\'), u.net_name, m.sender_name) AS sender_name, m.content, m.type, m.extra_json, m.recalled, m.created_at ' +
+  'FROM group_messages m LEFT JOIN users u ON u.user_id = m.sender_id ' +
+  'LEFT JOIN user_kv_store kv ON kv.user_id = m.sender_id AND kv.key = (\'group_nick_\' || m.group_id) ' +
+  'WHERE m.group_id = ? ORDER BY m.id DESC LIMIT ?'
 );
 
 var stmtGetGroupHistoryOffset = db.prepare(
-  'SELECT m.id, m.sender_id, COALESCE(u.net_name, m.sender_name) AS sender_name, m.content, m.type, m.extra_json, m.recalled, m.created_at ' +
-  'FROM group_messages m LEFT JOIN users u ON u.user_id = m.sender_id WHERE m.group_id = ? ORDER BY m.id DESC LIMIT ? OFFSET ?'
+  'SELECT m.id, m.sender_id, COALESCE(NULLIF(kv.value, \'\'), u.net_name, m.sender_name) AS sender_name, m.content, m.type, m.extra_json, m.recalled, m.created_at ' +
+  'FROM group_messages m LEFT JOIN users u ON u.user_id = m.sender_id ' +
+  'LEFT JOIN user_kv_store kv ON kv.user_id = m.sender_id AND kv.key = (\'group_nick_\' || m.group_id) ' +
+  'WHERE m.group_id = ? ORDER BY m.id DESC LIMIT ? OFFSET ?'
 );
 
 var stmtCountGroupMessages = db.prepare(
@@ -457,6 +461,11 @@ var stmtInsertGroupMessage = db.prepare(
 
 var stmtGetUserInfo = db.prepare(
   'SELECT user_id, net_name, real_name, gender, status FROM users WHERE user_id = ?'
+);
+
+// 群昵称：存在 user_kv_store，key = 'group_nick_<groupId>'（与 apps/chat/backend/routes.js 一致）
+var stmtGetGroupNickname = db.prepare(
+  'SELECT value FROM user_kv_store WHERE user_id = ? AND key = ?'
 );
 
 var stmtInsertRelayedChatMessage = db.prepare(
@@ -2290,8 +2299,11 @@ function handleGroupMessage(ws, data) {
   // ⚠️ 名字必须以 users 表为准：poll 通道（平板轮询）与断线重连瞬间的用户
   //    不在内存 onlineUsers 里，走内存表会把 user_id（如 251800）当名字写进消息。
   //    PK 点查是微秒级，换不来多少性能，换来的是名字永远正确。
+  //    群昵称优先：用户在本群设过昵称就显示昵称（与 QQ/微信群昵称一致）。
   var senderRow = stmtGetUserInfo.get(userId);
   var senderName = (senderRow && (senderRow.net_name || senderRow.real_name)) || userId;
+  var nickRow = stmtGetGroupNickname.get(userId, 'group_nick_' + groupId);
+  if (nickRow && nickRow.value && nickRow.value.trim()) senderName = nickRow.value.trim();
 
   var msgType = normalizeChatMsgType(data.msg_type, content);
 

@@ -283,8 +283,10 @@ router.get('/groups', function(req, res) {
       try {
         var placeholders = userGroupIds.map(function() { return '?'; }).join(',');
         var lastGroupMsgSql =
-          'SELECT gm1.group_id, gm1.content, gm1.type, gm1.sender_id, gm1.sender_name, gm1.recalled, gm1.created_at ' +
+          'SELECT gm1.group_id, gm1.content, gm1.type, gm1.sender_id, ' +
+          'COALESCE(NULLIF(kv.value, \'\'), gm1.sender_name) AS sender_name, gm1.recalled, gm1.created_at ' +
           'FROM group_messages gm1 ' +
+          'LEFT JOIN user_kv_store kv ON kv.user_id = gm1.sender_id AND kv.key = (\'group_nick_\' || gm1.group_id) ' +
           'INNER JOIN ( ' +
           '  SELECT group_id, MAX(id) AS max_id FROM group_messages WHERE group_id IN (' + placeholders + ') GROUP BY group_id ' +
           ') gm2 ON gm1.id = gm2.max_id';
@@ -432,15 +434,19 @@ router.get('/groups/:groupId/messages', function(req, res) {
     var rows;
     if (beforeId) {
       rows = db.prepare(
-        'SELECT m.id, m.sender_id, COALESCE(u.net_name, m.sender_name) AS sender_name, m.content, m.type, m.extra_json, m.recalled, m.created_at ' +
-        'FROM group_messages m LEFT JOIN users u ON u.user_id = m.sender_id WHERE m.group_id = ? AND m.id < ? ORDER BY m.id DESC LIMIT ?'
+        'SELECT m.id, m.sender_id, COALESCE(NULLIF(kv.value, \'\'), u.net_name, m.sender_name) AS sender_name, m.content, m.type, m.extra_json, m.recalled, m.created_at ' +
+        'FROM group_messages m LEFT JOIN users u ON u.user_id = m.sender_id ' +
+        'LEFT JOIN user_kv_store kv ON kv.user_id = m.sender_id AND kv.key = (\'group_nick_\' || m.group_id) ' +
+        'WHERE m.group_id = ? AND m.id < ? ORDER BY m.id DESC LIMIT ?'
       ).all(groupId, beforeId, limit + 1);
     } else {
       var offset = parseInt(req.query.offset) || 0;
       if (offset < 0) offset = 0;
       rows = db.prepare(
-        'SELECT m.id, m.sender_id, COALESCE(u.net_name, m.sender_name) AS sender_name, m.content, m.type, m.extra_json, m.recalled, m.created_at ' +
-        'FROM group_messages m LEFT JOIN users u ON u.user_id = m.sender_id WHERE m.group_id = ? ORDER BY m.id DESC LIMIT ? OFFSET ?'
+        'SELECT m.id, m.sender_id, COALESCE(NULLIF(kv.value, \'\'), u.net_name, m.sender_name) AS sender_name, m.content, m.type, m.extra_json, m.recalled, m.created_at ' +
+        'FROM group_messages m LEFT JOIN users u ON u.user_id = m.sender_id ' +
+        'LEFT JOIN user_kv_store kv ON kv.user_id = m.sender_id AND kv.key = (\'group_nick_\' || m.group_id) ' +
+        'WHERE m.group_id = ? ORDER BY m.id DESC LIMIT ? OFFSET ?'
       ).all(groupId, limit + 1, offset);
     }
 
