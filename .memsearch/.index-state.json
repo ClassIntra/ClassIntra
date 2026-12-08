@@ -1,6 +1,6 @@
 {
   "collection": "ms_classintra_d87856f3",
-  "last_started_at": "2026-12-08T11:40:42.339055Z",
+  "last_started_at": "2026-12-08T13:16:58.636884Z",
   "milvus_uri": "~/.memsearch/milvus.db",
   "operation": "index",
   "paths": [
@@ -8,5 +8,5 @@
   ],
   "schema_version": 1,
   "status": "running",
-  "updated_at": "2026-12-08T11:40:42.339055Z"
+  "updated_at": "2026-12-08T13:16:58.636884Z"
 }
