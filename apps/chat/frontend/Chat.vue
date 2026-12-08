@@ -150,7 +150,8 @@
         </button>
         <div class="chat-title-float ios27-liquid-glass-me">
           <span>{{ chatTitle }}</span>
-          <span v-if="typingUsers.length > 0" class="typing-indicator">{{ typingDisplayText }}</span>
+          <!-- 机器人的等待状态也走这一行：不另开专属气泡，文案与普通学生一致 -->
+          <span v-if="typingDisplayText" class="typing-indicator">{{ typingDisplayText }}</span>
         </div>
         <div v-optical-glass class="chat-tools-float" role="group" aria-label="会话工具">
         <button ref="searchToggle" class="chat-tool-button" @click="toggleSearch" title="搜索消息" aria-label="搜索消息" :aria-expanded="showSearch ? 'true' : 'false'">
@@ -256,11 +257,6 @@
               @open-profile="openUserProfile"
               @pay-card="onPayCard"
             />
-          </div>
-          <!-- 机器人不发 user_typing：本地给一个会自己熄灭的等待气泡，发完不再盯着死寂 -->
-          <div v-if="botTyping" class="bot-typing-row">
-            <div class="bot-typing-bubble"><span></span><span></span><span></span></div>
-            <span class="bot-typing-label">{{ botName }} 正在回复…</span>
           </div>
           <!-- 翻历史时窗口下方还有没渲染的更新消息：给一条明确的回底入口。
                窗口化之后底部会被裁掉，没有这句用户会以为「消息没了」。 -->
@@ -1576,7 +1572,7 @@ export default {
       wsDegraded: false,
       // 与后端 VALID_REACTIONS 白名单逐字一致（apps/community/backend/routes.js:36）
       reactionEmojis: ['👍', '❤️', '😂', '😮', '😢', '😡'],
-      // 机器人不会发 typing，本地给一个会自己熄灭的等待指示
+      // 机器人不会发 typing，本地给一个会自己熄灭的等待状态（并入标题栏「正在输入...」）
       botTyping: false,
       // 上一条还在飞时的待发队列，替代「静默吞掉第二句」
       sendQueue: [],
@@ -2337,12 +2333,15 @@ export default {
       return (this.pendingForward.content || this.pendingForward.reason || this.pendingForward.detail || '').substring(0, 60);
     },
     typingDisplayText: function() {
-      var users = this.typingUsers;
-      if (users.length === 0) return '';
       var names = [];
+      var users = this.typingUsers;
       for (var i = 0; i < users.length; i++) {
         names.push(users[i].user_name);
       }
+      // 机器人不会发 user_typing：把本地等待状态并进同一行提示，
+      // 文案/位置与普通学生完全一致（不再单独冒一个「正在回复…」气泡）。
+      if (this.botTyping) names.push(this.botName);
+      if (names.length === 0) return '';
       if (names.length === 1) return names[0] + '正在输入...';
       if (names.length === 2) return names[0] + '、' + names[1] + '正在输入...';
       return names[0] + '等' + names.length + '人正在输入...';
@@ -2730,7 +2729,7 @@ export default {
 
       self._wsHandlers['private_message'] = function(data) {
         if (data.message) {
-          // 机器人回复到了 → 熄灭本地等待气泡（自己发的消息不会误停）
+          // 机器人回复到了 → 熄灭标题栏的「正在输入...」提示（自己发的消息不会误停）
           self._stopBotTyping(data.from_user_id, data.message.sender_id);
           var chatId = data.from_user_id;
           var isPmOwn = data.message.sender_id === (self.currentUser ? self.currentUser.user_id : '') ||
@@ -4536,7 +4535,8 @@ export default {
       var next = this.sendQueue.shift();
       if (next) this._deliverMessage(next);
     },
-    // 机器人不会发 user_typing：本地给一个会自己熄灭的等待气泡。
+    // 机器人不会发 user_typing：本地把等待状态挂到 botTyping，
+    // 由 typingDisplayText 并进标题栏那行「XX 正在输入...」，与普通学生一致。
     // 生产库最热 8 个私聊会话里 6 个是 linxi_ai，这是学生最常走的路径。
     _startBotTyping: function(chatId) {
       var self = this;
@@ -9173,25 +9173,6 @@ export default {
   margin-left: 8px; min-height: 32px; border: none; background: none;
   color: var(--primary-color, #4a7cf7); cursor: pointer;
 }
-.bot-typing-row { display: flex; align-items: center; padding: 6px 14px 14px; }
-.bot-typing-bubble {
-  display: inline-flex; align-items: center;
-  background: var(--card-bg, #fff); border-radius: var(--radius-lg); padding: 10px 14px;
-  box-shadow: 0 1px 4px rgba(0,0,0,.08);
-}
-.bot-typing-bubble span {
-  width: 6px; height: 6px; margin-right: 5px; border-radius: 50%;
-  background: var(--primary-color, #4a7cf7); opacity: .45;
-  animation: bot-dot 1.2s infinite ease-in-out;
-}
-.bot-typing-bubble span:last-child { margin-right: 0; }
-.bot-typing-bubble span:nth-child(2) { animation-delay: .18s; }
-.bot-typing-bubble span:nth-child(3) { animation-delay: .36s; }
-@keyframes bot-dot {
-  0%, 60%, 100% { opacity: .3; transform: translateY(0); }
-  30% { opacity: 1; transform: translateY(-3px); }
-}
-.bot-typing-label { margin-left: 10px; font-size: 12px; opacity: .6; }
 .ctx-reactions {
   display: flex; align-items: center; justify-content: space-around;
   padding: 6px 4px 8px; border-bottom: 1px solid rgba(127,127,127,.18);

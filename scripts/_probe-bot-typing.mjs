@@ -1,4 +1,4 @@
-// 只读探针：看群聊标题与群设置面板里群名到底显示什么
+// 探针 6：只改本地状态，验证机器人等待提示已并入标题栏「正在输入...」
 import { spawn } from 'node:child_process';
 import { readFileSync, mkdirSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -9,7 +9,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 const REPO = 'D:/NetWork/Integration/ClassIntra';
 const OUT = join(tmpdir(), 'ci-group-name');
 mkdirSync(OUT, { recursive: true });
-const CDP_PORT = 9431;
+const CDP_PORT = 9436;
 const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe';
 const require = createRequire(REPO + '/server/node_modules/');
 const jwt = require('jsonwebtoken');
@@ -19,10 +19,11 @@ for (const line of readFileSync(REPO + '/server/.env', 'utf8').split(/\r?\n/)) {
   if (m) { SECRET = m[1].trim().replace(/^["']|["']$/g, ''); break; }
 }
 const USER = process.env.PROBE_USER || '250822';
+const BOT = 'linxi_ai';
 const token = jwt.sign({ user_id: USER, is_admin: 0, role: 'student' }, SECRET, { expiresIn: '1h' });
 
 const chrome = spawn(CHROME, ['--headless=new', `--remote-debugging-port=${CDP_PORT}`,
-  `--user-data-dir=${join(tmpdir(), 'ci-group-name-' + Date.now())}`,
+  `--user-data-dir=${join(tmpdir(), 'ci-bot-typing-' + Date.now())}`,
   '--no-first-run', '--no-default-browser-check', '--disable-extensions', '--mute-audio',
   '--window-size=1200,900', 'about:blank'], { stdio: 'ignore' });
 
@@ -45,26 +46,43 @@ const evalJS = async e => {
 const shot = async (n) => { const s = await send('Page.captureScreenshot', { format: 'png' }); const p = join(OUT, n); writeFileSync(p, Buffer.from(s.data, 'base64')); return p; };
 
 await send('Page.enable'); await send('Runtime.enable');
-await send('Emulation.setDeviceMetricsOverride', { width: 1200, height: 900, deviceScaleFactor: 1, mobile: false });
+await send('Emulation.setDeviceMetricsOverride', { width: 820, height: 1000, deviceScaleFactor: 1, mobile: false });
 await send('Page.addScriptToEvaluateOnNewDocument', { source:
   `try{ localStorage.setItem('token',${JSON.stringify(token)}); localStorage.setItem('user',${JSON.stringify(JSON.stringify({ user_id: USER, net_name: '探针', real_name: '探针' }))}); }catch(e){}` });
 await send('Page.navigate', { url: 'http://127.0.0.1:9001/chat' });
-await sleep(8000);
+let mounted = false;
+for (let i = 0; i < 30; i++) {
+  await sleep(3000);
+  mounted = await evalJS(`!!document.querySelector('.chat-page')`);
+  if (mounted) break;
+  await evalJS(`(function(){ var el=document.querySelector('.big-text-stage'); if(el&&el.parentNode) el.parentNode.removeChild(el); return true; })()`);
+}
+console.log('mounted', mounted);
+const VM = `(function(){ var page = document.querySelector('.chat-page'); var vm = page && page.__vue__; while (vm && !vm.$store) vm = vm.$parent; return vm; })()`;
 
-const info = await evalJS(`(function(){
-  var page = document.querySelector('.chat-page'); var vm = page && page.__vue__;
-  while (vm && !vm.$store) vm = vm.$parent;
-  if (!vm) return { error: 'no vm', html: document.body.innerHTML.slice(0, 500) };
-  return {
-    title: document.querySelector('.chat-title-float') ? document.querySelector('.chat-title-float').textContent.trim() : null,
-    groups: vm.$store.state.chat.groups.map(function(g){ return { id: g.group_id, name: g.group_name, cls: g.is_class_group }; }),
-    currentChat: vm.currentChat,
-    contacts: vm.$store.state.chat.contacts.length,
-    sidebarItems: Array.prototype.map.call(document.querySelectorAll('.chat-item-name'), function(n){ return n.textContent.replace(/\\s+/g,' ').trim(); })
-  };
-})()`);
-console.log(JSON.stringify(info, null, 2));
-await shot('chat.png');
-console.log('screenshot', OUT);
+const hasBot = await evalJS(`(function(){ var vm=${VM}; return vm.contacts.some(function(c){ return c.user_id === ${JSON.stringify(BOT)}; }); })()`);
+console.log('contact has bot', hasBot);
+await evalJS(`(function(){ var vm=${VM}; vm.selectChat(${JSON.stringify(BOT)}); return true; })()`);
+await sleep(3000);
+
+console.log('before', JSON.stringify(await evalJS(`(function(){
+  var vm=${VM};
+  return { title: vm.chatTitle, typing: vm.typingDisplayText, dom: document.querySelector('.chat-title-float').textContent.trim(), bubble: !!document.querySelector('.bot-typing-row') };
+})()`)));
+
+console.log('set botTyping', JSON.stringify(await evalJS(`(function(){
+  var vm=${VM}; vm.botTyping = true;
+  return new Promise(function(res){ vm.$nextTick(function(){
+    res({ title: vm.chatTitle, typing: vm.typingDisplayText, dom: document.querySelector('.chat-title-float').textContent.trim(), bubble: !!document.querySelector('.bot-typing-row') });
+  }); });
+})()`)));
+await shot('bot-typing.png');
+
+console.log('after clear', JSON.stringify(await evalJS(`(function(){
+  var vm=${VM}; vm.botTyping = false;
+  return new Promise(function(res){ vm.$nextTick(function(){
+    res({ typing: vm.typingDisplayText, dom: document.querySelector('.chat-title-float').textContent.trim() });
+  }); });
+})()`)));
 chrome.kill();
 process.exit(0);
