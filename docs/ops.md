@@ -102,3 +102,64 @@ Linux crontab：`0 3 * * * cd /path/to/ClassIntra && node scripts/backup-db.mjs 
   （内网没有 webhook 时留空即可，只写日志）。建议每天定时跑，例如：
   `schtasks /Create /TN "ClassIntra Health Probe" /TR "cmd /c cd /d D:\NetWork\Integration\ClassIntra && node scripts\health-probe.mjs" /SC HOURLY /F`
 - **仍缺**：错误率阈值、连续重启告警的主动通知——内网没有外部监控时只能靠巡检日志。
+
+## 7. 审计表与慢查询治理（2026-12-08）
+
+### 7.1 `xy_mesh_log` 保留策略
+
+组网每条入站命令原本都会落一行审计，含 `result_json`（最多 8000 字符）。
+行情轮询类只读命令占 83% 的写入量，曾让这张表涨到 **935MB / 23 万行**，
+拖慢检查点与备份。
+
+现行策略（`server/src/services/xy-mesh.js`）：
+
+| 命令类型 | 是否落库 | 保留 |
+|---|---|---|
+| 只读：`READ_COMMANDS`（`ping`/`bank_state`/`exchange_balance`/`students`/`overview`…）、`stock_proxy` 的 GET、`exchange_call` 的只读方法 | **不落库** | — |
+| 资金类：`exchange_deposit`/`exchange_withdraw`/`exchange_call` 的 buy/sell/perp/彩票等、`stock_migrate`、`bank_policy_*` | 落库 | **永久** |
+| 历史只读行（本次改动前写入的） | — | 24 小时后分批清理 |
+
+清理器每 30 秒删 1 批（`LOG_PRUNE_BATCH = 1000` 行 ≈ 40ms）。**不要调大**：
+删除一行要更新 `ref` 唯一索引与 `created_at` 索引，5000 行一批会阻塞主线程
+约 200ms，连跑多批就是可感知的卡顿。
+
+资金类命令永久保留是刻意的：它是「超时重试不会二次入账」的最后防线。
+若将来要压缩，改成按天保留（如 90 天）前先确认没有超过保留期的重试路径。
+
+### 7.2 学元流水分页必须走覆盖索引
+
+`/api/stock/ledger` 与 `/api/xueyuan/history` 共用一条「`balance_after` 相关
+子查询」。只有 `(account_id, asset)` 索引时，外层 `ORDER BY id DESC` 要对整账户
+做临时 B 树排序，子查询逐行回表 —— 实测 3.4 万条流水的账户单次 **310 秒**，
+直接冻死事件循环（组网代理一天调用约 7,600 次）。
+
+现由 `idx_xy_ledger_entries_accid (account_id, id, asset, direction, amount_cent)`
+覆盖（`ledger/schema.sql` + `migrations/060`）。同一副本实测 310,094ms → 54.9ms。
+
+::: tip 新增类似查询时
+任何「按账户取最近 N 条 + 累计余额」的 SQL 都必须能走
+`(account_id, id)` 前缀；`EXPLAIN QUERY PLAN` 里出现 `USE TEMP B-TREE FOR ORDER BY`
+就是信号。**不要**在同步路由里跑需要全表排序的查询。
+:::
+
+### 7.3 删了数据，文件不会自动变小
+
+SQLite 默认 `auto_vacuum = NONE`：`DELETE` 只把页挂到 freelist，文件大小不变。
+删完 130MB 只读审计后 `PRAGMA freelist_count` 会明显上升，这些页会被后续写入复用。
+
+需要真正缩文件时（例如库已 1GB 但实际只剩 300MB）：
+
+```bash
+pm2 stop classintra-server classintra-https   # VACUUM 需要独占，否则其他请求报 SQLITE_BUSY
+node -e "const D=require('better-sqlite3');const db=new D('server/database/classintra.db');db.exec('VACUUM');db.close()"
+pm2 start classintra-server classintra-https
+```
+
+`VACUUM` 期间所有读写都会被阻塞（1GB 库约 20~60 秒），**必须在停服窗口做**，
+不能挂在服务运行时。日常巡检看两个数就够：
+
+```sql
+PRAGMA page_count;      -- 文件总页数
+PRAGMA freelist_count;  -- 其中空闲可复用的页
+```
+
