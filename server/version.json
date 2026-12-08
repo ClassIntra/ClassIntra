@@ -1,9 +1,9 @@
 {
   "minClientVersion": "1.0.0",
   "version": "2.0.0",
-  "changelog": "版本更新",
-  "buildTime": "2026-12-07T07:13:57.223Z",
-  "buildHash": "aa11dd661f7dcb01",
+  "changelog": "【修复/优化】\n断网黑匣子离线补发 + 判定再放宽 + 黑幕文案温和化\n\n【其他】\nfix(ui): 撤掉断网黑幕上的诊断文字，恢复纯黑\nfix(mesh): 专线劣化时翻转主备，交易不再干挂 20 秒\nperf: 调度与限流三处优化（mesh 限流误伤/WS 双通道/market 减半）",
+  "buildTime": "2026-12-07T12:07:53.663Z",
+  "buildHash": "1e41bf17b78fb28a",
   "forceUpdate": false,
   "updateUrl": "",
   "lastBuiltVersion": "2.0.0"

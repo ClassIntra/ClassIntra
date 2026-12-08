@@ -1,0 +1,12 @@
+{
+  "collection": "ms_classintra_d87856f3",
+  "last_started_at": "2026-12-08T02:17:22.563457Z",
+  "milvus_uri": "~/.memsearch/milvus.db",
+  "operation": "index",
+  "paths": [
+    "D:\\NetWork\\Integration\\ClassIntra\\.memsearch\\memory"
+  ],
+  "schema_version": 1,
+  "status": "running",
+  "updated_at": "2026-12-08T02:17:22.563457Z"
+}
