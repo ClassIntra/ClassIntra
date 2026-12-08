@@ -17,9 +17,22 @@ var WebSocketManager = function() {
   this._offlineQueue = [];
   this._maxOfflineQueue = 50;
   this._connectionState = 'disconnected';
-  // 旧版腾讯 X5 / Android WebView 经常暴露 WebSocket 对象，但无法稳定完成握手，直接使用 HTTP 长轮询。
+  // 旧版腾讯 X5 / QQ 浏览器经常暴露 WebSocket 对象，但无法稳定完成握手，直接使用 HTTP 长轮询。
+  //
+  // ⚠️ 2026-12-08 修正：原来的正则里有 `Android.*Version\/4\.`，本意是拦「老的
+  // Android 4.x 浏览器」。但 Android **系统 WebView**（UA 带 `; wv`）的标准 UA 就是
+  // `... Android 9; CB-C8hPro Build/...; wv) AppleWebKit/537.36 ... Version/4.0 Chrome/89 ...`
+  // ——`Version/4.0` 是 WebView 的固定标记，跟 Android 版本毫无关系。
+  // 结果：全班 40 台定制平板（CB-C8hPro / CB-C6-STU）全被误判成 X5，构造时就把
+  // `_transport` 定成 'poll'，**连一次 WebSocket 握手都不试**，全部压在 5 路并发长轮询上；
+  // 长轮询挂起 8~11s，40 台设备把连接池和事件循环占满 → 主线程阻塞 4~6s → 全班卡死。
+  // 实测：10001 端口零学生连接，chat/poll 3 分钟内 83 次、52 次超 3s。
+  //
+  // 现在的判定：只认真正的 X5 内核标记（TBS / MQQBrowser / XWEB），以及 Android 4.x
+  // 及更老的真实版本号（`Android 4.` 才降级）。WebView 的 `Version/4.0` 不再误伤。
   var userAgent = (typeof navigator !== 'undefined' && navigator.userAgent) || '';
-  this._x5Browser = /TBS|MQQBrowser|X5|Android.*Version\/4\./i.test(userAgent);
+  var isLegacyAndroid = /Android\s+[1-4]\.[0-9]/i.test(userAgent);   // Android ≤ 4.x
+  this._x5Browser = /TBS|MQQBrowser|XWEB/i.test(userAgent) || isLegacyAndroid;
   // HTTP 长轮询回退
   this._transport = this._x5Browser ? 'poll' : 'ws';     // 'ws' or 'poll'
   this._pollTimer = null;
