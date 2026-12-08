@@ -536,8 +536,86 @@ CREATE TABLE IF NOT EXISTS xy_mesh_log (
   operator TEXT,
   created_at INTEGER NOT NULL
 );
+CREATE INDEX IF NOT EXISTS idx_xy_mesh_log_created ON xy_mesh_log(created_at);
 `);
   logReady = true;
+  ensurePruneSweeper();
+}
+
+// ---------------- 审计表保留策略（2026-12-08）----------------
+// 背景：行情轮询曾一天写 5.9 万行 / 185MB（result_json 平均 3.4KB），
+// 表无限增长到 935MB，拖慢检查点与备份。只读命令本身幂等，重试重算即可，
+// 因此：
+//   1) 只读命令（ping / bank_state / stock_proxy GET / exchange_call 只读方法）
+//      不再落审计库 —— 这是 90% 的写入量；
+//   2) 历史遗留的只读行按 3 天保留，分批删除，避免一次性长事务；
+//   3) 资金类命令（入金/出金/买卖/彩票等）永久保留 —— 它们是重试幂等的
+//      最后一道防线，绝不能因清理而让重试二次入账。
+// 只读审计只留 24 小时：它们不再被写入，历史行除了「昨天出过什么错」之外
+// 没有价值；资金类命令则永久保留（见下方 pruneReadLog 的 WHERE 条件）。
+var LOG_READ_RETENTION_MS = 24 * 3600 * 1000;
+var LOG_PRUNE_BATCH = 5000;
+var READ_EXCHANGE_METHODS = [
+  'overview', 'tick', 'chart', 'history', 'book',
+  'margin_stats', 'margin_preview', 'option_chain', 'option_list',
+  'lottery_overview', 'lottery_mine', 'lottery_history', 'lottery_leaders',
+  'lottery_scratch_mine', 'lottery_dice_overview', 'lottery_dice_mine'
+];
+
+// 纯只读命令判定：返回 true 表示「不写审计库、也不需要幂等回放」。
+// 判定必须保守：拿不准的一律按可写处理（继续落库），宁可多写不可漏记。
+function isReadOnlyCommand(command, payload) {
+  if (command === 'ping' || command === 'bank_state') return true;
+  if (command === 'stock_proxy') {
+    var m = String((payload && payload.method) || 'GET').toUpperCase();
+    return m === 'GET';
+  }
+  if (command === 'exchange_call') {
+    var em = String((payload && payload.method) || '');
+    return READ_EXCHANGE_METHODS.indexOf(em) !== -1;
+  }
+  return false;
+}
+
+function pruneReadLog() {
+  var cutoff = Date.now() - LOG_READ_RETENTION_MS;
+  var marks = READ_EXCHANGE_METHODS.map(function () { return '?'; }).join(',');
+  var sql = [
+    'DELETE FROM xy_mesh_log WHERE id IN (',
+    '  SELECT id FROM xy_mesh_log',
+    '   WHERE created_at < ?',
+    '     AND (',
+    "       command IN ('ping', 'bank_state')",
+    "       OR (command = 'stock_proxy'",
+    "           AND COALESCE(CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.method') END, 'GET') = 'GET')",
+    "       OR (command = 'exchange_call'",
+    "           AND CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.method') END IN (" + marks + '))',
+    '     )',
+    '   LIMIT ?',
+    ')'
+  ].join('\n');
+  var stmt = db.prepare(sql);
+  var args = [cutoff].concat(READ_EXCHANGE_METHODS).concat([LOG_PRUNE_BATCH]);
+  return stmt.run.apply(stmt, args).changes;
+}
+
+var pruneStarted = false;
+function ensurePruneSweeper() {
+  if (pruneStarted) return;
+  pruneStarted = true;
+  var t = setInterval(function () {
+    try {
+      // 每轮最多清 4 批（2 万行），积压大时能较快收敛，单批事务仍然很小。
+      var total = 0;
+      for (var i = 0; i < 4; i++) {
+        var n = pruneReadLog();
+        total += n;
+        if (n < LOG_PRUNE_BATCH) break;
+      }
+      if (total > 0) console.log('[xy-mesh] 清理只读审计 ' + total + ' 条');
+    } catch (e) { /* 定时器绝不能抛，清理失败下轮再试 */ }
+  }, 30 * 1000);
+  if (t.unref) t.unref();
 }
 
 // ---------------- 发起端（主班 → 从班） ----------------
@@ -1017,21 +1095,30 @@ function handleCommand(req) {
   var v = verifyHeaders(req);
   if (MASTER_WRITE_COMMANDS[v.command]) assertMasterRole(v.command);
   else assertMemberRole(v.command);
-  var seen = db.prepare('SELECT status, result_json, error FROM xy_mesh_log WHERE ref = ?').get(v.ref);
-  if (seen) {
-    if (seen.status === 'ok') return { code: 200, message: 'ok', data: JSON.parse(seen.result_json || 'null') };
-    throw new Error('该命令此前已失败（' + (seen.error || '未知') + '），请换新请求重试');
+  // 只读命令不落审计、也不做幂等回放：它们天然幂等，重试重算即可。
+  // 这是 90% 的写入量（行情轮询），继续落库会让表无限膨胀。
+  var readOnly = isReadOnlyCommand(v.command, v.payload);
+  if (!readOnly) {
+    var seen = db.prepare('SELECT status, result_json, error FROM xy_mesh_log WHERE ref = ?').get(v.ref);
+    if (seen) {
+      if (seen.status === 'ok') return { code: 200, message: 'ok', data: JSON.parse(seen.result_json || 'null') };
+      throw new Error('该命令此前已失败（' + (seen.error || '未知') + '），请换新请求重试');
+    }
   }
   var operator = String((v.payload && v.payload.operator) || '');
 
   function logOk(data) {
-    db.prepare('INSERT INTO xy_mesh_log (ref, command, payload_json, status, result_json, operator, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .run(v.ref, v.command, JSON.stringify(v.payload).slice(0, 4000), 'ok', JSON.stringify(data).slice(0, 8000), operator, nowMs());
+    if (!readOnly) {
+      db.prepare('INSERT INTO xy_mesh_log (ref, command, payload_json, status, result_json, operator, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .run(v.ref, v.command, JSON.stringify(v.payload).slice(0, 4000), 'ok', JSON.stringify(data).slice(0, 8000), operator, nowMs());
+    }
     return { code: 200, message: 'ok', data: data };
   }
   function logErr(err) {
-    db.prepare('INSERT INTO xy_mesh_log (ref, command, payload_json, status, error, operator, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
-      .run(v.ref, v.command, JSON.stringify(v.payload).slice(0, 4000), 'err', String(err && err.message || err).slice(0, 500), operator, nowMs());
+    if (!readOnly) {
+      db.prepare('INSERT INTO xy_mesh_log (ref, command, payload_json, status, error, operator, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)')
+        .run(v.ref, v.command, JSON.stringify(v.payload).slice(0, 4000), 'err', String(err && err.message || err).slice(0, 500), operator, nowMs());
+    }
     return err;
   }
 

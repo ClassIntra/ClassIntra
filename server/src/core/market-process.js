@@ -16,7 +16,6 @@
 
 var spawn = require('child_process').spawn;
 var execFile = require('child_process').execFile;
-var execFileSync = require('child_process').execFileSync;
 var path = require('path');
 var os = require('os');
 var fs = require('fs');
@@ -33,6 +32,9 @@ var RESTART_COOLDOWN_MS = 60000;
 
 // name -> { proc, port, restarts, startedAt, lastExitCode, stopping }
 var _running = {};
+// 正在启动中的应用名集合：startApp 改成异步后，两处同时调用会各查一次端口、
+// 各 spawn 一次 → 同端口双绑。用这个集合把启动流程串行化。
+var _starting = {};
 
 function log(name, level, chunk) {
   var text = String(chunk).replace(/\s+$/, '');
@@ -56,58 +58,61 @@ function recordExit(name, code) {
 // 这里在 spawn 之前把端口收回来：只杀「命令行里出现本应用目录」的孤儿，
 // 陌生进程不碰 —— 宁可报错让人看见，也不误杀别人的服务。
 
-function sleepSync(ms) {
-  try {
-    Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
-  } catch (e) {
-    var end = Date.now() + ms;
-    while (Date.now() < end) { /* spin */ }
-  }
+function sleep(ms) {
+  return new Promise(function (resolve) { setTimeout(resolve, ms); });
 }
 
 // 列出监听该端口的 PID（仅 LISTENING 态 TCP）
+//
+// ⚠️ 全部改成异步 execFile（2026-12-08）：这些外部命令在 Windows 上要 100~800ms，
+// powershell 甚至 1s 以上。旧实现用 execFileSync 同步等待，会把整个主服务的事件
+// 循环冻住 —— 一次 reclaimPort 最坏要跑 netstat + powershell×N + taskkill + 24 次
+// 150ms 轮询，实测能让 HTTP/WS 卡死数秒。这与「主线程频繁阻塞 5~8 秒」的表现完全
+// 吻合，且发生在每次托管应用重启（包括被误杀的 arknights）时。
 function listPortOwners(port) {
-  if (process.platform !== 'win32') return [];
-  var out;
-  try {
-    out = execFileSync('netstat', ['-ano', '-p', 'tcp'], {
-      encoding: 'utf8', timeout: 8000, windowsHide: true
+  if (process.platform !== 'win32') return Promise.resolve([]);
+  return new Promise(function (resolve) {
+    execFile('netstat', ['-ano', '-p', 'tcp'], {
+      encoding: 'utf8', timeout: 8000, windowsHide: true, maxBuffer: 8 * 1024 * 1024
+    }, function (err, out) {
+      if (err && !out) return resolve([]);
+      var text = String(out || '');
+      var pids = [];
+      var re = new RegExp(':' + port + '\\s+\\S+\\s+LISTENING\\s+(\\d+)', 'g');
+      var m;
+      while ((m = re.exec(text))) {
+        var pid = Number(m[1]);
+        if (pid && pids.indexOf(pid) === -1) pids.push(pid);
+      }
+      resolve(pids);
     });
-  } catch (e) {
-    return [];
-  }
-  var pids = [];
-  var re = new RegExp(':' + port + '\\s+\\S+\\s+LISTENING\\s+(\\d+)', 'g');
-  var m;
-  while ((m = re.exec(out))) {
-    var pid = Number(m[1]);
-    if (pid && pids.indexOf(pid) === -1) pids.push(pid);
-  }
-  return pids;
+  });
 }
 
 // 读取进程命令行（仅 win32；读不到返回 ''）
 function processCommandLine(pid) {
-  if (process.platform !== 'win32') return '';
-  try {
+  if (process.platform !== 'win32') return Promise.resolve('');
+  return new Promise(function (resolve) {
     var ps = 'Get-CimInstance Win32_Process -Filter "ProcessId=' + pid + '" | Select-Object -ExpandProperty CommandLine';
-    var out = execFileSync('powershell', ['-NoProfile', '-NonInteractive', '-Command', ps], {
-      encoding: 'utf8', timeout: 8000, windowsHide: true
+    execFile('powershell', ['-NoProfile', '-NonInteractive', '-Command', ps], {
+      encoding: 'utf8', timeout: 8000, windowsHide: true, maxBuffer: 1024 * 1024
+    }, function (err, out) {
+      resolve(err && !out ? '' : String(out || '').trim());
     });
-    return String(out || '').trim();
-  } catch (e) {
-    return '';
-  }
+  });
 }
 
+// 终止进程树。永不 reject：杀不掉由调用方重新探测端口来判定。
 function killTree(pid) {
-  if (process.platform === 'win32') {
-    execFileSync('taskkill', ['/PID', String(pid), '/T', '/F'], {
-      stdio: 'ignore', timeout: 8000, windowsHide: true
-    });
-  } else {
-    process.kill(pid, 'SIGKILL');
+  if (process.platform !== 'win32') {
+    try { process.kill(pid, 'SIGKILL'); } catch (e) {}
+    return Promise.resolve();
   }
+  return new Promise(function (resolve) {
+    execFile('taskkill', ['/PID', String(pid), '/T', '/F'], {
+      timeout: 8000, windowsHide: true
+    }, function () { resolve(); });
+  });
 }
 
 // ---- PID 文件 ----
@@ -162,9 +167,9 @@ function clearPidFile(name) {
   }
 }
 
-// 端口可用性回收。返回 { ok, blockers:[pid] }
-function reclaimPort(name, port, appDir) {
-  var owners = listPortOwners(port).filter(function(pid) { return pid !== process.pid; });
+// 端口可用性回收。返回 Promise<{ ok, blockers:[pid] }>
+async function reclaimPort(name, port, appDir) {
+  var owners = (await listPortOwners(port)).filter(function(pid) { return pid !== process.pid; });
   if (!owners.length) return { ok: true, blockers: [] };
 
   var rec = readPidFile(name);
@@ -182,12 +187,8 @@ function reclaimPort(name, port, appDir) {
   if (mine) {
     console.warn('[market-process] 回收孤儿进程:', name, 'pid=' + mine,
       '(上一轮的同应用进程仍占着端口 ' + port + ')');
-    try {
-      killTree(mine);
-    } catch (e) {
-      blockers.push(mine);
-    }
-    if (blockers.indexOf(mine) === -1) clearPidFile(name);
+    await killTree(mine);
+    clearPidFile(name);
   } else if (rec && rec.owner && rec.owner !== process.pid && ownerAlive) {
     console.warn('[market-process] 端口 ' + port + ' 被另一个运行中的实例占用（owner pid=' +
       rec.owner + '），不抢占、不回收。请确认该实例是否应托管此应用。');
@@ -203,30 +204,29 @@ function reclaimPort(name, port, appDir) {
   // 兜底原则：只回收**命令行确认是本项目 node 应用**的进程，绝不误杀别的软件。
   // 端口来自 manifest（应用专属），能占住它的基本只有上一轮自己的进程。
   var rest = blockers.filter(function(pid) { return pid !== mine; });
-  rest.forEach(function(pid) {
-    var cmd = '';
-    try { cmd = processCommandLine(pid); } catch (e) {}
+  for (var i = 0; i < rest.length; i++) {
+    var pid = rest[i];
+    var cmd = await processCommandLine(pid);
     var isOurNode = /node(\.exe)?/i.test(cmd) && /ClassIntra/i.test(cmd);
-    if (!isOurNode) return;   // 认不出/不是自家进程 → 不动，交给 blockers 报错
+    if (!isOurNode) continue;   // 认不出/不是自家进程 → 不动，交给 blockers 报错
     console.warn('[market-process] 兜底回收占端口的 node 孤儿:', name, 'pid=' + pid,
       '(pidfile 已丢失，按命令行识别)');
-    try {
-      killTree(pid);
-      var idx = blockers.indexOf(pid);
-      if (idx !== -1) blockers.splice(idx, 1);
-    } catch (e) { /* 留在 blockers 里，让上层报端口被占用 */ }
-  });
+    await killTree(pid);
+    var idx = blockers.indexOf(pid);
+    if (idx !== -1) blockers.splice(idx, 1);
+  }
   if (!blockers.length) clearPidFile(name);
 
   if (blockers.length) return { ok: false, blockers: blockers };
 
   // taskkill 返回后端口通常立刻释放，但给系统一点时间，避免紧接着 bind 失败
-  for (var i = 0; i < 24; i++) {
-    if (!listPortOwners(port).filter(function(p) { return p !== process.pid; }).length) break;
-    sleepSync(150);
+  for (var j = 0; j < 24; j++) {
+    var left = (await listPortOwners(port)).filter(function(p) { return p !== process.pid; });
+    if (!left.length) return { ok: true, blockers: [] };
+    await sleep(150);
   }
-  var left = listPortOwners(port).filter(function(p) { return p !== process.pid; });
-  return { ok: left.length === 0, blockers: left };
+  var still = (await listPortOwners(port)).filter(function(p) { return p !== process.pid; });
+  return { ok: still.length === 0, blockers: still };
 }
 
 // 端口暂被占用时的延后重试（不消耗 MAX_RESTARTS 预算：这不是应用崩溃，
@@ -249,8 +249,25 @@ function scheduleBusyRetry(manifest, appDir, name) {
   }, 10000).unref();
 }
 
-// 启动（或重启）一个进程型应用
-function startApp(manifest, appDir) {
+// 启动（或重启）一个进程型应用。
+// 异步化（2026-12-08）：端口回收要跑外部命令，绝不能同步阻塞主线程。
+// 返回 Promise<boolean>，永不 reject（失败一律 resolve(false) 并记日志）。
+async function startApp(manifest, appDir) {
+  var name = manifest && manifest.name;
+  if (_running[name] && _running[name].proc) return true; // 已在跑
+  if (_starting[name]) return false;                      // 正在启动，避免双绑
+  _starting[name] = true;
+  try {
+    return await _startAppInner(manifest, appDir);
+  } catch (e) {
+    console.error('[market-process] 启动异常:', name, (e && e.message) || e);
+    return false;
+  } finally {
+    _starting[name] = false;
+  }
+}
+
+async function _startAppInner(manifest, appDir) {
   var name = manifest.name;
   var procConf = manifest.backend && manifest.backend.process;
   if (!procConf) return false;
@@ -259,7 +276,7 @@ function startApp(manifest, appDir) {
   // 端口已被别人占着就不要 spawn，否则会双绑同一端口、状态分裂
   var claim = { ok: true, blockers: [] };
   try {
-    claim = reclaimPort(name, procConf.port, appDir);
+    claim = await reclaimPort(name, procConf.port, appDir);
   } catch (e) {
     console.warn('[market-process] 端口检查失败（跳过回收）:', name, e.message);
   }
@@ -387,12 +404,22 @@ function stopApp(name, callback) {
   if (!rec || !rec.proc) {
     // 主服务重启后 rec 是空的，但上一轮的子进程可能还活着 → 用 pidfile 认领它
     var orphan = readPidFile(name);
-    if (orphan && orphan.pid) {
-      try { killTree(orphan.pid); } catch (e) {}
+    var orphanDone = false;
+    function finishOrphan() {
+      if (orphanDone) return;
+      orphanDone = true;
+      clearPidFile(name);
+      delete _running[name];
+      if (callback) callback();
     }
-    clearPidFile(name);
-    delete _running[name];
-    if (callback) callback();
+    if (orphan && orphan.pid) {
+      // killTree 现在是异步的：等进程真的退出（或 8s 超时）再回调，
+      // 否则「停用 → 立刻启用」会在端口还没释放时重新 spawn。
+      killTree(orphan.pid).then(finishOrphan);
+      setTimeout(finishOrphan, 8000).unref();
+      return;
+    }
+    finishOrphan();
     return;
   }
   rec.stopping = true;
