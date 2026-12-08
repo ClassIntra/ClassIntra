@@ -33,23 +33,46 @@ function Write-Log($m) {
 
 Write-Log '=== 8i 跨班通道恢复开始（专线版）==='
 
-# 1. 先验专线可达。不通就别动配置 —— 改了只会更糟。
+# 1. 先验专线可达。2026-12-08 起专线可能长时间断（ping 100% 丢包），
+#    此时绝不能把 peers 写回专线 —— 那会让 8 班证券全部 20s 超时。
+#    改为：专线不通 -> 自动验证 Tailscale IPv6 -> 切 IPv6 兜底。
 $ok = $false
 try { $ok = Test-NetConnection -ComputerName '172.21.180.10' -Port 9001 -InformationLevel Quiet -WarningAction SilentlyContinue } catch { $ok = $false }
+$Fallback = $false
 if (-not $ok) {
-  Write-Log 'FATAL 172.21.180.10:9001 不通。先查 wwnet 隧道状态与账单余额（余额不足会断），不要改配置。'
-  exit 1
+  Write-Log 'WARN 172.21.180.10:9001 不通，尝试 Tailscale IPv6 兜底'
+  $v6ok = $false
+  try { $v6ok = Test-NetConnection -ComputerName 'fd7a:115c:a1e0::9901:edbe' -Port 9001 -InformationLevel Quiet -WarningAction SilentlyContinue } catch { $v6ok = $false }
+  if (-not $v6ok) {
+    Write-Log 'FATAL 专线与 Tailscale IPv6 都不通。先查 wwnet 隧道与 tailscaled 状态。'
+    exit 1
+  }
+  Write-Log 'OK Tailscale IPv6 可达，切换为兜底通道'
+  $Fallback = $true
+} else {
+  Write-Log 'OK 专线 172.21.180.10:9001 可达'
 }
-Write-Log 'OK 专线 172.21.180.10:9001 可达'
 
-# 2. 组网命令通道（证券/银行）-> 专线
-& $Node (Join-Path $Root 'scripts\_8i-use-wwnet.cjs') --apply
-if ($LASTEXITCODE -ne 0) { Write-Log 'FATAL 改写 xueyuan-mesh.peers 失败'; exit 1 }
-Write-Log 'OK xueyuan-mesh.peers -> http://172.21.180.10:9001'
+# 2. 组网命令通道（证券/银行）-> 专线（断线时改 IPv6）
+if ($Fallback) {
+  & $Node (Join-Path $Root 'scripts\_8i-peers-to-ipv6.cjs') --apply
+  if ($LASTEXITCODE -ne 0) { Write-Log 'FATAL 改写 xueyuan-mesh.peers 为 IPv6 失败'; exit 1 }
+  Write-Log 'OK xueyuan-mesh.peers -> http://[fd7a:115c:a1e0::9901:edbe]:9001'
+} else {
+  & $Node (Join-Path $Root 'scripts\_8i-use-wwnet.cjs') --apply
+  if ($LASTEXITCODE -ne 0) { Write-Log 'FATAL 改写 xueyuan-mesh.peers 失败'; exit 1 }
+  Write-Log 'OK xueyuan-mesh.peers -> http://172.21.180.10:9001'
+}
 
 # 3. 对端登记（跨班支付/红包）-> 专线主地址 + Tailscale 兜底；媒体键不动
-& $Node (Join-Path $Root 'scripts\_8i-fix-channels.cjs') --apply
-Write-Log 'OK WALLET_PEERS 已指向专线（PEER_MEDIA_BASES 保持 Tailscale）'
+#    注意：WALLET_PEERS 由 _8i-fix-channels.cjs 写入，专线断时它仍保留 Tailscale 兜底，
+#    不需要改动；只有 peers 是单点，必须切。
+if (-not $Fallback) {
+  & $Node (Join-Path $Root 'scripts\_8i-fix-channels.cjs') --apply
+  Write-Log 'OK WALLET_PEERS 已指向专线（PEER_MEDIA_BASES 保持 Tailscale）'
+} else {
+  Write-Log 'SKIP WALLET_PEERS 已含 Tailscale 兜底，专线断时不改写'
+}
 
 # 4. 重启生效
 if ($SkipRestart) {
