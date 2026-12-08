@@ -38,23 +38,43 @@ Write-Log '=== 8i 跨班通道恢复开始（专线版）==='
 #    改为：专线不通 -> 自动验证 Tailscale IPv6 -> 切 IPv6 兜底。
 $ok = $false
 try { $ok = Test-NetConnection -ComputerName '172.21.180.10' -Port 9001 -InformationLevel Quiet -WarningAction SilentlyContinue } catch { $ok = $false }
-$Fallback = $false
+$Fallback = 'none'
 if (-not $ok) {
-  Write-Log 'WARN 172.21.180.10:9001 不通，尝试 Tailscale IPv6 兜底'
-  $v6ok = $false
-  try { $v6ok = Test-NetConnection -ComputerName 'fd7a:115c:a1e0::9901:edbe' -Port 9001 -InformationLevel Quiet -WarningAction SilentlyContinue } catch { $v6ok = $false }
-  if (-not $v6ok) {
-    Write-Log 'FATAL 专线与 Tailscale IPv6 都不通。先查 wwnet 隧道与 tailscaled 状态。'
-    exit 1
+  # 2026-12-08：专线欠费断线成为常态。兜底优先级：
+  #   ① 云端 STCP（127.0.0.1:17001，经阿里云上海中转，≈55ms，免费）—— 最快
+  #   ② Tailscale IPv6（≈4.2s，慢但能通）
+  Write-Log 'WARN 172.21.180.10:9001 不通，寻找免费兜底通道'
+
+  # 云隧道口不存在时先拉起 8i 的 frpc（8i 重启后 PM2 复原会丢 ci-relay-8i）
+  $cloud = $false
+  try { $cloud = Test-NetConnection -ComputerName '127.0.0.1' -Port 17001 -InformationLevel Quiet -WarningAction SilentlyContinue } catch { $cloud = $false }
+  if (-not $cloud) {
+    Write-Log 'WARN 云隧道口 17001 不存在，尝试启动 ci-relay-8i'
+    & (Join-Path $Root 'ci-tunnel\8i-start-frpc.cmd') | Out-Null
+    Start-Sleep -Seconds 8
+    try { $cloud = Test-NetConnection -ComputerName '127.0.0.1' -Port 17001 -InformationLevel Quiet -WarningAction SilentlyContinue } catch { $cloud = $false }
   }
-  Write-Log 'OK Tailscale IPv6 可达，切换为兜底通道'
-  $Fallback = $true
+
+  if ($cloud) {
+    Write-Log 'OK 云隧道 127.0.0.1:17001 可达（免费，≈55ms），优先使用'
+    $Fallback = 'cloud'
+  } else {
+    Write-Log 'WARN 云隧道不可用，退而求其次试 Tailscale IPv6'
+    $v6ok = $false
+    try { $v6ok = Test-NetConnection -ComputerName 'fd7a:115c:a1e0::9901:edbe' -Port 9001 -InformationLevel Quiet -WarningAction SilentlyContinue } catch { $v6ok = $false }
+    if ($v6ok) { Write-Log 'OK Tailscale IPv6 可达，切换为兜底通道'; $Fallback = 'ipv6' }
+    else { Write-Log 'FATAL 专线、云隧道、Tailscale IPv6 全不通。先查 wwnet 欠费与 tailscaled 状态。'; exit 1 }
+  }
 } else {
   Write-Log 'OK 专线 172.21.180.10:9001 可达'
 }
 
-# 2. 组网命令通道（证券/银行）-> 专线（断线时改 IPv6）
-if ($Fallback) {
+# 2. 组网命令通道（证券/银行）-> 专线（断线时按云 > IPv6 顺序兜底）
+if ($Fallback -eq 'cloud') {
+  & $Node (Join-Path $Root 'scripts\_8i-peers-to-cloud.cjs') --apply
+  if ($LASTEXITCODE -ne 0) { Write-Log 'FATAL 改写 xueyuan-mesh.peers 为云通道失败'; exit 1 }
+  Write-Log 'OK xueyuan-mesh.peers -> http://127.0.0.1:17001'
+} elseif ($Fallback -eq 'ipv6') {
   & $Node (Join-Path $Root 'scripts\_8i-peers-to-ipv6.cjs') --apply
   if ($LASTEXITCODE -ne 0) { Write-Log 'FATAL 改写 xueyuan-mesh.peers 为 IPv6 失败'; exit 1 }
   Write-Log 'OK xueyuan-mesh.peers -> http://[fd7a:115c:a1e0::9901:edbe]:9001'
