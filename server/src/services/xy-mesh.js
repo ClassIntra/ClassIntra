@@ -553,8 +553,12 @@ CREATE INDEX IF NOT EXISTS idx_xy_mesh_log_created ON xy_mesh_log(created_at);
 //      最后一道防线，绝不能因清理而让重试二次入账。
 // 只读审计只留 24 小时：它们不再被写入，历史行除了「昨天出过什么错」之外
 // 没有价值；资金类命令则永久保留（见下方 pruneReadLog 的 WHERE 条件）。
+//
+// 批量必须小：删除一条要更新 ref 唯一索引 + created_at 索引，实测约 40µs/行。
+// 5000 行一批会阻塞主线程约 200ms，四批连跑就是 800ms —— 这正是本次要消灭的
+// 卡顿。1000 行/30s ≈ 40ms/次，同时仍有 2000 行/分钟的清理能力，远超实际增速。
 var LOG_READ_RETENTION_MS = 24 * 3600 * 1000;
-var LOG_PRUNE_BATCH = 5000;
+var LOG_PRUNE_BATCH = 1000;
 var READ_EXCHANGE_METHODS = [
   'overview', 'tick', 'chart', 'history', 'book',
   'margin_stats', 'margin_preview', 'option_chain', 'option_list',
@@ -564,8 +568,8 @@ var READ_EXCHANGE_METHODS = [
 
 // 纯只读命令判定：返回 true 表示「不写审计库、也不需要幂等回放」。
 // 判定必须保守：拿不准的一律按可写处理（继续落库），宁可多写不可漏记。
+// 复用下方 READ_COMMANDS（组网里「不要求从班身份」的查询命令，本就不改状态）。
 function isReadOnlyCommand(command, payload) {
-  if (command === 'ping' || command === 'bank_state') return true;
   if (command === 'stock_proxy') {
     var m = String((payload && payload.method) || 'GET').toUpperCase();
     return m === 'GET';
@@ -574,18 +578,22 @@ function isReadOnlyCommand(command, payload) {
     var em = String((payload && payload.method) || '');
     return READ_EXCHANGE_METHODS.indexOf(em) !== -1;
   }
-  return false;
+  return READ_COMMANDS[command] === 1;
 }
 
 function pruneReadLog() {
   var cutoff = Date.now() - LOG_READ_RETENTION_MS;
+  // 只读命令集合与 isReadOnlyCommand 保持同源：READ_COMMANDS 是组网里
+  // 「不要求从班身份」的查询命令，天然不改状态。
+  var readCmds = Object.keys(READ_COMMANDS);
+  var cmdMarks = readCmds.map(function () { return '?'; }).join(',');
   var marks = READ_EXCHANGE_METHODS.map(function () { return '?'; }).join(',');
   var sql = [
     'DELETE FROM xy_mesh_log WHERE id IN (',
     '  SELECT id FROM xy_mesh_log',
     '   WHERE created_at < ?',
     '     AND (',
-    "       command IN ('ping', 'bank_state')",
+    '       command IN (' + cmdMarks + ')',
     "       OR (command = 'stock_proxy'",
     "           AND COALESCE(CASE WHEN json_valid(payload_json) THEN json_extract(payload_json, '$.method') END, 'GET') = 'GET')",
     "       OR (command = 'exchange_call'",
@@ -595,7 +603,7 @@ function pruneReadLog() {
     ')'
   ].join('\n');
   var stmt = db.prepare(sql);
-  var args = [cutoff].concat(READ_EXCHANGE_METHODS).concat([LOG_PRUNE_BATCH]);
+  var args = [cutoff].concat(readCmds).concat(READ_EXCHANGE_METHODS).concat([LOG_PRUNE_BATCH]);
   return stmt.run.apply(stmt, args).changes;
 }
 
@@ -605,14 +613,10 @@ function ensurePruneSweeper() {
   pruneStarted = true;
   var t = setInterval(function () {
     try {
-      // 每轮最多清 4 批（2 万行），积压大时能较快收敛，单批事务仍然很小。
-      var total = 0;
-      for (var i = 0; i < 4; i++) {
-        var n = pruneReadLog();
-        total += n;
-        if (n < LOG_PRUNE_BATCH) break;
-      }
-      if (total > 0) console.log('[xy-mesh] 清理只读审计 ' + total + ' 条');
+      // 每次只删一批（1000 行 ≈ 40ms），绝不连跑多批：清理是后台杂务，
+      // 不能因为积压多就在某一拍里连续占用主线程几百毫秒。
+      var n = pruneReadLog();
+      if (n > 0) console.log('[xy-mesh] 清理只读审计 ' + n + ' 条');
     } catch (e) { /* 定时器绝不能抛，清理失败下轮再试 */ }
   }, 30 * 1000);
   if (t.unref) t.unref();
