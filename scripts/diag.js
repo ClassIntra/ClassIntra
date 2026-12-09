@@ -199,15 +199,16 @@ function diagTheme(onlyId) {
 
 // ---------------- 兼容性 lint（Chrome 80 基线） ----------------
 // 分级依据：
-//   - failRaw：语法类新特性（?. ?? &&= 等）。apps/ 经 vite 构建（esbuild target chrome80）自动转译，
+//   - failRaw：语法类新特性（&&= ||= ??=）。apps/ 经 vite 构建（esbuild target chrome80）自动转译，
 //     不构成问题；market-apps/ 原生直出浏览器无任何转译，Chrome 80 上必挂 → FAIL
+//     注意：可选链 ?. 与空值合并 ?? 是 V8 8.0 / Chrome 80 就支持的语法，不在此列
+//     （2026-12-09 修正：原规则误把 ?. ?? 当 Chrome 80 不支持，且正则不跳过字符串字面量，
+//      导致 '???' 这类占位符被当成空值合并运算符误报）
 //   - failAlways：运行时 API（replaceChildren/.at()/findLast/structuredClone）与 CSS 新特性
 //     （aspect-ratio/inset/dvh/:is()）。esbuild 只转译语法，这些构建救不了、也无 polyfill → 一律 FAIL
 //   - warn：gap（apps/ 的 flex gap 有构建期 polyfill，grid 需 grid-gap；market-apps/ 直出无 polyfill → FAIL，
 //     与 motion-verify.js E3 同标准）、backdrop-filter 缺 -webkit- 前缀（Safari 不渲染）
 var JS_RULES = [
-  { re: /[\w)\]]\?\./, msg: '可选链 ?.（Chrome 80 不支持；直出无转译）', failRaw: true },
-  { re: /\?\?/, msg: '空值合并 ??（Chrome 80 不支持；直出无转译）', failRaw: true },
   { re: /&&=|\|\|=/, msg: '逻辑赋值 &&=/||=（Chrome 85+；直出无转译）', failRaw: true },
   { re: /\?\?=/, msg: '逻辑赋值 ??=（Chrome 85+；直出无转译）', failRaw: true },
   { re: /\bstructuredClone\s*\(/, msg: 'structuredClone（Chrome 98+；构建不可转译）', failAlways: true },
@@ -223,6 +224,24 @@ var CSS_RULES = [
   { key: 'gap', re: /(^|[\s;{])gap\s*:/, msg: 'gap（Chrome 84+；flex 用 margin 替代，grid 用 grid-gap）' },
   { key: 'backdrop', re: /backdrop-filter/, msg: 'backdrop-filter 缺 -webkit- 前缀（Safari 不渲染）；补一行 -webkit-backdrop-filter' }
 ];
+
+// 把字符串/模板字面量的内容抹掉，只留代码骨架，避免 '???'、'gap:' 这类
+// 出现在字符串里的字样被当成语法/声明误报。引号保留，转义按 \\ 跳过。
+function stripStringLiterals(line) {
+  var out = '';
+  var q = null;
+  for (var i = 0; i < line.length; i++) {
+    var ch = line.charAt(i);
+    if (q) {
+      if (ch === '\\') { i++; continue; }
+      if (ch === q) { q = null; out += ch; }
+      continue;
+    }
+    if (ch === '"' || ch === "'" || ch === '`') { q = ch; out += ch; continue; }
+    out += ch;
+  }
+  return out;
+}
 
 // 拆分 .vue：只扫 <script>（按 JS 规则）与 <style>（按 CSS 规则）；<template> 区跳过
 //（Vue 2 模板表达式编译为 render 函数后经 esbuild 转译，直出场景不存在）
@@ -306,6 +325,7 @@ function diagCompat(onlyName) {
         // 行内尾注释仍会被扫，属可接受误差）
         var active = [];
         var inComment = false;
+        var cssBlock = ''; // 当前 CSS 规则块的累积文本（用于区分 flex / grid 的 gap）
         segs.forEach(function (seg) {
           if (inComment) {
             if (seg.line.indexOf('*/') !== -1) inComment = false;
@@ -325,14 +345,16 @@ function diagCompat(onlyName) {
           var text = seg.line;
 
           if (seg.type === 'js') {
+            var jsText = stripStringLiterals(text);
             for (var j = 0; j < JS_RULES.length; j++) {
               var r = JS_RULES[j];
-              if (!r.re.test(text)) continue;
+              if (!r.re.test(jsText)) continue;
               if (r.failRaw && !g.raw) continue; // 构建型应用由 esbuild 转译，豁免
               problems.push(loc + '  ' + r.msg);
               break;
             }
           } else {
+            cssBlock += ' ' + text;
             for (var k = 0; k < CSS_RULES.length; k++) {
               var c = CSS_RULES[k];
               if (c.key === 'backdrop') {
@@ -342,11 +364,15 @@ function diagCompat(onlyName) {
                 continue;
               }
               if (!c.re.test(text)) continue;
+              // grid 容器的 gap 从 Chrome 57 起就支持（grid-gap 的别名），不是问题；
+              // 只有 flex 的 gap（Chrome 84+）在直出场景才真的不生效
+              if (c.key === 'gap' && /display\s*:\s*(?:inline-)?grid\b|grid-template|grid-auto-(?:rows|columns|flow)/.test(cssBlock)) continue;
               if (c.key === 'gap' && g.raw) { problems.push(loc + '  ' + c.msg + '（直出无 polyfill）'); continue; }
               if (c.key === 'gap') { warns.push(loc + '  ' + c.msg); continue; }
               problems.push(loc + '  ' + c.msg);
               break;
             }
+            if (text.indexOf('}') !== -1) cssBlock = '';
           }
         });
       });
