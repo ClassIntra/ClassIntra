@@ -101,20 +101,33 @@ var SERVICES = [
   { key: 'captive-web', port: 9110,  title: 'captive-web',       bin: NODE_BIN, args: [path.join(IR_DIR, 'web-server.js')], cwd: IR_DIR }
 ];
 
-// 让 pm2 启动指定应用；pm2 守护进程不在时 pm2 start 会顺带把它拉起来。
+// 让 pm2 启动指定应用；pm2 守护进程不在时 pm2 会顺带把它拉起来。
 // 必须显式指定 PM2_HOME：guard 由计划任务以 SYSTEM 身份运行，
 // 不指定就会连到 systemprofile 下的另一个 daemon，等于再造一份服务。
+//
+// ⚠️ 2026-12-09 实证教训：这里以前写的是 `pm2 start "<name>"`，它只在
+// daemon 的**内存应用列表**里按名字查找。daemon 一旦被重建（列表为空），
+// 就报 "Process <name> not found"，守护永远拉不起来 —— 18i 上 9001/9443/10121
+// 全停、guard 每 20 秒刷 PM2_START_FAIL 就是这么来的。
+// ecosystem.config.js 才是权威清单：按 --only 启动不依赖任何内存状态；
+// 应用已在列表里时先 restart 最轻，失败再按 ecosystem 补位。
 var PM2_HOME = 'C:/Users/iflytek/.pm2';
-function pm2Start(name) {
+var ECOSYSTEM = 'D:/NetWork/Integration/ClassIntra/ecosystem.config.js';
+function runPm2(args) {
+  var env = Object.assign({}, process.env, { PM2_HOME: PM2_HOME });
   try {
-    var env = Object.assign({}, process.env, { PM2_HOME: PM2_HOME });
-    execSync('"' + PM2_BIN + '" start "' + name + '"', { encoding: 'utf8', windowsHide: true, timeout: 60000, env: env });
-    log('PM2_START ' + name);
+    execSync('"' + PM2_BIN + '" ' + args, { encoding: 'utf8', windowsHide: true, timeout: 90000, env: env });
     return true;
   } catch (e) {
-    log('PM2_START_FAIL ' + name + ' ' + String(e.message || '').split('\n')[0]);
+    log('PM2_CMD_FAIL ' + args + ' :: ' + String(e.message || '').split('\n')[0]);
     return false;
   }
+}
+function pm2Start(name) {
+  if (runPm2('restart "' + name + '"')) { log('PM2_RESTART ' + name); return true; }
+  if (runPm2('start "' + ECOSYSTEM + '" --only "' + name + '"')) { log('PM2_START ' + name); return true; }
+  log('PM2_START_FAIL ' + name);
+  return false;
 }
 
 function tunnelFrpcAlive() {
