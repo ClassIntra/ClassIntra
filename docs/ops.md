@@ -155,6 +155,15 @@ node -e "const D=require('better-sqlite3');const db=new D('server/database/class
 pm2 start classintra-server classintra-https
 ```
 
+上述步骤已封装成脚本（含一致性备份、integrity_check、失败也会把服务拉起来）：
+
+```bash
+node scripts/vacuum-db.mjs --dry-run   # 先看体积/空闲页/磁盘余量，不动数据
+node scripts/vacuum-db.mjs             # 停服 → 备份 → VACUUM → 校验 → 重启 → 探活
+```
+
+日志写到 `logs/vacuum-<时间戳>.log`，备份落在 `backup/classintra.db.pre-vacuum-<时间戳>`。
+
 `VACUUM` 期间所有读写都会被阻塞（1GB 库约 20~60 秒），**必须在停服窗口做**，
 不能挂在服务运行时。日常巡检看两个数就够：
 
