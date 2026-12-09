@@ -18,6 +18,7 @@
 var db = require('../utils/db');
 var ledger = require('../ledger/ledger');
 var units = require('../ledger/units');
+var errors = require('../ledger/errors');
 var http = require('http');
 var zlib = require('zlib');
 var cryptoHash = require('crypto');
@@ -252,8 +253,8 @@ function pathStatus() {
 
 function normalizeAmount(amountCent) {
   var n = Number(amountCent);
-  if (!isFinite(n) || Math.floor(n) !== n || n <= 0) throw new Error('金额必须是正整数');
-  if (n > MAX_BRIDGE_CENT) throw new Error('单笔入金/出金不能超过 ' + fromCent(MAX_BRIDGE_CENT) + ' 学元');
+  if (!isFinite(n) || Math.floor(n) !== n || n <= 0) throw errors.of('BAD_AMOUNT', '金额必须是正整数');
+  if (n > MAX_BRIDGE_CENT) throw errors.of('TX_TOO_LARGE', '单笔入金/出金不能超过 ' + fromCent(MAX_BRIDGE_CENT) + ' 学元');
   return n;
 }
 
@@ -504,7 +505,16 @@ var METHODS = {
   lottery_daily: 'lotteryDaily',
   lottery_dice_overview: 'lotteryDiceOverview',
   lottery_dice_bet: 'lotteryDiceBet',
-  lottery_dice_mine: 'lotteryDiceMine'
+  lottery_dice_mine: 'lotteryDiceMine',
+  // 信用页的存款 / 公益捐赠：从班本地练习金已全部入金，扣款必须落在主班镜像账户，
+  // 否则从班学生存不进去、捐不了，光荣榜也各看各的。
+  savings_overview: 'savingsOverview',
+  savings_deposit: 'savingsDeposit',
+  savings_claim: 'savingsClaim',
+  savings_early: 'savingsEarly',
+  savings_donate: 'savingsDonate',
+  savings_board: 'savingsBoard',
+  savings_history: 'savingsHistory'
 };
 
 function provider() {
@@ -534,7 +544,8 @@ function masterCall(payload) {
   var mutating = ['buy', 'sell', 'perp_open', 'perp_close', 'perp_margin',
     'margin_open', 'margin_close', 'option_buy',
     'lottery_buy', 'lottery_quick', 'lottery_scratch_buy', 'lottery_scratch_open', 'lottery_daily',
-    'lottery_dice_bet'];
+    'lottery_dice_bet',
+    'savings_deposit', 'savings_claim', 'savings_early', 'savings_donate'];
   if (mutating.indexOf(method) >= 0) {
     return withDedupe(dedupeKey('exchange', uid, method + ' ' + JSON.stringify(args)), exec);
   }

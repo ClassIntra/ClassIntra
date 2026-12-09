@@ -32,13 +32,13 @@ function q(sql) { return db.prepare(sql); }
 function move(userId, amountCent, dir, opts) {
   var o = opts || {};
   var uid = String(userId == null ? '' : userId);
-  if (!USER_ID_RE.test(uid)) throw new Error('账户非法');
+  if (!USER_ID_RE.test(uid)) throw errors.of('BUSINESS_RULE', '账户非法');
   if (typeof amountCent !== 'number' || !isFinite(amountCent) ||
       Math.floor(amountCent) !== amountCent || amountCent <= 0) {
-    throw new Error('金额必须是正整数分');
+    throw errors.of('BAD_AMOUNT', '金额必须是正整数分');
   }
   if (amountCent > MAX_MOVE_CENT) {
-    throw new Error('单笔投资进出不能超过 ' + fromCent(MAX_MOVE_CENT) + ' 学元');
+    throw errors.of('TX_TOO_LARGE', '单笔投资进出不能超过 ' + fromCent(MAX_MOVE_CENT) + ' 学元');
   }
 
   var into = dir === 'in';
@@ -46,14 +46,14 @@ function move(userId, amountCent, dir, opts) {
   var toAsset = into ? 'PRACTICE' : 'GRANT';
 
   var user = ledger.findAccount('user', uid);
-  if (!user) throw new Error('账户不存在');
+  if (!user) throw errors.of('ACCOUNT_MISSING', '账户不存在');
   var clearing = ledger.systemAccount('clearing');
 
   // 托管里的钱已经不在用户账户上：PRACTICE 可用额就是账户余额本身，
   // 所以「挂单冻结的部分不能撤」由模型天然保证，不需要再读冻结列。
   var avail = ledger.balanceOf(user.id, fromAsset);
   if (avail < amountCent) {
-    throw new Error(into
+    throw errors.of('INSUFFICIENT_BALANCE', into
       ? '赠送学元不足（可用 ' + fromCent(avail) + ' 学元）'
       : '练习金不足（可用 ' + fromCent(avail) + ' 学元，挂单冻结的部分不能撤）');
   }

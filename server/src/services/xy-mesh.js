@@ -33,6 +33,7 @@ var https = require('https');
 var db = require('../utils/db');
 var appConfig = require('../utils/app-config');
 var constants = require('../utils/constants');
+var errors = require('../ledger/errors');
 var meshBank = require('./mesh-bank-cache');
 
 var APP_NAME = 'xueyuan-mesh';
@@ -691,6 +692,13 @@ function sendCommand(peer, command, payload, opts) {
     if (r.status === 200 && r.body && r.body.code === 200) { mark(true); return r.body.data; }
     mark(false);
     var msg = (r.body && r.body.message) || ('对端返回 ' + r.status);
+    // 对端 4xx = 业务拒绝（单笔超限、余额不足、镜像拦截…），对端 /mesh/command
+    // 已经按业务口径回过 400 了，这里必须把状态沿下来：否则从班上层拿到的是
+    // 一条裸 Error，落成 500 + 整条堆栈 —— 学生只看到「服务器内部错误」，
+    // 日志里还每秒刷一屏（2026-12-09 8i 实证）。
+    if (r.status >= 400 && r.status < 500) {
+      throw errors.of('BUSINESS_RULE', '组网命令失败（' + peer.class + ' 班）: ' + msg);
+    }
     throw new Error('组网命令失败（' + peer.class + ' 班）: ' + msg);
   }, function (e) {
     mark(false);
