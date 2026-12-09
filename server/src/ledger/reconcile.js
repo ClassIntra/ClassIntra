@@ -131,9 +131,12 @@ function run(db, opts) {
   }
 
   // ---- 5. 哈希链（历史段 + 新段一起验）----
+  // verify() 要全量重算链（6 万笔约 2.4s），结果下面 summary 还要用，
+  // 所以只算一次：之前这里调一次、summary 里又调一次，白烧了一倍主线程。
+  var proofResult = null;
   if (!o.skipProof) {
-    var pv = proof.verify(conn);
-    (pv.issues || []).forEach(function (i) {
+    proofResult = proof.verify(conn);
+    (proofResult.issues || []).forEach(function (i) {
       add(diffs, 'SEAL_' + i.code, 'proof', String(i.tx_id || 'chain'), null, null,
         i.detail || i.code);
     });
@@ -161,10 +164,10 @@ function run(db, opts) {
     tx_count: q('SELECT COUNT(*) AS n FROM xy_ledger_transactions', conn).get().n,
     entry_count: q('SELECT COUNT(*) AS n FROM xy_ledger_entries', conn).get().n,
     order_count: q('SELECT COUNT(*) AS n FROM xy_ledger_orders', conn).get().n,
-    proof: o.skipProof ? null : (function () {
-      var p = proof.verify(conn);
-      return { ok: p.ok, checked: p.checked, legacy_checked: p.legacy_checked, head_hash: p.head_hash };
-    })()
+    proof: proofResult ? {
+      ok: proofResult.ok, checked: proofResult.checked,
+      legacy_checked: proofResult.legacy_checked, head_hash: proofResult.head_hash
+    } : null
   };
   summary.cost_cent = -Number(summary.cashbook_pnl_cent);
   summary.gross_cent = Number(summary.platform_cash_cent) - Number(summary.cost_cent);
