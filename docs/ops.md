@@ -147,25 +147,43 @@ Linux crontab：`0 3 * * * cd /path/to/ClassIntra && node scripts/backup-db.mjs 
 SQLite 默认 `auto_vacuum = NONE`：`DELETE` 只把页挂到 freelist，文件大小不变。
 删完 130MB 只读审计后 `PRAGMA freelist_count` 会明显上升，这些页会被后续写入复用。
 
-需要真正缩文件时（例如库已 1GB 但实际只剩 300MB）：
+需要真正缩文件时（例如库已 1GB 但实际只剩 300MB），**不要用原地 `VACUUM`**：
 
-```bash
-pm2 stop classintra-server classintra-https   # VACUUM 需要独占，否则其他请求报 SQLITE_BUSY
-node -e "const D=require('better-sqlite3');const db=new D('server/database/classintra.db');db.exec('VACUUM');db.close()"
-pm2 start classintra-server classintra-https
-```
+> 2026-12-09 实测：WAL 模式下原地 `VACUUM` 只把页数从 281147 改到 101115，
+> 主文件仍是 1098MB（多出的 700MB 是头部页数之外的垃圾尾部，`integrity_check` 仍报 ok）。
+> 正确做法是 `VACUUM INTO` 生成新库，校验后再原子替换。
 
-上述步骤已封装成脚本（含一致性备份、integrity_check、失败也会把服务拉起来）：
+已封装成脚本：
 
 ```bash
 node scripts/vacuum-db.mjs --dry-run   # 先看体积/空闲页/磁盘余量，不动数据
-node scripts/vacuum-db.mjs             # 停服 → 备份 → VACUUM → 校验 → 重启 → 探活
+node scripts/vacuum-db.mjs             # 暂停 guard → 停服 → VACUUM INTO → 校验 → 替换 → 重启 → 探活
 ```
 
-日志写到 `logs/vacuum-<时间戳>.log`，备份落在 `backup/classintra.db.pre-vacuum-<时间戳>`。
+脚本流程与注意点：
 
-`VACUUM` 期间所有读写都会被阻塞（1GB 库约 20~60 秒），**必须在停服窗口做**，
-不能挂在服务运行时。日常巡检看两个数就够：
+1. 写 `ci-tunnel/guard-pause` 暂停守护进程，否则它 20 秒内会把 `app.js` 直接拉起、抢回 9001/9443。
+2. `pm2 stop classintra-server classintra-https`，等 9001/9443 释放。
+3. `VACUUM INTO <db>.vacuum-<时间戳>`，对新库跑 `integrity_check` / `page_count` / `freelist_count`，新库没变小就放弃。
+4. 旧库连同 `-wal`/`-shm` 改名到 `backup/classintra.db.pre-vacuum-<时间戳>`，新库就位。
+5. 重启服务并探活（9443 是 TLS，只做 TCP 连通性判断），最后删除 `guard-pause`。
+
+日志写到 `logs/vacuum-<时间戳>.log`。
+
+**守护进程与 pm2 的属主关系（重要）**：`ci-server-guard.cjs` 由隐藏计划任务以 SYSTEM 身份运行，
+只允许**委托 pm2 启动** pm2 管理的应用（`classintra-server` / `classintra-https` / `tunnel-gateway` / `pcagent`），
+`captive-web` 才由 guard 直接 spawn。历史上 guard 自己 `spawn node src/app.js`，与 pm2 抢同一端口，
+造成主服务双进程、`classintra-https` 反复崩溃重启（restarts=45），并且让 VACUUM 永远停不掉写库进程。
+
+需要人工清理 SYSTEM 进程时用提权脚本（会弹 UAC）：
+
+```powershell
+Start-Process powershell -Verb RunAs -ArgumentList '-NoProfile','-ExecutionPolicy','Bypass','-File','scripts\kill-guard-elevated.ps1'
+```
+
+它只结束守护进程与 9001/9443 的属主进程，不碰 Cluss(9003) 等其它项目。
+
+日常巡检看两个数就够：
 
 ```sql
 PRAGMA page_count;      -- 文件总页数

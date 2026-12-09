@@ -23,6 +23,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const root = path.resolve(here, '..');
 const dbPath = path.join(root, 'server', 'database', 'classintra.db');
 const backupDir = path.join(root, 'backup');
+// guard 暂停开关：停服期间 guard 若被计划任务拉起，也不会把服务抢回去
+const pauseFile = path.join(root, 'ci-tunnel', 'guard-pause');
 const APPS = ['classintra-server', 'classintra-https'];
 const PORTS = [9001, 9443];
 const dryRun = process.argv.includes('--dry-run');
@@ -80,17 +82,21 @@ async function waitPorts(expectOpen, timeoutMs) {
   return false;
 }
 
-async function httpOk(port) {
+async function httpOk(port, secure) {
+  const proto = secure ? 'https' : 'http';
   try {
     const ctl = new AbortController();
-    const t = setTimeout(function () { ctl.abort(); }, 5000);
-    const r = await fetch('http://127.0.0.1:' + port + '/', { signal: ctl.signal });
+    const t = setTimeout(function () { ctl.abort(); }, 6000);
+    const r = await fetch(proto + '://127.0.0.1:' + port + '/', { signal: ctl.signal });
     clearTimeout(t);
     return r.status === 200;
   } catch (e) {
     return false;
   }
 }
+
+// 9443 是 TLS 网关，用 http 探一定失败；这里只做 TCP 连通性判断
+function tcpOk(port) { return portOpen(port); }
 
 function stats() {
   const size = fs.statSync(dbPath).size;
@@ -125,7 +131,13 @@ async function main() {
   }
 
   let stopped = false;
+  let pauseCreated = false;
   try {
+    // 0) 暂停 guard：否则它 20s 内会把 app.js 直接拉起，抢回 9001/9443
+    fs.writeFileSync(pauseFile, String(process.pid), 'utf8');
+    pauseCreated = true;
+    log('已暂停 guard（' + pauseFile + '）');
+
     log('停止 ' + APPS.join(' + ') + ' …');
     pm2(['stop', ...APPS]);
     stopped = true;
@@ -135,25 +147,40 @@ async function main() {
     }
     log('端口已释放: ' + PORTS.join('/'));
 
-    // 一致性备份（better-sqlite3 的 backup 会处理 WAL）
-    fs.mkdirSync(backupDir, { recursive: true });
-    const bak = path.join(backupDir, 'classintra.db.pre-vacuum-' + stamp);
-    log('一致性备份 → ' + bak);
-    const src = new Database(dbPath, { readonly: true, fileMustExist: true });
-    await src.backup(bak);
-    src.close();
-    log('备份完成 ' + mb(fs.statSync(bak).size));
-
-    log('执行 VACUUM …');
+    // 1) VACUUM INTO 生成紧凑副本。
+    //    不用原地 VACUUM：WAL 模式下原地 VACUUM 可能只更新页数、不截断主文件
+    //    （2026-12-09 实测：页数 281147→101115，文件仍 1098MB）。
+    const tmp = dbPath + '.vacuum-' + stamp;
+    try { fs.unlinkSync(tmp); } catch (e) {}
+    log('执行 VACUUM INTO → ' + tmp + ' …');
     const t0 = Date.now();
     const w = new Database(dbPath);
     w.pragma('journal_mode = WAL');
-    w.exec('VACUUM');
+    w.exec("VACUUM INTO '" + tmp.replace(/'/g, "''") + "'");
     w.pragma('wal_checkpoint(TRUNCATE)');
-    const ic = w.pragma('integrity_check', { simple: true });
     w.close();
-    log('VACUUM 耗时 ' + ((Date.now() - t0) / 1000).toFixed(1) + 's，integrity_check=' + ic);
-    if (ic !== 'ok') throw new Error('integrity_check 不是 ok: ' + ic);
+
+    // 2) 校验新库
+    const chk = new Database(tmp, { readonly: true, fileMustExist: true });
+    const ic = chk.pragma('integrity_check', { simple: true });
+    const npages = chk.pragma('page_count', { simple: true });
+    const nfree = chk.pragma('freelist_count', { simple: true });
+    chk.close();
+    const nsize = fs.statSync(tmp).size;
+    log('VACUUM INTO 耗时 ' + ((Date.now() - t0) / 1000).toFixed(1) + 's，新库 ' + mb(nsize) +
+        '，页 ' + npages + '，空闲页 ' + nfree + '，integrity_check=' + ic);
+    if (ic !== 'ok') throw new Error('新库 integrity_check 不是 ok: ' + ic);
+    if (nsize >= before.size) throw new Error('新库未变小（' + mb(nsize) + '），放弃替换');
+
+    // 3) 替换：旧库连同 WAL/SHM 一起改名留档，新库就位
+    fs.mkdirSync(backupDir, { recursive: true });
+    const old = path.join(backupDir, 'classintra.db.pre-vacuum-' + stamp);
+    fs.renameSync(dbPath, old);
+    for (const suf of ['-wal', '-shm']) {
+      try { if (fs.existsSync(dbPath + suf)) fs.renameSync(dbPath + suf, old + suf); } catch (e) {}
+    }
+    fs.renameSync(tmp, dbPath);
+    log('已替换主库，旧库留档 → ' + path.basename(old));
 
     const after = stats();
     log('VACUUM 后: 文件 ' + mb(after.size) + '，页 ' + after.pages + '，空闲页 ' + after.free);
@@ -164,17 +191,24 @@ async function main() {
       try { pm2(['start', ...APPS]); } catch (e) { log('pm2 start 失败: ' + e.message); }
       const up = await waitPorts(true, 60000);
       log(up ? '端口已恢复监听' : '警告：60s 内端口未恢复监听');
-      const h1 = await httpOk(9001);
-      const h2 = await httpOk(9443);
-      log('探活 9001=' + (h1 ? 'OK' : 'FAIL') + ' 9443=' + (h2 ? 'OK' : 'FAIL'));
+      const h1 = await httpOk(9001, false);
+      const h2 = await tcpOk(9443);
+      log('探活 9001=' + (h1 ? 'OK' : 'FAIL') + ' 9443(TCP)=' + (h2 ? 'OK' : 'FAIL'));
+    }
+    if (pauseCreated) {
+      try { fs.unlinkSync(pauseFile); } catch (e) {}
+      log('已恢复 guard');
     }
   }
   log('=== VACUUM 结束，日志 ' + logPath + ' ===');
 }
 
 main().then(function () {
-  process.exit(0);
+  // 不能直接 process.exit()：better-sqlite3 的 uv_async 正在关闭时会触发
+  // libuv 断言（src\win\async.c line 94），表现为退出码 -1073740791。
+  // 留 300ms 让它收尾，再强制退出。
+  setTimeout(function () { process.exit(0); }, 300);
 }).catch(function (e) {
   log('失败: ' + (e && e.stack || e));
-  process.exit(1);
+  setTimeout(function () { process.exit(1); }, 300);
 });

@@ -249,4 +249,7 @@ _tmp_*
 .screenshots/
 
 # 组网隧道客户端（含 17MB 二进制，不入仓）
-ci-tunnel/
+ci-tunnel/*
+# 例外：守护脚本必须入库（服务属主的唯一实现，曾因未入库而与 pm2 抢端口造成双进程）
+!ci-tunnel/ci-server-guard.cjs
+!ci-tunnel/ci-server-guard.cmd
