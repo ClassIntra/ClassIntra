@@ -871,6 +871,23 @@ function retryPending(uid, limit) {
   var done = 0;
   rows.forEach(function (f) {
     chain = chain.then(function () {
+      // 业务拒绝（4xx）= 永久失败（单笔超限、镜像拦截、超银行可付上限…），
+      // 重试永远不可能成功；标记 failed 并 warn 一次，不再每 120s / 每次 info()
+      // 无退避地刷屏（2026-12-09 8i 实证：一行「单笔兑付超过银行当前可付上限」
+      // 每秒刷 8 次）。网络/5xx = 瞬时故障，仍标记 pending 照常重试。
+      function terminal(e) {
+        markFlow(f.ref, 'failed', e.message);
+        console.warn('[mesh-exchange] 桥流水永久失败 ref=' + f.ref +
+          ' kind=' + f.kind + ' amount=' + f.amount_cent + ' → ' + e.message);
+      }
+      function transient(e) {
+        markFlow(f.ref, 'pending', e.message);
+      }
+      function settle(e) {
+        if (e && e.isLedgerError === true && Number(e.httpStatus) >= 400 &&
+            Number(e.httpStatus) < 500) terminal(e);
+        else transient(e);
+      }
       if (f.kind === 'dep') {
         return sendMesh(p, 'exchange_deposit', {
           user_id: f.user_id, amount_cent: f.amount_cent, net_name: netNameOf(f.user_id),
@@ -878,9 +895,9 @@ function retryPending(uid, limit) {
         }, { ref: f.ref }).then(function () {
           markFlow(f.ref, 'done', null);
           done++;
-        }).catch(function (e) { markFlow(f.ref, 'pending', e.message); });
+        }).catch(settle);
       }
-      // 出金：主班命令幂等，重复发会回放首次结果；成功后补本地发行（同一 ref 也幂等）。
+      // 出金：主班命令幂等，重复发回放首次结果；成功后补本地发行（同一 ref 也幂等）。
       return sendMesh(p, 'exchange_withdraw', {
         user_id: f.user_id, amount_cent: f.amount_cent, net_name: netNameOf(f.user_id),
         class_no: classOf(f.user_id), ref: f.ref
@@ -888,7 +905,7 @@ function retryPending(uid, limit) {
         localIssue(f.user_id, f.amount_cent, f.ref);
         markFlow(f.ref, 'done', null);
         done++;
-      }).catch(function (e) { markFlow(f.ref, 'pending', e.message); });
+      }).catch(settle);
     });
   });
   return chain.then(function () { return done; });
