@@ -125,10 +125,12 @@ function dailyState(userId) {
   var ref = 'daily:' + userId + ':' + today;
   var hit = !!ledger.findTxByRef(ref);
   // 连签天数记在交易的 payload.streak 上（旧表叫 meta_json）
+  // ⚠️ 用范围而不是 LIKE：LIKE 前缀用不上 BINARY 索引，会全表扫描
+  //    xy_ledger_transactions（实测 62k 行 362µs 且随行数线性增长）。范围写法 30µs。
   var last = db.prepare([
     'SELECT payload FROM xy_ledger_transactions',
-    'WHERE ref LIKE ? ORDER BY id DESC LIMIT 1'
-  ].join(' ')).get('daily:' + userId + ':%');
+    'WHERE ref >= ? AND ref < ? ORDER BY id DESC LIMIT 1'
+  ].join(' ')).get('daily:' + userId + ':', 'daily:' + userId + ';');
   var streak = 0;
   if (last) {
     try { streak = JSON.parse(last.payload || '{}').streak || 0; } catch (e) { streak = 0; }

@@ -1600,10 +1600,13 @@ function claimDaily(userId) {
   if (DAILY_CENT <= 0) throw new Error('助学津贴已关闭');
 
   // 连续天数：查最近一条 daily 交易的日期，是昨天就 +1，否则归 1
+  // ⚠️ 用范围而不是 LIKE 'daily:uid:%'：LIKE 前缀在 BINARY 索引上无法优化，
+  //    SQLite 只能全表扫描 xy_ledger_transactions（实测 62k 行 362µs，随行数线性涨）。
+  //    范围写法走 ref 唯一索引，30µs 且不随表增长。
   var last = db.prepare([
     'SELECT created_at FROM xy_ledger_transactions',
-    'WHERE ref LIKE ? ORDER BY id DESC LIMIT 1'
-  ].join(' ')).get('daily:' + id + ':%');
+    'WHERE ref >= ? AND ref < ? ORDER BY id DESC LIMIT 1'
+  ].join(' ')).get('daily:' + id + ':', 'daily:' + id + ';');
 
   var streak = 1;
   if (last) {
