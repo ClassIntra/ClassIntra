@@ -82,6 +82,11 @@ CREATE INDEX IF NOT EXISTS idx_xy_ledger_entries_tx  ON xy_ledger_entries(tx_id)
 -- 缺它时 3.4 万条流水的账户实测单次 310 秒，同步冻结事件循环。
 CREATE INDEX IF NOT EXISTS idx_xy_ledger_entries_accid
   ON xy_ledger_entries(account_id, id, asset, direction, amount_cent);
+-- 交易头按 kind+时间索引（2026-12-10，迁移 062）：sumKindsSince 的
+-- 「t.kind IN (...) AND t.created_at >= ?」此前全表扫 6 万行交易头，
+-- summary() 一次 8 条聚合约 310ms 同步阻塞事件循环。
+CREATE INDEX IF NOT EXISTS idx_xy_ledger_tx_kind_time
+  ON xy_ledger_transactions(kind, created_at);
 
 -- ---------- 真金台账：scope 分开「负债侧」与「损益侧」 ----------
 -- liability: recharge / refund —— 决定兑付敞口（I2 只对比这一侧）

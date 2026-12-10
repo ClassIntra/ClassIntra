@@ -1,0 +1,112 @@
+{
+  "at": "2026-12-10T00:21:10.888Z",
+  "db": "D:\\NetWork\\Integration\\ClassIntra\\server\\database\\classintra.db",
+  "net_delta_cent": 0,
+  "rows": [
+    {
+      "account_id": 10,
+      "asset": "PRACTICE",
+      "balance_before": 2993562,
+      "entries_sum": 2995923,
+      "delta_cent": 2361
+    },
+    {
+      "account_id": 158,
+      "asset": "PRACTICE",
+      "balance_before": 21884039,
+      "entries_sum": 70384039,
+      "delta_cent": 48500000
+    },
+    {
+      "account_id": 174,
+      "asset": "PRACTICE",
+      "balance_before": 330162,
+      "entries_sum": 350983,
+      "delta_cent": 20821
+    },
+    {
+      "account_id": 20,
+      "asset": "PRACTICE",
+      "balance_before": 3002896,
+      "entries_sum": 3228782,
+      "delta_cent": 225886
+    },
+    {
+      "account_id": 33,
+      "asset": "PRACTICE",
+      "balance_before": 5044363,
+      "entries_sum": 5595190,
+      "delta_cent": 550827
+    },
+    {
+      "account_id": 39,
+      "asset": "PRACTICE",
+      "balance_before": 3234738,
+      "entries_sum": 3553075,
+      "delta_cent": 318337
+    },
+    {
+      "account_id": 40,
+      "asset": "PRACTICE",
+      "balance_before": 3000845,
+      "entries_sum": 3001690,
+      "delta_cent": 845
+    },
+    {
+      "account_id": 45,
+      "asset": "PRACTICE",
+      "balance_before": 2630602,
+      "entries_sum": 2631866,
+      "delta_cent": 1264
+    },
+    {
+      "account_id": 47,
+      "asset": "PRACTICE",
+      "balance_before": 4895593,
+      "entries_sum": 6528059,
+      "delta_cent": 1632466
+    },
+    {
+      "account_id": 4,
+      "asset": "PRACTICE",
+      "balance_before": -421668711,
+      "entries_sum": -532845897,
+      "delta_cent": -111177186
+    },
+    {
+      "account_id": 5,
+      "asset": "PRACTICE",
+      "balance_before": 53070221,
+      "entries_sum": 101570221,
+      "delta_cent": 48500000
+    },
+    {
+      "account_id": 6,
+      "asset": "PRACTICE",
+      "balance_before": 2181828,
+      "entries_sum": 5668824,
+      "delta_cent": 3486996
+    },
+    {
+      "account_id": 72,
+      "asset": "PRACTICE",
+      "balance_before": 0,
+      "entries_sum": 3826777,
+      "delta_cent": 3826777
+    },
+    {
+      "account_id": 83,
+      "asset": "PRACTICE",
+      "balance_before": 1194012,
+      "entries_sum": 1652772,
+      "delta_cent": 458760
+    },
+    {
+      "account_id": 8,
+      "asset": "PRACTICE",
+      "balance_before": 8655769,
+      "entries_sum": 12307615,
+      "delta_cent": 3651846
+    }
+  ]
+}

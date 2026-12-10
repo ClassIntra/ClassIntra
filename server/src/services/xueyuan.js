@@ -1733,12 +1733,27 @@ function sumBalances(asset, kinds) {
 
 function sumKindsSince(kinds, fromIso) {
   var ph = kinds.map(function () { return '?'; }).join(',');
-  var stmt = db.prepare([
-    'SELECT COALESCE(SUM(e.direction * e.amount_cent), 0) AS s',
-    'FROM xy_ledger_entries e JOIN xy_ledger_transactions t ON t.id = e.tx_id',
-    'JOIN xy_ledger_accounts a ON a.id = e.account_id',
-    "WHERE a.kind = 'user' AND e.direction > 0 AND t.kind IN (" + ph + ') AND t.created_at >= ?'
-  ].join('\n'));
+  // ⚠️ 必须 INDEXED BY 钉住交易头 (kind, created_at) 索引（迁移 062）。
+  // 不钉时优化器会选 accounts(kind) 驱动 → 逐账户扫 entries 回表，
+  // 实测 30ms/次；钉住后 t 走索引区间 0.3ms/次（100 倍）。
+  // 老库在迁移 062 执行前没有该索引，prepare 会抛错，退回不指定索引的写法。
+  var stmt;
+  try {
+    stmt = db.prepare([
+      'SELECT COALESCE(SUM(e.direction * e.amount_cent), 0) AS s',
+      'FROM xy_ledger_transactions t INDEXED BY idx_xy_ledger_tx_kind_time',
+      'JOIN xy_ledger_entries e ON e.tx_id = t.id',
+      'JOIN xy_ledger_accounts a ON a.id = e.account_id',
+      "WHERE a.kind = 'user' AND e.direction > 0 AND t.kind IN (" + ph + ') AND t.created_at >= ?'
+    ].join('\n'));
+  } catch (e) {
+    stmt = db.prepare([
+      'SELECT COALESCE(SUM(e.direction * e.amount_cent), 0) AS s',
+      'FROM xy_ledger_entries e JOIN xy_ledger_transactions t ON t.id = e.tx_id',
+      'JOIN xy_ledger_accounts a ON a.id = e.account_id',
+      "WHERE a.kind = 'user' AND e.direction > 0 AND t.kind IN (" + ph + ') AND t.created_at >= ?'
+    ].join('\n'));
+  }
   return Number(stmt.get.apply(stmt, kinds.concat([fromIso])).s) || 0;
 }
 
